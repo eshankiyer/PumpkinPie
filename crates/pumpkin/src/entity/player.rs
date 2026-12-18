@@ -5998,7 +5998,8 @@ impl Player {
     /// `Player.drop(stack, false)`: a drop that was not thrown from the hand (no drop
     /// statistics, no thrower), e.g. `FlowerPotBlock` overflow.
     pub async fn drop_item_not_thrown(&self, item_stack: ItemStack) {
-        self.drop_item_with(item_stack, 40, None, false, false).await;
+        self.drop_item_with(item_stack, 40, None, false, false)
+            .await;
     }
 
     /// `LivingEntity.drop(stack, randomly, thrownFromHand)` (`LivingEntity.java:780-796`,

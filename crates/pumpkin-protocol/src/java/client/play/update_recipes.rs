@@ -49,9 +49,9 @@ fn push_unique(set: &mut Vec<&'static Item>, items: impl IntoIterator<Item = &'s
 fn named_items<'n>(
     names: impl IntoIterator<Item = &'n str>,
 ) -> impl Iterator<Item = &'static Item> {
-    names.into_iter().filter_map(|name| {
-        Item::from_registry_key(name.strip_prefix("minecraft:").unwrap_or(name))
-    })
+    names
+        .into_iter()
+        .filter_map(|name| Item::from_registry_key(name.strip_prefix("minecraft:").unwrap_or(name)))
 }
 
 fn tag_items(tag: &str, version: JavaMinecraftVersion) -> Vec<&'static Item> {

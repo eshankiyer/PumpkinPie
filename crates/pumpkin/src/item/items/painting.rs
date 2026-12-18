@@ -43,9 +43,9 @@ fn placeable_variants() -> impl Iterator<Item = &'static PaintingVariantInfo> {
 /// Resolves a painting variant id from a `PAINTING_VARIANT` component; a bare id is the
 /// `minecraft:` namespace, as with any vanilla `Identifier`.
 fn variant_by_name(id: &str) -> Option<&'static PaintingVariantInfo> {
-    PAINTING_VARIANTS.iter().find(|variant| {
-        variant.name == id || variant.name.strip_prefix("minecraft:") == Some(id)
-    })
+    PAINTING_VARIANTS
+        .iter()
+        .find(|variant| variant.name == id || variant.name.strip_prefix("minecraft:") == Some(id))
 }
 
 /// `HangingEntity.survives` (`HangingEntity.java:81-92`) for a painting of `width` x
@@ -256,8 +256,14 @@ mod tests {
 
     #[test]
     fn component_variant_ids_resolve_with_or_without_namespace() {
-        assert_eq!(variant_by_name("minecraft:kebab").map(|v| v.name), Some("minecraft:kebab"));
-        assert_eq!(variant_by_name("kebab").map(|v| v.name), Some("minecraft:kebab"));
+        assert_eq!(
+            variant_by_name("minecraft:kebab").map(|v| v.name),
+            Some("minecraft:kebab")
+        );
+        assert_eq!(
+            variant_by_name("kebab").map(|v| v.name),
+            Some("minecraft:kebab")
+        );
         assert!(variant_by_name("nope").is_none());
     }
 

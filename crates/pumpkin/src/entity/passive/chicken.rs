@@ -150,7 +150,10 @@ impl NBTStorage for ChickenEntity {
             self.mob_entity.living_entity.write_nbt(nbt).await;
             self.write_ageable_nbt(nbt);
             self.write_animal_nbt(nbt);
-            nbt.put_bool("IsChickenJockey", self.chicken_jockey.load(Ordering::Relaxed));
+            nbt.put_bool(
+                "IsChickenJockey",
+                self.chicken_jockey.load(Ordering::Relaxed),
+            );
             nbt.put_int("EggLayTime", self.egg_lay_time.load(Ordering::Relaxed));
             let variant_str = match self.variant.load(Ordering::Relaxed) {
                 0 => "minecraft:cold",

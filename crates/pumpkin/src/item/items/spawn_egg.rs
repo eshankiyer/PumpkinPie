@@ -13,9 +13,9 @@ use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::data_component_impl::{
     AxolotlVariantImpl, CatVariantImpl, ChickenVariantImpl, CowVariantImpl, FoxVariantImpl,
-    FrogVariantImpl, HorseVariantImpl, LlamaVariantImpl, MooshroomVariantImpl, PigVariantImpl,
-    RabbitVariantImpl, SheepColorImpl, ShulkerColorImpl, VillagerVariantImpl, WolfVariantImpl,
-    ParrotVariantImpl, ZombieNautilusVariantImpl,
+    FrogVariantImpl, HorseVariantImpl, LlamaVariantImpl, MooshroomVariantImpl, ParrotVariantImpl,
+    PigVariantImpl, RabbitVariantImpl, SheepColorImpl, ShulkerColorImpl, VillagerVariantImpl,
+    WolfVariantImpl, ZombieNautilusVariantImpl,
 };
 use pumpkin_data::entity::{EntityType, entity_from_egg};
 use pumpkin_data::item::Item;
@@ -35,8 +35,14 @@ fn spawn_y_offset(world: &World, spawn_pos: BlockPos, moved_up: bool, width: f64
     const EPSILON: f64 = 1.0E-7;
     let (x, y, z) = (spawn_pos.0.x, spawn_pos.0.y, spawn_pos.0.z);
     let half_width = width / 2.0;
-    let (min_x, max_x) = (f64::from(x) + 0.5 - half_width, f64::from(x) + 0.5 + half_width);
-    let (min_z, max_z) = (f64::from(z) + 0.5 - half_width, f64::from(z) + 0.5 + half_width);
+    let (min_x, max_x) = (
+        f64::from(x) + 0.5 - half_width,
+        f64::from(x) + 0.5 + half_width,
+    );
+    let (min_z, max_z) = (
+        f64::from(z) + 0.5 - half_width,
+        f64::from(z) + 0.5 + half_width,
+    );
     let entity_min_y = f64::from(y) + 1.0;
     let query_min_y = f64::from(y) - if moved_up { 1.0 } else { 0.0 };
     let query_max_y = f64::from(y) + 1.0;

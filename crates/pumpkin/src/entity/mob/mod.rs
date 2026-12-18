@@ -3651,9 +3651,14 @@ impl<T: Mob + Send + 'static> EntityBase for T {
                     && hurt_by.get_living_entity().is_some()
                     && !damage_type.has_tag(&pumpkin_data::tag::DamageType::MINECRAFT_NO_ANGER)
                     && (damage_type != DamageType::WIND_CHARGE
-                        || !self.get_mob_entity().living_entity.entity.entity_type.has_tag(
-                            &pumpkin_data::tag::EntityType::MINECRAFT_NO_ANGER_FROM_WIND_CHARGE,
-                        ))
+                        || !self
+                            .get_mob_entity()
+                            .living_entity
+                            .entity
+                            .entity_type
+                            .has_tag(
+                                &pumpkin_data::tag::EntityType::MINECRAFT_NO_ANGER_FROM_WIND_CHARGE,
+                            ))
                 {
                     self.on_hurt_by_mob(hurt_by).await;
                 }

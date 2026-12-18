@@ -199,7 +199,9 @@ impl PlayerInventory {
                 if current.is_empty() {
                     current = stack.copy_with_count(0);
                 }
-                let room = current.get_max_stack_size().saturating_sub(current.item_count);
+                let room = current
+                    .get_max_stack_size()
+                    .saturating_sub(current.item_count);
                 let to_add = stack.item_count.min(room);
                 if to_add > 0 {
                     current.increment(to_add);
@@ -310,7 +312,12 @@ impl PlayerInventory {
     /// - `slot` - The slot index, or -1 for any slot
     /// - `stack` - The stack to insert (modified in place)
     /// - `has_infinite_materials` - Whether the receiving player has infinite materials
-    pub async fn add(&self, slot: i16, stack: &mut ItemStack, has_infinite_materials: bool) -> bool {
+    pub async fn add(
+        &self,
+        slot: i16,
+        stack: &mut ItemStack,
+        has_infinite_materials: bool,
+    ) -> bool {
         if stack.is_empty() {
             return false;
         }

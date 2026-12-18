@@ -94,9 +94,9 @@ impl BlockBehaviour for PowderSnowBlock {
             if args.entity.get_living_entity().is_some() && args.fall_distance >= 4.0 {
                 // `LivingEntity.getFallSounds` picks the entity's own small/big pair; the trait
                 // hook splits at `> 4`, so feed it a value on the right side of vanilla's 7.
-                let sound = args
-                    .entity
-                    .get_fall_sound(if args.fall_distance < 7.0 { 0 } else { 5 });
+                let sound =
+                    args.entity
+                        .get_fall_sound(if args.fall_distance < 7.0 { 0 } else { 5 });
                 args.entity.get_entity().play_sound(sound);
             }
         })

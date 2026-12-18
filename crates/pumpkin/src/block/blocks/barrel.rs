@@ -37,7 +37,8 @@ impl ScreenHandlerFactory for BarrelScreenFactory {
     ) -> BoxFuture<'a, Option<SharedScreenHandler>> {
         Box::pin(async move {
             let handler =
-                create_generic_9x3_for_opener(sync_id, player_inventory, self.0.clone(), self.1).await;
+                create_generic_9x3_for_opener(sync_id, player_inventory, self.0.clone(), self.1)
+                    .await;
             let concrete_arc = Arc::new(Mutex::new(handler));
 
             Some(concrete_arc as SharedScreenHandler)

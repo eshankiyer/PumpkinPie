@@ -2580,8 +2580,8 @@ impl World {
         // `EntityCollisionContext.isAbove` uses the entity's feet Y
         // (`EntityCollisionContext.java:73-75`) and `canStandOnFluid` requires the fluid above
         // to be of another type (`EntityCollisionContext.java:60-65`).
-        let above_shape = entity.get_entity().pos.load().y
-            > f64::from(pos.0.y) + height - f64::from(1.0E-5f32);
+        let above_shape =
+            entity.get_entity().pos.load().y > f64::from(pos.0.y) + height - f64::from(1.0E-5f32);
         if !above_shape || self.get_fluid(&pos.up()).id == Fluid::FLOWING_LAVA.id {
             return None;
         }

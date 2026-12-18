@@ -5,9 +5,9 @@ use crate::{
     entity::{Entity, EntityBase, EntityBaseFuture, NBTStorage, projectile::ThrownItemEntity},
     server::Server,
 };
+use pumpkin_data::BlockDirection;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::BlockDirection;
 use pumpkin_protocol::java::client::play::CWorldEvent;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
@@ -81,9 +81,7 @@ async fn dowse_fire(
 
     let (block, state_id) = world.get_block_and_state_id(pos);
     if block.has_tag(&tag::Block::MINECRAFT_FIRE) {
-        world
-            .break_block(pos, None, BlockFlags::SKIP_DROPS)
-            .await;
+        world.break_block(pos, None, BlockFlags::SKIP_DROPS).await;
     } else if block.has_tag(&tag::Block::MINECRAFT_CANDLES)
         || block.has_tag(&tag::Block::MINECRAFT_CANDLE_CAKES)
     {
@@ -159,7 +157,12 @@ pub(crate) async fn extinguish_fire_if_water_potion(
 
     let effect_pos = pos.offset(face.to_offset());
     dowse_fire(world, &effect_pos, owner).await;
-    dowse_fire(world, &effect_pos.offset(face.opposite().to_offset()), owner).await;
+    dowse_fire(
+        world,
+        &effect_pos.offset(face.opposite().to_offset()),
+        owner,
+    )
+    .await;
     for direction in [
         BlockDirection::North,
         BlockDirection::South,

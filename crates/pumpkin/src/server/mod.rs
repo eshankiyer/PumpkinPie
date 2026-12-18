@@ -677,7 +677,9 @@ impl Server {
         for player in self.get_all_players() {
             if let crate::net::ClientPlatform::Java(java_client) = player.client.as_ref() {
                 // PlayerList.reloadResources resends the update packet before the recipe book.
-                if java_client.version.load() >= pumpkin_util::version::JavaMinecraftVersion::V_1_21_2 {
+                if java_client.version.load()
+                    >= pumpkin_util::version::JavaMinecraftVersion::V_1_21_2
+                {
                     let update_packet =
                         pumpkin_protocol::java::client::play::CUpdateRecipes::new(&dynamic_recipes);
                     if let Ok(data) = java_client.serialize_packet(&update_packet) {

@@ -329,11 +329,7 @@ impl EntityBase for ExperienceOrbEntity {
                 }
                 entity.velocity.store(velo);
             } else if colliding
-                && !world.is_space_empty(
-                    bounding_box
-                        .shift(velo)
-                        .expand(-1.0e-7, -1.0e-7, -1.0e-7),
-                )
+                && !world.is_space_empty(bounding_box.shift(velo).expand(-1.0e-7, -1.0e-7, -1.0e-7))
             {
                 // Stuck in a block with nowhere to fall: `Entity.moveTowardsClosestSpace`, then
                 // `needsSync` re-sends the new velocity.

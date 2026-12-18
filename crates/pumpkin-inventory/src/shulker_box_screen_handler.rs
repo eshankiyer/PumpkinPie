@@ -232,7 +232,8 @@ mod tests {
             Arc::new(HashMap::new()),
         ));
         let inventory = Arc::new(SimpleInventory::new(SHULKER_BOX_SIZE));
-        let handler = ShulkerBoxScreenHandler::new(0, &player_inventory, inventory.clone(), false).await;
+        let handler =
+            ShulkerBoxScreenHandler::new(0, &player_inventory, inventory.clone(), false).await;
         (handler, inventory)
     }
 

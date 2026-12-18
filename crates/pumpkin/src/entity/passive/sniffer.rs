@@ -19,9 +19,10 @@ use crate::entity::{
     Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
     ageable::{AgeableData, AgeableMob},
     ai::goal::{
-        breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, sniffer_dig::SnifferDigGoal, swim::SwimGoal,
-        tempt::TemptGoal, wander_around::WanderAroundGoal,
+        breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal,
+        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
+        sniffer_dig::SnifferDigGoal, swim::SwimGoal, tempt::TemptGoal,
+        wander_around::WanderAroundGoal,
     },
     ai::pathfinder::{Navigator, node::PathType},
     item::ItemEntity,
@@ -396,10 +397,7 @@ impl Mob for SnifferEntity {
         &self.mob_entity
     }
 
-    fn on_mob_death<'a>(
-        &'a self,
-        _cause: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
+    fn on_mob_death<'a>(&'a self, _cause: Option<&'a dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
         // `Sniffer.die` leaves the digging pose before `super.die` (`Sniffer.java:355-359`).
         Box::pin(async move { self.transition_to(SnifferState::Idling) })
     }

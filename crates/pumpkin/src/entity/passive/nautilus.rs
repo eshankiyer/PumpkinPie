@@ -175,7 +175,10 @@ impl NautilusEntity {
 
         let is_baby = entity.age.load(Ordering::Relaxed) < 0;
         let radius = restriction_radius(is_baby, self.is_saddled.load(Ordering::Relaxed));
-        let home_radius = self.mob_entity.position_target_range.load(Ordering::Relaxed);
+        let home_radius = self
+            .mob_entity
+            .position_target_range
+            .load(Ordering::Relaxed);
         let home = self.mob_entity.position_target.load();
         let pos = entity.block_pos.load();
         let dx = f64::from(home.0.x) - f64::from(pos.0.x);
@@ -449,7 +452,13 @@ impl NBTStorage for NautilusEntity {
 impl Animal for NautilusEntity {
     /// `AbstractNautilus.isFood` (`AbstractNautilus.java:97-100`).
     fn is_food(&self, item_stack: &ItemStack) -> bool {
-        let is_baby = self.mob_entity.living_entity.entity.age.load(Ordering::Relaxed) < 0;
+        let is_baby = self
+            .mob_entity
+            .living_entity
+            .entity
+            .age
+            .load(Ordering::Relaxed)
+            < 0;
         let tag = if !self.is_tame() && !is_baby {
             tag::Item::MINECRAFT_NAUTILUS_TAMING_ITEMS
         } else {

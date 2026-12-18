@@ -52,23 +52,22 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 
 use pumpkin_data::data_component_impl::EquipmentSlot;
-use pumpkin_data::tracked_data::allay::{DATA_CAN_DUPLICATE, DATA_DANCING};
-use pumpkin_data::{Block, BlockState};
-use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_nbt::tag::NbtTag;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::tracked_data::allay::{DATA_CAN_DUPLICATE, DATA_DANCING};
+use pumpkin_data::{Block, BlockState};
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::tag::NbtTag;
+use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 use uuid::Uuid;
 
-use crate::entity::ai::control::flying_move_control::FlyingMoveControl;
 use crate::entity::ai::brain::behavior::count_down_cooldown_ticks::CountDownCooldownTicks;
 use crate::entity::ai::brain::behavior::do_nothing::DoNothing;
 use crate::entity::ai::brain::behavior::gate::GateBehavior;
@@ -87,6 +86,7 @@ use crate::entity::ai::brain::memory::{
 use crate::entity::ai::brain::sensor::nearest_item::NearestItemSensor;
 use crate::entity::ai::brain::sensor::nearest_living_entities::NearestLivingEntitySensor;
 use crate::entity::ai::brain::{Activity, ActivityData, Brain};
+use crate::entity::ai::control::flying_move_control::FlyingMoveControl;
 use crate::entity::player::Player;
 use crate::entity::{
     Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
@@ -94,9 +94,7 @@ use crate::entity::{
     mob::{Mob, MobEntity},
 };
 use crate::world::World;
-use crate::world::game_event::vibration::{
-    VibrationData, VibrationInfo, is_valid_vibration,
-};
+use crate::world::game_event::vibration::{VibrationData, VibrationInfo, is_valid_vibration};
 use crate::world::game_event::{
     GameEventContext, GameEventFuture, GameEventListener, PositionSource, vibration_frequency,
 };
@@ -929,7 +927,13 @@ impl GameEventListener for AllayVibrationListener {
             let Some(allay) = self.allay.upgrade() else {
                 return false;
             };
-            if allay.vibration_data.lock().unwrap().current_vibration.is_some() {
+            if allay
+                .vibration_data
+                .lock()
+                .unwrap()
+                .current_vibration
+                .is_some()
+            {
                 return false;
             }
             // GameEventTags.ALLAY_CAN_LISTEN is just `note_block_play`

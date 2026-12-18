@@ -155,12 +155,7 @@ impl BowItem {
     }
 
     /// Fire an arrow from the bow
-    pub async fn fire_arrow(
-        player: &Player,
-        power: f32,
-        projectile: ItemStack,
-        intangible: bool,
-    ) {
+    pub async fn fire_arrow(player: &Player, power: f32, projectile: ItemStack, intangible: bool) {
         if power < 0.1 {
             return; // Not enough charge
         }

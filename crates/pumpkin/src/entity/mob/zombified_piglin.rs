@@ -269,11 +269,37 @@ impl ZombifiedPiglinEntity {
 
 impl NBTStorage for ZombifiedPiglinEntity {
     fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async { self.persistent_anger.write_nbt(nbt, self.mob_entity.living_entity.entity.world.load().get_world_age().await).await })
+        Box::pin(async {
+            self.persistent_anger
+                .write_nbt(
+                    nbt,
+                    self.mob_entity
+                        .living_entity
+                        .entity
+                        .world
+                        .load()
+                        .get_world_age()
+                        .await,
+                )
+                .await
+        })
     }
 
     fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async { self.persistent_anger.read_nbt(nbt, self.mob_entity.living_entity.entity.world.load().get_world_age().await).await })
+        Box::pin(async {
+            self.persistent_anger
+                .read_nbt(
+                    nbt,
+                    self.mob_entity
+                        .living_entity
+                        .entity
+                        .world
+                        .load()
+                        .get_world_age()
+                        .await,
+                )
+                .await
+        })
     }
 }
 

@@ -1746,7 +1746,10 @@ mod test {
         assert_eq!(planks_pitch, 0.8);
 
         // Dirt uses the gravel SoundType and leaves the grass one, not the stone fallback.
-        assert_eq!(block_item_place_sound(&Block::DIRT).0, Sound::BlockGravelPlace);
+        assert_eq!(
+            block_item_place_sound(&Block::DIRT).0,
+            Sound::BlockGravelPlace
+        );
         assert_eq!(
             block_item_place_sound(&Block::OAK_LEAVES).0,
             Sound::BlockGrassPlace

@@ -8,11 +8,11 @@ use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId, tag};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use uuid::Uuid;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
 use rand::{RngExt, rng};
 use std::sync::atomic::Ordering::Relaxed;
+use uuid::Uuid;
 
 use crate::block::{
     BlockBehaviour, BlockFuture, BlockIsReplacing, BrokenArgs, CanPlaceAtArgs, CanUpdateAtArgs,
@@ -86,8 +86,11 @@ impl BlockBehaviour for TurtleEggBlock {
     fn placed<'a>(&'a self, args: PlacedArgs<'a>) -> BlockFuture<'a, ()> {
         Box::pin(async move {
             if on_sand(args.world.as_ref(), args.position) {
-                args.world
-                    .sync_world_event(WorldEvent::ParticlesTurtleEggPlacement, *args.position, 15);
+                args.world.sync_world_event(
+                    WorldEvent::ParticlesTurtleEggPlacement,
+                    *args.position,
+                    15,
+                );
             }
         })
     }
@@ -95,7 +98,8 @@ impl BlockBehaviour for TurtleEggBlock {
     /// Vanilla `randomTick` (TurtleEggBlock.java:95-121).
     fn random_tick<'a>(&'a self, args: RandomTickArgs<'a>) -> BlockFuture<'a, ()> {
         Box::pin(async move {
-            if !should_update_hatch_level(args.world).await || !on_sand(args.world.as_ref(), args.position)
+            if !should_update_hatch_level(args.world).await
+                || !on_sand(args.world.as_ref(), args.position)
             {
                 return;
             }
@@ -335,7 +339,8 @@ fn hatch_chance(overworld: bool, time_of_day: i64) -> f32 {
 
 /// `TurtleEggBlock.shouldUpdateHatchLevel` (TurtleEggBlock.java:138-141).
 async fn should_update_hatch_level(world: &crate::world::World) -> bool {
-    let overworld = world.dimension.minecraft_name == pumpkin_data::dimension::Dimension::OVERWORLD.minecraft_name;
+    let overworld = world.dimension.minecraft_name
+        == pumpkin_data::dimension::Dimension::OVERWORLD.minecraft_name;
     let time_of_day = world.level_time.lock().await.time_of_day;
     let chance = hatch_chance(overworld, time_of_day);
     chance > 0.0 && rng().random::<f32>() < chance

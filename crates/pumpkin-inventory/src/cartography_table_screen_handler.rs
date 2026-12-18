@@ -110,7 +110,12 @@ impl CartographyTableScreenHandler {
 /// The recipe selection of `CartographyTableMenu.setupResultSlot`
 /// (`CartographyTableMenu.java:116-133`) once the map's saved data is known. `None` is the
 /// `removeItemNoUpdate(2)` branch (`:125-129`).
-fn craft_result(map: &ItemStack, additional: &ItemStack, scale: i8, locked: bool) -> Option<ItemStack> {
+fn craft_result(
+    map: &ItemStack,
+    additional: &ItemStack,
+    scale: i8,
+    locked: bool,
+) -> Option<ItemStack> {
     let marked = |processing| {
         let mut result = map.copy_with_count(1);
         result.patch.push((
@@ -391,8 +396,13 @@ mod tests {
                 .map(|value| value.processing),
             Some(MapPostProcessing::Scale)
         );
-        let result = craft_result(&map_stack(), &ItemStack::new(1, &Item::GLASS_PANE), 0, false)
-            .expect("lock result");
+        let result = craft_result(
+            &map_stack(),
+            &ItemStack::new(1, &Item::GLASS_PANE),
+            0,
+            false,
+        )
+        .expect("lock result");
         assert_eq!(
             result
                 .get_data_component::<MapPostProcessingImpl>()

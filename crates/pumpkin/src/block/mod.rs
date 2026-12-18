@@ -138,7 +138,9 @@ pub(crate) fn block_sound_type(block: &Block) -> (Sound, Sound, f32, f32) {
             (Sound::BlockGrassStep, Sound::BlockGrassFall, 1.0, 1.0)
         }
         "mycelium" | "dirt_path" => (Sound::BlockGrassStep, Sound::BlockGrassFall, 1.0, 1.0),
-        "dirt" | "coarse_dirt" | "podzol" | "rooted_dirt" | "farmland" | "clay" => (Sound::BlockGravelStep, Sound::BlockGravelFall, 1.0, 1.0),
+        "dirt" | "coarse_dirt" | "podzol" | "rooted_dirt" | "farmland" | "clay" => {
+            (Sound::BlockGravelStep, Sound::BlockGravelFall, 1.0, 1.0)
+        }
         "moss_block" => (Sound::BlockMossStep, Sound::BlockMossFall, 1.0, 1.0),
         "mud" => (Sound::BlockMudStep, Sound::BlockMudFall, 1.0, 1.0),
         "netherrack" => (
@@ -208,9 +210,7 @@ pub(crate) fn block_sound_type(block: &Block) -> (Sound, Sound, f32, f32) {
         name if name == "iron_block" || name.ends_with("_iron_bars") => {
             (Sound::BlockIronStep, Sound::BlockIronFall, 1.0, 1.0)
         }
-        "gold_block" | "diamond_block" => {
-            (Sound::BlockMetalStep, Sound::BlockMetalFall, 1.0, 1.0)
-        }
+        "gold_block" | "diamond_block" => (Sound::BlockMetalStep, Sound::BlockMetalFall, 1.0, 1.0),
         _ => (Sound::BlockStoneStep, Sound::BlockStoneFall, 1.0, 1.0),
     }
 }

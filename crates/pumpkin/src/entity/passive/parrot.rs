@@ -22,12 +22,12 @@ use pumpkin_util::Difficulty;
 use crate::entity::{
     Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
     ai::control::flying_move_control::FlyingMoveControl,
-    ai::pathfinder::node::PathType,
     ai::goal::{
         escape_danger::EscapeDangerGoal, follow_mob::FollowMobGoal, follow_owner::FollowOwnerGoal,
         land_on_owners_shoulder::LandOnOwnersShoulderGoal, look_at_entity::LookAtEntityGoal,
         sit::SitGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
     },
+    ai::pathfinder::node::PathType,
     mob::{Mob, MobEntity},
     player::Player,
 };
@@ -44,47 +44,149 @@ const RIDE_COOLDOWN: i32 = 100;
 /// `SoundEvents.EMPTY` (the happy ghast), which a parrot can pick but which makes no sound.
 const MOB_SOUND_MAP: [(u16, Option<Sound>); 42] = [
     (EntityType::BLAZE.id, Some(Sound::EntityParrotImitateBlaze)),
-    (EntityType::BOGGED.id, Some(Sound::EntityParrotImitateBogged)),
-    (EntityType::BREEZE.id, Some(Sound::EntityParrotImitateBreeze)),
-    (EntityType::CAMEL_HUSK.id, Some(Sound::EntityParrotImitateCamelHusk)),
-    (EntityType::CAVE_SPIDER.id, Some(Sound::EntityParrotImitateSpider)),
-    (EntityType::CREAKING.id, Some(Sound::EntityParrotImitateCreaking)),
-    (EntityType::CREEPER.id, Some(Sound::EntityParrotImitateCreeper)),
-    (EntityType::DROWNED.id, Some(Sound::EntityParrotImitateDrowned)),
-    (EntityType::ELDER_GUARDIAN.id, Some(Sound::EntityParrotImitateElderGuardian)),
-    (EntityType::ENDER_DRAGON.id, Some(Sound::EntityParrotImitateEnderDragon)),
-    (EntityType::ENDERMITE.id, Some(Sound::EntityParrotImitateEndermite)),
-    (EntityType::EVOKER.id, Some(Sound::EntityParrotImitateEvoker)),
+    (
+        EntityType::BOGGED.id,
+        Some(Sound::EntityParrotImitateBogged),
+    ),
+    (
+        EntityType::BREEZE.id,
+        Some(Sound::EntityParrotImitateBreeze),
+    ),
+    (
+        EntityType::CAMEL_HUSK.id,
+        Some(Sound::EntityParrotImitateCamelHusk),
+    ),
+    (
+        EntityType::CAVE_SPIDER.id,
+        Some(Sound::EntityParrotImitateSpider),
+    ),
+    (
+        EntityType::CREAKING.id,
+        Some(Sound::EntityParrotImitateCreaking),
+    ),
+    (
+        EntityType::CREEPER.id,
+        Some(Sound::EntityParrotImitateCreeper),
+    ),
+    (
+        EntityType::DROWNED.id,
+        Some(Sound::EntityParrotImitateDrowned),
+    ),
+    (
+        EntityType::ELDER_GUARDIAN.id,
+        Some(Sound::EntityParrotImitateElderGuardian),
+    ),
+    (
+        EntityType::ENDER_DRAGON.id,
+        Some(Sound::EntityParrotImitateEnderDragon),
+    ),
+    (
+        EntityType::ENDERMITE.id,
+        Some(Sound::EntityParrotImitateEndermite),
+    ),
+    (
+        EntityType::EVOKER.id,
+        Some(Sound::EntityParrotImitateEvoker),
+    ),
     (EntityType::GHAST.id, Some(Sound::EntityParrotImitateGhast)),
     (EntityType::HAPPY_GHAST.id, None),
-    (EntityType::GUARDIAN.id, Some(Sound::EntityParrotImitateGuardian)),
-    (EntityType::HOGLIN.id, Some(Sound::EntityParrotImitateHoglin)),
+    (
+        EntityType::GUARDIAN.id,
+        Some(Sound::EntityParrotImitateGuardian),
+    ),
+    (
+        EntityType::HOGLIN.id,
+        Some(Sound::EntityParrotImitateHoglin),
+    ),
     (EntityType::HUSK.id, Some(Sound::EntityParrotImitateHusk)),
-    (EntityType::ILLUSIONER.id, Some(Sound::EntityParrotImitateIllusioner)),
-    (EntityType::MAGMA_CUBE.id, Some(Sound::EntityParrotImitateMagmaCube)),
-    (EntityType::PARCHED.id, Some(Sound::EntityParrotImitateParched)),
-    (EntityType::PHANTOM.id, Some(Sound::EntityParrotImitatePhantom)),
-    (EntityType::PIGLIN.id, Some(Sound::EntityParrotImitatePiglin)),
-    (EntityType::PIGLIN_BRUTE.id, Some(Sound::EntityParrotImitatePiglinBrute)),
-    (EntityType::PILLAGER.id, Some(Sound::EntityParrotImitatePillager)),
-    (EntityType::RAVAGER.id, Some(Sound::EntityParrotImitateRavager)),
-    (EntityType::SHULKER.id, Some(Sound::EntityParrotImitateShulker)),
-    (EntityType::SILVERFISH.id, Some(Sound::EntityParrotImitateSilverfish)),
-    (EntityType::SKELETON.id, Some(Sound::EntityParrotImitateSkeleton)),
+    (
+        EntityType::ILLUSIONER.id,
+        Some(Sound::EntityParrotImitateIllusioner),
+    ),
+    (
+        EntityType::MAGMA_CUBE.id,
+        Some(Sound::EntityParrotImitateMagmaCube),
+    ),
+    (
+        EntityType::PARCHED.id,
+        Some(Sound::EntityParrotImitateParched),
+    ),
+    (
+        EntityType::PHANTOM.id,
+        Some(Sound::EntityParrotImitatePhantom),
+    ),
+    (
+        EntityType::PIGLIN.id,
+        Some(Sound::EntityParrotImitatePiglin),
+    ),
+    (
+        EntityType::PIGLIN_BRUTE.id,
+        Some(Sound::EntityParrotImitatePiglinBrute),
+    ),
+    (
+        EntityType::PILLAGER.id,
+        Some(Sound::EntityParrotImitatePillager),
+    ),
+    (
+        EntityType::RAVAGER.id,
+        Some(Sound::EntityParrotImitateRavager),
+    ),
+    (
+        EntityType::SHULKER.id,
+        Some(Sound::EntityParrotImitateShulker),
+    ),
+    (
+        EntityType::SILVERFISH.id,
+        Some(Sound::EntityParrotImitateSilverfish),
+    ),
+    (
+        EntityType::SKELETON.id,
+        Some(Sound::EntityParrotImitateSkeleton),
+    ),
     (EntityType::SLIME.id, Some(Sound::EntityParrotImitateSlime)),
-    (EntityType::SPIDER.id, Some(Sound::EntityParrotImitateSpider)),
+    (
+        EntityType::SPIDER.id,
+        Some(Sound::EntityParrotImitateSpider),
+    ),
     (EntityType::STRAY.id, Some(Sound::EntityParrotImitateStray)),
     (EntityType::VEX.id, Some(Sound::EntityParrotImitateVex)),
-    (EntityType::VINDICATOR.id, Some(Sound::EntityParrotImitateVindicator)),
-    (EntityType::WARDEN.id, Some(Sound::EntityParrotImitateWarden)),
+    (
+        EntityType::VINDICATOR.id,
+        Some(Sound::EntityParrotImitateVindicator),
+    ),
+    (
+        EntityType::WARDEN.id,
+        Some(Sound::EntityParrotImitateWarden),
+    ),
     (EntityType::WITCH.id, Some(Sound::EntityParrotImitateWitch)),
-    (EntityType::WITHER.id, Some(Sound::EntityParrotImitateWither)),
-    (EntityType::WITHER_SKELETON.id, Some(Sound::EntityParrotImitateWitherSkeleton)),
-    (EntityType::ZOGLIN.id, Some(Sound::EntityParrotImitateZoglin)),
-    (EntityType::ZOMBIE.id, Some(Sound::EntityParrotImitateZombie)),
-    (EntityType::ZOMBIE_HORSE.id, Some(Sound::EntityParrotImitateZombieHorse)),
-    (EntityType::ZOMBIE_NAUTILUS.id, Some(Sound::EntityParrotImitateZombieNautilus)),
-    (EntityType::ZOMBIE_VILLAGER.id, Some(Sound::EntityParrotImitateZombieVillager)),
+    (
+        EntityType::WITHER.id,
+        Some(Sound::EntityParrotImitateWither),
+    ),
+    (
+        EntityType::WITHER_SKELETON.id,
+        Some(Sound::EntityParrotImitateWitherSkeleton),
+    ),
+    (
+        EntityType::ZOGLIN.id,
+        Some(Sound::EntityParrotImitateZoglin),
+    ),
+    (
+        EntityType::ZOMBIE.id,
+        Some(Sound::EntityParrotImitateZombie),
+    ),
+    (
+        EntityType::ZOMBIE_HORSE.id,
+        Some(Sound::EntityParrotImitateZombieHorse),
+    ),
+    (
+        EntityType::ZOMBIE_NAUTILUS.id,
+        Some(Sound::EntityParrotImitateZombieNautilus),
+    ),
+    (
+        EntityType::ZOMBIE_VILLAGER.id,
+        Some(Sound::EntityParrotImitateZombieVillager),
+    ),
 ];
 
 /// `Parrot.getImitatedSound` (`Parrot.java:340-342`): the mapped sound, or `PARROT_AMBIENT`
@@ -338,7 +440,9 @@ impl NBTStorage for ParrotEntity {
             }
             // `Parrot.readAdditionalSaveData` (`Parrot.java:447-451`): clamped, default `RED_BLUE`.
             self.variant.store(
-                nbt.get_int("Variant").unwrap_or(0).clamp(0, VARIANT_COUNT - 1),
+                nbt.get_int("Variant")
+                    .unwrap_or(0)
+                    .clamp(0, VARIANT_COUNT - 1),
                 Ordering::Relaxed,
             );
         })
@@ -523,8 +627,8 @@ mod tests {
         variant_id_from_name,
     };
     use pumpkin_data::entity::EntityType;
-    use pumpkin_data::sound::Sound;
     use pumpkin_data::item::Item;
+    use pumpkin_data::sound::Sound;
     use pumpkin_data::tag::{self, Taggable};
 
     /// The interaction is gated on the vanilla `parrot_poisonous_food` tag rather than

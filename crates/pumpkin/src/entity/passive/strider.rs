@@ -171,11 +171,13 @@ impl StriderEntity {
             entity.on_ground.store(true, Ordering::SeqCst);
         } else {
             let velocity = entity.velocity.load();
-            entity.velocity.store(pumpkin_util::math::vector3::Vector3::new(
-                velocity.x * 0.5,
-                velocity.y * 0.5 + 0.05,
-                velocity.z * 0.5,
-            ));
+            entity
+                .velocity
+                .store(pumpkin_util::math::vector3::Vector3::new(
+                    velocity.x * 0.5,
+                    velocity.y * 0.5 + 0.05,
+                    velocity.z * 0.5,
+                ));
         }
     }
 }

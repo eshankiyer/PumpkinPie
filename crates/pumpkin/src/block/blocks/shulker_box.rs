@@ -94,7 +94,8 @@ impl ScreenHandlerFactory for ShulkerBoxScreenFactory {
             // `ShulkerBoxSlot`s, not a generic 9x3 chest - the slots refuse items that
             // cannot nest inside container items (`BlockItem.java:193-196`).
             let handler =
-                ShulkerBoxScreenHandler::new(sync_id, player_inventory, self.0.clone(), self.1).await;
+                ShulkerBoxScreenHandler::new(sync_id, player_inventory, self.0.clone(), self.1)
+                    .await;
             let screen_handler_arc = Arc::new(Mutex::new(handler));
 
             Some(screen_handler_arc as SharedScreenHandler)

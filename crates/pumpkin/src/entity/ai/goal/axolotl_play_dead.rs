@@ -129,8 +129,10 @@ impl Goal for AxolotlPlayDeadGoal {
                 .store(true, Relaxed);
             // Vanilla `Axolotl.customServerAiStep` -> `setPlayingDead(true)`: `DATA_PLAYING_DEAD`
             // drives the client's play-dead pose.
-            mob.get_entity()
-                .send_meta_data(&[Metadata::new(tracked_data::axolotl::PLAYING_DEAD, true)], None);
+            mob.get_entity().send_meta_data(
+                &[Metadata::new(tracked_data::axolotl::PLAYING_DEAD, true)],
+                None,
+            );
 
             // Vanilla `PlayDead.start`: `addEffect(new MobEffectInstance(REGENERATION, 200, 0))`.
             mob_entity

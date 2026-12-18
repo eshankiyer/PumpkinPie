@@ -792,7 +792,9 @@ impl MoveControlTrait for SulfurCubeMoveControl {
             // which also zeroes `zza`, when the slot fills; nothing refreshes them afterwards.
             let living_entity = &mob.get_mob_entity().living_entity;
             living_entity.speed.store(0.0);
-            living_entity.movement_input.store(Vector3::new(0.0, 0.0, 0.0));
+            living_entity
+                .movement_input
+                .store(Vector3::new(0.0, 0.0, 0.0));
             return;
         }
 

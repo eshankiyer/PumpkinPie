@@ -11,8 +11,7 @@ use crate::{
 };
 use pumpkin_data::{
     damage::DamageType, data_component_impl::FireworksImpl, entity::EntityStatus,
-    game_event::GameEvent, item::Item,
-    item_stack::ItemStack, sound::Sound, sound::SoundCategory,
+    game_event::GameEvent, item::Item, item_stack::ItemStack, sound::Sound, sound::SoundCategory,
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::bedrock::server::actor_event::ActorEventType;

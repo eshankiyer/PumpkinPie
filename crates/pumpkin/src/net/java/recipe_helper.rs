@@ -99,7 +99,9 @@ pub async fn test_clear_grid(inventory: &PlayerInventory, grid: &[ItemStack]) ->
             continue;
         }
         let mut stack = grid_stack.clone();
-        let slot_id = inventory.get_occupied_slot_with_room_for_stack(&stack).await;
+        let slot_id = inventory
+            .get_occupied_slot_with_room_for_stack(&stack)
+            .await;
         if slot_id == -1 && free_slots.len() <= free_slots_in_inventory {
             for listed in &mut free_slots {
                 if listed.is_same_item(&stack)
@@ -174,12 +176,18 @@ mod tests {
         let mut renamed = ItemStack::new(1, &Item::MILK_BUCKET);
         renamed.set_custom_name("x".to_string());
         available.account_simple_stack(&renamed);
-        assert_eq!(available.biggest_craftable(&[GenericIngredient::Vanilla(&MILK)]), 0);
+        assert_eq!(
+            available.biggest_craftable(&[GenericIngredient::Vanilla(&MILK)]),
+            0
+        );
 
         available.account_simple_stack(&ItemStack::new(1, &Item::MILK_BUCKET));
         available.account_simple_stack(&ItemStack::new(1, &Item::MILK_BUCKET));
         // Each milk bucket stack is capped at its max stack size of 1.
-        assert_eq!(available.biggest_craftable(&[GenericIngredient::Vanilla(&MILK)]), 2);
+        assert_eq!(
+            available.biggest_craftable(&[GenericIngredient::Vanilla(&MILK)]),
+            2
+        );
         let three = [GenericIngredient::Vanilla(&MILK); 3];
         assert_eq!(available.biggest_craftable(&three), 0);
     }

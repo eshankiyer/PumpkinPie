@@ -5,13 +5,13 @@ use crate::{
     block::blocks::candles::CandleBlock,
     block::entities::sign::DyeColor,
     entity::EntityBase,
-    entity::{ageable::AgeableMob, mob::sulfur_cube::SulfurCubeEntity},
     entity::passive::{
         salmon::{SalmonEntity, SalmonVariant},
         tropical_fish::{Pattern, TropicalFishEntity},
     },
     entity::player::Player,
     entity::r#type::from_type,
+    entity::{ageable::AgeableMob, mob::sulfur_cube::SulfurCubeEntity},
     item::{ItemBehaviour, ItemMetadata},
 };
 use pumpkin_data::{
@@ -862,35 +862,35 @@ impl ItemBehaviour for EmptyBucketItem {
                             })
                     },
                     |fish| {
-                    vec![
-                        (
-                            DataComponent::TropicalFishPattern,
-                            Some(
-                                TropicalFishPatternImpl {
-                                    value: fish.pattern().name().into(),
-                                }
-                                .to_dyn(),
+                        vec![
+                            (
+                                DataComponent::TropicalFishPattern,
+                                Some(
+                                    TropicalFishPatternImpl {
+                                        value: fish.pattern().name().into(),
+                                    }
+                                    .to_dyn(),
+                                ),
                             ),
-                        ),
-                        (
-                            DataComponent::TropicalFishBaseColor,
-                            Some(
-                                TropicalFishBaseColorImpl {
-                                    value: String::from(fish.base_color()).into(),
-                                }
-                                .to_dyn(),
+                            (
+                                DataComponent::TropicalFishBaseColor,
+                                Some(
+                                    TropicalFishBaseColorImpl {
+                                        value: String::from(fish.base_color()).into(),
+                                    }
+                                    .to_dyn(),
+                                ),
                             ),
-                        ),
-                        (
-                            DataComponent::TropicalFishPatternColor,
-                            Some(
-                                TropicalFishPatternColorImpl {
-                                    value: String::from(fish.pattern_color()).into(),
-                                }
-                                .to_dyn(),
+                            (
+                                DataComponent::TropicalFishPatternColor,
+                                Some(
+                                    TropicalFishPatternColorImpl {
+                                        value: String::from(fish.pattern_color()).into(),
+                                    }
+                                    .to_dyn(),
+                                ),
                             ),
-                        ),
-                    ]
+                        ]
                     },
                 );
             let bucket_stack = ItemStack::new_with_component(1, bucket_item, components);
@@ -918,10 +918,9 @@ impl ItemBehaviour for FilledBucketItem {
             // Read off the caught variant before the held stack is overwritten below.
             let bucket_variant = if item.id == Item::TROPICAL_FISH_BUCKET.id {
                 let held_stack = player.inventory.held_item().await;
-                read_tropical_fish_variant(&held_stack)
-                    .map(|(pattern, base, pattern_color)| {
-                        BucketVariant::Tropical(pattern, base, pattern_color)
-                    })
+                read_tropical_fish_variant(&held_stack).map(|(pattern, base, pattern_color)| {
+                    BucketVariant::Tropical(pattern, base, pattern_color)
+                })
             } else if item.id == Item::SALMON_BUCKET.id {
                 let held_stack = player.inventory.held_item().await;
                 held_stack

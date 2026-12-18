@@ -12,12 +12,12 @@ use pumpkin_data::BlockId;
 use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::HorizontalFacingExt;
+use pumpkin_data::block_properties::Axis;
 use pumpkin_data::block_properties::EnumVariants;
 use pumpkin_data::tag::Taggable;
 use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_data::block_properties::Axis;
 use pumpkin_util::text::{TextComponent, TextContent};
 use pumpkin_world::world::BlockAccessor;
 use uuid::Uuid;
@@ -1072,7 +1072,8 @@ fn has_editable_text(text: &crate::block::entities::sign::Text) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        SignBlock, click_command, wall_sign_hitbox_center_xz, should_open_text_editor, wall_hanging_attachment_directions,
+        SignBlock, click_command, should_open_text_editor, wall_hanging_attachment_directions,
+        wall_sign_hitbox_center_xz,
     };
     use pumpkin_data::{Block, BlockDirection};
 

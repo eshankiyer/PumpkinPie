@@ -255,12 +255,15 @@ impl JavaClient {
         }
 
         // Check if this exact recipe is already placed (determines stacking vs fresh fill).
-        let recipe_matches = ingredient_slots.iter().zip(&grid_stacks).all(|(ing, stack)| {
-            ing.as_ref().map_or_else(
-                || stack.is_empty(),
-                |ingredient| !stack.is_empty() && ingredient.match_item(stack.item),
-            )
-        });
+        let recipe_matches = ingredient_slots
+            .iter()
+            .zip(&grid_stacks)
+            .all(|(ing, stack)| {
+                ing.as_ref().map_or_else(
+                    || stack.is_empty(),
+                    |ingredient| !stack.is_empty() && ingredient.match_item(stack.item),
+                )
+            });
 
         let biggest_craftable = available.biggest_craftable(&active_ingredients);
 
@@ -269,7 +272,8 @@ impl JavaClient {
         if recipe_matches
             && grid_stacks.iter().any(|stack| {
                 !stack.is_empty()
-                    && biggest_craftable.min(stack.get_max_stack_size()) < stack.item_count.saturating_add(1)
+                    && biggest_craftable.min(stack.get_max_stack_size())
+                        < stack.item_count.saturating_add(1)
             })
         {
             return;

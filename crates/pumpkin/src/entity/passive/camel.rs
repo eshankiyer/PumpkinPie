@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering::Relaxed};
 use std::sync::{Arc, Weak};
 
-use pumpkin_data::{Block, BlockState};
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::{EntityPose, EntityType};
@@ -10,6 +9,7 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
+use pumpkin_data::{Block, BlockState};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -216,7 +216,10 @@ impl CamelEntity {
         };
         let pos = entity.pos.load();
         let aabb = BoundingBox::new_from_pos(pos.x, pos.y, pos.z, &entity.get_dimensions(target));
-        entity.world.load().is_space_empty(aabb.contract_all(1.0E-7))
+        entity
+            .world
+            .load()
+            .is_space_empty(aabb.contract_all(1.0E-7))
     }
 
     /// `Camel.resetLastPoseChangeTick` (`Camel.java:621-624`).
@@ -427,7 +430,13 @@ impl Mob for CamelEntity {
         );
         // `handleStartJump` is a synchronous hook; the game event needs the async listener scan.
         tokio::spawn(async move {
-            emit_game_event(&world, GameEvent::EntityAction, pos, GameEventContext::none()).await;
+            emit_game_event(
+                &world,
+                GameEvent::EntityAction,
+                pos,
+                GameEventContext::none(),
+            )
+            .await;
         });
         self.set_dashing(true);
     }
@@ -451,14 +460,10 @@ impl Mob for CamelEntity {
             let entity = self.get_entity();
             if entity.on_ground.load(Relaxed) && self.refuse_to_move().await {
                 let velocity = entity.velocity.load();
-                entity
-                    .velocity
-                    .store(Vector3::new(0.0, velocity.y, 0.0));
+                entity.velocity.store(Vector3::new(0.0, velocity.y, 0.0));
                 let living = &self.mob_entity.living_entity;
                 let input = living.movement_input.load();
-                living
-                    .movement_input
-                    .store(Vector3::new(0.0, input.y, 0.0));
+                living.movement_input.store(Vector3::new(0.0, input.y, 0.0));
             }
             false
         })

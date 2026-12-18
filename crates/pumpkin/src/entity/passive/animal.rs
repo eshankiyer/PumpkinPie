@@ -113,8 +113,8 @@ pub trait Animal: Mob {
                 // Vanilla `Animal.mobInteract` (`Animal.java:141-146`): `canAgeUp()` is
                 // `isBaby() && !isAgeLocked()`; an age-locked baby falls through to `Mob`.
                 let ageable = self.as_ageable_mob();
-                let can_age_up = self.can_age_up()
-                    && ageable.map_or(age < 0, AgeableMob::can_age_up);
+                let can_age_up =
+                    self.can_age_up() && ageable.map_or(age < 0, AgeableMob::can_age_up);
                 if can_age_up {
                     item_stack.decrement_unless_creative(player.gamemode.load(), 1);
                     let seconds = speed_up_seconds_when_feeding(-age);

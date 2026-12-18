@@ -617,7 +617,8 @@ impl EntitySelectorPredicate {
                 };
                 let adv_mgr = player.advancements.blocking_lock();
                 advancements_map.iter().all(|(adv_id, expectation)| {
-                    let Some(advancement) = adv_id.is_vanilla_then().and_then(Advancement::from_name)
+                    let Some(advancement) =
+                        adv_id.is_vanilla_then().and_then(Advancement::from_name)
                     else {
                         return false;
                     };
@@ -745,10 +746,12 @@ mod tests {
     #[test]
     fn rotation_axes_match_vanilla() {
         let selector = parse("@e[y_rotation=90..180]").expect("selector should parse");
-        assert!(selector.predicates.iter().any(|p| matches!(
-            p,
-            EntitySelectorPredicate::Rotation(_, RotationType::Yaw)
-        )));
+        assert!(
+            selector
+                .predicates
+                .iter()
+                .any(|p| matches!(p, EntitySelectorPredicate::Rotation(_, RotationType::Yaw)))
+        );
     }
 
     #[test]
@@ -799,7 +802,9 @@ mod tests {
     fn advancements_option_parses_ids_criteria_and_empty_maps() {
         let selector = parse("@e[advancements={adventure/root=true}]").expect("should parse");
         assert!(!selector.includes_entities);
-        assert!(parse("@a[advancements={minecraft:adventure/root={some_criterion=false}}]").is_ok());
+        assert!(
+            parse("@a[advancements={minecraft:adventure/root={some_criterion=false}}]").is_ok()
+        );
         let empty = parse("@e[advancements={}]").expect("should parse");
         assert!(empty.includes_entities);
         assert!(parse("@a[advancements={}, advancements={}]").is_err());

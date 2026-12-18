@@ -28,7 +28,9 @@ enum TemptVariant {
     Ocelot,
     /// `Cat.CatTemptGoal` (`Cat.java:648-676`): only untamed, and a randomly selected player
     /// never scares the cat.
-    Cat { selected_player: Option<Uuid> },
+    Cat {
+        selected_player: Option<Uuid>,
+    },
     /// `NautilusAi`'s `FollowTemptation` (`NautilusAi.java:86`): stop distance is 2.5 for a baby
     /// and 3.5 for an adult, evaluated each tick.
     Nautilus,

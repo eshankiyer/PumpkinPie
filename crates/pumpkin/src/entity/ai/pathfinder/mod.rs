@@ -301,7 +301,8 @@ impl Navigator {
         match self.navigation_kind {
             NavigationKind::Ground => {
                 // `Strider.StriderPathNavigation.isStableDestination` (`Strider.java:526-529`).
-                (self.strider && Block::from_state_id(world.get_block_state(pos).id).id == Block::LAVA.id)
+                (self.strider
+                    && Block::from_state_id(world.get_block_state(pos).id).id == Block::LAVA.id)
                     || world.get_block_state(&pos.down()).is_solid_render()
             }
             NavigationKind::Water => !world.get_block_state(pos).is_solid_render(),

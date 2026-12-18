@@ -2716,8 +2716,7 @@ impl Mob for VillagerEntity {
                 GossipType::MinorNegative,
                 25,
             );
-            if self.mob_entity.living_entity.health.load() > 0.0 && hurt_by.get_player().is_some()
-            {
+            if self.mob_entity.living_entity.health.load() > 0.0 && hurt_by.get_player().is_some() {
                 self.get_entity().world.load().send_entity_status(
                     self.get_entity(),
                     pumpkin_data::entity::EntityStatus::VillagerAngry,

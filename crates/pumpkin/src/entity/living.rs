@@ -5165,11 +5165,10 @@ impl LivingEntity {
             return;
         }
         // `Entity.nextStep` (`Entity.java:1259-1261`), which `Warden` shortens to `+ 0.55`.
-        self.next_step.store(
-            caller
-                .get_mob()
-                .map_or_else(|| move_dist.floor() + 1.0, |mob| mob.get_next_step(move_dist)),
-        );
+        self.next_step.store(caller.get_mob().map_or_else(
+            || move_dist.floor() + 1.0,
+            |mob| mob.get_next_step(move_dist),
+        ));
 
         // `Entity.walkingStepSound` reads the supporting block's sound type
         // (`Entity.java:1457-1460`).
