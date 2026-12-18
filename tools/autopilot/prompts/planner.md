@@ -6,7 +6,9 @@ the next {n} worker sessions do. You do not write code. Nobody can answer questi
 Pick the {n} tasks with the highest expected gain in real playability per unit of work, in this
 priority order:
 1. Anything that crashes, corrupts a world, hangs, or disconnects a player (see the latest gate
-   report and logs below, and failing playability scenarios).
+   report and logs below, and failing playability scenarios). A gate stage that is FAIL on the
+   integration branch (for example `fmt` or `clippy`) also belongs here: a red baseline hides new
+   damage, so turning it green is one of the first tasks, split by crate so lanes do not collide.
 2. Missing test instruments: if `tools/playtest/` cannot yet exercise an area of `PLAYABILITY.md`,
    a task that adds the scenario (bot actions + assertions against vanilla-observed behaviour)
    comes before tasks that implement that area blind.

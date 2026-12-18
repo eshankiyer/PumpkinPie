@@ -40,10 +40,14 @@ mkdir -p "$ROOT/targets/lane-$LANE" "$ROOT/targets/bot-lane-$LANE" "$ROOT/state"
 [ -e tools/parity-bot/target ] || ln -s "$ROOT/targets/bot-lane-$LANE" tools/parity-bot/target
 
 # 1. formatting
-if $NICE cargo fmt --all --check >"$OUT/fmt.log" 2>&1; then stage fmt PASS; else stage fmt FAIL; fi
+# (failing files and lint findings are recorded as sets, so a red stage still cannot get worse)
+if $NICE cargo fmt --all -- --check -l >"$OUT/fmt.log" 2>&1; then stage fmt PASS; else stage fmt FAIL; fi
+sed "s#^$WT/##" "$OUT/fmt.log" | grep -E '\.rs$' | sort -u >"$OUT/fmt.failed"
 
 # 2. lints (the repo's own gate; it parses clippy JSON so a diagnostic cannot be missed)
 if $NICE bash tools/clippy-gate.sh >"$OUT/clippy.log" 2>&1; then stage clippy PASS; else stage clippy FAIL; fi
+sed -nE 's/^([^: ]+):[0-9]+: (error|warning): (.*)$/\1: \3/p' "$OUT/clippy.log" | sort -u >"$OUT/clippy.failed"
+if grep -q 'FAILED' "$OUT/clippy.log" && [ ! -s "$OUT/clippy.failed" ]; then echo "__unparsed_failure__" >"$OUT/clippy.failed"; fi
 
 # 3. unit + integration tests; the failing set is ratcheted, not just the exit code
 $NICE cargo test --workspace --no-fail-fast >"$OUT/test.log" 2>&1
@@ -150,7 +154,7 @@ out = pathlib.Path(sys.argv[1])
 stages = dict(l.split("\t")[:2] for l in (out / "stages.tsv").read_text().splitlines() if "\t" in l)
 rd = lambda n: [x for x in (out / n).read_text().split("\n") if x] if (out / n).exists() else []
 gate = {"stages": stages,
-        "sets": {"tests": rd("tests.failed"), "playtest": rd("playtest.failed"), "differential": rd("differential.failed")},
+        "sets": {"fmt": rd("fmt.failed"), "clippy": rd("clippy.failed"), "tests": rd("tests.failed"), "playtest": rd("playtest.failed"), "differential": rd("differential.failed")},
         "passing": {"playtest": rd("playtest.passed")},
         "notes": {"tests_passed": (rd("tests.passed.count") or ["0"])[0]}}
 (out / "gate.json").write_text(json.dumps(gate, indent=1, sort_keys=True) + "\n")

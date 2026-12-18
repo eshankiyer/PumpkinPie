@@ -45,6 +45,7 @@ DEFAULTS = {
     "FRUITLESS_WAVES": "4",
     "FRUITLESS_SLEEP": "21600",
     "NTFY_URL": "",
+    "NTFY_TOKEN_FILE": "/etc/pumpkinpie-autopilot/ntfy.token",
     "STUB": "0",
 }
 PROTECTED = ["tools/autopilot/*", ".github/*", ".claude/*", "tools/run-tests.sh", "tools/clippy-gate.*"]
@@ -104,8 +105,11 @@ def notify(title: str, body: str = "", priority: int = 3) -> None:
     if not C["NTFY_URL"]:
         return
     try:
-        req = urllib.request.Request(C["NTFY_URL"], data=body.encode() or b"-",
-                                     headers={"Title": f"PumpkinPie autopilot: {title}", "Priority": str(priority)})
+        hdr = {"Title": f"PumpkinPie autopilot: {title}", "Priority": str(priority)}
+        tf = Path(C["NTFY_TOKEN_FILE"])
+        if tf.is_file():
+            hdr["Authorization"] = "Bearer " + tf.read_text().strip()
+        req = urllib.request.Request(C["NTFY_URL"], data=body.encode() or b"-", headers=hdr)
         urllib.request.urlopen(req, timeout=10)
     except Exception as e:  # notification failure must never stop the loop
         log(f"notify failed: {e}")
@@ -576,7 +580,7 @@ def doctor() -> int:
     v = w("export PATH=$HOME/.local/bin:$PATH; claude --version")
     chk(f"claude CLI ({v.stdout.strip()})", v.returncode == 0, "run tools/autopilot/install.sh")
     chk("claude credential present", w("test -s /etc/pumpkinpie-autopilot/claude.env && grep -qE '^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)=.+' /etc/pumpkinpie-autopilot/claude.env").returncode == 0,
-        "sudo pumpkinpie-autopilot login")
+        "pumpkinpie-autopilot login")
     chk("decompiled vanilla reference", (ROOT / "vanilla-src" / "decompiled").is_dir(), "tools/decompile-vanilla.sh as the worker")
     chk("vanilla oracle RCON", sh(["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/25576"], check=False).returncode == 0, "systemctl start pumpkinpie-oracle")
     p = sh(["git", "push", "--dry-run", "origin", f"{INTEG}:{INTEG}"], cwd=REPO, check=False, timeout=60)
