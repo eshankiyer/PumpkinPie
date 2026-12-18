@@ -8,6 +8,7 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT=/srv/pumpkinpie; ETC=/etc/pumpkinpie-autopilot; OPT=/opt/pumpkinpie-autopilot
+cd /   # sudo -u below must not inherit a working directory the service users cannot read
 ORIGIN_HTTPS="${ORIGIN_HTTPS:-https://github.com/eshankiyer/PumpkinPie.git}"
 ORIGIN_SSH="${ORIGIN_SSH:-git@github.com:eshankiyer/PumpkinPie.git}"
 
