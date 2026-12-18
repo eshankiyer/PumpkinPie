@@ -28,6 +28,11 @@ source "$HOME/.cargo/env"
 # Lints are judged by the clippy stage alone (it sets -Dwarnings itself). Tests and the server
 # build use plain flags, so a new compiler warning cannot blind every behavioural check at once.
 export CARGO_BUILD_JOBS="${GATE_JOBS:-8}" CARGO_TERM_COLOR=never
+# An unoptimized server needs minutes to generate spawn; light optimization keeps boot and the
+# bot session meaningful. Debug assertions stay on. Slim debug info keeps the caches small.
+export CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only
+export CARGO_PROFILE_TEST_OPT_LEVEL=1 CARGO_PROFILE_TEST_DEBUG=line-tables-only
+export PUMPKIN_DECOMP="$DECOMPILE" PUMPKIN_BOOT_TIMEOUT="${GATE_BOOT_TIMEOUT:-600}"
 export VANILLA_DECOMPILE="$DECOMPILE"
 NICE="nice -n ${GATE_NICE:-10}"
 
@@ -104,7 +109,7 @@ if [ -x target/debug/pumpkin ] && [ -r "$ORACLE_PASSWORD_FILE" ] && [ -d "$DECOM
   D="$OUT/diff-srv"; mkdir -p "$D"
   cat >"$D/pumpkin.toml" <<EOF
 [networking.java]
-address = "127.0.0.1:$((PORT + 100))"
+address = "127.0.0.1:$((PORT + 200))"
 online_mode = false
 encryption = false
 
@@ -124,7 +129,7 @@ password = "pumpkintest"
 EOF
   ( cd "$D" && exec "$WT/target/debug/pumpkin" ) >"$OUT/diff-server.log" 2>&1 &
   spid=$!
-  for _ in $(seq 1 240); do (exec 3<>"/dev/tcp/127.0.0.1/$RCON_PORT") 2>/dev/null && break; kill -0 $spid 2>/dev/null || break; sleep 1; done
+  for _ in $(seq 1 600); do (exec 3<>"/dev/tcp/127.0.0.1/$RCON_PORT") 2>/dev/null && break; kill -0 $spid 2>/dev/null || break; sleep 1; done
   # The oracle world is shared, so probes are serialized across lanes.
   flock "$ROOT/state/oracle.lock" timeout 900 python3 tools/differential/run.py \
       --vanilla "$ORACLE_RCON" --vanilla-password "$(cat "$ORACLE_PASSWORD_FILE")" \

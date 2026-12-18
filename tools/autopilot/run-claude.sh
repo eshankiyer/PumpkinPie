@@ -15,6 +15,10 @@ set +a
 export PATH="$HOME/.local/bin:$PATH"
 export VANILLA_DECOMPILE="${PP_ROOT:-/srv/pumpkinpie}/vanilla-src/decompiled"
 export CARGO_BUILD_JOBS="${WORKER_JOBS:-6}"
+# Same profile as the gate, so a session's builds and the gate share one cache.
+export CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only
+export CARGO_PROFILE_TEST_OPT_LEVEL=1 CARGO_PROFILE_TEST_DEBUG=line-tables-only
+export PUMPKIN_DECOMP="$VANILLA_DECOMPILE"
 # Long cargo builds must not be cut off or pushed to the background mid-run.
 export BASH_DEFAULT_TIMEOUT_MS="${BASH_DEFAULT_TIMEOUT_MS:-1800000}" BASH_MAX_TIMEOUT_MS="${BASH_MAX_TIMEOUT_MS:-3600000}"
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0

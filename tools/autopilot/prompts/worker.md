@@ -13,7 +13,9 @@ project is a server a vanilla 26.2 client can play survival on, start to finish.
   your final message, commit nothing, and stop. That is a good outcome.
 - Vanilla behaviour is the specification. The decompiled 26.2 server is at `$VANILLA_DECOMPILE`
   (read-only, Mojang's property: never copy it into the repo, port the behaviour). A real vanilla
-  26.2 server answers RCON on 127.0.0.1:25576 for `tools/differential/run.py`.
+  26.2 server answers RCON on 127.0.0.1:25576 for `tools/differential/run.py` (password in
+  `/srv/pumpkinpie/oracle/rcon.password`). It is shared by every lane: leave its world as you
+  found it.
 - Every behaviour change starts as a failing executable check (unit test, a differential probe in
   `tools/differential/run.py`, or a playability scenario under `tools/playtest/`), then the fix.
 - Use workflows and subagents for anything that parallelises: surveying the decompile, porting
