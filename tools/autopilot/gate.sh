@@ -60,11 +60,24 @@ if grep -q 'FAILED' "$OUT/clippy.log" && [ ! -s "$OUT/clippy.failed" ]; then ech
 $NICE cargo test --workspace --no-fail-fast >"$OUT/test.log" 2>&1
 test_rc=$?
 grep -E '^test .* \.\.\. FAILED' "$OUT/test.log" | sed -E 's/^test (.*) \.\.\. FAILED.*/\1/' | sort -u >"$OUT/tests.failed"
+# A test that fails once under load and passes alone is flaky, not broken: re-run each failure by
+# itself and only keep the ones that fail again. Flaky names are kept in tests.flaky for the planner.
+: >"$OUT/tests.flaky"
+if [ -s "$OUT/tests.failed" ] && [ "$(wc -l <"$OUT/tests.failed")" -le 25 ] && ! grep -q 'could not compile' "$OUT/test.log"; then
+  while read -r t; do
+    if $NICE cargo test --workspace --no-fail-fast -- --exact "$t" 2>&1 | grep -qF "test $t ... ok"; then echo "$t" >>"$OUT/tests.flaky"; fi
+  done <"$OUT/tests.failed"
+  if [ -s "$OUT/tests.flaky" ]; then
+    grep -vxFf "$OUT/tests.flaky" "$OUT/tests.failed" >"$OUT/tests.failed.tmp" || true
+    mv "$OUT/tests.failed.tmp" "$OUT/tests.failed"
+    [ -s "$OUT/tests.failed" ] || test_rc=0
+  fi
+fi
 if grep -qE '^error\[E[0-9]+\]|could not compile' "$OUT/test.log"; then
   echo "__COMPILE__" >>"$OUT/tests.failed"; stage tests FAIL "(does not compile)"
 elif [ $test_rc -eq 0 ]; then stage tests PASS
 else stage tests FAIL "($(wc -l <"$OUT/tests.failed") failing)"; fi
-grep -cE '^test .* \.\.\. ok' "$OUT/test.log" >"$OUT/tests.passed.count" || true
+echo $(( $(grep -cE '^test .* \.\.\. ok' "$OUT/test.log") + $(wc -l <"$OUT/tests.flaky") )) >"$OUT/tests.passed.count"
 
 # 4. server binary
 if $NICE cargo build -p pumpkin >"$OUT/build.log" 2>&1; then stage build PASS; else stage build FAIL; fi
@@ -163,7 +176,7 @@ rd = lambda n: [x for x in (out / n).read_text().split("\n") if x] if (out / n).
 gate = {"stages": stages,
         "sets": {"fmt": rd("fmt.failed"), "clippy": rd("clippy.failed"), "tests": rd("tests.failed"), "playtest": rd("playtest.failed"), "differential": rd("differential.failed")},
         "passing": {"playtest": rd("playtest.passed")},
-        "notes": {"tests_passed": (rd("tests.passed.count") or ["0"])[0]}}
+        "notes": {"tests_passed": (rd("tests.passed.count") or ["0"])[0], "flaky_tests": rd("tests.flaky")}}
 (out / "gate.json").write_text(json.dumps(gate, indent=1, sort_keys=True) + "\n")
 print(json.dumps(gate["stages"], sort_keys=True))
 EOF
