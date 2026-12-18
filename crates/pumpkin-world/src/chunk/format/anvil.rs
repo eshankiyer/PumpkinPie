@@ -563,6 +563,7 @@ impl<S: SingleChunkDataSerializer + 'static> ChunkSerializer for AnvilChunkFile<
         let mut chunk_file = Self::default();
 
         let mut last_offset = 2;
+        #[allow(clippy::needless_range_loop)]
         for i in 0..CHUNK_COUNT {
             let timestamp = timestamp_bytes.get_u32();
             let location = location_bytes.get_u32();

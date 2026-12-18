@@ -40,6 +40,7 @@ fn ensure_dependency_chain_builds_multistage_chain() {
     let end = StagedChunkEnum::Surface as u8 as usize;
 
     // Ensure tasks were created, present in the DAG, and correctly chained
+    #[allow(clippy::needless_range_loop)]
     for idx in start..=end {
         let key = holder.tasks[idx];
         assert!(!key.is_null(), "task {idx} was not created");
@@ -249,6 +250,7 @@ fn completed_proto_stage_drops_all_satisfied_tasks() {
         ..Default::default()
     };
 
+    #[allow(clippy::needless_range_loop)]
     for stage in StagedChunkEnum::Empty as usize..=StagedChunkEnum::StructureStart as usize {
         holder.tasks[stage] = graph.nodes.insert(Node::new(
             ChunkPos::new(0, 0),
