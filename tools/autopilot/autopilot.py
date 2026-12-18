@@ -271,7 +271,7 @@ def sync() -> str:
             git("remote", "add", "upstream", C["UPSTREAM_URL"])
             git("config", "remote.upstream.fetch", "+refs/heads/master:refs/remotes/upstream/master")
             git("config", "remote.upstream.tagOpt", "--no-tags")
-        sh(["git", "fetch", "-q", "upstream"], cwd=REPO, check=False, timeout=1800)
+        sh(["git", "fetch", "-q", "--no-recurse-submodules", "upstream"], cwd=REPO, check=False, timeout=1800)
     have = lambda r: sh(["git", "rev-parse", "-q", "--verify", r], cwd=REPO, check=False).returncode == 0
     ancestor = lambda a, b: sh(["git", "merge-base", "--is-ancestor", a, b], cwd=REPO, check=False).returncode == 0
     if not have(f"refs/heads/{INTEG}"):
