@@ -25,7 +25,9 @@ PORT=$((25600 + LANE)); RCON_PORT=$((25700 + LANE))
 umask 002
 # shellcheck disable=SC1090
 source "$HOME/.cargo/env"
-export CARGO_BUILD_JOBS="${GATE_JOBS:-8}" CARGO_TERM_COLOR=never RUSTFLAGS="-Dwarnings"
+# Lints are judged by the clippy stage alone (it sets -Dwarnings itself). Tests and the server
+# build use plain flags, so a new compiler warning cannot blind every behavioural check at once.
+export CARGO_BUILD_JOBS="${GATE_JOBS:-8}" CARGO_TERM_COLOR=never
 export VANILLA_DECOMPILE="$DECOMPILE"
 NICE="nice -n ${GATE_NICE:-10}"
 
@@ -65,7 +67,7 @@ if $NICE cargo build -p pumpkin >"$OUT/build.log" 2>&1; then stage build PASS; e
 # 5. the repo's one-command suite: static coverage, boot, bot session, packet fuzz
 if [ -x target/debug/pumpkin ]; then
   PUMPKIN_TEST_SCRATCH="$OUT/rt" PUMPKIN_TEST_PORT="$PORT" PUMPKIN_BOT_SECONDS="$BOT_SECONDS" \
-    PUMPKIN_FUZZ_SECONDS="$FUZZ_SECONDS" RUSTFLAGS="" \
+    PUMPKIN_FUZZ_SECONDS="$FUZZ_SECONDS" \
     bash tools/run-tests.sh >"$OUT/run-tests.log" 2>&1
   awk '/^=+ SUMMARY/{f=1;next} /^=+$/{f=0} f && $1!="STAGE"{print "rt:"$1"\t"$2}' "$OUT/run-tests.log" >>"$OUT/stages.tsv"
   grep -A20 'SUMMARY' "$OUT/run-tests.log" | sed 's/^/[gate] /'
