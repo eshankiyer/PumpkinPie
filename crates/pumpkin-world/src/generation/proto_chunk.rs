@@ -2036,7 +2036,7 @@ impl ProtoChunk {
                                 .get_bounding_box()
                                 .intersects_raw_xz(start_x, start_z, end_x, end_z)
                         {
-                            references.push((entry.structure, start_data.collector.clone()));
+                            references.push((entry.structure, start_data.collector));
                             break;
                         }
                     }

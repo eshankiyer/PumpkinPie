@@ -975,7 +975,7 @@ mod test {
         assert_eq!(data.world_version.series, "main");
         assert!(!data.world_version.snapshot);
         assert_eq!(data.data_packs.enabled, vec!["vanilla".to_string()]);
-        assert!(data.data_packs.disabled.is_empty());
+        assert_eq!(data.data_packs.disabled, [] as [std::string::String; 0]);
     }
 
     #[test]

@@ -114,8 +114,8 @@ mod tests {
         assert!(!config.hot_reload);
         assert!(config.ask_permission_confirmation);
         assert!(config.allow_unsigned);
-        assert!(config.allowed_permissions.is_empty());
-        assert!(config.blocked_permissions.is_empty());
+        assert_eq!(config.allowed_permissions, [] as [std::string::String; 0]);
+        assert_eq!(config.blocked_permissions, [] as [std::string::String; 0]);
         assert!(!config.inherit_env);
         assert!(!config.loopback_only);
         assert_eq!(config.max_memory_mb, None);

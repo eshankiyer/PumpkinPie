@@ -225,7 +225,7 @@ impl<W: AsyncWrite + Unpin> TCPNetworkEncoder<W> {
         {
             if data_len >= compression_threshold {
                 self.compress_packet_data(packet_data.as_ref(), compression_level)?;
-                debug_assert!(!self.compression_scratch.is_empty());
+                debug_assert_ne!(self.compression_scratch, [] as [u8; 0]);
 
                 let full_packet_len_var_int: VarInt = (data_len_var_int.written_size()
                     + self.compression_scratch.len())

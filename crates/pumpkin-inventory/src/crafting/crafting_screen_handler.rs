@@ -322,7 +322,7 @@ async fn recipe_matches(
                 // satisfies both ingredients is the input, never the material.
                 if input.match_item(slot.item) {
                     input_count += 1;
-                    input_stack = Some(slot.clone());
+                    input_stack = Some(slot);
                 } else if material.match_item(slot.item) {
                     material_count += 1;
                 } else {

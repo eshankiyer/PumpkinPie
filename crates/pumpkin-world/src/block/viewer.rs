@@ -31,7 +31,7 @@ impl ViewerCountTracker {
         // recheck has already removed a stale viewer.
         let _ = self
             .current
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 count.checked_sub(1)
             });
     }

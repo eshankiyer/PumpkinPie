@@ -1319,6 +1319,9 @@ mod tests {
         let mut chunks = engine.take_dirty_chunks();
         chunks.sort_by_key(|chunk| (chunk.x, chunk.y));
         assert_eq!(chunks, vec![Vector2::new(-1, 4), Vector2::new(2, -3)]);
-        assert!(engine.take_dirty_chunks().is_empty());
+        assert_eq!(
+            engine.take_dirty_chunks(),
+            [] as [pumpkin_util::math::vector2::Vector2<i32>; 0]
+        );
     }
 }
