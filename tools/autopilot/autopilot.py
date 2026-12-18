@@ -47,6 +47,13 @@ DEFAULTS = {
     "NTFY_URL": "",
     "NTFY_TOKEN_FILE": "/etc/pumpkinpie-autopilot/ntfy.token",
     "STUB": "0",
+    # Catch the fork up with upstream in steps: lane 0 of every wave merges the next
+    # UPSTREAM_STEP upstream commits until nothing is left. A rejected step is retried at half size.
+    "UPSTREAM_SYNC": "0",
+    "UPSTREAM_URL": "https://github.com/Pumpkin-MC/Pumpkin.git",
+    "UPSTREAM_STEP": "40",
+    "SYNC_MAX_REPAIRS": "4",
+    "SYNC_SESSION_TIMEOUT": "21600",
 }
 PROTECTED = ["tools/autopilot/*", ".github/*", ".claude/*", "tools/run-tests.sh", "tools/clippy-gate.*"]
 LIMIT_RE = re.compile(r"usage limit|session limit|weekly limit|rate.?limit|limit (reached|will reset|resets)|overloaded|credit balance", re.I)
@@ -187,7 +194,8 @@ def budget_left() -> bool:
 
 # ---------------------------------------------------------------- claude sessions
 
-def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None = None) -> dict:
+def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None = None,
+           timeout: str | None = None) -> dict:
     run.mkdir(parents=True, exist_ok=True)
     os.chmod(run, 0o2775)
     pf, rf = run / f"{name}.prompt.md", run / f"{name}.result.json"
@@ -197,7 +205,7 @@ def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None
         args += ["--max-budget-usd", C["PER_RUN_BUDGET_USD"]]
     t0 = time.time()
     p = as_worker([str(INSTALL / "run-claude.sh"), str(cwd), str(rf), str(pf), *args], check=False,
-                  env={"WORKER_JOBS": C["WORKER_JOBS"], "SESSION_TIMEOUT": C["SESSION_TIMEOUT"]})
+                  env={"WORKER_JOBS": C["WORKER_JOBS"], "SESSION_TIMEOUT": timeout or C["SESSION_TIMEOUT"]})
     res = jload(rf, None)
     if not isinstance(res, dict):
         err = (rf.with_suffix(".json.err").read_text()[-1500:] if rf.with_suffix(".json.err").exists() else "") + p.stderr[-500:]
@@ -258,6 +266,12 @@ def push(refspec: str) -> bool:
 def sync() -> str:
     """Bring in what humans pushed; return the integration head."""
     sh(["git", "fetch", "-q", "origin"], cwd=REPO, check=False, timeout=900)
+    if C["UPSTREAM_SYNC"] == "1":
+        if sh(["git", "remote", "get-url", "upstream"], cwd=REPO, check=False).returncode != 0:
+            git("remote", "add", "upstream", C["UPSTREAM_URL"])
+            git("config", "remote.upstream.fetch", "+refs/heads/master:refs/remotes/upstream/master")
+            git("config", "remote.upstream.tagOpt", "--no-tags")
+        sh(["git", "fetch", "-q", "upstream"], cwd=REPO, check=False, timeout=1800)
     have = lambda r: sh(["git", "rev-parse", "-q", "--verify", r], cwd=REPO, check=False).returncode == 0
     ancestor = lambda a, b: sh(["git", "merge-base", "--is-ancestor", a, b], cwd=REPO, check=False).returncode == 0
     if not have(f"refs/heads/{INTEG}"):
@@ -369,6 +383,42 @@ def plan(head: str, base: dict, run: Path, n: int) -> list[dict]:
 
 # ---------------------------------------------------------------- one lane
 
+def is_sync(t: dict) -> bool:
+    return t.get("kind") == "upstream-sync"
+
+
+def sync_step(new: int | None = None) -> int:
+    st = jload(STATE / "upstream.json", {})
+    if new is not None:
+        st["step"] = max(1, new)
+        jdump(STATE / "upstream.json", st)
+    return int(st.get("step") or C["UPSTREAM_STEP"])
+
+
+def sync_task(head: str) -> dict | None:
+    """The next slice of upstream history to merge, or None when the fork is level."""
+    if C["UPSTREAM_SYNC"] != "1" or sh(["git", "rev-parse", "-q", "--verify", "upstream/master"], cwd=REPO, check=False).returncode != 0:
+        return None
+    base = git("merge-base", head, "upstream/master", check=False)
+    todo = git("rev-list", "--first-parent", "--reverse", f"{head}..upstream/master").split()
+    if not base or not todo:
+        return None
+    step = min(sync_step(), len(todo))
+    target = todo[step - 1]
+    return {"id": f"upstream-{target[:12]}", "kind": "upstream-sync", "subsystem": "upstream-sync", "target": target,
+            "base": base, "step": step, "behind": len(todo),
+            "title": f"Merge upstream Pumpkin up to {target[:10]} ({step} of {len(todo)} commits behind)",
+            "detail": (f"Merge upstream commit {target} into the fork with a real merge commit, resolving conflicts so that "
+                       "layout follows upstream and behaviour follows vanilla. Reviewer: this is an upstream merge; judge the "
+                       "conflict resolutions (`git show --remerge-diff` on the merge commit) and the fix-up commits after it, "
+                       "not upstream's own commits. Reject if fork behaviour or tests were dropped to make the merge easier."),
+            "acceptance": f"`git merge-base --is-ancestor {target} HEAD` succeeds and the gate shows no regression."}
+
+
+def merging(wt: Path) -> bool:
+    return wgit(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
+
+
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "task"
 
@@ -382,40 +432,74 @@ def work(lane: int, task: dict, head: str, run: Path, out: dict) -> None:
             as_worker(["bash", "-c", f"cd {wt} && echo 'stub {branch}' >> docs/autopilot-selftest-{lane}.txt && git add -A && "
                        "git -c user.name=autopilot-selftest -c user.email=selftest@localhost commit -qm 'selftest: stub commit'"])
             return
-        prompt = (INSTALL / "prompts" / "worker.md").read_text().format(task=task_text(task), branch=branch)
-        res = claude(wt, run, f"lane{lane}-worker", prompt)
+        if is_sync(task):
+            prompt = (INSTALL / "prompts" / "sync.md").read_text().format(
+                target=task["target"], base=task["base"], step=task["step"], behind=task["behind"], branch=branch)
+        else:
+            prompt = (INSTALL / "prompts" / "worker.md").read_text().format(task=task_text(task), branch=branch)
+        res = claude(wt, run, f"lane{lane}-worker", prompt, timeout=C["SYNC_SESSION_TIMEOUT"] if is_sync(task) else None)
         out["cost"] = float(res.get("total_cost_usd") or 0)
         out["summary"] = str(res.get("result") or "")[-3000:]
     except Exception as e:  # surfaced by the caller; a thread must not die silently
         out["error"] = e
 
 
-def protected_touched(wt: Path, head: str) -> list[str]:
+def protected_touched(wt: Path, head: str, sync: bool = False) -> list[str]:
     files = wgit(wt, "diff", "--name-only", f"{head}...HEAD").stdout.split()
-    return [f for f in files if any(fnmatch.fnmatch(f, pat) for pat in PROTECTED)]
+    pats = [p for p in PROTECTED if not (sync and p == ".github/*")]  # upstream's own CI changes ride in with a merge
+    return [f for f in files if any(fnmatch.fnmatch(f, pat) for pat in pats)]
 
 
 def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
     wt, branch = WT / f"lane-{lane}", info["branch"]
     row = dict(wave=run.name, lane=lane, task=task["title"], task_id=task["id"], branch=branch, cost=info.get("cost", 0.0))
-    if wgit(wt, "status", "--porcelain").stdout.strip():
-        wgit(wt, "stash", "-u", "-q", check=False)  # uncommitted leftovers are not part of the candidate
+    sync = is_sync(task)
+    repairs = int(C["SYNC_MAX_REPAIRS"] if sync else C["MAX_REPAIRS"])
+
+    def settle(merged: bool) -> None:  # a merged slice restores the step size, a failed one halves it
+        if not sync:
+            return
+        if merged:
+            sync_step(int(C["UPSTREAM_STEP"]))
+        else:
+            if task["step"] == 1:
+                notify("upstream sync is stuck", f"could not merge the single upstream commit {task['target'][:10]}", 4)
+            wgit(wt, "merge", "--abort", check=False)
+            sync_step(task["step"] // 2)
+
     reviewed = None
-    for attempt in range(int(C["MAX_REPAIRS"]) + 1):
+    for attempt in range(repairs + 1):
         head = git("rev-parse", INTEG)
+        unfinished = merging(wt)
+        if not unfinished and wgit(wt, "status", "--porcelain").stdout.strip():
+            wgit(wt, "stash", "-u", "-q", check=False)  # uncommitted leftovers are not part of the candidate
         tip = wgit(wt, "rev-parse", "HEAD").stdout.strip()
         reason = None
-        if tip == head or not wgit(wt, "rev-list", f"{head}..HEAD").stdout.strip():
+        if unfinished:
+            left = len(wgit(wt, "diff", "--name-only", "--diff-filter=U").stdout.split())
+            reason = (f"The merge is still in progress ({left} files with unresolved conflicts). Continue it from the current "
+                      "state: resolve what is left by the rules in the task, commit the merge, then make the workspace build "
+                      "and the tests pass. Do not abort and do not start over.")
+        elif tip == head or not wgit(wt, "rev-list", f"{head}..HEAD").stdout.strip():
+            settle(False)
             ledger(**row, outcome="nochange", reason=info.get("summary", "")[-600:])
             log(f"lane {lane}: no commits")
             return False
-        bad = protected_touched(wt, head)
+        bad = [] if reason else protected_touched(wt, head, sync)
         if bad:
+            settle(False)
             ledger(**row, outcome="rejected", reason=f"touched protected paths: {bad}")
             log(f"lane {lane}: REJECTED, touched protected paths {bad}")
             return False
-        if wgit(wt, "merge-base", "--is-ancestor", head, "HEAD", check=False).returncode != 0:
-            if wgit(wt, "rebase", head, check=False).returncode != 0:
+        if not reason and sync and wgit(wt, "merge-base", "--is-ancestor", task["target"], "HEAD", check=False).returncode != 0:
+            reason = (f"Upstream commit {task['target']} is not an ancestor of HEAD, so this is not a merge of upstream. "
+                      f"Redo it with `git merge --no-ff {task['target']}`; do not rebase, squash or cherry-pick.")
+        if not reason and wgit(wt, "merge-base", "--is-ancestor", head, "HEAD", check=False).returncode != 0:
+            if sync:  # a rebase would flatten the merge commit; bring the integration branch in instead
+                if wgit(wt, "merge", "--no-edit", head, check=False).returncode != 0:
+                    reason = (f"The integration branch moved to {head} and `git merge {head}` has conflicts, now in "
+                              "progress in the worktree. Resolve them and commit.")
+            elif wgit(wt, "rebase", head, check=False).returncode != 0:
                 wgit(wt, "rebase", "--abort", check=False)
                 reason = (f"The integration branch moved to {head}. `git rebase {head}` hit conflicts. "
                           f"Run that rebase yourself, resolve every conflict correctly, and finish it.")
@@ -443,18 +527,19 @@ def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
             jdump(STATE / "baseline.json", {"sha": tip, "gate": g, "ts": now()})
             n = len(wgit(wt, "rev-list", f"{head}..HEAD").stdout.split())
             pushed = push(f"{INTEG}:{INTEG}")
+            settle(True)
             ledger(**row, outcome="merged", commits=n, sha=tip, pushed=pushed, attempts=attempt + 1)
             log(f"lane {lane}: MERGED {n} commits -> {tip[:10]} ({task['title']})")
             return True
-        if attempt == int(C["MAX_REPAIRS"]) or C["STUB"] == "1":
+        if attempt == repairs or C["STUB"] == "1":
+            settle(False)
             ledger(**row, outcome="rejected", reason=reason[:1500], attempts=attempt + 1)
             log(f"lane {lane}: REJECTED after {attempt + 1} attempts: {reason[:200]}")
             return False
         rp = claude(wt, run, f"lane{lane}-repair{attempt}", (INSTALL / "prompts" / "repair.md").read_text().format(
-            branch=branch, task=task_text(task), reason=reason))
+            branch=branch, task=task_text(task), reason=reason),
+            timeout=C["SYNC_SESSION_TIMEOUT"] if sync else None)
         row["cost"] += float(rp.get("total_cost_usd") or 0)
-        if wgit(wt, "status", "--porcelain").stdout.strip():
-            wgit(wt, "stash", "-u", "-q", check=False)
     return False
 
 
@@ -466,13 +551,14 @@ def wave() -> int:
     head = sync()
     base = baseline(head)
     lanes = int(C["LANES"])
-    q = plan(head, base, run, lanes)
-    picked, used = [], set()
+    st = sync_task(head)
+    q = plan(head, base, run, lanes - (1 if st else 0)) if lanes > (1 if st else 0) else jload(STATE / "queue.json", [])
+    picked, used = ([st], {"upstream-sync"}) if st else ([], set())
     for t in q:  # one task per subsystem per wave, so lanes do not collide
         if t.get("subsystem") not in used and len(picked) < lanes:
             picked.append(t)
             used.add(t.get("subsystem"))
-    jdump(STATE / "queue.json", [t for t in q if t not in picked])
+    jdump(STATE / "queue.json", [t for t in q if t not in picked and not is_sync(t)])
     if not picked:
         log("planner produced no tasks")
         return 0
@@ -486,7 +572,8 @@ def wave() -> int:
         err = infos[i].get("error")
         if isinstance(err, (LimitHit, NeedsHuman)):
             deferred = deferred or err  # still integrate whatever the other lanes finished
-            jdump(STATE / "queue.json", [t] + jload(STATE / "queue.json", []))
+            if not is_sync(t):
+                jdump(STATE / "queue.json", [t] + jload(STATE / "queue.json", []))
             continue
         if err:
             ledger(wave=stamp, lane=i, task=t["title"], task_id=t["id"], outcome="error", reason=str(err)[:800])

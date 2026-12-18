@@ -17,6 +17,11 @@ lets work through that provably did not make the server worse.
 | Reviewer session | A fresh session that did not write the change looks for what a gate cannot see: weakened checks, faked features, behaviour that contradicts vanilla. No verdict counts as a rejection. |
 | Merge | Fast-forward of the `autopilot` branch, pushed to origin. Once a night a longer qualification run fast-forwards `master` (`PROMOTE=1`). |
 
+With `UPSTREAM_SYNC=1`, lane 0 of every wave is reserved for catching up with upstream Pumpkin: it
+merges the next `UPSTREAM_STEP` upstream commits as a real merge commit (layout follows upstream,
+behaviour follows vanilla), through the same gate and review. A step that is rejected is retried at
+half the size; an unfinished merge is continued by up to four follow-up sessions.
+
 `PLAYABILITY.md` at the repo root is the definition of done. An item is ticked only by a
 scenario that passes in the gate.
 
