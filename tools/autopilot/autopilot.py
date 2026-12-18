@@ -227,6 +227,15 @@ def prep_wt(name: str, ref: str, branch: str | None = None) -> Path:
     if branch:
         wgit(wt, "checkout", "-q", "-B", branch, ref)
     wgit(wt, "submodule", "update", "--init", "-q", check=False)
+    # Build caches live outside the worktree and survive from wave to wave. A new lane starts from
+    # a copy of the baseline cache so it does not recompile every dependency from nothing.
+    tname = "lane-9" if name == "base" else name
+    as_worker(["bash", "-c", f"""set -e; T={ROOT}/targets
+      if [ ! -d $T/{tname} ] && [ -d $T/lane-9 ] && [ {tname} != lane-9 ]; then cp -a $T/lane-9 $T/{tname}; fi
+      if [ ! -d $T/bot-{tname} ] && [ -d $T/bot-lane-9 ] && [ {tname} != lane-9 ]; then cp -a $T/bot-lane-9 $T/bot-{tname}; fi
+      mkdir -p $T/{tname} $T/bot-{tname}
+      [ -e {wt}/target ] || ln -s $T/{tname} {wt}/target
+      [ -e {wt}/tools/parity-bot/target ] || ln -s $T/bot-{tname} {wt}/tools/parity-bot/target"""], check=False)
     return wt
 
 

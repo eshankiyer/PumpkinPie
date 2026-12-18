@@ -35,7 +35,7 @@ cd "$WT" || exit 2
 stage() { printf '%s\t%s\n' "$1" "$2" >> "$OUT/stages.tsv"; echo "[gate] $1: $2 ${3:-}"; }
 
 # Persistent build caches live outside the worktree, one per lane, so waves build incrementally.
-mkdir -p "$ROOT/targets/lane-$LANE" "$ROOT/targets/bot-lane-$LANE"
+mkdir -p "$ROOT/targets/lane-$LANE" "$ROOT/targets/bot-lane-$LANE" "$ROOT/state"
 [ -e target ] || ln -s "$ROOT/targets/lane-$LANE" target
 [ -e tools/parity-bot/target ] || ln -s "$ROOT/targets/bot-lane-$LANE" tools/parity-bot/target
 
