@@ -55,7 +55,7 @@ if grep -q 'FAILED' "$OUT/clippy.log" && [ ! -s "$OUT/clippy.failed" ]; then ech
 $NICE cargo test --workspace --no-fail-fast >"$OUT/test.log" 2>&1
 test_rc=$?
 grep -E '^test .* \.\.\. FAILED' "$OUT/test.log" | sed -E 's/^test (.*) \.\.\. FAILED.*/\1/' | sort -u >"$OUT/tests.failed"
-if grep -qE '^error(\[E[0-9]+\])?: |could not compile' "$OUT/test.log"; then
+if grep -qE '^error\[E[0-9]+\]|could not compile' "$OUT/test.log"; then
   echo "__COMPILE__" >>"$OUT/tests.failed"; stage tests FAIL "(does not compile)"
 elif [ $test_rc -eq 0 ]; then stage tests PASS
 else stage tests FAIL "($(wc -l <"$OUT/tests.failed") failing)"; fi
