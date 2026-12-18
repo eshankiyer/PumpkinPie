@@ -579,6 +579,7 @@ pub trait ScreenHandler: Send + Sync {
             let other_binding = other.lock().await;
             let other_behaviour = other_binding.get_behaviour();
 
+            #[allow(clippy::needless_range_loop)]
             for i in 0..other_behaviour.slots.len() {
                 let other_slot = other_behaviour.slots[i].clone();
                 let mut hash_map = HashMap::new();
