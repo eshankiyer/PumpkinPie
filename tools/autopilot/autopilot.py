@@ -238,6 +238,9 @@ def prep_wt(name: str, ref: str, branch: str | None = None) -> Path:
       if [ ! -d $T/{tname} ] && [ -d $T/lane-9 ] && [ {tname} != lane-9 ]; then cp -a $T/lane-9 $T/{tname}; fi
       if [ ! -d $T/bot-{tname} ] && [ -d $T/bot-lane-9 ] && [ {tname} != lane-9 ]; then cp -a $T/bot-lane-9 $T/bot-{tname}; fi
       mkdir -p $T/{tname} $T/bot-{tname}
+      # `target/` in .gitignore does not match a symlink, so `git add -A` would commit the links.
+      X={REPO}/.git/info/exclude; mkdir -p {REPO}/.git/info
+      grep -qx /target $X 2>/dev/null || printf '/target\n/tools/parity-bot/target\n' >> $X
       [ -e {wt}/target ] || ln -s $T/{tname} {wt}/target
       [ -e {wt}/tools/parity-bot/target ] || ln -s $T/bot-{tname} {wt}/tools/parity-bot/target"""], check=False)
     return wt
