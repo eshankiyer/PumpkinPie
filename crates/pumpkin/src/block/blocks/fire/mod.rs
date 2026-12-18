@@ -117,7 +117,6 @@ impl FireBlockBase {
     }
 
     /// Shared fire collision behavior used by `fire` and `soul_fire`.
-    #[must_use]
     #[allow(clippy::needless_pass_by_value)]
     pub fn apply_fire_collision(
         args: OnEntityCollisionArgs<'_>,

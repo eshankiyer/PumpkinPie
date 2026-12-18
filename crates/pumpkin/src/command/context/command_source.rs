@@ -55,7 +55,6 @@ impl ResultValueTaker {
     }
 
     /// Calls all the contained callbacks of this taker with the returned result.
-    #[must_use]
     pub fn call(&self, return_value: ReturnValue) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
             for callback in &self.0 {

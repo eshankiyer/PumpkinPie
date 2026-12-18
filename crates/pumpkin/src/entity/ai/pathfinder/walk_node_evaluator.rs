@@ -945,6 +945,7 @@ impl NodeEvaluator for WalkNodeEvaluator {
 
         let floor_level = self.get_floor_level(current.pos.0);
 
+        #[allow(clippy::needless_range_loop)]
         for i in 0..4 {
             self.reusable_neighbors[i] = None;
         }

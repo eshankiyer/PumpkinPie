@@ -71,7 +71,6 @@ pub enum RedirectModifier {
 impl RedirectModifier {
     /// Tries to provide a [`Vec`] of [`Arc<CommandSource>`] from a
     /// given [`CommandContext`].
-    #[must_use]
     pub fn sources<'c>(&self, command_context: &'c CommandContext) -> RedirectModifierResult<'c> {
         match self {
             Self::KeepSource => Box::pin(async move { Ok(vec![command_context.source.clone()]) }),
@@ -90,7 +89,6 @@ pub struct Requirement(pub Arc<dyn Fn(&CommandSource) -> RequirementResult<'_> +
 impl Requirement {
     /// Evaluates the given condition, returning whether the
     /// given [`CommandSource`] satisfies this requirement.
-    #[must_use]
     pub fn evaluate<'a>(&'a self, command_source: &'a CommandSource) -> RequirementResult<'a> {
         self.0(command_source)
     }
@@ -141,7 +139,6 @@ impl Requirements {
 
     /// Evaluates the given condition, returning whether the
     /// given [`CommandSource`] satisfies all contained requirements.
-    #[must_use]
     pub fn evaluate<'a>(&'a self, command_source: &'a CommandSource) -> RequirementResult<'a> {
         let futures = self
             .0

@@ -90,6 +90,7 @@ impl PathTypeCache {
     }
 
     pub fn clear(&mut self) {
+        #[allow(clippy::needless_range_loop)]
         for i in 0..CACHE_SIZE {
             self.path_types[i] = None;
         }

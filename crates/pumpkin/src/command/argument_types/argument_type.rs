@@ -41,7 +41,6 @@ pub trait ArgumentType: Send + Sync {
     }
 
     /// Provides a list of suggestions from this argument type.
-    #[must_use]
     fn list_suggestions<'a>(
         &'a self,
         _context: &'a CommandContext,
@@ -101,7 +100,6 @@ pub trait AnyArgumentType: Sealed + Send + Sync {
     ) -> ParseWithSourceAnyResult<'a>;
 
     /// Provides a list of suggestions from this argument type.
-    #[must_use]
     fn list_suggestions<'a>(
         &'a self,
         context: &'a CommandContext,
