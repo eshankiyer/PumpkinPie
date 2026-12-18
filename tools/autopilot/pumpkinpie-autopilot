@@ -21,7 +21,7 @@ case "${1:-status}" in
     sudo sed -i "s/^AUTH_MODE=.*/AUTH_MODE=$MODE/" $ETC/config.env
     echo "saved ($MODE). In api mode set DAILY_BUDGET_USD in $ETC/config.env before starting."
     ;;
-  key)          cat $ETC/deploy_key.pub ;;
+  key)          sudo cat $ETC/deploy_key.pub ;;
   start)        sudo systemctl enable --now pumpkinpie-autopilot.service ;;
   stop-service) sudo systemctl disable --now pumpkinpie-autopilot.service ;;
   logs)         sudo journalctl -u pumpkinpie-autopilot.service -n "${2:-80}" --no-pager ;;
