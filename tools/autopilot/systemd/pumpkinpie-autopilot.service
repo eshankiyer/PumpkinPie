@@ -1,0 +1,23 @@
+[Unit]
+Description=PumpkinPie autopilot (Claude Code workers, gate, merge)
+After=network-online.target pumpkinpie-oracle.service
+Wants=network-online.target
+
+[Service]
+User=ppbot
+Group=pp
+UMask=0002
+WorkingDirectory=/srv/pumpkinpie
+ExecStart=/usr/bin/python3 /opt/pumpkinpie-autopilot/autopilot.py run
+Restart=on-failure
+RestartSec=120
+# Builds share this machine with other jobs.
+Nice=10
+CPUWeight=50
+MemoryHigh=36G
+MemoryMax=44G
+KillMode=control-group
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

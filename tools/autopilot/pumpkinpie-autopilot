@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Operator entry point. Everything except `login`, `start`, `stop-service` and `logs` runs as ppbot.
+set -euo pipefail
+ETC=/etc/pumpkinpie-autopilot
+case "${1:-status}" in
+  login)
+    # You run this, not the automation: it holds your Claude sign-in.
+    echo "Two ways to pay for the agents' usage:"
+    echo "  1) your Claude subscription: in another terminal run"
+    echo "       sudo -u ppwork -H /var/lib/ppwork/.local/bin/claude setup-token"
+    echo "     sign in in the browser, and paste the token it prints (starts with sk-ant-oat) below."
+    echo "  2) pay-as-you-go API: paste an API key from platform.claude.com (starts with sk-ant-api)."
+    read -r -s -p "Token or key: " T; echo
+    case "$T" in
+      sk-ant-oat*) VAR=CLAUDE_CODE_OAUTH_TOKEN; MODE=subscription ;;
+      sk-ant-*)    VAR=ANTHROPIC_API_KEY; MODE=api ;;
+      *) echo "that does not look like a Claude token or API key" >&2; exit 1 ;;
+    esac
+    umask 027; printf '%s=%s\n' "$VAR" "$T" | sudo tee $ETC/claude.env >/dev/null
+    sudo chown root:ppwork $ETC/claude.env; sudo chmod 640 $ETC/claude.env
+    sudo sed -i "s/^AUTH_MODE=.*/AUTH_MODE=$MODE/" $ETC/config.env
+    echo "saved ($MODE). In api mode set DAILY_BUDGET_USD in $ETC/config.env before starting."
+    ;;
+  key)          cat $ETC/deploy_key.pub ;;
+  start)        sudo systemctl enable --now pumpkinpie-autopilot.service ;;
+  stop-service) sudo systemctl disable --now pumpkinpie-autopilot.service ;;
+  logs)         sudo journalctl -u pumpkinpie-autopilot.service -n "${2:-80}" --no-pager ;;
+  *)            exec sudo -u ppbot -H python3 /opt/pumpkinpie-autopilot/autopilot.py "$@" ;;
+esac

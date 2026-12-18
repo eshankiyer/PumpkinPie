@@ -1,0 +1,34 @@
+{
+  "ultracode": true,
+  "workflowSizeGuideline": "medium",
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Agent",
+      "Workflow",
+      "TodoWrite",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git remote *)",
+      "Bash(sudo *)",
+      "Bash(su *)",
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(kubectl *)",
+      "Bash(docker *)",
+      "Bash(systemctl *)",
+      "Read(/etc/pumpkinpie-autopilot/**)",
+      "Edit(/opt/pumpkinpie-autopilot/**)",
+      "Edit(tools/autopilot/**)",
+      "Edit(.github/**)"
+    ]
+  }
+}

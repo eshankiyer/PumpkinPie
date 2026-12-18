@@ -1,0 +1,20 @@
+[Unit]
+Description=Vanilla Minecraft 26.2 server used as the behaviour oracle for PumpkinPie (RCON on 127.0.0.1:25576)
+After=network-online.target
+# Starts only where the owner has already accepted the Minecraft EULA for this directory.
+ConditionPathExists=/srv/pumpkinpie/oracle/eula.txt
+ConditionPathExists=/srv/pumpkinpie/oracle/server.jar
+
+[Service]
+User=ppwork
+Group=pp
+UMask=0002
+WorkingDirectory=/srv/pumpkinpie/oracle
+ExecStart=/usr/bin/java -Xms512M -Xmx2G -jar server.jar nogui
+Restart=on-failure
+RestartSec=30
+Nice=10
+MemoryMax=3G
+
+[Install]
+WantedBy=multi-user.target
