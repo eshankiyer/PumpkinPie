@@ -12,7 +12,7 @@ ExecStart=/usr/bin/python3 /opt/pumpkinpie-autopilot/autopilot.py run
 Restart=on-failure
 RestartSec=120
 # Builds share this machine with other jobs.
-Nice=10
+Nice=5
 CPUWeight=50
 MemoryHigh=36G
 MemoryMax=44G

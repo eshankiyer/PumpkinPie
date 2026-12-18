@@ -24,6 +24,6 @@ export BASH_DEFAULT_TIMEOUT_MS="${BASH_DEFAULT_TIMEOUT_MS:-1800000}" BASH_MAX_TI
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 export DISABLE_AUTOUPDATER=1
 cd "$CWD" || exit 2
-exec nice -n "${WORKER_NICE:-10}" timeout --signal=INT --kill-after=120 "${SESSION_TIMEOUT:-10800}" \
+exec nice -n "${WORKER_NICE:-5}" timeout --signal=INT --kill-after=120 "${SESSION_TIMEOUT:-10800}" \
   claude -p --output-format json --settings "$INSTALL/claude-settings.json" \
     --permission-mode dontAsk --permission-prompts none "$@" <"$PROMPT" >"$RESULT" 2>"$RESULT.err"

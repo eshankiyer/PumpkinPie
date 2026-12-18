@@ -283,6 +283,8 @@ def sync() -> str:
 # ---------------------------------------------------------------- gate
 
 def run_gate(wt: Path, out: Path, lane: int, env: dict | None = None) -> dict:
+    if C["STUB"] == "1" and C.get("STUB_GATE") == "1":  # self-test of the merge path only
+        return {"stages": {"stub": "PASS"}, "sets": {}, "passing": {}, "notes": {"tests_passed": "1"}}
     out.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(out.parent, 0o2775)
     p = as_worker([str(INSTALL / "gate.sh"), str(wt), str(out), str(lane)], check=False, timeout=6 * 3600,

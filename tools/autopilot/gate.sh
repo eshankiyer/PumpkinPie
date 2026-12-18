@@ -34,8 +34,12 @@ export CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only
 export CARGO_PROFILE_TEST_OPT_LEVEL=1 CARGO_PROFILE_TEST_DEBUG=line-tables-only
 export PUMPKIN_DECOMP="$DECOMPILE" PUMPKIN_BOOT_TIMEOUT="${GATE_BOOT_TIMEOUT:-600}"
 export VANILLA_DECOMPILE="$DECOMPILE"
-NICE="nice -n ${GATE_NICE:-10}"
+NICE="nice -n ${GATE_NICE:-5}"
 
+# tools/run-tests.sh forgets its server when boot times out. Nothing built from this worktree may
+# outlive the gate: sweep before starting and again on every exit path.
+sweep() { pkill -u "$(id -u)" -f "^$WT/target/debug/pumpkin" 2>/dev/null; return 0; }
+sweep; trap sweep EXIT
 rm -rf "$OUT"; mkdir -p "$OUT"
 cd "$WT" || exit 2
 : > "$OUT/stages.tsv"
