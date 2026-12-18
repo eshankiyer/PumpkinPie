@@ -256,15 +256,15 @@ def sync() -> str:
     """Bring in what humans pushed; return the integration head."""
     sh(["git", "fetch", "-q", "origin"], cwd=REPO, check=False, timeout=900)
     have = lambda r: sh(["git", "rev-parse", "-q", "--verify", r], cwd=REPO, check=False).returncode == 0
-    anc = lambda a, b: sh(["git", "merge-base", "--is-ancestor", a, b], cwd=REPO, check=False).returncode == 0
+    is_anc = lambda a, b: sh(["git", "merge-base", "--is-ancestor", a, b], cwd=REPO, check=False).returncode == 0
     if not have(f"refs/heads/{INTEG}"):
         git("update-ref", f"refs/heads/{INTEG}", f"origin/{INTEG}" if have(f"origin/{INTEG}") else "origin/master")
-    if have(f"origin/{INTEG}") and not anc(f"origin/{INTEG}", INTEG):
-        if anc(INTEG, f"origin/{INTEG}"):
+    if have(f"origin/{INTEG}") and not is_anc(f"origin/{INTEG}", INTEG):
+        if is_anc(INTEG, f"origin/{INTEG}"):
             git("update-ref", f"refs/heads/{INTEG}", f"origin/{INTEG}")
         else:
             raise NeedsHuman(f"local {INTEG} and origin/{INTEG} have diverged; reconcile by hand")
-    if have("origin/master") and not anc("origin/master", INTEG):
+    if have("origin/master") and not is_anc("origin/master", INTEG):
         wt = prep_wt("base", INTEG)
         m = wgit(wt, "merge", "--no-edit", "origin/master", check=False)
         if m.returncode == 0:

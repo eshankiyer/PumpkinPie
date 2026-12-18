@@ -33,7 +33,7 @@ commit that adds or fixes its scenario.
 ## Tier 3: survival loop
 - [ ] Hostile mobs spawn by light and biome rules, path to the player and attack
 - [ ] Passive mobs spawn, wander, breed, drop loot
-- [ ] Melee and ranged combat: damage, armour, enchantments, shields, knockback, criticals
+- [ ] Melee and ranged combat: damage, armour, enchantments, shields, knockback, critical hits
 - [ ] Farming: crops, bone meal, animals, saplings
 - [ ] Fluids: water and lava flow, buckets, source rules
 - [ ] Tools wear out, experience orbs and levels, enchanting table, anvil, grindstone
