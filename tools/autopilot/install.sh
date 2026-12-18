@@ -15,7 +15,7 @@ ORIGIN_SSH="${ORIGIN_SSH:-git@github.com:eshankiyer/PumpkinPie.git}"
 echo "==> packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git build-essential pkg-config libssl-dev clang cmake python3 curl jq unzip \
+apt-get install -y -qq git build-essential pkg-config libssl-dev clang cmake python3 curl jq unzip ripgrep \
   openjdk-25-jre-headless >/dev/null
 
 echo "==> users"
