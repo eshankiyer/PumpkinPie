@@ -104,9 +104,13 @@ fn count_geode_blocks(seed: u64, origin: (i32, i32), n: i32) -> [u64; 5] {
 /// Deterministic regression guard: this seed and chunk window contains a geode.
 ///
 /// Before the codegen fix this window contained zero amethyst, calcite and smooth basalt.
+///
+/// The window moved from (0, 0) to (6, 0) when feature decoration switched to vanilla's
+/// `WorldgenRandom` draws over Xoroshiro (`ChunkGenerator.java:325`, `WorldgenRandom.java:30-34`):
+/// the per-feature random stream changed, so the geode in the old window landed elsewhere.
 #[test]
 fn amethyst_geode_generates() {
-    let counts = count_geode_blocks(42, (0, 0), 6);
+    let counts = count_geode_blocks(42, (6, 0), 6);
     for (name, count) in GEODE_BLOCKS.iter().zip(counts) {
         println!("{name:<20} {count}");
     }
