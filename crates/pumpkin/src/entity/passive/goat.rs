@@ -224,7 +224,7 @@ impl GoatEntity {
     /// `item_stack` is the player's held stack, which `EntityBase::interact`'s caller writes
     /// back into the held slot (`net/java/play/interact.rs:122-129`), so the empty-bucket half
     /// of the swap is done by mutating it in place.
-    fn fill_bucket_with_milk(&self, player: &Arc<Player>, item_stack: &mut ItemStack) {
+    fn fill_bucket_with_milk(player: &Arc<Player>, item_stack: &mut ItemStack) {
         let filled = ItemStack::new(1, &Item::MILK_BUCKET);
 
         // `limitCreativeStackSize` is `true` for this call site, so a creative player keeps the
@@ -355,7 +355,7 @@ impl Mob for GoatEntity {
                 SoundCategory::Neutral,
                 &entity.pos.load(),
             );
-            self.fill_bucket_with_milk(player, item_stack);
+            Self::fill_bucket_with_milk(player, item_stack);
             return true;
         }
 

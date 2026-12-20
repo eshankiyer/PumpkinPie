@@ -1149,7 +1149,7 @@ impl JavaClient {
                 player.on_rename_item(&SRenameItem::read(&mut payload, &version)?);
             }
             id if id == SSetBeacon::to_id(version) => {
-                player.on_set_beacon(SSetBeacon::read(&mut payload, &version)?);
+                player.on_set_beacon(&SSetBeacon::read(&mut payload, &version)?);
             }
             id if id == SPlaceRecipe::to_id(version) => {
                 let packet = SPlaceRecipe::read(&mut payload, &version)?;
@@ -1214,7 +1214,7 @@ impl JavaClient {
             id if id == SSpectatorAction::to_id(version) => {
                 self.handle_spectator_action(
                     player,
-                    SSpectatorAction::read(&mut payload, &version)?,
+                    &SSpectatorAction::read(&mut payload, &version)?,
                 );
             }
             id if id == SSpectateEntity::to_id(version) => {

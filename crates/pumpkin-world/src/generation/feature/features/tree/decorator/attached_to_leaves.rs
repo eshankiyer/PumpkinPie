@@ -6,8 +6,8 @@ use pumpkin_util::{
     random::{RandomGenerator, RandomImpl},
 };
 
-use crate::generation::feature::java_set::vanilla_hash_set_order;
 use super::TreeDecorator;
+use crate::generation::feature::java_set::vanilla_hash_set_order;
 use crate::generation::proto_chunk::GenerationCache;
 use crate::{generation::block_state_provider::BlockStateProvider, world::WorldPortalExt};
 

@@ -86,7 +86,7 @@ impl FoxEatBerriesGoal {
         let pos = self.move_to_target_pos_goal.target_pos;
         let (block, state_id) = world.get_block_and_state_id(&pos);
         if block == &Block::SWEET_BERRY_BUSH {
-            self.pick_sweet_berries(mob, &world, pos, state_id);
+            Self::pick_sweet_berries(mob, &world, pos, state_id);
         } else if Self::has_glow_berries(block, state_id) {
             Self::pick_glow_berry(mob, &world, pos, block, state_id);
         }
@@ -94,7 +94,6 @@ impl FoxEatBerriesGoal {
 
     /// `pickSweetBerries` (`Fox.java:958-973`).
     fn pick_sweet_berries(
-        &self,
         mob: &dyn Mob,
         world: &Arc<World>,
         pos: BlockPos,

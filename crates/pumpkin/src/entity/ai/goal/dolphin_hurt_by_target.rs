@@ -59,11 +59,11 @@ impl Goal for DolphinHurtByTargetGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.inner.start(mob)
+        self.inner.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.inner.stop(mob)
+        self.inner.stop(mob);
     }
 
     fn controls(&self) -> Controls {

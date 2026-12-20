@@ -170,7 +170,7 @@ impl GenericContainerScreenHandler {
         counts_as_opener: bool,
     ) -> Self {
         let mut handler = Self {
-            inventory: inventory.clone(),
+            inventory,
             rows,
             columns,
             counts_as_opener,
@@ -180,7 +180,7 @@ impl GenericContainerScreenHandler {
         // `BarrelBlockEntity.startOpen` / `ChestBlockEntity.startOpen` ignore spectators
         // (`BarrelBlockEntity.java:103-110`), so they never count as an opener.
         if counts_as_opener {
-            inventory.on_open();
+            handler.inventory.on_open();
         }
 
         handler.add_inventory_slots();

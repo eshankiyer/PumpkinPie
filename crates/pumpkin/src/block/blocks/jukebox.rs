@@ -72,13 +72,13 @@ impl JukeboxBlock {
             jukebox_entity.stop_playing();
             emit_game_event(
                 world,
-                GameEvent::JukeboxStopPlay,
+                &GameEvent::JukeboxStopPlay,
                 Vector3::new(
                     f64::from(position.0.x) + 0.5,
                     f64::from(position.0.y) + 0.5,
                     f64::from(position.0.z) + 0.5,
                 ),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
         Self::set_record_state(false, block, position, world);
@@ -127,9 +127,9 @@ impl JukeboxBlock {
         Self::on_song_changed(world, position);
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             position.to_centered_f64(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
         Self::start_playing(position, world, song.get_id());
     }
@@ -241,9 +241,9 @@ impl BlockBehaviour for JukeboxBlock {
         );
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             block_center,
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
 
         // `JukeboxBlockEntity.setTheItem` invokes `onSongChanged` after insertion, which

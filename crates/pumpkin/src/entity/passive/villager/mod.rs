@@ -2292,7 +2292,7 @@ impl NBTStorage for VillagerEntity {
         nbt.put(
             "Gossips",
             gossips_to_nbt(
-                &*self
+                &self
                     .gossips
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
@@ -2672,7 +2672,7 @@ impl Mob for VillagerEntity {
             );
             witch.set_persistence_required();
             self.release_all_pois(&world);
-            crate::entity::mob::zombification::complete_conversion(&self.mob_entity, witch);
+            crate::entity::mob::zombification::complete_conversion(&self.mob_entity, &witch);
             return;
         }
         self.mob_entity

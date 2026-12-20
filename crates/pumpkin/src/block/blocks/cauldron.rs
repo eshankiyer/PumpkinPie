@@ -286,9 +286,9 @@ impl BlockBehaviour for CauldronBlock {
             .set_block_state(args.position, new_state_id, BlockFlags::NOTIFY_ALL);
         emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             args.position.to_centered_f64(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     }
 }
@@ -315,9 +315,9 @@ fn lower_fill_level(world: &Arc<World>, position: &BlockPos, block: &Block) {
     world.set_block_state(position, new_state_id, BlockFlags::NOTIFY_ALL);
     emit_game_event(
         world,
-        GameEvent::BlockChange,
+        &GameEvent::BlockChange,
         position.to_centered_f64(),
-        GameEventContext::none(),
+        &GameEventContext::none(),
     );
 }
 

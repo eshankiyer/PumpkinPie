@@ -74,13 +74,13 @@ pub fn toggle_fence_gate(
     // player as source entity on every manual toggle.
     emit_game_event(
         world,
-        if fence_gate_props.open {
+        &if fence_gate_props.open {
             GameEvent::BlockOpen
         } else {
             GameEvent::BlockClose
         },
         block_pos.to_centered_f64(),
-        GameEventContext::of_entity(player.clone()),
+        &GameEventContext::of_entity(player.clone()),
     );
 
     world.set_block_state(
@@ -127,13 +127,13 @@ impl BlockBehaviour for FenceGateBlock {
         );
         emit_game_event(
             args.world,
-            if open {
+            &if open {
                 GameEvent::BlockOpen
             } else {
                 GameEvent::BlockClose
             },
             args.position.to_centered_f64(),
-            GameEventContext {
+            &GameEventContext {
                 source_entity: None,
                 affected_block_state: Some(state.id),
             },
@@ -205,13 +205,13 @@ impl BlockBehaviour for FenceGateBlock {
             // with no source entity when a redstone signal flips the gate.
             emit_game_event(
                 args.world,
-                if powered {
+                &if powered {
                     GameEvent::BlockOpen
                 } else {
                     GameEvent::BlockClose
                 },
                 args.position.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
 

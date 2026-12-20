@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn non_overworld_selection_preserves_local_indexing() {
         let selected = select_features(&[Biome::NETHER_WASTES.id], 9);
-        assert!(!selected.is_empty());
+        assert!(!selected.is_empty(), "nether selection must not be empty");
         assert!(
             selected
                 .iter()

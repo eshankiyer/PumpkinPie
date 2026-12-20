@@ -61,7 +61,7 @@ impl RangedLlamaSpitAttackGoal {
         mob.get_mob_entity().has_line_of_sight(target)
     }
 
-    fn shoot(&self, mob: &dyn Mob, target: &dyn EntityBase) {
+    fn shoot(mob: &dyn Mob, target: &dyn EntityBase) {
         let shooter = mob.get_entity();
         let world = shooter.world.load_full();
         let shooter_pos = shooter.pos.load();
@@ -162,7 +162,7 @@ impl Goal for RangedLlamaSpitAttackGoal {
                 return;
             }
             let dist_ratio = (dist_sqr.sqrt() as f32 / self.attack_radius).clamp(0.1, 1.0);
-            self.shoot(mob, target.as_ref());
+            Self::shoot(mob, target.as_ref());
             self.attack_time = (dist_ratio
                 * (self.attack_interval_max - self.attack_interval_min) as f32
                 + self.attack_interval_min as f32) as i32;

@@ -80,7 +80,7 @@ impl DrownedTridentAttackGoal {
         )
     }
 
-    fn shoot(&self, mob: &dyn Mob, target: &dyn EntityBase) {
+    fn shoot(mob: &dyn Mob, target: &dyn EntityBase) {
         let shooter = mob.get_entity();
         let world = shooter.world.load_full();
         let held_item = mob.get_mob_entity().living_entity.held_item(shooter);
@@ -200,7 +200,7 @@ impl Goal for DrownedTridentAttackGoal {
             if !has_line_of_sight {
                 return;
             }
-            self.shoot(mob, target.as_ref());
+            Self::shoot(mob, target.as_ref());
             self.attack_time = self.attack_interval;
         } else if self.attack_time < 0 {
             self.attack_time = self.attack_interval;

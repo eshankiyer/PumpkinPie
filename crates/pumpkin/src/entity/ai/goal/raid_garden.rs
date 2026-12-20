@@ -84,11 +84,11 @@ impl Goal for RaidGardenGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.start(mob)
+        self.move_to_target_pos_goal.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.stop(mob)
+        self.move_to_target_pos_goal.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
@@ -125,9 +125,10 @@ impl Goal for RaidGardenGoal {
                 // (the age-0 path goes through `destroyBlock`, which emits it internally).
                 emit_game_event(
                     &world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     crops_pos.to_f64(),
-                    self.rabbit
+                    &self
+                        .rabbit
                         .upgrade()
                         .map_or_else(GameEventContext::none, |r| {
                             GameEventContext::of_entity(r as Arc<dyn EntityBase>)

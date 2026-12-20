@@ -201,7 +201,7 @@ impl Mob for DonkeyEntity {
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
     fn post_tick(&self) {
-        AbstractHorse::tick_horse_ai(self)
+        AbstractHorse::tick_horse_ai(self);
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
@@ -236,7 +236,7 @@ impl Mob for DonkeyEntity {
     }
 
     fn drop_death_inventory(&self) {
-        AbstractChestedHorse::drop_chest_contents(self)
+        AbstractChestedHorse::drop_chest_contents(self);
     }
 
     fn mob_init_data_tracker(&self) {

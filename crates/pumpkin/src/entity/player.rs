@@ -1616,7 +1616,7 @@ impl Player {
             .take();
         if let Some(tag) = left {
             self.set_shoulder_parrot_variant(true, None);
-            self.respawn_entity_on_shoulder(tag);
+            self.respawn_entity_on_shoulder(&tag);
         }
         let right = self
             .shoulder_entity_right
@@ -1625,7 +1625,7 @@ impl Player {
             .take();
         if let Some(tag) = right {
             self.set_shoulder_parrot_variant(false, None);
-            self.respawn_entity_on_shoulder(tag);
+            self.respawn_entity_on_shoulder(&tag);
         }
     }
 
@@ -1644,7 +1644,7 @@ impl Player {
     /// `ServerPlayer.respawnEntityOnShoulder` (`ServerPlayer.java:821-839`): deserializes the
     /// shoulder NBT into a fresh live entity next to the player, restoring `TamableAnimal`
     /// ownership.
-    fn respawn_entity_on_shoulder(&self, tag: NbtCompound) {
+    fn respawn_entity_on_shoulder(&self, tag: &NbtCompound) {
         let Some(id) = tag.get_string("id") else {
             return;
         };
@@ -1659,11 +1659,11 @@ impl Player {
         let entity = crate::entity::r#type::from_type(entity_type, spawn_pos, &world, uuid);
 
         if let Some(living) = entity.get_living_entity() {
-            living.read_nbt_non_mut(&tag);
+            living.read_nbt_non_mut(tag);
         } else {
-            entity.get_entity().read_nbt_non_mut(&tag);
+            entity.get_entity().read_nbt_non_mut(tag);
         }
-        entity.read_nbt_non_mut(&tag);
+        entity.read_nbt_non_mut(tag);
         entity.init_data_tracker();
 
         if let Some(parrot) = entity
@@ -2263,7 +2263,7 @@ impl Player {
             combat::mace_smash_knockback(
                 &world,
                 self.living_entity.entity.entity_uuid,
-                &victim,
+                victim,
                 fall_distance,
             );
 
@@ -2585,14 +2585,9 @@ impl Player {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // Vanilla `ItemStack.canBreakBlockInAdventureMode` (`ItemStack.java:1042-1045`) owns
         // the held-stack predicate check used by the block-break path.
-        if gamemode == GameMode::Adventure
+        !(gamemode == GameMode::Adventure
             && !abilities.allow_modify_world
-            && !held.can_break_block_in_adventure_mode(block, state)
-        {
-            return false;
-        }
-
-        true
+            && !held.can_break_block_in_adventure_mode(block, state))
     }
 
     /// Matches DedicatedServer.isUnderSpawnProtection for the overworld.
@@ -5295,20 +5290,22 @@ impl Player {
         let Some(server) = self.world().server.upgrade() else {
             return;
         };
-        let mut requested_position = position;
-        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id) {
-            let mut event = PlayerTeleportEvent {
-                player: player_arc,
-                from: self.living_entity.entity.pos.load(),
-                to: position,
-                cancelled: false,
+        let requested_position =
+            if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id) {
+                let mut event = PlayerTeleportEvent {
+                    player: player_arc,
+                    from: self.living_entity.entity.pos.load(),
+                    to: position,
+                    cancelled: false,
+                };
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    return;
+                }
+                event.to
+            } else {
+                position
             };
-            server.plugin_manager.fire_blocking(&server, &mut event);
-            if event.cancelled {
-                return;
-            }
-            requested_position = event.to;
-        }
 
         let i = self.teleport_id_count.fetch_add(1, Ordering::Relaxed);
         let teleport_id = i + 1;
@@ -5621,7 +5618,7 @@ impl Player {
                     LivingEntity::get_death_message(caller, damage_type, source, cause);
                 // `damage_type` is the non-null damage source carried by every live damage
                 // call, even when that source has no entity (`Player.java:526-540`).
-                self.handle_killed(death_message, true);
+                self.handle_killed(&death_message, true);
             }
         }
         result
@@ -6106,7 +6103,7 @@ impl Player {
             .retain(|_, stack| !is_vanishing_cursed(stack));
     }
 
-    fn handle_killed(&self, death_msg: TextComponent, has_damage_source: bool) {
+    fn handle_killed(&self, death_msg: &TextComponent, has_damage_source: bool) {
         // `Player.die` applies the death impulse after `LivingEntity.die`; with no damage
         // source vanilla gives only the upward impulse (`Player.java:526-549`).
         let yaw = f64::from(self.get_entity().yaw.load()).to_radians();
@@ -6184,7 +6181,7 @@ impl Player {
             self.set_client_loaded(false);
         }
         self.client.try_enqueue_packet_editioned(
-            &CCombatDeath::new(self.entity_id().into(), &death_msg),
+            &CCombatDeath::new(self.entity_id().into(), death_msg),
             &SActorEvent {
                 target_runtime_id: VarULong(self.entity_id() as u64),
                 event_id: ActorEventID::Death,
@@ -7243,7 +7240,7 @@ impl Player {
             && self.can_interact_with_block_at(&pos, 4.0)
     }
 
-    pub fn on_set_beacon(self: &Arc<Self>, packet: SSetBeacon) {
+    pub fn on_set_beacon(self: &Arc<Self>, packet: &SSetBeacon) {
         self.update_last_action_time();
 
         // `ContainerLevelAccess.NULL.evaluate` -> `Optional.empty()` -> `stillValid`'s
@@ -8286,6 +8283,7 @@ impl PartialEq for Player {
 }
 
 impl NBTStorage for Player {
+    #[expect(clippy::too_many_lines)]
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_int("DataVersion", DATA_VERSION);
         self.living_entity.write_nbt(nbt);
@@ -8369,29 +8367,30 @@ impl NBTStorage for Player {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let vehicle_uuid = if let Some(vehicle) = vehicle {
-            let mut root_vehicle = vehicle.clone();
-            loop {
-                let next_vehicle = root_vehicle
+        let vehicle_uuid = vehicle.map_or_else(
+            || self.root_vehicle_uuid.load(),
+            |vehicle| {
+                let mut root_vehicle = vehicle.clone();
+                loop {
+                    let next_vehicle = root_vehicle
+                        .get_entity()
+                        .vehicle
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
+                    let Some(next_vehicle) = next_vehicle else {
+                        break;
+                    };
+                    root_vehicle = next_vehicle;
+                }
+                // Vanilla `ServerPlayer.saveParentVehicle` uses the root vehicle's recursive
+                // player count (`ServerPlayer.java:436-443`; `Entity.java:3525-3553`).
+                root_vehicle
                     .get_entity()
-                    .vehicle
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                let Some(next_vehicle) = next_vehicle else {
-                    break;
-                };
-                root_vehicle = next_vehicle;
-            }
-            // Vanilla `ServerPlayer.saveParentVehicle` uses the root vehicle's recursive
-            // player count (`ServerPlayer.java:436-443`; `Entity.java:3525-3553`).
-            root_vehicle
-                .get_entity()
-                .has_exactly_one_player_passenger()
-                .then_some(vehicle.get_entity().entity_uuid)
-        } else {
-            self.root_vehicle_uuid.load()
-        };
+                    .has_exactly_one_player_passenger()
+                    .then_some(vehicle.get_entity().entity_uuid)
+            },
+        );
         if let Some(vehicle_uuid) = vehicle_uuid {
             write_root_vehicle(nbt, vehicle_uuid);
         }
@@ -8423,6 +8422,7 @@ impl NBTStorage for Player {
         }
     }
 
+    #[expect(clippy::too_many_lines)]
     fn read_nbt(&mut self, nbt: &mut NbtCompound) {
         self.living_entity.read_nbt(nbt);
         self.inventory.read_nbt_non_mut(nbt);
@@ -9853,13 +9853,13 @@ impl InventoryPlayer for Player {
         {
             crate::world::game_event::emit_game_event(
                 &self.world(),
-                if stack.get_data_component::<EquippableImpl>().is_some() {
+                &if stack.get_data_component::<EquippableImpl>().is_some() {
                     pumpkin_data::game_event::GameEvent::Equip
                 } else {
                     pumpkin_data::game_event::GameEvent::Unequip
                 },
                 self.position(),
-                crate::world::game_event::GameEventContext::of_entity(
+                &crate::world::game_event::GameEventContext::of_entity(
                     player_arc as Arc<dyn EntityBase>,
                 ),
             );

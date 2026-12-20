@@ -54,11 +54,11 @@ impl BlockBehaviour for StructureBlock {
         else {
             return;
         };
-        *structure_block
+        structure_block
             .author
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            args.player.gameprofile.name.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(&args.player.gameprofile.name);
     }
 
     /// `StructureBlock.useWithoutItem`/`StructureBlockEntity.usedBy`: opens the editor GUI for

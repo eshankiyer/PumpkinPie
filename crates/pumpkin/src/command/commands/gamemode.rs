@@ -55,11 +55,8 @@ impl CommandExecutor for TargetExecutor {
                 let gamemode_string = format!("{gamemode:?}").to_lowercase();
                 let gamemode_string = format!("gameMode.{gamemode_string}");
                 // Checking if the target was the sender of this command.
-                let gamemode_comp = TextComponent::translate_cross(
-                    gamemode_string.clone(),
-                    gamemode_string.clone(),
-                    [],
-                );
+                let gamemode_comp =
+                    TextComponent::translate_cross(gamemode_string.clone(), gamemode_string, []);
                 if sender.as_player().as_ref() == Some(target) {
                     target.send_system_message(&TextComponent::translate_cross(
                         translation::java::COMMANDS_GAMEMODE_SUCCESS_SELF,

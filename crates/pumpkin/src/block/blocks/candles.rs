@@ -57,9 +57,9 @@ impl CandleBlock {
             );
             emit_game_event(
                 world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 position.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
 
@@ -137,9 +137,9 @@ impl BlockBehaviour for CandleBlock {
         );
         emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             args.position.to_centered_f64(),
-            GameEventContext::of_entity(args.player.clone()),
+            &GameEventContext::of_entity(args.player.clone()),
         );
 
         BlockActionResult::Success

@@ -63,7 +63,7 @@ impl HopperMinecart {
                 {
                     continue;
                 }
-                let backup = stack.clone();
+                let backup = stack;
                 let one = source.remove_stack_specific(slot, 1);
                 if HopperBlockEntity::add_one_item(
                     source.as_ref(),

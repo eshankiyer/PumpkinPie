@@ -95,6 +95,7 @@ impl BlockEntity for StructureBlockBlockEntity {
         }
     }
 
+    #[expect(clippy::too_many_lines)]
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_string(
             "name",
@@ -742,10 +743,10 @@ impl StructureBlockBlockEntity {
     /// Mirrors `StructureBlockEntity.loadStructureInfo` (`StructureBlockEntity.java:396-400`)
     /// for the template already resolved by `place_structure`.
     fn load_structure_info(&self, template: &StructureTemplate) {
-        *self
-            .author
+        self.author
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = template.author.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(&template.author);
         *self
             .size_x
             .lock()

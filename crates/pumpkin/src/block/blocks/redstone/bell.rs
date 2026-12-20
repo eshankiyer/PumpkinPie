@@ -64,9 +64,9 @@ fn ring_bell(
 
     emit_game_event(
         world,
-        GameEvent::BlockChange,
+        &GameEvent::BlockChange,
         position.to_centered_f64(),
-        GameEventContext::none(),
+        &GameEventContext::none(),
     );
     true
 }

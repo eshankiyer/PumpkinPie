@@ -606,9 +606,9 @@ impl Explosion {
         // carries no such field, so this uses none() as a documented simplification.
         emit_game_event(
             world,
-            GameEvent::Explode,
+            &GameEvent::Explode,
             self.pos,
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
 
         self.damage_entities(world);
@@ -668,12 +668,10 @@ impl Explosion {
                     // `DecoratedPotBlock.getDrops` (`DecoratedPotBlock.java:181-191`) both
                     // read the block entity, so capture it before the explosion removes it.
                     let block_entity = world.get_block_entity(pos);
-                    let block_entity_components = match &block_entity {
-                        Some(block_entity) => {
+                    let block_entity_components =
+                        block_entity.as_ref().map_or_else(Vec::new, |block_entity| {
                             crate::block::entities::collect_components(world, block_entity.as_ref())
-                        }
-                        None => Vec::new(),
-                    };
+                        });
                     world.set_block_state(pos, BlockStateId::AIR, BlockFlags::NOTIFY_ALL);
                     world.close_container_screens_at(pos);
 

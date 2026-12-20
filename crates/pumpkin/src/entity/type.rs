@@ -1176,7 +1176,7 @@ mod slime_spawn_dispatch_tests {
 
         let mut biomes = Vec::new();
         collect(&NETHER_BIOME_SOURCE, &mut biomes);
-        assert!(!biomes.is_empty());
+        assert_ne!(biomes, [] as [&pumpkin_data::chunk::Biome; 0]);
 
         for biome in biomes {
             let groups = &biome.spawners;

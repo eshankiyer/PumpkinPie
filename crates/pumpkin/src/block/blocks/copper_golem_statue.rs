@@ -87,13 +87,13 @@ impl CopperGolemStatueBlock {
         });
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             Vector3::new(
                 f64::from(position.0.x) + 0.5,
                 f64::from(position.0.y) + 0.5,
                 f64::from(position.0.z) + 0.5,
             ),
-            context,
+            &context,
         );
     }
 }

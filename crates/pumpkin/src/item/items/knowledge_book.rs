@@ -46,16 +46,14 @@ impl ItemBehaviour for KnowledgeBookItem {
             Some(stack)
         } else {
             let mut off_hand = player.inventory.off_hand_item();
-            if !off_hand.is_empty() && off_hand.item.id == item.id {
+            (!off_hand.is_empty() && off_hand.item.id == item.id).then(|| {
                 let stack = off_hand.clone();
                 off_hand.decrement_unless_creative(player.gamemode.load(), 1);
                 player
                     .inventory
                     .set_stack_in_hand(pumpkin_util::Hand::Left, off_hand);
-                Some(stack)
-            } else {
-                None
-            }
+                stack
+            })
         };
 
         let Some(stack) = stack else {

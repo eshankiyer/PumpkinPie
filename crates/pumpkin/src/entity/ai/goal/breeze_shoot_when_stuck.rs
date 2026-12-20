@@ -28,17 +28,14 @@ impl BreezeShootWhenStuckGoal {
 
     /// Mirrors `ShootWhenStuck.checkExtraStartConditions` (`ShootWhenStuck.java:29-31`):
     /// a stuck Breeze is a passenger, is in water, or has Levitation.
-    fn check_extra_start_conditions(&self, mob: &dyn Mob) -> bool {
+    fn check_extra_start_conditions(mob: &dyn Mob) -> bool {
         let entity = mob.get_entity();
         if entity.has_vehicle() || entity.touching_water.load(Relaxed) {
             return true;
         }
 
-        if let Some(living) = mob.get_living_entity() {
-            living.has_effect(&StatusEffect::LEVITATION)
-        } else {
-            false
-        }
+        mob.get_living_entity()
+            .is_some_and(|living| living.has_effect(&StatusEffect::LEVITATION))
     }
 }
 
@@ -66,7 +63,7 @@ impl Goal for BreezeShootWhenStuckGoal {
             return false;
         }
 
-        self.check_extra_start_conditions(mob)
+        Self::check_extra_start_conditions(mob)
     }
 
     /// Vanilla `canStillUse` always returns false (`ShootWhenStuck.java:33-35`), so this

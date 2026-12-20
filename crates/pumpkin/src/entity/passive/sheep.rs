@@ -432,9 +432,9 @@ impl Mob for SheepEntity {
                 self.shear(&world);
                 emit_game_event(
                     &world,
-                    GameEvent::Shear,
+                    &GameEvent::Shear,
                     pos,
-                    GameEventContext::of_entity(player.clone()),
+                    &GameEventContext::of_entity(player.clone()),
                 );
                 let _ = item_stack.damage_item(1);
             }

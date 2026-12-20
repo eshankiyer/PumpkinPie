@@ -396,7 +396,7 @@ mod tests {
 
     /// Helper function to decompress data using libdeflater's Zlib decompressor
     fn decompress_zlib(data: &[u8], expected_size: usize) -> Result<Vec<u8>, std::io::Error> {
-        assert!(!data.is_empty());
+        assert_ne!(data, [0u8; 0]);
         let mut decompressed = vec![0u8; expected_size];
         ZlibDecoder::new(data).read_exact(&mut decompressed)?;
         Ok(decompressed)

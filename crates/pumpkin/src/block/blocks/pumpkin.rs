@@ -70,9 +70,9 @@ impl crate::block::BlockBehaviour for PumpkinBlock {
 
         emit_game_event(
             args.world,
-            GameEvent::Shear,
+            &GameEvent::Shear,
             args.position.to_f64(),
-            GameEventContext::of_entity(args.player.clone()),
+            &GameEventContext::of_entity(args.player.clone()),
         );
 
         BlockActionResult::Consume

@@ -258,13 +258,13 @@ impl FallingEntity {
             );
             crate::world::game_event::emit_game_event(
                 world,
-                GameEvent::BlockDestroy,
+                &GameEvent::BlockDestroy,
                 pumpkin_util::math::vector3::Vector3::new(
                     f64::midpoint(bounding_box.min.x, bounding_box.max.x),
                     f64::midpoint(bounding_box.min.y, bounding_box.max.y),
                     f64::midpoint(bounding_box.min.z, bounding_box.max.z),
                 ),
-                crate::world::game_event::GameEventContext::none(),
+                &crate::world::game_event::GameEventContext::none(),
             );
         }
     }

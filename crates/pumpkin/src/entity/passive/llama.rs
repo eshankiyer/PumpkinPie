@@ -516,7 +516,7 @@ impl Mob for LlamaEntity {
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
     fn post_tick(&self) {
-        AbstractHorse::tick_horse_ai(self)
+        AbstractHorse::tick_horse_ai(self);
     }
 
     fn get_follow_leash_speed(&self) -> f32 {
@@ -535,7 +535,7 @@ impl Mob for LlamaEntity {
     }
 
     fn drop_death_inventory(&self) {
-        AbstractChestedHorse::drop_chest_contents(self)
+        AbstractChestedHorse::drop_chest_contents(self);
     }
 
     fn create_offspring(

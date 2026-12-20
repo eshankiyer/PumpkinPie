@@ -130,9 +130,9 @@ impl BlockBehaviour for RespawnAnchorBlock {
         );
         emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             args.position.to_centered_f64(),
-            GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
+            &GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
         );
 
         BlockActionResult::Success

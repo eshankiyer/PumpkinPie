@@ -59,9 +59,9 @@ impl ItemBehaviour for HoneyCombItem {
         // waxedState))`.
         emit_game_event(
             &world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             location.to_centered_f64(),
-            GameEventContext::of_entity_with_block_state(player_arc.clone(), new_state_id),
+            &GameEventContext::of_entity_with_block_state(player_arc.clone(), new_state_id),
         );
 
         // A double chest also notifies the other half (`ChestBlock.getConnectedBlockPos`).
@@ -71,9 +71,9 @@ impl ItemBehaviour for HoneyCombItem {
                 let neighbor_pos = location.offset(connected_direction(props).to_offset());
                 emit_game_event(
                     &world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     neighbor_pos.to_centered_f64(),
-                    GameEventContext::of_entity_with_block_state(
+                    &GameEventContext::of_entity_with_block_state(
                         player_arc,
                         world.get_block_state_id(&neighbor_pos),
                     ),

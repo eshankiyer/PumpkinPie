@@ -64,7 +64,7 @@ impl HuskEntity {
         let zombie = prepare_zombie_conversion(self, &EntityType::ZOMBIE, ZombieEntity::new);
         // A husk never breaks doors, so only a new leader can turn the flag on.
         zombie.settle_conversion_door_breaking(false);
-        zombification::complete_conversion(&self.entity.mob_entity, zombie);
+        zombification::complete_conversion(&self.entity.mob_entity, &zombie);
         if !old_entity.silent.load(Ordering::Relaxed) {
             old_entity.world.load().sync_world_event(
                 WorldEvent::SoundHuskToZombie,

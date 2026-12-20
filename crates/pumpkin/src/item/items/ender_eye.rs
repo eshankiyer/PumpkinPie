@@ -121,9 +121,9 @@ impl ItemBehaviour for EnderEyeItem {
         if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::ProjectileShoot,
+                &pumpkin_data::game_event::GameEvent::ProjectileShoot,
                 spawn_pos,
-                crate::world::game_event::GameEventContext::of_entity(player_arc),
+                &crate::world::game_event::GameEventContext::of_entity(player_arc),
             );
         }
         world.spawn_entity(eye);

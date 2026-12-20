@@ -120,9 +120,9 @@ impl BlockBehaviour for TripwireBlock {
             // `Vec3.atCenterOf(pos)`, so the emitted position is the block's center.
             emit_game_event(
                 args.world,
-                GameEvent::Shear,
+                &GameEvent::Shear,
                 args.position.to_centered_f64(),
-                GameEventContext::of_entity(args.player.clone()),
+                &GameEventContext::of_entity(args.player.clone()),
             );
         }
     }

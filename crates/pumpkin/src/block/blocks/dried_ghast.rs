@@ -97,9 +97,9 @@ impl BlockBehaviour for DriedGhastBlock {
                 // (DriedGhastBlock.java:93-101).
                 crate::world::game_event::emit_game_event(
                     args.world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     args.position.to_centered_f64(),
-                    crate::world::game_event::GameEventContext {
+                    &crate::world::game_event::GameEventContext {
                         source_entity: None,
                         affected_block_state: Some(state_id),
                     },
@@ -125,9 +125,9 @@ impl BlockBehaviour for DriedGhastBlock {
             // hydration step (DriedGhastBlock.java:105-109).
             crate::world::game_event::emit_game_event(
                 args.world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 args.position.to_centered_f64(),
-                crate::world::game_event::GameEventContext {
+                &crate::world::game_event::GameEventContext {
                     source_entity: None,
                     affected_block_state: Some(state_id),
                 },

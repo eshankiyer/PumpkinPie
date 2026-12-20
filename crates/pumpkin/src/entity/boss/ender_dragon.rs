@@ -631,9 +631,9 @@ impl EnderDragonEntity {
         );
         crate::world::game_event::emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::Flap,
+            &pumpkin_data::game_event::GameEvent::Flap,
             entity.pos.load(),
-            context,
+            &context,
         );
     }
 

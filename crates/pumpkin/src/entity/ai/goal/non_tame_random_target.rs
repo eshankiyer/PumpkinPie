@@ -86,7 +86,7 @@ impl NonTameRandomTargetGoal {
         target_types: &'static [&'static EntityType],
         check_visibility: bool,
     ) -> Box<Self> {
-        fn always_true(_target: &LivingEntity, _world: &World) -> bool {
+        const fn always_true(_target: &LivingEntity, _world: &World) -> bool {
             true
         }
 

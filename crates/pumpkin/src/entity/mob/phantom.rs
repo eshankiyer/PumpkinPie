@@ -242,7 +242,7 @@ impl Mob for PhantomEntity {
         let context = world
             .get_entity_by_id(entity.entity_id)
             .map_or_else(GameEventContext::none, GameEventContext::of_entity);
-        emit_game_event(&world, GameEvent::Flap, pos, context);
+        emit_game_event(&world, &GameEvent::Flap, pos, &context);
     }
 
     /// Vanilla `Phantom.travel` (`Phantom.java:148-150`) is `travelFlying(input, 0.2F)`

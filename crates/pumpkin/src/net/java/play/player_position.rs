@@ -271,7 +271,7 @@ impl JavaClient {
                 // movement (`ServerGamePacketListenerImpl.java:1165-1167`).
                 entity
                     .do_check_fall_damage(
-                        player.clone(),
+                        &**player,
                         pos.x - last_pos.x,
                         height_difference,
                         pos.z - last_pos.z,
@@ -472,7 +472,7 @@ impl JavaClient {
                 // movement (`ServerGamePacketListenerImpl.java:1165-1167`).
                 entity
                     .do_check_fall_damage(
-                        player.clone(),
+                        &**player,
                         pos.x - last_pos.x,
                         height_difference,
                         pos.z - last_pos.z,

@@ -7,14 +7,13 @@ use pumpkin_util::{
     random::{RandomGenerator, RandomImpl},
 };
 
+use super::TreeDecorator;
 use crate::generation::feature::configured_features::CONFIGURED_FEATURES;
 use crate::generation::feature::java_set::vanilla_hash_set_order;
-use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 use crate::world::WorldPortalExt;
 
 /// Vanilla `PaleMossDecorator` (`PaleMossDecorator.java:44-86`).
-#[expect(clippy::struct_field_names)]
 pub struct PaleMossTreeDecorator {
     pub leaves_probability: f32,
     pub trunk_probability: f32,

@@ -140,9 +140,9 @@ impl ShelfBlockEntity {
         if let Some(event) = event {
             emit_game_event(
                 world,
-                event,
+                &event,
                 self.position.to_centered_f64(),
-                GameEventContext {
+                &GameEventContext {
                     source_entity: None,
                     affected_block_state: Some(state_id),
                 },

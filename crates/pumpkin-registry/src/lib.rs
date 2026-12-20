@@ -58,7 +58,7 @@ mod tests {
         let first = id("test:first");
         let second = id("test:second");
         registry.register(first.clone(), 10u32).unwrap();
-        registry.register(second.clone(), 20u32).unwrap();
+        registry.register(second, 20u32).unwrap();
 
         assert_eq!(registry.len(), 2);
         assert!(registry.contains(&first));

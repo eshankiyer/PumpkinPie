@@ -213,9 +213,9 @@ fn is_occluded(world: &World, from: Vector3<f64>, to: Vector3<f64>) -> bool {
 // flat registry (see module doc comment).
 pub fn emit_game_event(
     world: &Arc<World>,
-    event: GameEvent,
+    event: &GameEvent,
     position: Vector3<f64>,
-    context: GameEventContext,
+    context: &GameEventContext,
 ) {
     // `VibrationSystem.Listener.isValidVibration` rejects a source entity that
     // dampens vibrations (ItemEntity.java:85-87 and VibrationSystem.java:424-426).
@@ -227,7 +227,7 @@ pub fn emit_game_event(
         return;
     }
 
-    let radius = f64::from(notification_radius(&event));
+    let radius = f64::from(notification_radius(event));
     let radius_sq = radius * radius;
 
     let listeners = world
@@ -255,6 +255,6 @@ pub fn emit_game_event(
         if listener.checks_vibration_occlusion() && is_occluded(world, position, listener_pos) {
             continue;
         }
-        listener.handle_game_event(world, &event, &context, position);
+        listener.handle_game_event(world, event, context, position);
     }
 }

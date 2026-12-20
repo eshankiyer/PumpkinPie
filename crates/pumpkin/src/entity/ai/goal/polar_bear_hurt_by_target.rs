@@ -46,7 +46,7 @@ impl Goal for PolarBearHurtByTargetGoal {
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.inner.stop(mob)
+        self.inner.stop(mob);
     }
 
     fn controls(&self) -> Controls {

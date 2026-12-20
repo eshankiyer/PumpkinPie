@@ -520,6 +520,7 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
         self
     }
 
+    #[expect(clippy::too_many_lines)]
     fn tick(&self, world: &Arc<crate::world::World>) {
         // Refill fuel counter from fuel item if needed
         let fuel_refilled = if self.fuel.load(Ordering::Relaxed) <= 0 {

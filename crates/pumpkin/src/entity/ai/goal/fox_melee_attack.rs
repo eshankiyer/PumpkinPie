@@ -47,7 +47,7 @@ impl Goal for FoxMeleeAttackGoal {
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.inner.stop(mob)
+        self.inner.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {

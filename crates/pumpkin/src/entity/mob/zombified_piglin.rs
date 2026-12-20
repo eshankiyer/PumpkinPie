@@ -240,7 +240,7 @@ impl ZombifiedPiglinEntity {
             .mob_entity
             .living_entity
             .get_attribute_value(&Attributes::FOLLOW_RANGE);
-        let search_radius = within.mul_add(within, ALERT_RANGE_Y * ALERT_RANGE_Y).sqrt();
+        let search_radius = within.hypot(ALERT_RANGE_Y);
 
         for nearby in world.get_nearby_entities(pos, search_radius).into_values() {
             let other = nearby.get_entity();
@@ -283,7 +283,7 @@ impl NBTStorage for ZombifiedPiglinEntity {
                 .world
                 .load()
                 .get_world_age(),
-        )
+        );
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
@@ -295,7 +295,7 @@ impl NBTStorage for ZombifiedPiglinEntity {
                 .world
                 .load()
                 .get_world_age(),
-        )
+        );
     }
 }
 

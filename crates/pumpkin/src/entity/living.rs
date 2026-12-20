@@ -885,9 +885,9 @@ impl LivingEntity {
                 );
             crate::world::game_event::emit_game_event(
                 &world,
-                event,
+                &event,
                 self.entity.pos.load(),
-                context,
+                &context,
             );
         }
     }
@@ -1040,16 +1040,13 @@ impl LivingEntity {
         let should_be_active = if level <= 0 {
             false
         } else {
-            let flying = match caller.get_player() {
-                Some(player) => {
-                    player
-                        .abilities
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .flying
-                }
-                None => false,
-            };
+            let flying = caller.get_player().is_some_and(|player| {
+                player
+                    .abilities
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .flying
+            });
             if flying || self.entity.has_vehicle() {
                 false
             } else {
@@ -1272,9 +1269,9 @@ impl LivingEntity {
                 );
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::ItemInteractStart,
+                &pumpkin_data::game_event::GameEvent::ItemInteractStart,
                 self.entity.pos.load(),
-                context,
+                &context,
             );
         }
     }
@@ -1346,9 +1343,9 @@ impl LivingEntity {
                 );
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::ItemInteractFinish,
+                &pumpkin_data::game_event::GameEvent::ItemInteractFinish,
                 self.entity.pos.load(),
-                context,
+                &context,
             );
         }
         *self
@@ -2196,7 +2193,7 @@ impl LivingEntity {
     /// Vanilla `LivingEntity.forceAddEffect`: replace the active instance directly instead of
     /// merging it into the old instance's hidden-effect chain. This is used by state-restoring
     /// and authoritative gameplay paths where the supplied instance must win exactly.
-    pub fn force_add_effect(&self, effect: Effect) -> bool {
+    pub fn force_add_effect(&self, effect: &Effect) -> bool {
         if !self.can_be_affected(effect.effect_type) {
             return false;
         }
@@ -2217,7 +2214,7 @@ impl LivingEntity {
         if let Some(previous) = previous {
             self.remove_effect_attribute_modifiers(&previous);
         }
-        self.apply_effect_attribute_modifiers(&effect);
+        self.apply_effect_attribute_modifiers(effect);
 
         if effect.effect_type == &StatusEffect::INVISIBILITY && !self.is_armor_stand() {
             self.entity.set_invisible(true);
@@ -2226,7 +2223,7 @@ impl LivingEntity {
             self.entity.set_glowing(true);
         }
 
-        self.sync_effect_to_clients(&effect);
+        self.sync_effect_to_clients(effect);
         self.update_effect_visibility();
         true
     }
@@ -2480,11 +2477,7 @@ impl LivingEntity {
             self.jumping_cooldown.fetch_sub(1, Relaxed);
         }
 
-        let should_swim_in_fluids = if let Some(player) = caller.get_player() {
-            !player.is_flying()
-        } else {
-            true
-        };
+        let should_swim_in_fluids = caller.get_player().is_none_or(|player| !player.is_flying());
 
         self.entity.check_zero_velo();
 
@@ -2671,13 +2664,10 @@ impl LivingEntity {
                 slipperiness * air_drag,
             )
         } else {
-            let speed = if let Some(player) = caller.get_player() {
-                player.get_off_ground_speed()
-            } else {
-                // TODO: If the passenger is a player, ogs = movement_speed * 0.1
-
-                0.02
-            };
+            // TODO: If the passenger is a player, ogs = movement_speed * 0.1
+            let speed = caller
+                .get_player()
+                .map_or(0.02, super::player::Player::get_off_ground_speed);
 
             (speed, air_drag)
         };
@@ -2827,9 +2817,9 @@ impl LivingEntity {
             let world = self.entity.world.load();
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::ElytraGlide,
+                &pumpkin_data::game_event::GameEvent::ElytraGlide,
                 self.entity.pos.load(),
-                entity_game_event_context(caller),
+                &entity_game_event_context(caller),
             );
         }
     }
@@ -3159,11 +3149,10 @@ impl LivingEntity {
     fn on_climbable_for(&self, caller: &dyn EntityBase) -> bool {
         // `Player.onClimbable` delegates to the base result only when ability flight is off
         // (`Player.java:2023-2026`; `LivingEntity.java:1721-1737`).
-        if let Some(player) = caller.get_player() {
-            player.on_climbable()
-        } else {
-            self.climbing.load(Relaxed)
-        }
+        caller.get_player().map_or_else(
+            || self.climbing.load(Relaxed),
+            super::player::Player::on_climbable,
+        )
     }
 
     pub fn get_swim_height(&self) -> f64 {
@@ -3345,9 +3334,9 @@ impl LivingEntity {
             // supporting block in its context (`Entity.java:1550-1567`).
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::HitGround,
+                &pumpkin_data::game_event::GameEvent::HitGround,
                 self.entity.pos.load(),
-                crate::world::game_event::GameEventContext {
+                &crate::world::game_event::GameEventContext {
                     source_entity: entity_arc(caller),
                     affected_block_state: Some(world.get_block_state(&landed_pos).id),
                 },
@@ -3371,15 +3360,13 @@ impl LivingEntity {
         fall_distance: f32,
         damage_per_distance: f32,
     ) {
-        let may_fly = if let Some(player) = caller.get_player() {
+        let may_fly = caller.get_player().is_some_and(|player| {
             player
                 .abilities
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .allow_flying
-        } else {
-            false
-        };
+        });
         if may_fly {
             return;
         }
@@ -3642,10 +3629,9 @@ impl LivingEntity {
             // drop and the wither rose. A `false` means the killer replaced the victim (a
             // zombie infecting a villager), which then drops nothing. `cause` is
             // `source.getEntity()`.
-            let perished = match cause.and_then(|killer| killer.get_mob()) {
-                Some(killer) => killer.killed_entity(&*dyn_self),
-                None => true,
-            };
+            let perished = cause
+                .and_then(|killer| killer.get_mob())
+                .is_none_or(|killer| killer.killed_entity(&*dyn_self));
 
             // LivingEntity.die, line 1472: this.gameEvent(GameEvent.ENTITY_DIE), fired
             // right before dropAllDeathLoot. Entity::gameEvent(event) (Entity.java:1431)
@@ -3653,9 +3639,9 @@ impl LivingEntity {
             if perished {
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::EntityDie,
+                    &pumpkin_data::game_event::GameEvent::EntityDie,
                     self.entity.pos.load(),
-                    crate::world::game_event::GameEventContext::of_entity(dyn_self.clone()),
+                    &crate::world::game_event::GameEventContext::of_entity(dyn_self.clone()),
                 );
             }
 
@@ -4602,7 +4588,7 @@ impl LivingEntity {
                         self.on_equipped_item_broken(&broken_item, &slot);
                         self.spawn_item_particles(&broken_item, 5);
                     }
-                    equipment_updates.push((slot.clone(), stack.clone()));
+                    equipment_updates.push((slot, stack.clone()));
                     if let Some(player) = caller.get_player() {
                         player.enqueue_slot_set_packet(&CSetPlayerInventory::new(
                             (slot_index as i32).into(),
@@ -5201,9 +5187,9 @@ impl LivingEntity {
             if can_step {
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::Step,
+                    &pumpkin_data::game_event::GameEvent::Step,
                     self.entity.pos.load(),
-                    crate::world::game_event::GameEventContext {
+                    &crate::world::game_event::GameEventContext {
                         source_entity: entity_arc(caller),
                         affected_block_state: Some(supporting_state.id),
                     },
@@ -5211,9 +5197,9 @@ impl LivingEntity {
             } else if self.entity.touching_water.load(Relaxed) {
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::Swim,
+                    &pumpkin_data::game_event::GameEvent::Swim,
                     self.entity.pos.load(),
-                    entity_game_event_context(caller),
+                    &entity_game_event_context(caller),
                 );
             }
         }
@@ -6627,9 +6613,9 @@ impl LivingEntity {
                 .or_else(|| world.get_entity_by_uuid(self.entity.entity_uuid));
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::EntityDamage,
+                &pumpkin_data::game_event::GameEvent::EntityDamage,
                 self.entity.pos.load(),
-                damaged_entity.map_or_else(
+                &damaged_entity.map_or_else(
                     crate::world::game_event::GameEventContext::none,
                     crate::world::game_event::GameEventContext::of_entity,
                 ),
@@ -6917,11 +6903,9 @@ impl EntityBase for LivingEntity {
         // `LivingEntity.tickHeadTurn` queries the virtual head limit after movement
         // (`LivingEntity.java:3018-3025`); `Player` narrows it while blocking
         // (`Player.java:288-290`).
-        let max_head_rotation = if let Some(player) = caller.get_player() {
+        let max_head_rotation = caller.get_player().map_or(50.0, |player| {
             player.get_max_head_rotation_relative_to_body()
-        } else {
-            50.0
-        };
+        });
         self.tick_head_turn(max_head_rotation);
 
         // TODO
@@ -7043,9 +7027,9 @@ impl EntityBase for LivingEntity {
                     };
                     crate::world::game_event::emit_game_event(
                         &world,
-                        game_event,
+                        &game_event,
                         self.entity.pos.load(),
-                        entity_game_event_context(caller),
+                        &entity_game_event_context(caller),
                     );
                 }
 
@@ -7431,9 +7415,9 @@ impl LivingEntity {
                 // `level.gameEvent(GameEvent.TELEPORT, oldPos, GameEvent.Context.of(user))`.
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::Teleport,
+                    &pumpkin_data::game_event::GameEvent::Teleport,
                     old_pos,
-                    entity_game_event_context(caller),
+                    &entity_game_event_context(caller),
                 );
                 world.emit_game_event("teleport", old_pos);
                 let is_fox = self.entity.entity_type == &EntityType::FOX;
@@ -9271,7 +9255,10 @@ mod attribute_nbt_tests {
             ),
         );
 
-        assert!(pack_attributes(&saved, &defaults()).is_empty());
+        assert_eq!(
+            pack_attributes(&saved, &defaults()),
+            [] as [pumpkin_nbt::tag::NbtTag; 0]
+        );
     }
 
     #[test]

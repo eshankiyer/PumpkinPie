@@ -31,6 +31,7 @@ impl ItemMetadata for AxeItem {
 }
 
 impl ItemBehaviour for AxeItem {
+    #[expect(clippy::too_many_lines)]
     fn use_on_block(
         &self,
         _item: &mut ItemStack,
@@ -129,9 +130,9 @@ impl ItemBehaviour for AxeItem {
             if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                 emit_game_event(
                     &world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     location.to_centered_f64(),
-                    GameEventContext::of_entity_with_block_state(player_arc, new_state_id),
+                    &GameEventContext::of_entity_with_block_state(player_arc, new_state_id),
                 );
             }
             if !matches!(action, AxeAction::Strip)
@@ -151,9 +152,9 @@ impl ItemBehaviour for AxeItem {
                     {
                         emit_game_event(
                             &world,
-                            GameEvent::BlockChange,
+                            &GameEvent::BlockChange,
                             neighbor.to_centered_f64(),
-                            GameEventContext::of_entity_with_block_state(
+                            &GameEventContext::of_entity_with_block_state(
                                 player_arc,
                                 neighbor_state_id,
                             ),

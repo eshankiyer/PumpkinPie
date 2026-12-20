@@ -96,9 +96,9 @@ impl BoggedSkeletonEntity {
         self.set_sheared(true);
         emit_game_event(
             &world,
-            GameEvent::Shear,
+            &GameEvent::Shear,
             pos,
-            GameEventContext::of_entity(player.clone()),
+            &GameEventContext::of_entity(player.clone()),
         );
     }
 }

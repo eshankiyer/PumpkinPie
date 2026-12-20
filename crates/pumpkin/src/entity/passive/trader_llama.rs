@@ -212,7 +212,7 @@ impl Mob for TraderLlamaEntity {
     }
 
     fn drop_death_inventory(&self) {
-        AbstractChestedHorse::drop_chest_contents(self)
+        AbstractChestedHorse::drop_chest_contents(self);
     }
 
     fn create_offspring(
@@ -270,6 +270,6 @@ impl Mob for TraderLlamaEntity {
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
     fn post_tick(&self) {
-        AbstractHorse::tick_horse_ai(self)
+        AbstractHorse::tick_horse_ai(self);
     }
 }

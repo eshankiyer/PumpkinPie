@@ -1208,13 +1208,9 @@ mod test {
     /// command from running at all. This is what gates `execute if ...`.
     #[test]
     fn conditional_redirect_gates_execution() {
-        fn satisfied(context: &CommandContext) -> RedirectModifierResult {
-            Ok(vec![context.source.clone()])
-        }
-
-        fn unsatisfied(_context: &CommandContext) -> RedirectModifierResult {
-            Ok(vec![])
-        }
+        let satisfied: fn(&CommandContext) -> RedirectModifierResult =
+            |context| Ok(vec![context.source.clone()]);
+        let unsatisfied: fn(&CommandContext) -> RedirectModifierResult = |_| Ok(vec![]);
 
         let executor: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(1);
 

@@ -220,10 +220,9 @@ impl GoatRamGoal {
             // The ordinary damage path already performs `applyItemBlocking`; its false result
             // identifies a fully blocked ram hit, which `RamTarget` uses to halve knockback.
             // (`RamTarget.java:78-93`; `LivingEntity.java:1200-1202`, `1308-1345`.)
-            let target_blocking = match target.get_living_entity() {
-                Some(living) => living.is_blocking(),
-                None => false,
-            };
+            let target_blocking = target
+                .get_living_entity()
+                .is_some_and(crate::entity::living::LivingEntity::is_blocking);
             let blocking_factor = ram_blocking_factor(damage_accepted, target_blocking);
             if let Some(living) = target.get_living_entity() {
                 living.knockback_with_resistance(

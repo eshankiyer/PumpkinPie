@@ -3528,7 +3528,6 @@ dependencies = [
  "pumpkin-util",
  "rustc-hash",
  "thiserror 2.0.20",
- "tokio",
 ]
 
 [[package]]

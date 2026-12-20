@@ -210,15 +210,16 @@ impl EntityBase for WitherSkullEntity {
                 .and_then(|id| world.get_entity_by_id(id));
             let owner_living = owner.as_ref().and_then(|o| o.get_living_entity());
 
-            let was_hurt = if let Some(owner_living) = owner_living {
-                let hurt = entity.damage(self, OWNER_DAMAGE, DamageType::WITHER_SKULL);
-                if hurt && !entity.get_entity().is_alive() {
-                    owner_living.heal(OWNER_HEAL_ON_KILL);
-                }
-                hurt
-            } else {
-                entity.damage(self, NO_OWNER_DAMAGE, DamageType::MAGIC)
-            };
+            let was_hurt = owner_living.map_or_else(
+                || entity.damage(self, NO_OWNER_DAMAGE, DamageType::MAGIC),
+                |owner_living| {
+                    let hurt = entity.damage(self, OWNER_DAMAGE, DamageType::WITHER_SKULL);
+                    if hurt && !entity.get_entity().is_alive() {
+                        owner_living.heal(OWNER_HEAL_ON_KILL);
+                    }
+                    hurt
+                },
+            );
 
             if was_hurt && let Some(living) = entity.get_living_entity() {
                 let difficulty = world.level_info.load().difficulty;

@@ -178,9 +178,9 @@ impl OminousItemSpawnerEntity {
         // `level.gameEvent(spawnedEntity, GameEvent.ENTITY_PLACE, position())` (`:85`).
         emit_game_event(
             &world,
-            GameEvent::EntityPlace,
+            &GameEvent::EntityPlace,
             pos,
-            GameEventContext::of_entity(spawned),
+            &GameEventContext::of_entity(spawned),
         );
 
         self.init_data_tracker();
@@ -241,7 +241,7 @@ impl EntityBase for OminousItemSpawnerEntity {
             let source = world.get_entity_by_id(self.entity.entity_id);
             self.entity.remove();
             let context = source.map_or_else(GameEventContext::none, GameEventContext::of_entity);
-            emit_game_event(&world, GameEvent::EntityDie, pos, context);
+            emit_game_event(&world, &GameEvent::EntityDie, pos, &context);
         }
     }
 
@@ -268,7 +268,12 @@ impl EntityBase for OminousItemSpawnerEntity {
         let pos = self.entity.pos.load();
         self.entity.remove();
         // No `Arc<dyn EntityBase>` available here, as in `ArmorStandEntity::kill`.
-        emit_game_event(&world, GameEvent::EntityDie, pos, GameEventContext::none());
+        emit_game_event(
+            &world,
+            &GameEvent::EntityDie,
+            pos,
+            &GameEventContext::none(),
+        );
     }
 
     fn get_entity(&self) -> &Entity {

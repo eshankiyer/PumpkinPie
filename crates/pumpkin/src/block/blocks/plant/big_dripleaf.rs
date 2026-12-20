@@ -211,9 +211,9 @@ fn set_tilt(state_id: BlockStateId, world: &Arc<World>, pos: &BlockPos, new_tilt
     if tilt_causes_vibration(new_tilt) && new_tilt != previous_tilt {
         crate::world::game_event::emit_game_event(
             world,
-            pumpkin_data::game_event::GameEvent::BlockChange,
+            &pumpkin_data::game_event::GameEvent::BlockChange,
             pos.to_centered_f64(),
-            crate::world::game_event::GameEventContext::none(),
+            &crate::world::game_event::GameEventContext::none(),
         );
     }
 }

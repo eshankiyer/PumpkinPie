@@ -233,7 +233,7 @@ impl ArrowEntity {
     }
 
     /// `Arrow.setPickupItemStack` (`Arrow.java:53-57`).
-    pub fn set_pickup_item_stack(&self, item_stack: ItemStack) {
+    pub fn set_pickup_item_stack(&self, item_stack: &ItemStack) {
         let item_stack = item_stack.copy_with_count(1);
         let color = Self::potion_effect_color(&item_stack);
         *self
@@ -409,7 +409,7 @@ impl NBTStorage for ArrowEntity {
     fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
         self.entity.read_nbt_non_mut(nbt);
         if let Some(item_stack) = Self::read_item_stack_nbt(nbt) {
-            self.set_pickup_item_stack(item_stack);
+            self.set_pickup_item_stack(&item_stack);
         }
 
         self.life.store(
@@ -491,7 +491,7 @@ impl EntityBase for ArrowEntity {
                         >()
                         .is_some()
                 {
-                    self.set_pickup_item_stack(Self::default_pickup_item());
+                    self.set_pickup_item_stack(&Self::default_pickup_item());
                 }
 
                 // Despawn after enough time

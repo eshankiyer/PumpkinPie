@@ -163,15 +163,11 @@ impl GolemRandomStrollInVillageGoal {
         }
 
         let target = if mob.get_random().random::<f32>() < 0.7 {
-            match Self::position_towards_villager_who_wants_golem(mob) {
-                Some(target) => Some(target),
-                None => Self::position_towards_poi(mob),
-            }
+            Self::position_towards_villager_who_wants_golem(mob)
+                .or_else(|| Self::position_towards_poi(mob))
         } else {
-            match Self::position_towards_poi(mob) {
-                Some(target) => Some(target),
-                None => Self::position_towards_villager_who_wants_golem(mob),
-            }
+            Self::position_towards_poi(mob)
+                .or_else(|| Self::position_towards_villager_who_wants_golem(mob))
         };
 
         target.map_or_else(|| Self::position_towards_anywhere(mob), Some)

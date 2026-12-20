@@ -54,7 +54,7 @@ impl JavaClient {
             // Vehicle movement calls `doCheckFallDamage` after applying the client delta
             // (`ServerGamePacketListenerImpl.java:507-508`).
             vehicle_entity.do_check_fall_damage(
-                vehicle.clone(),
+                vehicle.as_ref(),
                 pos.x - old_pos.x,
                 pos.y - old_pos.y,
                 pos.z - old_pos.z,

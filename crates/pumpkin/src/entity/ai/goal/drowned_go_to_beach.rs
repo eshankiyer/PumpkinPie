@@ -53,15 +53,15 @@ impl Goal for DrownedGoToBeachGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.start(mob)
+        self.move_to_target_pos_goal.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.stop(mob)
+        self.move_to_target_pos_goal.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.tick(mob)
+        self.move_to_target_pos_goal.tick(mob);
     }
 
     fn should_run_every_tick(&self) -> bool {

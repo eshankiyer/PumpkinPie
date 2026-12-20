@@ -374,9 +374,9 @@ pub fn emit_projectile_land(
 ) {
     crate::world::game_event::emit_game_event(
         world,
-        pumpkin_data::game_event::GameEvent::ProjectileLand,
+        &pumpkin_data::game_event::GameEvent::ProjectileLand,
         land_pos,
-        crate::world::game_event::GameEventContext::of_entity(caller.clone()),
+        &crate::world::game_event::GameEventContext::of_entity(caller.clone()),
     );
 }
 

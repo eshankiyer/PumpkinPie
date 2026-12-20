@@ -445,6 +445,7 @@ fn read_tropical_fish_variant(
 }
 
 /// Fish variant data a filled bucket carries (`saveToBucketTag` components).
+#[derive(Clone, Copy)]
 enum BucketVariant {
     Tropical(Option<Pattern>, Option<DyeColor>, Option<DyeColor>),
     Salmon(SalmonVariant),
@@ -627,13 +628,13 @@ fn spawn_mob_bucket_entity(
     if let Some(player) = player {
         crate::world::game_event::emit_game_event(
             world,
-            pumpkin_data::game_event::GameEvent::EntityPlace,
+            &pumpkin_data::game_event::GameEvent::EntityPlace,
             Vector3::new(
                 f64::from(pos.0.x) + 0.5,
                 f64::from(pos.0.y) + 0.5,
                 f64::from(pos.0.z) + 0.5,
             ),
-            crate::world::game_event::GameEventContext::of_entity(player),
+            &crate::world::game_event::GameEventContext::of_entity(player),
         );
     }
 }
@@ -718,13 +719,13 @@ impl ItemBehaviour for EmptyBucketItem {
         if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::FluidPickup,
+                &pumpkin_data::game_event::GameEvent::FluidPickup,
                 Vector3::new(
                     f64::from(acted_pos.0.x) + 0.5,
                     f64::from(acted_pos.0.y) + 0.5,
                     f64::from(acted_pos.0.z) + 0.5,
                 ),
-                crate::world::game_event::GameEventContext::of_entity(player_arc),
+                &crate::world::game_event::GameEventContext::of_entity(player_arc),
             );
         }
 
@@ -951,13 +952,13 @@ impl ItemBehaviour for FilledBucketItem {
         {
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::FluidPlace,
+                &pumpkin_data::game_event::GameEvent::FluidPlace,
                 Vector3::new(
                     f64::from(placed_pos.0.x) + 0.5,
                     f64::from(placed_pos.0.y) + 0.5,
                     f64::from(placed_pos.0.z) + 0.5,
                 ),
-                crate::world::game_event::GameEventContext::of_entity(player_arc),
+                &crate::world::game_event::GameEventContext::of_entity(player_arc),
             );
         }
 

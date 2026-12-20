@@ -116,9 +116,9 @@ impl BlockBehaviour for TurtleEggBlock {
             );
             emit_game_event(
                 args.world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 args.position.to_centered_f64(),
-                context,
+                &context,
             );
         } else {
             args.world.play_sound_raw(
@@ -136,9 +136,9 @@ impl BlockBehaviour for TurtleEggBlock {
             );
             emit_game_event(
                 args.world,
-                GameEvent::BlockDestroy,
+                &GameEvent::BlockDestroy,
                 args.position.to_centered_f64(),
-                context,
+                &context,
             );
 
             for i in 0..props.eggs {
@@ -260,9 +260,9 @@ fn decrease_eggs(
 
         emit_game_event(
             world,
-            GameEvent::BlockDestroy,
+            &GameEvent::BlockDestroy,
             position.to_centered_f64(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
         world.sync_world_event(
             WorldEvent::ParticlesDestroyBlock,

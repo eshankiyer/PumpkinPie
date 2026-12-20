@@ -986,7 +986,7 @@ pub struct SulfurCubeSearchForItemsGoal {
 }
 
 impl SulfurCubeSearchForItemsGoal {
-    pub fn new(cube: Arc<SulfurCubeEntity>) -> Self {
+    pub const fn new(cube: Arc<SulfurCubeEntity>) -> Self {
         Self {
             cube,
             target_item: std::sync::Mutex::new(None),
@@ -1122,7 +1122,7 @@ pub struct SulfurCubeTemptGoal {
 }
 
 impl SulfurCubeTemptGoal {
-    pub fn new(cube: Arc<SulfurCubeEntity>) -> Self {
+    pub const fn new(cube: Arc<SulfurCubeEntity>) -> Self {
         Self {
             cube,
             target_player: std::sync::Mutex::new(None),

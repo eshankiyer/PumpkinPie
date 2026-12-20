@@ -127,9 +127,9 @@ impl ItemBehaviour for ItemFrameItem {
         if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
             emit_game_event(
                 &world,
-                GameEvent::EntityPlace,
+                &GameEvent::EntityPlace,
                 position,
-                GameEventContext::of_entity(player_arc),
+                &GameEventContext::of_entity(player_arc),
             );
         }
 

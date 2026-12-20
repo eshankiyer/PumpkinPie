@@ -135,9 +135,9 @@ impl BlockBehaviour for CaveVinesBlock {
             .set_block_state(args.position, new_state_id, BlockFlags::NOTIFY_LISTENERS);
         crate::world::game_event::emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             args.position.to_centered_f64(),
-            crate::world::game_event::GameEventContext::of_entity_with_block_state(
+            &crate::world::game_event::GameEventContext::of_entity_with_block_state(
                 args.player.clone(),
                 new_state_id,
             ),
@@ -150,7 +150,7 @@ impl BlockBehaviour for CaveVinesBlock {
         if args.block != &Block::CAVE_VINES {
             return;
         }
-        grow(args.world.clone(), args.position);
+        grow(args.world, args.position);
     }
 }
 
@@ -192,7 +192,7 @@ fn set_berries(block: &Block, state_id: BlockStateId, berries: bool) -> BlockSta
 /// `updateBodyAfterConvertedFromHead`, which `CaveVinesBlock` overrides to carry the old
 /// head's berries onto the new body state. Both writes are applied explicitly below
 /// since pumpkin has no registered neighbor-update chain for cave vines to rely on.
-fn grow(world: Arc<World>, pos: &BlockPos) {
+fn grow(world: &Arc<World>, pos: &BlockPos) {
     let (block, state_id) = world.get_block_and_state_id(pos);
     if block != &Block::CAVE_VINES {
         return;

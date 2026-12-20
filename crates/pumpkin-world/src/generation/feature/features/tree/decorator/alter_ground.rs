@@ -33,9 +33,27 @@ impl AlterGroundTreeDecorator {
             .filter(|pos| pos.0.y == min_y)
             .collect();
         for pos in lowest {
-            self.place_circle(chunk, decorations, block_registry, random, pos.west().north());
-            self.place_circle(chunk, decorations, block_registry, random, pos.east().east().north());
-            self.place_circle(chunk, decorations, block_registry, random, pos.west().south().south());
+            self.place_circle(
+                chunk,
+                decorations,
+                block_registry,
+                random,
+                pos.west().north(),
+            );
+            self.place_circle(
+                chunk,
+                decorations,
+                block_registry,
+                random,
+                pos.east().east().north(),
+            );
+            self.place_circle(
+                chunk,
+                decorations,
+                block_registry,
+                random,
+                pos.west().south().south(),
+            );
             self.place_circle(
                 chunk,
                 decorations,

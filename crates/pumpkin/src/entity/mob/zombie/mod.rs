@@ -841,7 +841,7 @@ pub fn convert_villager_to_zombie_villager(
         );
     }
 
-    zombification::complete_conversion(old, zombie_villager);
+    zombification::complete_conversion(old, &zombie_villager);
     true
 }
 

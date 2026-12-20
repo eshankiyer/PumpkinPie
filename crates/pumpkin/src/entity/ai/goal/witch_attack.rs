@@ -67,7 +67,7 @@ impl WitchAttackGoal {
         }
     }
 
-    fn shoot(&self, mob: &dyn Mob, target: &dyn EntityBase) {
+    fn shoot(mob: &dyn Mob, target: &dyn EntityBase) {
         let shooter = mob.get_entity();
         let world = shooter.world.load_full();
         let shooter_pos = shooter.pos.load();
@@ -83,22 +83,22 @@ impl WitchAttackGoal {
             .entity_type
             .has_tag(&tag::EntityType::MINECRAFT_RAIDERS);
         let (health, has_slowness, has_poison, has_weakness) =
-            if let Some(living) = target.get_living_entity() {
-                (
-                    living.health.load(),
-                    living
-                        .get_effect(&pumpkin_data::effect::StatusEffect::SLOWNESS)
-                        .is_some(),
-                    living
-                        .get_effect(&pumpkin_data::effect::StatusEffect::POISON)
-                        .is_some(),
-                    living
-                        .get_effect(&pumpkin_data::effect::StatusEffect::WEAKNESS)
-                        .is_some(),
-                )
-            } else {
-                (0.0, false, false, false)
-            };
+            target
+                .get_living_entity()
+                .map_or((0.0, false, false, false), |living| {
+                    (
+                        living.health.load(),
+                        living
+                            .get_effect(&pumpkin_data::effect::StatusEffect::SLOWNESS)
+                            .is_some(),
+                        living
+                            .get_effect(&pumpkin_data::effect::StatusEffect::POISON)
+                            .is_some(),
+                        living
+                            .get_effect(&pumpkin_data::effect::StatusEffect::WEAKNESS)
+                            .is_some(),
+                    )
+                });
 
         let potion = if is_raider {
             Self::choose_raider_heal_potion(health)
@@ -237,7 +237,7 @@ impl Goal for WitchAttackGoal {
         } else {
             mob.get_mob_entity().navigator.lock().unwrap().stop();
             if self.cooldown == 0 {
-                self.shoot(mob, target.as_ref());
+                Self::shoot(mob, target.as_ref());
                 self.cooldown = self.interval;
             }
         }

@@ -164,13 +164,13 @@ impl Goal for PlaceBlockGoal {
 
         emit_game_event(
             &world,
-            GameEvent::BlockPlace,
+            &GameEvent::BlockPlace,
             Vector3::new(
                 f64::from(target_pos.0.x) + 0.5,
                 f64::from(target_pos.0.y) + 0.5,
                 f64::from(target_pos.0.z) + 0.5,
             ),
-            GameEventContext::of_entity_with_block_state(
+            &GameEventContext::of_entity_with_block_state(
                 self.enderman.clone() as Arc<dyn EntityBase>,
                 carried_state_id,
             ),

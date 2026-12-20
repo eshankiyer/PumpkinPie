@@ -913,9 +913,9 @@ impl TrialSpawnerBlockEntity {
         );
         emit_game_event(
             world,
-            GameEvent::EntityPlace,
+            &GameEvent::EntityPlace,
             spawn_block_pos.to_centered_f64(),
-            GameEventContext::of_entity(entity),
+            &GameEventContext::of_entity(entity),
         );
         {
             let mut next = self.next_spawn_entity.lock().unwrap();
@@ -1044,6 +1044,7 @@ impl TrialSpawnerBlockEntity {
     }
 
     // TrialSpawnerState.java:63-155
+    #[expect(clippy::too_many_lines)]
     fn tick_state_machine(
         &self,
         world: &Arc<World>,
@@ -1736,7 +1737,14 @@ mod tests {
     fn built_in_config_resolves_structure_baked_resource_key() {
         let cfg = built_in_config("minecraft:trial_chamber/melee/zombie/normal")
             .expect("known key must resolve");
-        assert!(!cfg.spawn_potentials.is_empty());
+        assert_ne!(
+            cfg.spawn_potentials,
+            [] as [(
+                &pumpkin_data::entity::EntityType,
+                i32,
+                pumpkin_nbt::NbtCompound
+            ); 0]
+        );
         assert_eq!(cfg.spawn_potentials[0].0.id, EntityType::ZOMBIE.id);
         assert_eq!(cfg.ticks_between_spawn, 20);
     }
@@ -1907,6 +1915,13 @@ mod tests {
     #[test]
     fn from_nbt_falls_back_to_empty_default_for_unresolvable_string() {
         let config = TrialSpawnerConfig::from_nbt(Some(&NbtTag::String("nope".into())));
-        assert!(config.spawn_potentials.is_empty());
+        assert_eq!(
+            config.spawn_potentials,
+            [] as [(
+                &pumpkin_data::entity::EntityType,
+                i32,
+                pumpkin_nbt::NbtCompound
+            ); 0]
+        );
     }
 }

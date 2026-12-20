@@ -10,9 +10,10 @@ use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 
 const MIN_DISTANCE: f64 = 2.0;
 
-/// A by-value snapshot of the target fields fork predicates historically read. Predicates
-/// now receive the target `&LivingEntity` directly; this remains as a convenience for
-/// helpers that want a plain copyable view (`TargetData::from_living`).
+/// A by-value snapshot of the target fields fork predicates historically read.
+///
+/// Predicates now receive the target `&LivingEntity` directly; this remains as a convenience
+/// for helpers that want a plain copyable view (`TargetData::from_living`).
 #[derive(Clone, Copy)]
 pub struct TargetData {
     pub entity_id: i32,

@@ -45,13 +45,13 @@ fn toggle_trapdoor(player: Option<&Arc<Player>>, world: &Arc<World>, block_pos: 
     // BLOCK_OPEN/BLOCK_CLOSE with the player as source entity.
     emit_game_event(
         world,
-        if trapdoor_props.open {
+        &if trapdoor_props.open {
             GameEvent::BlockOpen
         } else {
             GameEvent::BlockClose
         },
         block_pos.to_centered_f64(),
-        player.map_or(GameEventContext::none(), |player| {
+        &player.map_or(GameEventContext::none(), |player| {
             GameEventContext::of_entity(player.clone())
         }),
     );
@@ -70,10 +70,7 @@ fn toggle_trapdoor(player: Option<&Arc<Player>>, world: &Arc<World>, block_pos: 
 }
 
 fn can_open_trapdoor(block: &Block) -> bool {
-    if block == &Block::IRON_TRAPDOOR {
-        return false;
-    }
-    true
+    block != &Block::IRON_TRAPDOOR
 }
 
 // `TrapDoorBlock.getStateForPlacement` (`TrapDoorBlock.java:150-155`) selects the clicked
@@ -186,13 +183,13 @@ impl BlockBehaviour for TrapDoorBlock {
                 // `playSound`, so this fires BLOCK_OPEN/BLOCK_CLOSE with no source entity.
                 emit_game_event(
                     args.world,
-                    if powered {
+                    &if powered {
                         GameEvent::BlockOpen
                     } else {
                         GameEvent::BlockClose
                     },
                     args.position.to_centered_f64(),
-                    GameEventContext::none(),
+                    &GameEventContext::none(),
                 );
             }
         }

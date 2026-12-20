@@ -130,7 +130,7 @@ impl BlockEntity for HopperBlockEntity {
                 && let Some(entity) = world.get_block_entity(&self.position)
                 && let Some(hopper) = entity.as_any().downcast_ref::<Self>()
             {
-                hopper.try_move_items(&state, world);
+                hopper.try_move_items(state, world);
             }
         }
     }
@@ -248,7 +248,7 @@ impl HopperBlockEntity {
             }
             let mut destination = hopper.get_stack(slot);
             if destination.is_empty() {
-                hopper.set_stack(slot, one_item.clone());
+                hopper.set_stack(slot, one_item);
                 inserted = true;
                 break;
             }
@@ -283,7 +283,7 @@ impl HopperBlockEntity {
             ticked_game_time: AtomicI64::new(0),
         }
     }
-    fn try_move_items(&self, state: &HopperLikeProperties, world: &Arc<World>) {
+    fn try_move_items(&self, state: HopperLikeProperties, world: &Arc<World>) {
         if self.cooldown_time.load(Ordering::Relaxed) <= 0 && state.enabled {
             let mut success = if self.is_empty() {
                 false
@@ -451,17 +451,17 @@ impl HopperBlockEntity {
         false
     }
 
-    fn eject_items(&self, state: &HopperLikeProperties, world: &Arc<World>) -> bool {
+    fn eject_items(&self, state: HopperLikeProperties, world: &Arc<World>) -> bool {
         // TODO getEntityContainer
 
         let target_face = target_face(state.facing);
         // Same story as the suction path: the composter's `InputContainer`
         // (`ComposterBlock.java:396-437`) is not a block entity.
-        if world.get_block(&output_position(self.position, *state)) == &Block::COMPOSTER {
+        if world.get_block(&output_position(self.position, state)) == &Block::COMPOSTER {
             return self.eject_into_composter(state, world, target_face);
         }
 
-        if let Some(entity) = world.get_block_entity(&output_position(self.position, *state))
+        if let Some(entity) = world.get_block_entity(&output_position(self.position, state))
             && let Some(container) = entity.get_inventory()
         {
             // The face of the target container the hopper touches is the face pointing
@@ -479,7 +479,7 @@ impl HopperBlockEntity {
             if is_full {
                 return false;
             }
-            let target_pos = output_position(self.position, *state);
+            let target_pos = output_position(self.position, state);
             for i in 0..self.size() {
                 let item = self.get_stack(i);
                 if !item.is_empty() {
@@ -503,7 +503,7 @@ impl HopperBlockEntity {
                             insertable_slots.push(slot);
                         }
                     }
-                    let mut item_clone = item.clone();
+                    let mut item_clone = item;
                     let one_item = item_clone.split(1);
                     if Self::add_one_item(self, container.as_ref(), &one_item, &insertable_slots) {
                         self.remove_stack_specific(i, 1);
@@ -525,11 +525,11 @@ impl HopperBlockEntity {
     /// not the composter level rises.
     fn eject_into_composter(
         &self,
-        state: &HopperLikeProperties,
+        state: HopperLikeProperties,
         world: &Arc<World>,
         target_face: BlockDirection,
     ) -> bool {
-        let target_pos = output_position(self.position, *state);
+        let target_pos = output_position(self.position, state);
         for i in 0..self.size() {
             let item = self.get_stack(i);
             if item.is_empty() {

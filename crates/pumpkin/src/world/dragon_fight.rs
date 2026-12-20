@@ -1221,10 +1221,16 @@ mod tests {
             assert!(DeferCrystalDestructions::try_defer(&fight, crystal));
             assert!(!DeferCrystalDestructions::try_defer(&other, crystal));
             assert_eq!(DeferCrystalDestructions::take_pending(), vec![crystal]);
-            assert!(DeferCrystalDestructions::take_pending().is_empty());
-        }
+            assert_eq!(
+                DeferCrystalDestructions::take_pending(),
+                [] as [uuid::Uuid; 0]
+            );
+        };
 
         assert!(!DeferCrystalDestructions::try_defer(&fight, crystal));
-        assert!(DeferCrystalDestructions::take_pending().is_empty());
+        assert_eq!(
+            DeferCrystalDestructions::take_pending(),
+            [] as [uuid::Uuid; 0]
+        );
     }
 }

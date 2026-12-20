@@ -180,7 +180,7 @@ struct CrafterRecipeInput(Arc<dyn Inventory>);
 
 impl Clearable for CrafterRecipeInput {
     fn clear(&self) {
-        self.0.clear()
+        self.0.clear();
     }
 }
 
@@ -243,19 +243,19 @@ impl CrafterScreenHandler {
         properties: Arc<dyn PropertyDelegate>,
     ) -> Self {
         let mut handler = Self {
-            inventory: inventory.clone(),
+            inventory,
             result_inventory: result_inventory.clone(),
-            properties: properties.clone(),
+            properties,
             behaviour: ScreenHandlerBehaviour::new(sync_id, Some(WindowType::Crafter3x3)),
         };
 
-        inventory.on_open();
+        handler.inventory.on_open();
 
         for index in 0..CRAFTER_SLOT_COUNT {
             handler.add_slot(Arc::new(CrafterSlot::new(
-                inventory.clone(),
+                handler.inventory.clone(),
                 index,
-                properties.clone(),
+                handler.properties.clone(),
             )));
         }
 
@@ -266,7 +266,7 @@ impl CrafterScreenHandler {
 
         // `CrafterMenu.java:52`: addDataSlots(this.containerData).
         for index in 0..CRAFTER_PROPERTY_COUNT {
-            handler.add_property(ScreenProperty::new(properties.clone(), index as u8));
+            handler.add_property(ScreenProperty::new(handler.properties.clone(), index as u8));
         }
 
         // `CrafterMenu.java:53`: this.refreshRecipeResult().

@@ -150,9 +150,9 @@ impl ChiseledBookshelfBlockEntity {
             world.set_block_state(&self.position, new_state, BlockFlags::NOTIFY_ALL);
             emit_game_event(
                 world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 self.position.to_centered_f64(),
-                GameEventContext {
+                &GameEventContext {
                     source_entity: None,
                     affected_block_state: Some(new_state),
                 },

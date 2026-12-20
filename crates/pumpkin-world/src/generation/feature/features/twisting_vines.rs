@@ -126,6 +126,7 @@ impl TwistingVinesFeature {
 
 // Sets the "age" IntegerProperty on a GrowingPlantHeadBlock state (twisting_vines / weeping_vines),
 // mirroring `RandomizedIntBlockStateProvider`'s property-rewrite pattern.
+#[must_use]
 pub fn set_growing_plant_age(state: &'static BlockState, age: i32) -> &'static BlockState {
     let block = Block::from_state_id(state.id);
     let Some(props_source) = block.properties(state.id) else {

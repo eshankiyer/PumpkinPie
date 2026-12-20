@@ -215,11 +215,9 @@ impl Goal for MeleeAttackGoal {
                 .target
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(entity) = target.as_deref() {
+            target.as_deref().is_some_and(|entity| {
                 !EntityPredicate::ExceptCreativeOrSpectator.test(entity.get_entity())
-            } else {
-                false
-            }
+            })
         };
         if should_clear {
             mob.set_mob_target(None);

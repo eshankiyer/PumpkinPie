@@ -293,6 +293,6 @@ impl Mob for SkeletonHorseEntity {
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
     fn post_tick(&self) {
-        AbstractHorse::tick_horse_ai(self)
+        AbstractHorse::tick_horse_ai(self);
     }
 }

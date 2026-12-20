@@ -339,18 +339,18 @@ impl CommandExecutor for PrintForEntityExecutor {
                 translation::java::COMMANDS_FETCHPROFILE_ENTITY_SUCCESS,
                 player.get_display_name(),
             );
-            Ok(1)
-        } else if let Some(mannequin) = entity.cast_any().downcast_ref::<MannequinEntity>() {
+            return Ok(1);
+        }
+        if let Some(mannequin) = entity.cast_any().downcast_ref::<MannequinEntity>() {
             report_resolved_profile_nbt(
                 &context.source,
                 mannequin.get_profile().unwrap_or_default(),
                 translation::java::COMMANDS_FETCHPROFILE_ENTITY_SUCCESS,
                 entity.get_display_name(),
             );
-            Ok(1)
-        } else {
-            Err(NO_PROFILE_ERROR_TYPE.create_without_context(entity.get_display_name()))
+            return Ok(1);
         }
+        Err(NO_PROFILE_ERROR_TYPE.create_without_context(entity.get_display_name()))
     }
 }
 

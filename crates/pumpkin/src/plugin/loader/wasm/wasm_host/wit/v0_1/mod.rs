@@ -1,3 +1,8 @@
+// wasmtime's `bindgen!` (invoked below) emits an uninhabited `enum Foo {}` for a WIT type in the
+// pinned `pumpkin-plugin-wit` submodule. Lint attributes on the macro invocation itself are
+// ignored, so the allowance has to live at module level.
+#![allow(clippy::empty_enums)]
+
 use crate::plugin::{
     PluginMetadata,
     loader::wasm::wasm_host::{

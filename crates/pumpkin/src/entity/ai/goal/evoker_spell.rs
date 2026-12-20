@@ -66,14 +66,13 @@ impl Goal for EvokerCastingSpellGoal {
             return;
         };
         let look_target = evoker.mob_entity.get_target();
-        let look_target = match look_target {
-            Some(target) => Some(target),
-            None => evoker
+        let look_target = look_target.or_else(|| {
+            evoker
                 .wololo_target
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone(),
-        };
+                .clone()
+        });
         if let Some(target) = look_target {
             evoker
                 .mob_entity

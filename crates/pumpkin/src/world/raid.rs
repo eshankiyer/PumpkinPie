@@ -802,6 +802,7 @@ impl Raid {
     }
 
     /// Raid.java:269-431.
+    #[expect(clippy::too_many_lines)]
     fn tick(&mut self, world: &Arc<World>) {
         if self.is_stopped() {
             return;
@@ -1146,7 +1147,7 @@ impl PatrolSpawner {
 /// world's mutex (see [`Raids::take_for_tick`]/[`Raids::merge_after_tick`]), so raid ticking
 /// can spawn raiders whose own setup locks `World::raids` without deadlocking.
 pub struct Raids {
-    raids: HashMap<i32, Raid>,
+    by_id: HashMap<i32, Raid>,
     next_id: i32,
     /// `ServerLevel.customSpawners`' `PatrolSpawner` entry; kept here because `Raids`
     /// is the only raid-owned struct already ticked from `World::tick`.
@@ -1163,31 +1164,31 @@ impl Raids {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            raids: HashMap::new(),
+            by_id: HashMap::new(),
             next_id: 1,
             patrol_spawner: PatrolSpawner::default(),
         }
     }
 
     pub fn raid_mut(&mut self, id: i32) -> Option<&mut Raid> {
-        self.raids.get_mut(&id)
+        self.by_id.get_mut(&id)
     }
 
     /// Immutable lookup for readers that only inspect raid state (e.g.
     /// `Raid.getEnchantOdds` in `Vindicator.applyRaidBuffs`).
     #[must_use]
     pub fn raid(&self, id: i32) -> Option<&Raid> {
-        self.raids.get(&id)
+        self.by_id.get(&id)
     }
 
     /// `Raids.get(id)`.
     #[must_use]
     pub fn get(&self, raid_id: i32) -> Option<&Raid> {
-        self.raids.get(&raid_id)
+        self.by_id.get(&raid_id)
     }
 
     pub fn get_mut(&mut self, raid_id: i32) -> Option<&mut Raid> {
-        self.raids.get_mut(&raid_id)
+        self.by_id.get_mut(&raid_id)
     }
 
     /// `ServerLevel.getRaidAt(pos)` (`ServerLevel.java:1562-1565`): the nearest active raid
@@ -1195,18 +1196,18 @@ impl Raids {
     #[must_use]
     pub fn get_raid_at(&self, pos: &BlockPos) -> Option<&Raid> {
         self.find_active_raid_near(*pos)
-            .and_then(|id| self.raids.get(&id))
+            .and_then(|id| self.by_id.get(&id))
     }
 
     pub fn get_raid_at_mut(&mut self, pos: &BlockPos) -> Option<&mut Raid> {
         self.find_active_raid_near(*pos)
-            .and_then(|id| self.raids.get_mut(&id))
+            .and_then(|id| self.by_id.get_mut(&id))
     }
 
     /// `Raids.getNearbyRaid(pos, maxDistSqr)` (`Raids.java`).
     #[must_use]
     pub fn get_nearby_raid(&self, pos: &BlockPos, max_dist_sqr: f64) -> Option<&Raid> {
-        self.raids
+        self.by_id
             .values()
             .filter(|raid| raid.is_active())
             .map(|raid| (raid, raid.center.squared_distance(pos) as f64))
@@ -1219,7 +1220,7 @@ impl Raids {
     /// `VillagerGoalPackages.getPreRaidPackage` (`VillagerGoalPackages.java:231-245`).
     #[must_use]
     pub fn is_pre_raid_at(&self, pos: BlockPos) -> bool {
-        self.raids
+        self.by_id
             .values()
             .filter(|raid| raid.is_active())
             .filter(|raid| (raid.center.squared_distance(&pos) as f64) < VALID_RAID_RADIUS_SQR)
@@ -1231,7 +1232,7 @@ impl Raids {
     #[must_use]
     pub fn is_active_raid_at(&self, pos: BlockPos) -> bool {
         self.find_active_raid_near(pos)
-            .and_then(|id| self.raids.get(&id))
+            .and_then(|id| self.by_id.get(&id))
             .is_some_and(|raid| !raid.is_over())
     }
 
@@ -1244,7 +1245,7 @@ impl Raids {
     }
 
     fn find_active_raid_near(&self, pos: BlockPos) -> Option<i32> {
-        self.raids
+        self.by_id
             .iter()
             .filter(|(_, raid)| raid.is_active())
             .map(|(&id, raid)| (id, raid.center.squared_distance(&pos) as f64))
@@ -1259,7 +1260,7 @@ impl Raids {
     #[must_use]
     pub fn raid_omen_level_near(&self, pos: BlockPos) -> Option<i32> {
         self.find_active_raid_near(pos)
-            .map(|id| self.raids[&id].raid_omen_level())
+            .map(|id| self.by_id[&id].raid_omen_level())
     }
 
     /// Raids.createOrExtendRaid (Raids.java:102-146). Called from `RaidOmenMobEffect`
@@ -1302,17 +1303,17 @@ impl Raids {
             let id = self.next_id;
             self.next_id += 1;
             let difficulty = world.level_info.load().difficulty;
-            self.raids
+            self.by_id
                 .insert(id, Raid::new(id, raid_center, difficulty));
             id
         });
 
         let should_absorb = {
-            let raid = self.raids.get(&raid_id).unwrap();
+            let raid = self.by_id.get(&raid_id).unwrap();
             !raid.is_started() || raid.raid_omen_level() < DEFAULT_MAX_RAID_OMEN_LEVEL
         };
         if should_absorb {
-            let raid = self.raids.get_mut(&raid_id).unwrap();
+            let raid = self.by_id.get_mut(&raid_id).unwrap();
             raid.absorb_raid_omen(player);
         }
         Some(raid_id)
@@ -1324,7 +1325,7 @@ impl Raids {
     #[must_use]
     pub fn take_for_tick(&mut self) -> Self {
         Self {
-            raids: std::mem::take(&mut self.raids),
+            by_id: std::mem::take(&mut self.by_id),
             next_id: self.next_id,
             patrol_spawner: std::mem::take(&mut self.patrol_spawner),
         }
@@ -1333,8 +1334,8 @@ impl Raids {
     /// Puts a value returned by [`Self::take_for_tick`] back, keeping any raid created in the
     /// meantime.
     pub fn merge_after_tick(&mut self, ticked: Self) {
-        let created_meanwhile = std::mem::replace(&mut self.raids, ticked.raids);
-        self.raids.extend(created_meanwhile);
+        let created_meanwhile = std::mem::replace(&mut self.by_id, ticked.by_id);
+        self.by_id.extend(created_meanwhile);
         self.next_id = self.next_id.max(ticked.next_id);
         self.patrol_spawner = ticked.patrol_spawner;
     }
@@ -1346,14 +1347,14 @@ impl Raids {
         self.patrol_spawner.tick(world);
 
         if !world.level_info.load().game_rules.raids {
-            for raid in self.raids.values_mut() {
+            for raid in self.by_id.values_mut() {
                 raid.stop();
             }
         }
 
-        let ids: Vec<i32> = self.raids.keys().copied().collect();
+        let ids: Vec<i32> = self.by_id.keys().copied().collect();
         for id in ids {
-            if let Some(raid) = self.raids.get_mut(&id)
+            if let Some(raid) = self.by_id.get_mut(&id)
                 && !raid.is_stopped()
             {
                 raid.tick(world);
@@ -1361,13 +1362,13 @@ impl Raids {
         }
 
         let stopped: Vec<i32> = self
-            .raids
+            .by_id
             .iter()
             .filter(|(_, raid)| raid.is_stopped())
             .map(|(&id, _)| id)
             .collect();
         for id in stopped {
-            if let Some(mut raid) = self.raids.remove(&id) {
+            if let Some(mut raid) = self.by_id.remove(&id) {
                 raid.remove_all_bossbars(world);
             }
         }
@@ -1571,25 +1572,25 @@ mod tests {
     fn take_and_merge_keep_raids_created_during_tick() {
         let mut shared = Raids::new();
         shared
-            .raids
+            .by_id
             .insert(1, Raid::new(1, BlockPos::new(0, 64, 0), Difficulty::Normal));
         shared.next_id = 2;
 
         let ticked = shared.take_for_tick();
-        assert!(shared.raids.is_empty());
-        assert_eq!(ticked.raids.len(), 1);
+        assert!(shared.by_id.is_empty());
+        assert_eq!(ticked.by_id.len(), 1);
 
         let id = shared.next_id;
         shared.next_id += 1;
-        shared.raids.insert(
+        shared.by_id.insert(
             id,
             Raid::new(id, BlockPos::new(500, 64, 0), Difficulty::Normal),
         );
 
         shared.merge_after_tick(ticked);
-        assert_eq!(shared.raids.len(), 2);
-        assert!(shared.raids.contains_key(&1));
-        assert!(shared.raids.contains_key(&2));
+        assert_eq!(shared.by_id.len(), 2);
+        assert!(shared.by_id.contains_key(&1));
+        assert!(shared.by_id.contains_key(&2));
         assert_eq!(shared.next_id, 3);
     }
 }

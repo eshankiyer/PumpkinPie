@@ -97,9 +97,9 @@ impl BlockBehaviour for ComposterBlock {
                 // (`ComposterBlock.java:318-335`).
                 emit_game_event(
                     args.world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     args.position.to_centered_f64(),
-                    GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
+                    &GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
                 );
             }
             // levelEvent(1500, pos, state != newState ? 1 : 0): vanilla fires this
@@ -164,9 +164,9 @@ impl ComposterBlock {
             // (`ComposterBlock.java:318-335`).
             emit_game_event(
                 world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 location.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
         item_stack.decrement(1);
@@ -233,9 +233,9 @@ impl ComposterBlock {
         // (`ComposterBlock.java:311-315`).
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             location.to_centered_f64(),
-            source_entity.map_or_else(GameEventContext::none, GameEventContext::of_entity),
+            &source_entity.map_or_else(GameEventContext::none, GameEventContext::of_entity),
         );
 
         world.play_sound(
@@ -286,9 +286,9 @@ pub fn hopper_insert_item(
         // (`ComposterBlock.java:318-335`).
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             position.to_centered_f64(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     }
     world.sync_world_event(WorldEvent::ComposterFill, *position, i32::from(rose));
@@ -322,9 +322,9 @@ pub fn hopper_take_output(world: &Arc<World>, position: &BlockPos) {
     // (`ComposterBlock.java:442-479`, `ComposterBlock.java:311-315`).
     emit_game_event(
         world,
-        GameEvent::BlockChange,
+        &GameEvent::BlockChange,
         position.to_centered_f64(),
-        GameEventContext::none(),
+        &GameEventContext::none(),
     );
 }
 

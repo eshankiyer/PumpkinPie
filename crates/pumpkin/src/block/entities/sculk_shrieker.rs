@@ -357,20 +357,18 @@ impl SculkShriekerBlockEntity {
 
     /// `tryToWarn` (lines 112-116).
     fn try_to_warn(&self, world: &Arc<World>, player: &Arc<Player>) -> bool {
-        match crate::entity::mob::warden::warden_spawn_tracker::try_warn(
+        let Some(warning_level) = crate::entity::mob::warden::warden_spawn_tracker::try_warn(
             world,
             &self.position,
             player,
-        ) {
-            Some(warning_level) => {
-                *self
-                    .warning_level
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = warning_level;
-                true
-            }
-            None => false,
-        }
+        ) else {
+            return false;
+        };
+        *self
+            .warning_level
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = warning_level;
+        true
     }
 
     /// `shriek` (lines 118-125).
@@ -393,9 +391,9 @@ impl SculkShriekerBlockEntity {
         let source: Arc<dyn crate::entity::EntityBase> = source.clone();
         crate::world::game_event::emit_game_event(
             world,
-            GameEvent::Shriek,
+            &GameEvent::Shriek,
             self.position.to_centered_f64(),
-            crate::world::game_event::GameEventContext::of_entity(source),
+            &crate::world::game_event::GameEventContext::of_entity(source),
         );
     }
 

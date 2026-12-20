@@ -2,6 +2,7 @@
 use super::*;
 
 impl JavaClient {
+    #[expect(clippy::too_many_lines)]
     pub fn handle_player_command(
         &self,
         player: &Arc<Player>,

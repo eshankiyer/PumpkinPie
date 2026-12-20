@@ -278,8 +278,8 @@ impl CrossbowItem {
     /// (CrossbowItem.java:222-236).
     fn try_load_projectiles(player: &Player, end_sound: Sound) -> bool {
         let arrow_slot = player.find_crossbow_projectile();
-        let (arrow_nbt_wrapper, slot) = {
-            if let Some(slot) = arrow_slot {
+        let (arrow_nbt_wrapper, slot) = match arrow_slot {
+            Some(slot) => {
                 let inventory = player.inventory();
 
                 let arrow_stack = inventory.get_stack(slot);
@@ -288,15 +288,15 @@ impl CrossbowItem {
                     .copy_with_count(1)
                     .write_item_stack(&mut arrow_nbt);
                 (Some(arrow_nbt), slot)
-            } else if player.gamemode.load() == GameMode::Creative {
+            }
+            None if player.gamemode.load() == GameMode::Creative => {
                 let mut arrow_nbt = pumpkin_nbt::compound::NbtCompound::new();
                 let arrow_stack = ItemStack::new(1, &Item::ARROW);
                 arrow_stack.write_item_stack(&mut arrow_nbt);
 
                 (Some(arrow_nbt), 0)
-            } else {
-                (None, 0)
             }
+            None => (None, 0),
         };
         let Some(arrow_nbt) = arrow_nbt_wrapper else {
             return false;

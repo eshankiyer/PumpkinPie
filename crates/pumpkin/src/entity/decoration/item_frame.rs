@@ -190,7 +190,7 @@ impl ItemFrameEntity {
     }
 
     /// Vanilla `ItemFrame.setItem`: the frame only ever holds a single item.
-    fn set_item(&self, stack: ItemStack) {
+    fn set_item(&self, stack: &ItemStack) {
         let stack = if stack.is_empty() {
             ItemStack::EMPTY.clone()
         } else {
@@ -324,9 +324,9 @@ impl ItemFrameEntity {
     fn emit_block_change(&self, causer: Option<Arc<dyn EntityBase>>) {
         emit_game_event(
             &self.entity.world.load(),
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             self.entity.pos.load(),
-            causer.map_or_else(GameEventContext::none, GameEventContext::of_entity),
+            &causer.map_or_else(GameEventContext::none, GameEventContext::of_entity),
         );
     }
 }
@@ -552,7 +552,7 @@ impl EntityBase for ItemFrameEntity {
             return false;
         }
 
-        self.set_item(item_stack.clone());
+        self.set_item(item_stack);
         self.emit_block_change(causer);
         item_stack.decrement_unless_creative(player.gamemode.load(), 1);
         true

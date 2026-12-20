@@ -461,7 +461,7 @@ impl WardenEntity {
             // memory here; it's `Roar.stop()` (Roar.java:58-65) that assigns the roar
             // target as the new attack target once the roar finishes. `start_roar` mirrors
             // that two-step handoff instead of switching target immediately.
-            self.start_roar(entity.clone());
+            self.start_roar(entity);
         }
 
         if play_sound {
@@ -472,7 +472,7 @@ impl WardenEntity {
     /// `Roar.start` (Roar.java:37-45): enters `Pose::ROARING` for `ROAR_DURATION_TICKS`
     /// and bumps anger at the roar target by `ROAR_ANGER_INCREASE`. No-ops if already
     /// roaring (matches the Brain framework only ever having one `ROAR_TARGET` at a time).
-    fn start_roar(&self, target: Arc<dyn EntityBase>) {
+    fn start_roar(&self, target: &Arc<dyn EntityBase>) {
         let started = {
             let mut state = self.roar_state.lock().unwrap();
             if state.is_some() {
@@ -490,7 +490,7 @@ impl WardenEntity {
             return;
         }
         sync_warden_pose(&self.mob_entity.living_entity.entity, EntityPose::Roaring);
-        self.increase_anger_at(&target, warden_anger::ROAR_ANGER_INCREASE, false);
+        self.increase_anger_at(target, warden_anger::ROAR_ANGER_INCREASE, false);
     }
 
     /// `Warden.setAttackTarget` also erases `ROAR_TARGET` (Warden.java:510-515); mirrored
@@ -725,7 +725,7 @@ impl WardenEntity {
         let source = self.mob_entity.living_entity.entity.pos.load();
         let target_eye = target.get_eye_pos();
         let delta = target_eye - source;
-        let distance_xz = delta.x.mul_add(delta.x, delta.z * delta.z).sqrt();
+        let distance_xz = delta.x.hypot(delta.z);
         if distance_xz > warden_anger::SONIC_BOOM_DISTANCE_XZ
             || delta.y.abs() > warden_anger::SONIC_BOOM_DISTANCE_Y
         {

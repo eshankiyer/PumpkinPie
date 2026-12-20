@@ -179,9 +179,9 @@ impl BlockBehaviour for CakeBlock {
 fn emit_eat_game_event(world: &Arc<World>, player: &Arc<Player>) {
     crate::world::game_event::emit_game_event(
         world,
-        pumpkin_data::game_event::GameEvent::Eat,
+        &pumpkin_data::game_event::GameEvent::Eat,
         player.get_entity().pos.load(),
-        crate::world::game_event::GameEventContext::of_entity(player.clone()),
+        &crate::world::game_event::GameEventContext::of_entity(player.clone()),
     );
 }
 

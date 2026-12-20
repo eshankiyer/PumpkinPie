@@ -46,15 +46,15 @@ impl Goal for SpiderAttackGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.melee.start(mob)
+        self.melee.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.melee.stop(mob)
+        self.melee.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        self.melee.tick(mob)
+        self.melee.tick(mob);
     }
 
     fn controls(&self) -> Controls {
@@ -94,11 +94,11 @@ impl Goal for SpiderTargetGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.inner.start(mob)
+        self.inner.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.inner.stop(mob)
+        self.inner.stop(mob);
     }
 
     fn controls(&self) -> Controls {

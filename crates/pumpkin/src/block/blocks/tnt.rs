@@ -74,7 +74,7 @@ impl TNTBlock {
         // priming path pumpkin routes through this function (flint & steel/fire charge,
         // initial redstone power, post-place redstone power, and fire spreading onto the
         // block in fire.rs).
-        emit_game_event(world, GameEvent::PrimeFuse, pos, GameEventContext::none());
+        emit_game_event(world, &GameEvent::PrimeFuse, pos, &GameEventContext::none());
         true
     }
 }

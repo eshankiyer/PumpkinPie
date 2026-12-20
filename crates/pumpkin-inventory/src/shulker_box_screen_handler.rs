@@ -106,17 +106,20 @@ impl ShulkerBoxScreenHandler {
     ) -> Self {
         let counts_as_opener = !is_spectator;
         let mut handler = Self {
-            inventory: inventory.clone(),
+            inventory,
             counts_as_opener,
             behaviour: ScreenHandlerBehaviour::new(sync_id, Some(WindowType::ShulkerBox)),
         };
 
         if counts_as_opener {
-            inventory.on_open();
+            handler.inventory.on_open();
         }
 
         for index in 0..SHULKER_BOX_SIZE {
-            handler.add_slot(Arc::new(ShulkerBoxSlot::new(inventory.clone(), index)));
+            handler.add_slot(Arc::new(ShulkerBoxSlot::new(
+                handler.inventory.clone(),
+                index,
+            )));
         }
 
         let player_inventory: Arc<dyn Inventory> = player_inventory.clone();

@@ -71,13 +71,13 @@ pub fn set_door_open(world: &Arc<World>, block_pos: &BlockPos, open: bool) {
     // documented simplification other emission sites in this codebase already use).
     emit_game_event(
         world,
-        if open {
+        &if open {
             GameEvent::BlockOpen
         } else {
             GameEvent::BlockClose
         },
         block_pos.to_centered_f64(),
-        GameEventContext::none(),
+        &GameEventContext::none(),
     );
 
     world.set_block_state(
@@ -124,13 +124,13 @@ fn toggle_door(player: &Arc<Player>, world: &Arc<World>, block_pos: &BlockPos) {
     // source entity on every manual toggle.
     emit_game_event(
         world,
-        if new_open_state {
+        &if new_open_state {
             GameEvent::BlockOpen
         } else {
             GameEvent::BlockClose
         },
         block_pos.to_centered_f64(),
-        GameEventContext::of_entity(player.clone()),
+        &GameEventContext::of_entity(player.clone()),
     );
 
     world.set_block_state(
@@ -146,11 +146,7 @@ fn toggle_door(player: &Arc<Player>, world: &Arc<World>, block_pos: &BlockPos) {
 }
 
 fn can_open_door(block: &Block) -> bool {
-    if block == &Block::IRON_DOOR {
-        return false;
-    }
-
-    true
+    block != &Block::IRON_DOOR
 }
 
 /// Vanilla `DoorBlock.isWoodenDoor` (`DoorBlock.java:271-277`) checks the door's
@@ -383,13 +379,13 @@ impl BlockBehaviour for DoorBlock {
                 // with no source entity when a redstone signal flips the door.
                 emit_game_event(
                     args.world,
-                    if powered {
+                    &if powered {
                         GameEvent::BlockOpen
                     } else {
                         GameEvent::BlockClose
                     },
                     args.position.to_centered_f64(),
-                    GameEventContext::none(),
+                    &GameEventContext::none(),
                 );
             }
 

@@ -340,8 +340,7 @@ impl Slot for SmithingInputSlot {
     }
 
     fn can_insert(&self, stack: &ItemStack) -> bool {
-        let matches = (self.predicate)(stack.item);
-        matches
+        (self.predicate)(stack.item)
     }
 
     fn mark_dirty(&self) {

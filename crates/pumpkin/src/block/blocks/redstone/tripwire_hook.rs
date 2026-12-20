@@ -298,25 +298,35 @@ impl TripwireHookBlock {
             world.play_sound_raw(Sound::BlockTripwireClickOn as u16, cat, &pos, 0.4, 0.6);
             emit_game_event(
                 world,
-                GameEvent::BlockActivate,
+                &GameEvent::BlockActivate,
                 pos,
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         } else if !on && off {
             world.play_sound_raw(Sound::BlockTripwireClickOff as u16, cat, &pos, 0.4, 0.5);
             emit_game_event(
                 world,
-                GameEvent::BlockDeactivate,
+                &GameEvent::BlockDeactivate,
                 pos,
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         } else if attached && !detached {
             world.play_sound_raw(Sound::BlockTripwireAttach as u16, cat, &pos, 0.4, 0.7);
-            emit_game_event(world, GameEvent::BlockAttach, pos, GameEventContext::none());
+            emit_game_event(
+                world,
+                &GameEvent::BlockAttach,
+                pos,
+                &GameEventContext::none(),
+            );
         } else if !attached && detached {
             let pitch = 1.2 / rng().random::<f32>().mul_add(0.2, 0.9);
             world.play_sound_raw(Sound::BlockTripwireDetach as u16, cat, &pos, 0.4, pitch);
-            emit_game_event(world, GameEvent::BlockDetach, pos, GameEventContext::none());
+            emit_game_event(
+                world,
+                &GameEvent::BlockDetach,
+                pos,
+                &GameEventContext::none(),
+            );
         }
     }
 

@@ -39,18 +39,18 @@ impl ViewerCountTrackerExt for ViewerCountTracker {
                     entity.on_container_close(world, position);
                     game_event::emit_game_event(
                         world,
-                        pumpkin_data::game_event::GameEvent::ContainerClose,
+                        &pumpkin_data::game_event::GameEvent::ContainerClose,
                         event_pos,
-                        game_event::GameEventContext::none(),
+                        &game_event::GameEventContext::none(),
                     );
                 }
                 (0, n) if n > 0 => {
                     entity.on_container_open(world, position);
                     game_event::emit_game_event(
                         world,
-                        pumpkin_data::game_event::GameEvent::ContainerOpen,
+                        &pumpkin_data::game_event::GameEvent::ContainerOpen,
                         event_pos,
-                        game_event::GameEventContext::none(),
+                        &game_event::GameEventContext::none(),
                     );
                 }
                 _ => {} // Ignore

@@ -725,7 +725,7 @@ mod tests {
         spreader.add_cursor(ChargeCursor::fresh(BlockPos::new(5000, 0, 0), 500));
         let mut rng = random();
         let events = spreader.update_cursors(&world, BlockPos::new(0, 0, 0), &mut rng, false);
-        assert!(spreader.cursors().is_empty());
+        assert_eq!(spreader.cursors(), []);
         assert!(events.is_empty(), "dropped cursors emit no particle event");
     }
 
@@ -738,7 +738,7 @@ mod tests {
         spreader.add_cursor(ChargeCursor::from_parts(pos, 1, 0, 0, None));
         let mut rng = random();
         let events = spreader.update_cursors(&world, pos, &mut rng, false);
-        assert!(spreader.cursors().is_empty());
+        assert_eq!(spreader.cursors(), []);
         assert_eq!(events, vec![ChargeParticleEvent { pos, data: 0 }]);
     }
 

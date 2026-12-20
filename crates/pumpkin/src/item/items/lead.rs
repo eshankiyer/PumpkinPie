@@ -97,9 +97,9 @@ pub(crate) fn bind_player_mobs(player: &Player, location: BlockPos) -> bool {
         if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::BlockAttach,
+                &pumpkin_data::game_event::GameEvent::BlockAttach,
                 center,
-                crate::world::game_event::GameEventContext::of_entity(player_arc),
+                &crate::world::game_event::GameEventContext::of_entity(player_arc),
             );
         }
     }

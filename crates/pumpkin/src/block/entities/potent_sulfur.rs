@@ -127,13 +127,13 @@ impl BlockEntity for PotentSulfurBlockEntity {
         if next_state == PotentSulfurState::Dormant {
             emit_game_event(
                 world,
-                GameEvent::BlockDeactivate,
+                &GameEvent::BlockDeactivate,
                 Vector3::new(
                     f64::from(self.position.0.x) + 0.5,
                     f64::from(self.position.0.y) + 0.5,
                     f64::from(self.position.0.z) + 0.5,
                 ),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
     }

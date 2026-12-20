@@ -107,7 +107,7 @@ impl ShowTradesToPlayerGoal {
     /// `updateDisplayItems` (`ShowTradesToPlayer.java:95-101`): every in-stock offer whose
     /// cost A or cost B is the item the player is holding contributes its result stack
     /// (`offer.assemble()`).
-    fn update_display_items(&self, held_id: u16, villager: &VillagerEntity) -> Vec<ItemStack> {
+    fn update_display_items(held_id: u16, villager: &VillagerEntity) -> Vec<ItemStack> {
         let offers = villager
             .offers
             .lock()
@@ -191,7 +191,7 @@ impl ShowTradesToPlayerGoal {
         }
 
         if changed && let Some(held_id) = held_id {
-            self.display_items = self.update_display_items(held_id, villager);
+            self.display_items = Self::update_display_items(held_id, villager);
             if !self.display_items.is_empty() {
                 // `findItemsToDisplay` lines 85-86: `this.lookTime = 900; displayFirstItem`.
                 self.look_time = MAX_LOOK_TIME;

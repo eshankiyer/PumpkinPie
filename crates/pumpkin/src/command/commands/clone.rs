@@ -187,13 +187,11 @@ impl CommandExecutor for CloneExecutor {
                     };
 
                     if should_clone {
-                        let block_entity_nbt = if let Some(be) = world.get_block_entity(&src_pos) {
+                        let block_entity_nbt = world.get_block_entity(&src_pos).map(|be| {
                             let mut nbt = NbtCompound::new();
                             be.write_internal(&mut nbt);
-                            Some(nbt)
-                        } else {
-                            None
-                        };
+                            nbt
+                        });
                         let block_entity_components = block_entity_nbt
                             .as_ref()
                             .and_then(|_| world.get_block_entity_components(&src_pos));

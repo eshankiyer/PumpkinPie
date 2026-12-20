@@ -353,6 +353,7 @@ fn dampens_vibrations(source: &Arc<dyn EntityBase>) -> bool {
 ///
 /// A sneaking player whose event is ignored earns the `avoid_vibration` advancement when the
 /// user `canTriggerAvoidVibration`.
+#[must_use]
 pub fn is_valid_vibration(
     event: &GameEvent,
     context: &GameEventContext,

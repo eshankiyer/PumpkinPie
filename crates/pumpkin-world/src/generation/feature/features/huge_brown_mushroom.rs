@@ -29,7 +29,7 @@ pub(super) fn mushroom_fits_height<T: GenerationCache>(
     let min_y = i32::from(chunk.bottom_y());
     // `HeightLimitView::top_y` is exclusive; vanilla `getMaxY` is the last buildable block.
     let max_y = i32::from(chunk.top_y()) - 1;
-    pos.0.y >= min_y + 1 && pos.0.y + tree_height + 1 <= max_y
+    pos.0.y > min_y && pos.0.y + tree_height < max_y
 }
 
 /// Vanilla `AbstractHugeMushroomFeature.placeMushroomBlock`: only air or blocks tagged

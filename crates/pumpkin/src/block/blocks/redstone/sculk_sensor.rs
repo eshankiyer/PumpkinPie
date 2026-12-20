@@ -394,9 +394,9 @@ impl SculkSensorBlock {
             }
             crate::world::game_event::emit_game_event(
                 world,
-                resonance_event_by_frequency(frequency),
+                &resonance_event_by_frequency(frequency),
                 relative_pos.to_centered_f64(),
-                GameEventContext {
+                &GameEventContext {
                     source_entity: source_entity.cloned(),
                     affected_block_state: Some(neighbor_state.id),
                 },
@@ -424,9 +424,9 @@ impl SculkSensorBlock {
             source_entity.map_or_else(GameEventContext::none, GameEventContext::of_entity);
         crate::world::game_event::emit_game_event(
             world,
-            GameEvent::SculkSensorTendrilsClicking,
+            &GameEvent::SculkSensorTendrilsClicking,
             pos.to_centered_f64(),
-            context,
+            &context,
         );
         if !waterlogged {
             world.play_sound_fine(

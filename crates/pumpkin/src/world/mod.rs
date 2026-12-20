@@ -1884,6 +1884,7 @@ impl World {
         }
     }
 
+    #[expect(clippy::too_many_lines)]
     pub fn tick_environment(self: &Arc<Self>) {
         let (world_age, is_night, time_of_day) = {
             let mut level_time = self
@@ -6584,12 +6585,10 @@ impl World {
 
             // `CopyComponentsFunction` reads `BlockEntity.collectComponents` while the block is
             // still there; removing it clears the stored `components` map.
-            let block_entity_components = match &block_entity {
-                Some(block_entity) => {
+            let block_entity_components =
+                block_entity.as_ref().map_or_else(Vec::new, |block_entity| {
                     crate::block::entities::collect_components(self, block_entity.as_ref())
-                }
-                None => Vec::new(),
-            };
+                });
             self.set_block_state(position, new_state_id, flags);
 
             // Level.java destroyBlock, line 298: emitted once the block is actually gone.
@@ -6598,13 +6597,13 @@ impl World {
             });
             game_event::emit_game_event(
                 self,
-                pumpkin_data::game_event::GameEvent::BlockDestroy,
+                &pumpkin_data::game_event::GameEvent::BlockDestroy,
                 Vector3::new(
                     f64::from(position.0.x) + 0.5,
                     f64::from(position.0.y) + 0.5,
                     f64::from(position.0.z) + 0.5,
                 ),
-                context,
+                &context,
             );
 
             // Close container screens for any players viewing this block
@@ -6653,14 +6652,12 @@ impl World {
                 }
             }
             if !flags.contains(BlockFlags::SKIP_DROPS) {
-                let tool = if let Some(player) = cause {
+                let tool = cause.and_then(|player| {
                     let hand_stack = player
                         .inventory()
                         .get_stack_in_hand(pumpkin_util::Hand::Right);
                     (!hand_stack.is_empty()).then_some(hand_stack)
-                } else {
-                    None
-                };
+                });
 
                 let is_raining = self.is_raining();
                 let is_thundering = self.is_thundering();

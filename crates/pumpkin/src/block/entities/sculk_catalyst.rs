@@ -170,13 +170,13 @@ mod tests {
     #[test]
     fn a_fresh_catalyst_has_no_cursors() {
         let entity = SculkCatalystBlockEntity::new(BlockPos::new(0, 0, 0));
-        assert!(
+        assert_eq!(
             entity
                 .spreader
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .cursors()
-                .is_empty()
+                .cursors(),
+            []
         );
     }
 }

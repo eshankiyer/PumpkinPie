@@ -1021,7 +1021,7 @@ pub trait ScreenHandler: Send + Sync {
                         inserting_count =
                             inserting_count.min(headroom).min(cursor_stack.item_count);
                         if inserting_count > 0 {
-                            let mut new_stack = stack.clone();
+                            let mut new_stack = stack;
                             if new_stack.is_empty() {
                                 new_stack = cursor_stack.copy_with_count(0);
                             }
@@ -1199,21 +1199,18 @@ pub trait ScreenHandler: Send + Sync {
                     } else if !cursor_stack.is_empty() {
                         // Slot holds the bundle ("self"); cursor is "other".
                         let mut inner_slot_stack = slot.get_stack();
-                        if let Some(bundle) = inner_slot_stack
+                        let inserted = inner_slot_stack
                             .get_data_component_mut::<pumpkin_data::data_component_impl::BundleContentsImpl>()
-                        {
-                            let inserted = bundle.try_insert(&mut cursor_stack);
+                            .map(|bundle| bundle.try_insert(&mut cursor_stack));
+                        inserted.is_some_and(|inserted| {
                             slot.set_stack(inner_slot_stack);
-                            player
-                                .play_sound(if inserted {
-                                    Sound::ItemBundleInsert
-                                } else {
-                                    Sound::ItemBundleInsertFail
-                                });
+                            player.play_sound(if inserted {
+                                Sound::ItemBundleInsert
+                            } else {
+                                Sound::ItemBundleInsertFail
+                            });
                             true
-                        } else {
-                            false
-                        }
+                        })
                     } else {
                         false
                     };

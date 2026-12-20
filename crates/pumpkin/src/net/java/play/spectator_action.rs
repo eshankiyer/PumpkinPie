@@ -7,7 +7,7 @@ impl JavaClient {
     /// Vanilla `ServerGamePacketListenerImpl.handleSpectatorAction`: attach a spectator's camera
     /// to an entity it can actually see. Unlike `handle_teleport_to_entity`, this does not move
     /// the player to the target.
-    pub fn handle_spectator_action(&self, player: &Arc<Player>, packet: SSpectatorAction) {
+    pub fn handle_spectator_action(&self, player: &Arc<Player>, packet: &SSpectatorAction) {
         if !player.has_client_loaded() || player.gamemode.load() != GameMode::Spectator {
             return;
         }

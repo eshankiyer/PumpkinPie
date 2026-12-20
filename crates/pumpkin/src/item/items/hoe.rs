@@ -88,9 +88,9 @@ impl ItemBehaviour for HoeItem {
                 if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                     crate::world::game_event::emit_game_event(
                         &world,
-                        pumpkin_data::game_event::GameEvent::BlockChange,
+                        &pumpkin_data::game_event::GameEvent::BlockChange,
                         location.to_centered_f64(),
-                        crate::world::game_event::GameEventContext::of_entity_with_block_state(
+                        &crate::world::game_event::GameEventContext::of_entity_with_block_state(
                             player_arc,
                             new_state_id,
                         ),

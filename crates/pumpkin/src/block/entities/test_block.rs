@@ -125,7 +125,7 @@ impl TestBlockBlockEntity {
     }
 
     #[must_use]
-    pub fn with_mode(position: BlockPos, mode: TestBlockMode) -> Self {
+    pub const fn with_mode(position: BlockPos, mode: TestBlockMode) -> Self {
         Self {
             position,
             mode: Mutex::new(mode),

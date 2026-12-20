@@ -227,16 +227,14 @@ const fn flat_spawn_height(min_y: i32, dimension_height: i32, layer_count: i32) 
 /// to a vertical walk from `suggestion` (`fixupSpawnHeight`) if no candidate
 /// succeeds, matching vanilla's own fallback and its Adventure-mode shortcut.
 pub async fn find_safe_world_spawn(world: &World, suggestion: BlockPos) -> Vector3<f64> {
-    let adventure_mode = if let Some(server) = world.server.upgrade() {
+    let adventure_mode = world.server.upgrade().is_some_and(|server| {
         server
             .defaultgamemode
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .gamemode
             == GameMode::Adventure
-    } else {
-        false
-    };
+    });
     if adventure_mode {
         load_spawn_chunk(world, suggestion).await;
         return fixup_spawn_height(world, suggestion);

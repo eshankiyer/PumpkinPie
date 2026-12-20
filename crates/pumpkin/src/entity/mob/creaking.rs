@@ -241,9 +241,9 @@ impl CreakingEntity {
         let world = entity.world.load();
         emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::EntityAction,
+            &pumpkin_data::game_event::GameEvent::EntityAction,
             entity.pos.load(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     }
 

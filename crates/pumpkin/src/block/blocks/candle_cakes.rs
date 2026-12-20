@@ -137,9 +137,9 @@ impl BlockBehaviour for CandleCakeBlock {
                 );
                 crate::world::game_event::emit_game_event(
                     args.world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     args.position.to_centered_f64(),
-                    crate::world::game_event::GameEventContext::of_entity(args.player.clone()),
+                    &crate::world::game_event::GameEventContext::of_entity(args.player.clone()),
                 );
                 BlockActionResult::Success
             }

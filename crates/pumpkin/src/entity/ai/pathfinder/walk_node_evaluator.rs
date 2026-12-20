@@ -853,27 +853,27 @@ impl NodeEvaluator for WalkNodeEvaluator {
             None
         };
 
-        let y = if let Some(start_y) = lava_column_start {
-            start_y
-        } else if (self.is_amphibious() && mob_data.in_water) || on_ground {
-            (mob_y_f64 + 0.5).floor() as i32
-        } else {
-            let start_y = (mob_y_f64 + 1.0).floor() as i32;
-            let bottom_y = start_y - 64;
-            let mut found_y = start_y;
-            for check_y in (bottom_y..start_y).rev() {
-                let path_type = self.get_cached_path_type(Vector3::new(
-                    mob_x.floor() as i32,
-                    check_y,
-                    mob_z.floor() as i32,
-                ));
-                if path_type != PathType::Open && path_type != PathType::Water {
-                    found_y = check_y + 1;
-                    break;
+        let y = lava_column_start.unwrap_or_else(|| {
+            if (self.is_amphibious() && mob_data.in_water) || on_ground {
+                (mob_y_f64 + 0.5).floor() as i32
+            } else {
+                let start_y = (mob_y_f64 + 1.0).floor() as i32;
+                let bottom_y = start_y - 64;
+                let mut found_y = start_y;
+                for check_y in (bottom_y..start_y).rev() {
+                    let path_type = self.get_cached_path_type(Vector3::new(
+                        mob_x.floor() as i32,
+                        check_y,
+                        mob_z.floor() as i32,
+                    ));
+                    if path_type != PathType::Open && path_type != PathType::Water {
+                        found_y = check_y + 1;
+                        break;
+                    }
                 }
+                found_y
             }
-            found_y
-        };
+        });
 
         let block_x = if self.is_amphibious() && mob_data.in_water {
             (mob_x - f64::from(mob_data.width) * 0.5).floor() as i32

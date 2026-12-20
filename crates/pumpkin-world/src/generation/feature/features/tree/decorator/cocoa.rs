@@ -7,8 +7,8 @@ use pumpkin_util::{
     random::{RandomGenerator, RandomImpl},
 };
 
-use crate::generation::feature::java_set::vanilla_hash_set_order;
 use super::TreeDecorator;
+use crate::generation::feature::java_set::vanilla_hash_set_order;
 use crate::generation::proto_chunk::GenerationCache;
 
 /// Vanilla `CocoaDecorator` (`CocoaDecorator.java:26-51`).

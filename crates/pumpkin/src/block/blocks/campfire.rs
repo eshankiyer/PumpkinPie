@@ -58,9 +58,9 @@ impl CampfireBlock {
             );
             emit_game_event(
                 world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 position.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
         }
 
@@ -134,9 +134,9 @@ impl BlockBehaviour for CampfireBlock {
             args.world.update_block_entity(&block_entity);
             emit_game_event(
                 args.world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 args.position.to_centered_f64(),
-                GameEventContext::of_entity(args.player.clone()),
+                &GameEventContext::of_entity(args.player.clone()),
             );
             args.player.increment_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,

@@ -42,7 +42,7 @@ impl NoteBlock {
         props: &NoteBlockLikeProperties,
         world: &Arc<World>,
         pos: &BlockPos,
-        context: GameEventContext,
+        context: &GameEventContext,
     ) {
         if !is_base_block(props.instrument) || world.get_block_state(&pos.up()).is_air() {
             let mut event = crate::plugin::api::events::block::note_play::NotePlayEvent::new(
@@ -59,7 +59,7 @@ impl NoteBlock {
             world.add_synced_block_event(*pos, 0, 0);
             emit_game_event(
                 world,
-                GameEvent::NoteBlockPlay,
+                &GameEvent::NoteBlockPlay,
                 Vector3::new(
                     f64::from(pos.0.x) + 0.5,
                     f64::from(pos.0.y) + 0.5,
@@ -118,7 +118,7 @@ impl BlockBehaviour for NoteBlock {
             &props,
             args.world,
             args.position,
-            GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
+            &GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
         );
         args.player.increment_stat(
             pumpkin_data::statistic::StatisticCategory::Custom,
@@ -138,7 +138,7 @@ impl BlockBehaviour for NoteBlock {
                     &note_props,
                     args.world,
                     args.position,
-                    GameEventContext::none(),
+                    &GameEventContext::none(),
                 );
             }
             note_props.powered = powered;
@@ -163,7 +163,7 @@ impl BlockBehaviour for NoteBlock {
             &note_props,
             args.world,
             args.position,
-            GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
+            &GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
         );
 
         args.player.increment_stat(

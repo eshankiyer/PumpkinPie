@@ -66,9 +66,9 @@ impl ItemBehaviour for FishingRodItem {
             if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::ItemInteractStart,
+                    &pumpkin_data::game_event::GameEvent::ItemInteractStart,
                     player.position(),
-                    crate::world::game_event::GameEventContext::of_entity(player_arc),
+                    &crate::world::game_event::GameEventContext::of_entity(player_arc),
                 );
             }
         } else {
@@ -97,9 +97,9 @@ impl ItemBehaviour for FishingRodItem {
             if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                 crate::world::game_event::emit_game_event(
                     &world,
-                    pumpkin_data::game_event::GameEvent::ItemInteractFinish,
+                    &pumpkin_data::game_event::GameEvent::ItemInteractFinish,
                     player.position(),
-                    crate::world::game_event::GameEventContext::of_entity(player_arc),
+                    &crate::world::game_event::GameEventContext::of_entity(player_arc),
                 );
             }
         }

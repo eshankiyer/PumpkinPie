@@ -46,15 +46,15 @@ impl Goal for DrownedAttackGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.melee.start(mob)
+        self.melee.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.melee.stop(mob)
+        self.melee.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        self.melee.tick(mob)
+        self.melee.tick(mob);
     }
 
     fn should_run_every_tick(&self) -> bool {

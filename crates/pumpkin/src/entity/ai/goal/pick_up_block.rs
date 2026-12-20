@@ -98,9 +98,9 @@ impl Goal for PickUpBlockGoal {
         // documented simplification, matching the pattern used in eat_grass.rs.
         emit_game_event(
             &world,
-            GameEvent::BlockDestroy,
+            &GameEvent::BlockDestroy,
             block_center,
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
 
         world.set_block_state(&target_pos, BlockStateId::AIR, BlockFlags::NOTIFY_ALL);

@@ -156,9 +156,9 @@ fn turn_to_dirt(world: &Arc<World>, block_pos: &BlockPos) {
     );
     emit_game_event(
         world,
-        GameEvent::BlockChange,
+        &GameEvent::BlockChange,
         block_pos.to_centered_f64(),
-        GameEventContext::none(),
+        &GameEventContext::none(),
     );
 }
 

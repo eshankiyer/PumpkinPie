@@ -75,7 +75,7 @@ impl WallMountedBlock for AmethystBlock {
 /// support (the registry passes `face.opposite()`), so the clicked face is its opposite. Buds
 /// therefore face away from their support, the same way `BuddingAmethystBlock` grows them
 /// (`facing = grow_direction`).
-fn clicked_face_facing(direction: BlockDirection) -> Facing {
+const fn clicked_face_facing(direction: BlockDirection) -> Facing {
     direction.to_facing().opposite()
 }
 
@@ -123,9 +123,11 @@ impl BlockMetadata for BuddingAmethystBlock {
     }
 }
 
-/// `BuddingAmethystBlock.canClusterGrowAtState`: `state.isAir()` (air, cave air, void air), or a
-/// water block whose fluid state `isFull()`. `LiquidBlock#getFluidState` maps level 0 to the
-/// source and levels 8..=15 to falling flow with amount 8, both of which are full.
+/// Port of `BuddingAmethystBlock.canClusterGrowAtState`.
+///
+/// True for `state.isAir()` (air, cave air, void air), or a water block whose fluid state
+/// `isFull()`. `LiquidBlock#getFluidState` maps level 0 to the source and levels 8..=15 to
+/// falling flow with amount 8, both of which are full.
 #[must_use]
 pub fn can_cluster_grow_at_state(block: &Block, state_id: BlockStateId) -> bool {
     if block.default_state.is_air() {

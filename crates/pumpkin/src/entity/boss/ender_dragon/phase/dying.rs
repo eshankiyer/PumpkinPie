@@ -186,9 +186,9 @@ impl super::Phase for DyingPhase {
             // dragon (`EnderDragon.java:546-557`).
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::EntityDie,
+                &pumpkin_data::game_event::GameEvent::EntityDie,
                 entity.pos.load(),
-                crate::world::game_event::GameEventContext::none(),
+                &crate::world::game_event::GameEventContext::none(),
             );
             for part in &dragon.parts {
                 part.entity.remove();

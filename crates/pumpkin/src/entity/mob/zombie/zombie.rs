@@ -121,7 +121,7 @@ impl ZombieEntity {
     fn finish_conversion(&self) {
         let old_entity = self.get_entity();
         let drowned = prepare_zombie_conversion(self, &EntityType::DROWNED, DrownedEntity::new);
-        zombification::complete_conversion(&self.entity.mob_entity, drowned);
+        zombification::complete_conversion(&self.entity.mob_entity, &drowned);
         if !old_entity.silent.load(Ordering::Relaxed) {
             old_entity.world.load().sync_world_event(
                 WorldEvent::SoundZombieToDrowned,

@@ -245,9 +245,9 @@ impl CamelEntity {
         let world = entity.world.load_full();
         emit_game_event(
             &world,
-            GameEvent::EntityAction,
+            &GameEvent::EntityAction,
             entity.pos.load(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     }
 
@@ -432,9 +432,9 @@ impl Mob for CamelEntity {
         );
         emit_game_event(
             &world,
-            GameEvent::EntityAction,
+            &GameEvent::EntityAction,
             pos,
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
         self.set_dashing(true);
     }
@@ -468,7 +468,7 @@ impl Mob for CamelEntity {
     /// `Camel.actuallyHurt` (`Camel.java:489-493`) stands the camel before the damage is applied;
     /// this hook only runs for accepted damage, which is when vanilla reaches `actuallyHurt`.
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
-        self.stand_up_instantly()
+        self.stand_up_instantly();
     }
 
     /// `Camel.playStepSound` (`Camel.java:366-373`): sand-like blocks use the sand step, at full

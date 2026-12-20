@@ -213,9 +213,9 @@ impl BlockBehaviour for DispenserBlock {
                 // dispenser (`DispenserBlock.java:88-105`).
                 emit_game_event(
                     args.world,
-                    GameEvent::BlockActivate,
+                    &GameEvent::BlockActivate,
                     args.position.to_centered_f64(),
-                    GameEventContext {
+                    &GameEventContext {
                         source_entity: None,
                         affected_block_state: Some(args.world.get_block_state(args.position).id),
                     },
@@ -1017,9 +1017,9 @@ impl DispenserBlock {
             );
             emit_game_event(
                 ctx.world,
-                GameEvent::BlockPlace,
+                &GameEvent::BlockPlace,
                 target.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
             Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
         } else if Self::dispense_equipment(ctx, item) {
@@ -1048,9 +1048,9 @@ impl DispenserBlock {
             );
             emit_game_event(
                 ctx.world,
-                GameEvent::BlockPlace,
+                &GameEvent::BlockPlace,
                 target.to_centered_f64(),
-                GameEventContext::none(),
+                &GameEventContext::none(),
             );
             Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
         } else if Self::dispense_equipment(ctx, item) {
@@ -1120,9 +1120,9 @@ impl DispenserBlock {
                 sheep.shear(ctx.world);
                 emit_game_event(
                     ctx.world,
-                    GameEvent::Shear,
+                    &GameEvent::Shear,
                     target.to_centered_f64(),
-                    GameEventContext::none(),
+                    &GameEventContext::none(),
                 );
                 let _ = item.damage_item(1);
                 success = true;

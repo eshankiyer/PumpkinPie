@@ -9,9 +9,9 @@ use pumpkin_util::{
     random::{RandomGenerator, RandomImpl},
 };
 
+use super::TreeDecorator;
 use crate::generation::feature::features::coral::shuffle;
 use crate::generation::feature::java_set::vanilla_hash_set_order;
-use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 
 pub struct BeehiveTreeDecorator {

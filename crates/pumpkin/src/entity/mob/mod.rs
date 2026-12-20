@@ -479,9 +479,9 @@ impl MobEntity {
             .map_or_else(GameEventContext::none, GameEventContext::of_entity);
         emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::Eat,
+            &pumpkin_data::game_event::GameEvent::Eat,
             entity.pos.load(),
-            context,
+            &context,
         );
     }
 
@@ -624,9 +624,9 @@ impl MobEntity {
             });
         emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::Shear,
+            &pumpkin_data::game_event::GameEvent::Shear,
             entity.pos.load(),
-            event_context,
+            &event_context,
         );
         world.drop_stack(&entity.block_pos.load(), item);
         world.play_sound_event(&shearing_sound, SoundCategory::Neutral, &entity.pos.load());
@@ -1048,11 +1048,10 @@ impl MobEntity {
 
         // `Mob.isWithinMeleeAttackRange` uses the living target's adjusted hitbox
         // (`Mob.java:1359-1360`).
-        let target_hitbox = if let Some(living) = target.get_living_entity() {
-            living.get_hitbox()
-        } else {
-            target.get_entity().bounding_box.load()
-        };
+        let target_hitbox = target.get_living_entity().map_or_else(
+            || target.get_entity().bounding_box.load(),
+            super::living::LivingEntity::get_hitbox,
+        );
 
         if !self.get_attack_box(max_range).intersects(&target_hitbox) {
             return false;
@@ -1106,7 +1105,6 @@ impl MobEntity {
         true
     }
 
-    #[expect(clippy::too_many_lines)]
     pub fn try_attack(&self, target: &dyn EntityBase) -> bool {
         if self.living_entity.dead.load(Relaxed) {
             return false;
@@ -2581,9 +2579,9 @@ pub trait Mob: EntityBase + Send + Sync {
         item_stack.decrement_unless_creative(player.gamemode.load(), 1);
         emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::EntityInteract,
+            &pumpkin_data::game_event::GameEvent::EntityInteract,
             entity.pos.load(),
-            GameEventContext::of_entity(player.clone() as Arc<dyn EntityBase>),
+            &GameEventContext::of_entity(player.clone() as Arc<dyn EntityBase>),
         );
         true
     }
@@ -3323,7 +3321,7 @@ impl<T: Mob + Send + 'static> EntityBase for T {
     }
 
     fn check_despawn(&self) {
-        Mob::check_despawn(self)
+        Mob::check_despawn(self);
     }
 
     fn can_ride(&self, vehicle: &dyn EntityBase) -> bool {
@@ -3600,7 +3598,7 @@ impl<T: Mob + Send + 'static> EntityBase for T {
     }
 
     fn on_player_collision(&self, player: &Arc<Player>) {
-        self.mob_player_collision(player)
+        self.mob_player_collision(player);
     }
 
     fn get_entity(&self) -> &Entity {

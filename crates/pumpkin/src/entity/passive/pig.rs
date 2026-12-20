@@ -217,7 +217,7 @@ impl Mob for PigEntity {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .put(&EquipmentSlot::MAIN_HAND, ItemStack::new(1, weapon));
             }
-            zombification::complete_conversion(&self.mob_entity, zombified);
+            zombification::complete_conversion(&self.mob_entity, &zombified);
             return;
         }
         self.mob_entity

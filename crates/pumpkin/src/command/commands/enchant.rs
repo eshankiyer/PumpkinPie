@@ -141,15 +141,16 @@ fn enchant_target(
     };
 
     let player = target.get_player();
-    let mut item = if let Some(player) = player {
-        player.inventory().held_item()
-    } else {
-        living
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&EquipmentSlot::MAIN_HAND)
-    };
+    let mut item = player.map_or_else(
+        || {
+            living
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&EquipmentSlot::MAIN_HAND)
+        },
+        |player| player.inventory().held_item(),
+    );
 
     if item.is_empty() {
         let msg = TextComponent::translate_cross(

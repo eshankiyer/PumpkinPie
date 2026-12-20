@@ -52,9 +52,9 @@ impl BlockBehaviour for FlowerPotBlock {
             // (FlowerPotBlock.java:78).
             emit_game_event(
                 args.world,
-                GameEvent::BlockChange,
+                &GameEvent::BlockChange,
                 args.position.to_centered_f64(),
-                GameEventContext::of_entity(args.player.clone()),
+                &GameEventContext::of_entity(args.player.clone()),
             );
             // Vanilla `player.awardStat(Stats.POT_FLOWER)` (FlowerPotBlock.java:80,
             // Stats.java:73 registers `pot_flower` as a custom stat).
@@ -96,9 +96,9 @@ impl BlockBehaviour for FlowerPotBlock {
         // (FlowerPotBlock.java:99).
         emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             args.position.to_centered_f64(),
-            GameEventContext::of_entity(args.player.clone()),
+            &GameEventContext::of_entity(args.player.clone()),
         );
         BlockActionResult::Success
     }

@@ -565,7 +565,7 @@ fn swap_single_item(
     // A creative player placing onto an empty slot keeps a copy of what they placed
     // (`ShelfBlock.java:210`).
     let new_inventory_item = if player.has_infinite_materials() && removed_item.is_empty() {
-        placed_stack.clone()
+        placed_stack
     } else {
         removed_item.clone()
     };
@@ -617,7 +617,7 @@ fn swap_hotbar(world: &Arc<World>, pos: &BlockPos, player: &Arc<Player>) -> bool
                 shelf_part.swap_item_no_update(slot, placed_inventory_item.clone());
             if !placed_inventory_item.is_empty() || !removed_shelf_item.is_empty() {
                 inventory.set_stack(inventory_slot, removed_shelf_item.clone());
-                player.sync_hand_slot(inventory_slot, removed_shelf_item.clone());
+                player.sync_hand_slot(inventory_slot, removed_shelf_item);
                 any_swapped = true;
             }
         }

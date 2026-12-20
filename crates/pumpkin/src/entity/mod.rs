@@ -537,7 +537,7 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     }
 
     fn tick_in_void(&self, _dyn_self: &dyn EntityBase) {
-        self.get_entity().remove()
+        self.get_entity().remove();
     }
 
     /// Returns if damage was successful or not
@@ -735,11 +735,9 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         let version = client.version.load();
         let is_mob = entity.entity_type.mob || self.get_mob().is_some();
         if version < JavaMinecraftVersion::V_1_19 && is_mob {
-            let metadata = if let Some(mob) = self.get_mob() {
-                mob.mob_java_spawn_metadata(version)
-            } else {
-                None
-            };
+            let metadata = self
+                .get_mob()
+                .and_then(|mob| mob.mob_java_spawn_metadata(version));
             let spawn_packet = entity.create_spawn_living_packet(metadata.clone());
             if let Ok(data) = client.serialize_packet(&spawn_packet) {
                 client.try_enqueue_packet(data);
@@ -2993,7 +2991,7 @@ impl Entity {
     /// handler (`Entity.java:1541-1554`).
     pub fn do_check_fall_damage(
         &self,
-        caller: Arc<dyn EntityBase>,
+        caller: &dyn EntityBase,
         _xa: f64,
         ya: f64,
         _za: f64,
@@ -3013,7 +3011,7 @@ impl Entity {
         };
 
         if let Some(living) = caller.get_living_entity() {
-            living.fall(caller.as_ref(), ya, on_ground, dont_damage);
+            living.fall(caller, ya, on_ground, dont_damage);
         }
     }
 
@@ -3971,9 +3969,9 @@ impl Entity {
         // No Arc<dyn EntityBase> available here, so GameEventContext::none().
         crate::world::game_event::emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::Splash,
+            &pumpkin_data::game_event::GameEvent::Splash,
             splash_origin,
-            crate::world::game_event::GameEventContext::none(),
+            &crate::world::game_event::GameEventContext::none(),
         );
     }
 
@@ -4601,7 +4599,7 @@ impl Entity {
             .is_none_or(|existing| !existing.is_same_portal(portal_type));
 
         if replace_manager {
-            let mut new_manager = PortalProcessor::new(portal_type, pos, portal_world.clone());
+            let mut new_manager = PortalProcessor::new(portal_type, pos, portal_world);
 
             if let Some(source_portal) = Self::source_nether_portal_at(&world, &pos) {
                 new_manager.set_source_portal(source_portal);
@@ -5261,18 +5259,17 @@ impl Entity {
     /// velocity and a 0.4 modifier, or the vehicle's velocity and a 0.35 modifier, before
     /// dispatching to `playSwimSound`.
     pub(crate) fn water_swim_sound(&self, caller: &dyn EntityBase, sound: Sound) {
-        let controlling_passenger = if let Some(mob) = caller.get_mob() {
-            if mob::Mob::has_controlling_passenger(mob) {
-                caller
-                    .get_entity()
-                    .passengers
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .first()
-                    .cloned()
-            } else {
-                None
-            }
+        let controlling_passenger = if caller
+            .get_mob()
+            .is_some_and(mob::Mob::has_controlling_passenger)
+        {
+            caller
+                .get_entity()
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .first()
+                .cloned()
         } else {
             None
         };
@@ -5718,9 +5715,9 @@ impl Entity {
 
         crate::world::game_event::emit_game_event(
             &world,
-            pumpkin_data::game_event::GameEvent::Shear,
+            &pumpkin_data::game_event::GameEvent::Shear,
             pos,
-            crate::world::game_event::GameEventContext::none(),
+            &crate::world::game_event::GameEventContext::none(),
         );
 
         true
@@ -5747,24 +5744,24 @@ impl Entity {
     }
 
     pub fn leash_to(&self, holder: Arc<dyn EntityBase>) {
-        let holder_entity = holder.get_entity();
+        let holder_entity_id = holder.get_entity().entity_id;
         let old_holder = self
             .leashed_to
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .replace(holder.clone());
+            .replace(holder);
         self.leash_persistence_required.store(true, Relaxed);
 
         let je_packet = pumpkin_protocol::java::client::play::CSetEntityLink::new(
             self.entity_id,
-            holder_entity.entity_id,
+            holder_entity_id,
             true,
         );
         let be_packet = pumpkin_protocol::bedrock::client::CSetActorLink {
             link: pumpkin_protocol::bedrock::client::common::ActorLink {
                 ridden_unique_id: pumpkin_protocol::codec::var_long::VarLong(self.entity_id as i64),
                 rider_unique_id: pumpkin_protocol::codec::var_long::VarLong(
-                    holder_entity.entity_id as i64,
+                    holder_entity_id as i64,
                 ),
                 link_type: 1, // Leash link
                 immediate: true,
@@ -5780,7 +5777,7 @@ impl Entity {
         );
 
         if let Some(old_holder) = old_holder
-            && old_holder.get_entity().entity_id != holder_entity.entity_id
+            && old_holder.get_entity().entity_id != holder_entity_id
         {
             // `Leashable.setLeashedTo` notifies a replaced holder after link synchronization
             // (`Leashable.java:315-317`).
@@ -6279,10 +6276,10 @@ impl Entity {
             .passengers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let removed_passenger = if let Some(idx) = passengers
+        let removed_idx = passengers
             .iter()
-            .position(|p| p.get_entity().entity_id == passenger_id)
-        {
+            .position(|p| p.get_entity().entity_id == passenger_id);
+        let removed_passenger = removed_idx.map(|idx| {
             let passenger = passengers.remove(idx);
             let passenger_entity = passenger.get_entity();
             *passenger_entity
@@ -6292,10 +6289,8 @@ impl Entity {
             passenger_entity
                 .vehicle_persistence_required
                 .store(false, Relaxed);
-            Some(passenger)
-        } else {
-            None
-        };
+            passenger
+        });
 
         let passenger_ids: Vec<VarInt> = passengers
             .iter()
@@ -6359,9 +6354,9 @@ impl Entity {
             // oldVehicle.position)`, fired on the passenger with the vehicle's own position.
             crate::world::game_event::emit_game_event(
                 &self.world.load(),
-                pumpkin_data::game_event::GameEvent::EntityDismount,
+                &pumpkin_data::game_event::GameEvent::EntityDismount,
                 self.pos.load(),
-                crate::world::game_event::GameEventContext::of_entity(passenger.clone()),
+                &crate::world::game_event::GameEventContext::of_entity(passenger.clone()),
             );
 
             // Now send CSetPassengers — client movement is already blocked.

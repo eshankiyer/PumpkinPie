@@ -176,6 +176,7 @@ impl FoliagePlacer {
         BlockState::from_id(block.from_properties(&properties).to_state_id(block))
     }
 
+    #[must_use]
     pub fn is_set(foliage_positions: &[BlockPos], pos: BlockPos) -> bool {
         // Vanilla `FoliageSetter.isSet` (`TreeFeature.java:137-146`) checks the
         // positions written by this tree, not the block state currently in the chunk.

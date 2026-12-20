@@ -446,10 +446,7 @@ impl Mob for ShulkerEntity {
 
     /// When closed, block arrows entirely.
     fn pre_damage(&self, damage_type: DamageType, _source: Option<&dyn EntityBase>) -> bool {
-        if self.is_closed() && damage_type == DamageType::ARROW {
-            return false;
-        }
-        true
+        !(self.is_closed() && damage_type == DamageType::ARROW)
     }
 
     /// Apply armor modifier (20 armor) reduction when closed.

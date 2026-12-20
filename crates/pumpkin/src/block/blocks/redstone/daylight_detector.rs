@@ -48,13 +48,13 @@ impl BlockBehaviour for DaylightDetectorBlock {
         // listeners about the inverted state before recalculating its power.
         emit_game_event(
             args.world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             pumpkin_util::math::vector3::Vector3::new(
                 f64::from(args.position.0.x) + 0.5,
                 f64::from(args.position.0.y) + 0.5,
                 f64::from(args.position.0.z) + 0.5,
             ),
-            GameEventContext::of_entity_with_block_state(
+            &GameEventContext::of_entity_with_block_state(
                 args.player.clone() as Arc<dyn crate::entity::EntityBase>,
                 new_state,
             ),

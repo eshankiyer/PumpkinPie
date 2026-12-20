@@ -48,7 +48,7 @@ impl RangedSnowballAttackGoal {
         Vector3::new(x, y, z).normalize() * 1.6
     }
 
-    fn shoot(&self, mob: &dyn Mob, target: &dyn EntityBase) {
+    fn shoot(mob: &dyn Mob, target: &dyn EntityBase) {
         let shooter = mob.get_entity();
         let world = shooter.world.load_full();
         let position = shooter.pos.load();
@@ -144,7 +144,7 @@ impl Goal for RangedSnowballAttackGoal {
             if !has_line_of_sight {
                 return;
             }
-            self.shoot(mob, target.as_ref());
+            Self::shoot(mob, target.as_ref());
             self.attack_time = self.attack_interval;
         } else if self.attack_time < 0 {
             self.attack_time = self.attack_interval;

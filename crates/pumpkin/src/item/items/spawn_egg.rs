@@ -171,9 +171,9 @@ fn spawn_egg_mob(
     if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
         emit_game_event(
             world,
-            pumpkin_data::game_event::GameEvent::EntityPlace,
+            &pumpkin_data::game_event::GameEvent::EntityPlace,
             pos,
-            GameEventContext::of_entity(player_arc),
+            &GameEventContext::of_entity(player_arc),
         );
     }
 }
@@ -312,9 +312,9 @@ impl ItemBehaviour for SpawnEggItem {
                 if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                     emit_game_event(
                         &world,
-                        pumpkin_data::game_event::GameEvent::BlockChange,
+                        &pumpkin_data::game_event::GameEvent::BlockChange,
                         location.to_centered_f64(),
-                        GameEventContext::of_entity(player_arc),
+                        &GameEventContext::of_entity(player_arc),
                     );
                 }
                 item.decrement_unless_creative(player.gamemode.load(), 1);
@@ -335,9 +335,9 @@ impl ItemBehaviour for SpawnEggItem {
                 if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                     emit_game_event(
                         &world,
-                        pumpkin_data::game_event::GameEvent::BlockChange,
+                        &pumpkin_data::game_event::GameEvent::BlockChange,
                         location.to_centered_f64(),
-                        GameEventContext::of_entity(player_arc),
+                        &GameEventContext::of_entity(player_arc),
                     );
                 }
                 item.decrement_unless_creative(player.gamemode.load(), 1);

@@ -78,9 +78,9 @@ impl ItemBehaviour for ShovelItem {
                 if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
                     emit_game_event(
                         &world,
-                        GameEvent::BlockChange,
+                        &GameEvent::BlockChange,
                         location.to_centered_f64(),
-                        GameEventContext::of_entity(player_arc),
+                        &GameEventContext::of_entity(player_arc),
                     );
                 }
 
@@ -101,9 +101,9 @@ impl ItemBehaviour for ShovelItem {
                 let state_id = world.get_block_state_id(&location);
                 emit_game_event(
                     &world,
-                    GameEvent::BlockChange,
+                    &GameEvent::BlockChange,
                     location.to_centered_f64(),
-                    GameEventContext::of_entity_with_block_state(player_arc, state_id),
+                    &GameEventContext::of_entity_with_block_state(player_arc, state_id),
                 );
             }
 

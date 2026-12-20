@@ -460,25 +460,18 @@ impl NBTStorage for CatEntity {
         // `EntityReference.readWithOldOwnerConversion` accepts both the current UUID
         // representation and the legacy owner name. Resolve the latter through the
         // server user cache, just as vanilla resolves old owner names to profiles.
-        let owner = if let Some(owner) = nbt.get_uuid("Owner") {
-            Some(owner)
-        } else if let Some(owner_name) = nbt.get_string("Owner") {
-            let owner_name = owner_name.to_owned();
+        let owner = nbt.get_uuid("Owner").or_else(|| {
+            let owner_name = nbt.get_string("Owner")?.to_owned();
             let world = self.mob_entity.living_entity.entity.world.load();
-            if let Some(server) = world.server.upgrade() {
-                server
-                    .data
-                    .user_cache
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get_by_name(&owner_name)
-                    .map(|profile| profile.uuid)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+            let server = world.server.upgrade()?;
+            server
+                .data
+                .user_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_by_name(&owner_name)
+                .map(|profile| profile.uuid)
+        });
 
         self.tamable_data.owner.store(owner);
         self.tamable_data

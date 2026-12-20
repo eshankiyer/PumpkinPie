@@ -342,9 +342,9 @@ impl Mob for CreeperEntity {
             // PRIME_FUSE with itself as source entity the tick the fuse starts.
             emit_game_event(
                 &world,
-                GameEvent::PrimeFuse,
+                &GameEvent::PrimeFuse,
                 entity.pos.load(),
-                world
+                &world
                     .get_entity_by_id(entity.entity_id)
                     .map_or_else(GameEventContext::none, GameEventContext::of_entity),
             );

@@ -66,9 +66,9 @@ impl ItemBehaviour for EndCrystalItem {
         if let Some(player_arc) = world.get_player_by_id(player.living_entity.entity.entity_id) {
             crate::world::game_event::emit_game_event(
                 &world,
-                pumpkin_data::game_event::GameEvent::EntityPlace,
+                &pumpkin_data::game_event::GameEvent::EntityPlace,
                 location.to_f64(),
-                crate::world::game_event::GameEventContext::of_entity(player_arc),
+                &crate::world::game_event::GameEventContext::of_entity(player_arc),
             );
         }
 

@@ -49,15 +49,15 @@ impl Goal for LookAtTradingPlayerGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.inner.start(mob)
+        self.inner.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
-        self.inner.stop(mob)
+        self.inner.stop(mob);
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        self.inner.tick(mob)
+        self.inner.tick(mob);
     }
 
     fn controls(&self) -> Controls {

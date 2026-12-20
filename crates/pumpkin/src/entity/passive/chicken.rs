@@ -363,9 +363,9 @@ impl Mob for ChickenEntity {
                 );
                 emit_game_event(
                     &world,
-                    GameEvent::EntityPlace,
+                    &GameEvent::EntityPlace,
                     entity_pos,
-                    world
+                    &world
                         .get_entity_by_id(entity_id)
                         .map_or_else(GameEventContext::none, GameEventContext::of_entity),
                 );

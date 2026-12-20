@@ -175,9 +175,9 @@ impl LecternBlock {
         };
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             position.to_centered_f64(),
-            context,
+            &context,
         );
         // `resetBookState` emits `BLOCK_CHANGE` before updating the block below
         // (`LecternBlock.java:148-153`).

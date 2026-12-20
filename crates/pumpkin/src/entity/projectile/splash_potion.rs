@@ -111,9 +111,9 @@ fn dowse_fire(
         );
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             pos.to_centered_f64(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     } else if block.has_tag(&tag::Block::MINECRAFT_CAMPFIRES) {
         // `CampfireBlock.isLitCampfire` then `dowse(owner, ...)`; the particles are client side.
@@ -124,9 +124,9 @@ fn dowse_fire(
         world.sync_world_event(WorldEvent::SoundExtinguishFire, *pos, 0);
         emit_game_event(
             world,
-            GameEvent::BlockChange,
+            &GameEvent::BlockChange,
             pos.to_centered_f64(),
-            owner.map_or_else(GameEventContext::none, |owner| {
+            &owner.map_or_else(GameEventContext::none, |owner| {
                 GameEventContext::of_entity(owner.clone())
             }),
         );
@@ -349,7 +349,7 @@ impl EntityBase for SplashPotionEntity {
         let mut candidates = world.get_entities_at_box(&effect_aabb);
         let players = world.get_players_at_box(&effect_aabb);
         for p in players {
-            candidates.push(p.clone() as Arc<dyn EntityBase>);
+            candidates.push(p as Arc<dyn EntityBase>);
         }
 
         let margin = ((this_entity.age.load(std::sync::atomic::Ordering::Relaxed) as f32 - 2.0)

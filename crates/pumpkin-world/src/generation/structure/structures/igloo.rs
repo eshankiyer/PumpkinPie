@@ -168,7 +168,6 @@ impl IglooPiece {
         }
     }
 
-    #[expect(clippy::too_many_lines)]
     fn place_blocks(
         &self,
         chunk: &mut ProtoChunk,

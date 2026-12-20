@@ -71,7 +71,7 @@ impl Goal for PandaLookAtPlayerGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.inner.start(mob)
+        self.inner.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {

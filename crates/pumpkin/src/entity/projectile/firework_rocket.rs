@@ -206,9 +206,9 @@ impl FireworkRocketEntity {
             .and_then(|owner_id| world.get_entity_by_id(owner_id));
         emit_game_event(
             world,
-            GameEvent::Explode,
+            &GameEvent::Explode,
             entity.pos.load(),
-            owner.map_or_else(GameEventContext::none, GameEventContext::of_entity),
+            &owner.map_or_else(GameEventContext::none, GameEventContext::of_entity),
         );
 
         let explosion_count = self
@@ -380,20 +380,20 @@ impl EntityBase for FireworkRocketEntity {
             // Vanilla `FireworkRocketEntity.tick` (`FireworkRocketEntity.java:125-144`)
             // places an attached rocket at `getHandHoldingItemAngle`, selecting the
             // off-hand only when it alone holds a matching rocket.
-            let hand_angle = if let Some(player) = shooter.get_player() {
-                let main_hand = player.inventory().held_item();
-                let off_hand = player.inventory().off_hand_item();
-                let item_only_in_offhand = off_hand.item.id == Item::FIREWORK_ROCKET.id
-                    && main_hand.item.id != Item::FIREWORK_ROCKET.id;
-                let main_arm_right = matches!(player.config.load().main_hand, Hand::Right);
-                shooter_entity.get_hand_holding_item_angle(if item_only_in_offhand {
-                    !main_arm_right
-                } else {
-                    main_arm_right
-                })
-            } else {
-                Vector3::default()
-            };
+            let hand_angle = shooter
+                .get_player()
+                .map_or_else(Vector3::default, |player| {
+                    let main_hand = player.inventory().held_item();
+                    let off_hand = player.inventory().off_hand_item();
+                    let item_only_in_offhand = off_hand.item.id == Item::FIREWORK_ROCKET.id
+                        && main_hand.item.id != Item::FIREWORK_ROCKET.id;
+                    let main_arm_right = matches!(player.config.load().main_hand, Hand::Right);
+                    shooter_entity.get_hand_holding_item_angle(if item_only_in_offhand {
+                        !main_arm_right
+                    } else {
+                        main_arm_right
+                    })
+                });
 
             entity.set_pos(shooter_entity.pos.load() + hand_angle);
             entity.set_velocity(new_shooter_vel);

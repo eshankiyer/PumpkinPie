@@ -123,9 +123,9 @@ impl ItemBehaviour for PotionItem {
         );
         crate::world::game_event::emit_game_event(
             &world,
-            GameEvent::FluidPlace,
+            &GameEvent::FluidPlace,
             location.to_centered_f64(),
-            crate::world::game_event::GameEventContext::none(),
+            &crate::world::game_event::GameEventContext::none(),
         );
         world.set_block_state(
             &location,

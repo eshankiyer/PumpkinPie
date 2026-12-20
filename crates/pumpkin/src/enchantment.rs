@@ -808,7 +808,7 @@ pub fn apply_frost_walker(
     world: &Arc<World>,
     position: Vector3<f64>,
     level: i32,
-    source_entity: Option<Arc<dyn crate::entity::EntityBase>>,
+    source_entity: Option<&Arc<dyn crate::entity::EntityBase>>,
 ) {
     if level <= 0 {
         return;
@@ -859,13 +859,13 @@ pub fn apply_frost_walker(
                 }
                 crate::world::game_event::emit_game_event(
                     world,
-                    pumpkin_data::game_event::GameEvent::BlockPlace,
+                    &pumpkin_data::game_event::GameEvent::BlockPlace,
                     Vector3::new(
                         f64::from(pos.0.x) + 0.5,
                         f64::from(pos.0.y) + 0.5,
                         f64::from(pos.0.z) + 0.5,
                     ),
-                    source_entity.clone().map_or_else(
+                    &source_entity.cloned().map_or_else(
                         crate::world::game_event::GameEventContext::none,
                         crate::world::game_event::GameEventContext::of_entity,
                     ),

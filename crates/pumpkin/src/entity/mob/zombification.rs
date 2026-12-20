@@ -159,7 +159,7 @@ pub fn convert_to<T>(
         });
     }
 
-    complete_conversion(old, converted);
+    complete_conversion(old, &converted);
 }
 
 /// The first half of `Mob.convertTo` (`Mob.java:1229-1255`).
@@ -200,6 +200,7 @@ where
 
 /// [`prepare_conversion`] with `ConversionParams.keepEquipment` (`ConversionType.java:40-47`)
 /// selectable. With `keep_equipment` false the old mob's stacks are not transferred.
+#[expect(clippy::too_many_lines)]
 pub fn prepare_conversion_with_equipment<T>(
     old: &MobEntity,
     new_type: &'static EntityType,
@@ -343,7 +344,7 @@ where
 /// `preserveCanPickUpLoot` (`ConversionType.java:91-93`) is applied after the spawn: the
 /// generic `Mob::init_data_tracker` re-rolls that flag for every mob it initializes, restored or
 /// not, because `CanPickUpLoot` is not persisted yet.
-pub fn complete_conversion<T>(old: &MobEntity, converted: Arc<T>)
+pub fn complete_conversion<T>(old: &MobEntity, converted: &Arc<T>)
 where
     T: EntityBase + Send + Sync + 'static,
 {

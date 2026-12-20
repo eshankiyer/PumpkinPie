@@ -342,9 +342,9 @@ impl CreakingHeartBlockEntity {
             world.spawn_entity(creaking_base.clone());
             emit_game_event(
                 world,
-                GameEvent::EntityPlace,
+                &GameEvent::EntityPlace,
                 creaking.get_entity().pos.load(),
-                GameEventContext::of_entity(creaking_base.clone()),
+                &GameEventContext::of_entity(creaking_base.clone()),
             );
             world.send_entity_status(creaking.get_entity(), EntityStatus::Poof, None);
             return Some(creaking);

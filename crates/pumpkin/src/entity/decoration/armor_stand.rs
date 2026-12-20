@@ -598,9 +598,9 @@ impl EntityBase for ArmorStandEntity {
         // No Arc<dyn EntityBase> available here, so GameEventContext::none().
         emit_game_event(
             &self.get_entity().world.load(),
-            pumpkin_data::game_event::GameEvent::EntityDie,
+            &pumpkin_data::game_event::GameEvent::EntityDie,
             self.get_entity().pos.load(),
-            GameEventContext::none(),
+            &GameEventContext::none(),
         );
     }
 

@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 
 use crate::{generation::proto_chunk::GenerationCache, world::WorldPortalExt};
-use pumpkin_data::BlockState;
 use alter_ground::AlterGroundTreeDecorator;
 use attached_to_leaves::AttachedToLeavesTreeDecorator;
 use attached_to_logs::AttachedToLogsTreeDecorator;
@@ -11,6 +10,7 @@ use creaking_heart::CreakingHeartTreeDecorator;
 use leave_vine::LeavesVineTreeDecorator;
 use pale_moss::PaleMossTreeDecorator;
 use place_on_ground::PlaceOnGroundTreeDecorator;
+use pumpkin_data::BlockState;
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};
 
 use trunk_vine::TrunkVineTreeDecorator;
@@ -77,13 +77,7 @@ impl TreeDecorator {
             }
             Self::Cocoa(decorator) => decorator.generate(chunk, random, log_positions, decorations),
             Self::Beehive(decorator) => {
-                decorator.generate(
-                    chunk,
-                    random,
-                    log_positions,
-                    foliage_positions,
-                    decorations,
-                );
+                decorator.generate(chunk, random, log_positions, foliage_positions, decorations);
             }
             Self::AlterGround(decorator) => {
                 decorator.generate(

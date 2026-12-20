@@ -79,7 +79,7 @@ impl Goal for TurtleLayEggGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.move_to_target_pos_goal.start(mob)
+        self.move_to_target_pos_goal.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
