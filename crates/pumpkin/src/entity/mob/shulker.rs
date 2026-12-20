@@ -444,12 +444,7 @@ impl Mob for ShulkerEntity {
         damage_type: DamageType,
         _source: Option<&'a dyn EntityBase>,
     ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if self.is_closed() && damage_type == DamageType::ARROW {
-                return false;
-            }
-            true
-        })
+        Box::pin(async move { !(self.is_closed() && damage_type == DamageType::ARROW) })
     }
 
     /// Apply armor modifier (20 armor) reduction when closed.

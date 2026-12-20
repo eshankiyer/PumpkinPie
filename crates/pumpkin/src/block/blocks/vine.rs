@@ -207,16 +207,10 @@ fn can_place_vine_at(
 
     let support_pos = block_pos.offset(direction.to_offset());
     let (support_block, _support_block_state) = block_accessor.get_block_and_state(&support_pos);
-    if !supports_vine(support_block) && !is_top_block_full_vine(block_accessor, block_pos) {
-        return false;
-    }
-    true
+    !(!supports_vine(support_block) && !is_top_block_full_vine(block_accessor, block_pos))
 }
 const fn supports_vine(support_block: &Block) -> bool {
-    if support_block.default_state.is_full_cube() {
-        return true;
-    }
-    false
+    support_block.default_state.is_full_cube()
 }
 //returns (accurate direction, boolean)
 // true if this direction is for hanging vine

@@ -475,10 +475,7 @@ fn can_place_at_pos(
         VerticalDirection::Down => position.down(),
     };
     let support_block = block_accessor.get_block(&support_pos);
-    if can_support_dripstone(support_block, speleothem) {
-        return true;
-    }
-    false
+    can_support_dripstone(support_block, speleothem)
 }
 
 fn get_support_block_vertical_direction(

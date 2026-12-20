@@ -708,7 +708,7 @@ impl WardenEntity {
         let source = self.mob_entity.living_entity.entity.pos.load();
         let target_eye = target.get_eye_pos();
         let delta = target_eye - source;
-        let distance_xz = delta.x.mul_add(delta.x, delta.z * delta.z).sqrt();
+        let distance_xz = delta.x.hypot(delta.z);
         if distance_xz > warden_anger::SONIC_BOOM_DISTANCE_XZ
             || delta.y.abs() > warden_anger::SONIC_BOOM_DISTANCE_Y
         {

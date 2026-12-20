@@ -74,10 +74,7 @@ async fn toggle_trapdoor(player: Option<&Arc<Player>>, world: &Arc<World>, block
 }
 
 fn can_open_trapdoor(block: &Block) -> bool {
-    if block == &Block::IRON_TRAPDOOR {
-        return false;
-    }
-    true
+    block != &Block::IRON_TRAPDOOR
 }
 
 // `TrapDoorBlock.getStateForPlacement` (`TrapDoorBlock.java:150-155`) selects the clicked

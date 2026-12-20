@@ -71,11 +71,7 @@ pub fn is_valid_criterion(criterion: &str) -> bool {
 
     // Stat criteria: stat.<stat_type>.<stat>
     let parts: Vec<&str> = criterion.split('.').collect();
-    if parts.len() >= 3 && parts[0] == "stat" {
-        return true;
-    }
-
-    false
+    parts.len() >= 3 && parts[0] == "stat"
 }
 
 /// Returns the default [`RenderType`] for a built-in criterion.

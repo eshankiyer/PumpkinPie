@@ -356,7 +356,7 @@ impl EntityBase for SplashPotionEntity {
             let mut candidates = world.get_entities_at_box(&effect_aabb);
             let players = world.get_players_at_box(&effect_aabb);
             for p in players {
-                candidates.push(p.clone() as Arc<dyn EntityBase>);
+                candidates.push(p as Arc<dyn EntityBase>);
             }
 
             let margin = ((this_entity.age.load(std::sync::atomic::Ordering::Relaxed) as f32 - 2.0)

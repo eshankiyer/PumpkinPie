@@ -150,11 +150,7 @@ async fn toggle_door(player: &Arc<Player>, world: &Arc<World>, block_pos: &Block
 }
 
 fn can_open_door(block: &Block) -> bool {
-    if block == &Block::IRON_DOOR {
-        return false;
-    }
-
-    true
+    block != &Block::IRON_DOOR
 }
 
 /// Vanilla `DoorBlock.isWoodenDoor` (`DoorBlock.java:271-277`) checks the door's
