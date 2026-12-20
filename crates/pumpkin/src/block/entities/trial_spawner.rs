@@ -1520,10 +1520,14 @@ fn potion_item(
     item: &'static pumpkin_data::item::Item,
     potion_name: &str,
 ) -> pumpkin_data::item_stack::ItemStack {
+    use pumpkin_data::data_component_impl::PotionContentsImpl;
+
     let mut stack = pumpkin_data::item_stack::ItemStack::new(1, item);
     if let Some(potion) = pumpkin_data::potion::Potion::from_name(potion_name) {
-        // Replace, not append: `ItemStack::new` already installs the default water contents.
-        stack.set_data_component(pumpkin_data::data_component_impl::PotionContentsImpl {
+        // `SetPotionFunction.run` (`SetPotionFunction.java:32`) updates the stack's current
+        // POTION_CONTENTS via `PotionContents.withPotion`. A fresh stack only carries the plain
+        // `PotionItem` water default, so replacing (not appending) that entry is equivalent.
+        stack.set_data_component(PotionContentsImpl {
             potion_id: Some(potion.id as i32),
             custom_color: None,
             custom_effects: Vec::new(),
@@ -1871,6 +1875,21 @@ mod tests {
     fn potion_item_applies_the_named_potion() {
         use pumpkin_data::item::Item;
         assert_eq!(potion_item(&Item::POTION, "regeneration").patch.len(), 1);
+    }
+
+    // `SetPotionFunction.run` updates the stack's existing POTION_CONTENTS via
+    // `PotionContents.withPotion` (`SetPotionFunction.java:32`), so the component read back
+    // from the stack is the named potion, not the `PotionItem` water default.
+    #[test]
+    fn potion_item_reads_back_the_named_potion() {
+        use pumpkin_data::data_component_impl::PotionContentsImpl;
+        use pumpkin_data::item::Item;
+        use pumpkin_data::potion::Potion;
+        let stack = potion_item(&Item::POTION, "regeneration");
+        let contents = stack
+            .get_data_component::<PotionContentsImpl>()
+            .expect("potion contents");
+        assert_eq!(contents.potion_id, Some(Potion::REGENERATION.id as i32));
     }
 
     // `ClipContext.Block.VISUAL` clips through `Shapes.empty()` visual shapes (TransparentBlock,
