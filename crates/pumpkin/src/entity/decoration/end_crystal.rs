@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam::atomic::AtomicCell;
 
-use crate::entity::{Entity, EntityBase, EntityBaseFuture, NBTStorage, living::LivingEntity};
+use crate::entity::{Entity, EntityBase, NBTStorage, living::LivingEntity};
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_protocol::java::client::play::Metadata;
@@ -16,6 +16,7 @@ pub struct EndCrystalEntity {
 }
 
 impl EndCrystalEntity {
+    #[must_use]
     pub const fn new(entity: Entity) -> Self {
         Self {
             entity,
@@ -23,9 +24,7 @@ impl EndCrystalEntity {
             show_bottom: AtomicBool::new(true),
         }
     }
-}
 
-impl EndCrystalEntity {
     /// Vanilla `EndCrystal.setBeamTarget` (`EndCrystal.java:124-126`).
     pub fn set_beam_target(&self, target: Option<BlockPos>) {
         self.beam_target.store(target);
@@ -44,6 +43,12 @@ impl EndCrystalEntity {
         self.beam_target.load()
     }
 
+    /// Alias of [`Self::get_beam_target`].
+    #[must_use]
+    pub fn beam_target(&self) -> Option<BlockPos> {
+        self.get_beam_target()
+    }
+
     /// Vanilla `EndCrystal.setShowBottom` (`EndCrystal.java:132-134`).
     pub fn set_show_bottom(&self, show_bottom: bool) {
         self.show_bottom.store(show_bottom, Ordering::Relaxed);
@@ -60,6 +65,23 @@ impl EndCrystalEntity {
     #[must_use]
     pub fn shows_bottom(&self) -> bool {
         self.show_bottom.load(Ordering::Relaxed)
+    }
+
+    /// Alias of [`Self::shows_bottom`].
+    #[must_use]
+    pub fn show_bottom(&self) -> bool {
+        self.shows_bottom()
+    }
+
+    /// Sets the entity-level `Invulnerable` flag (vanilla `Entity.setInvulnerable`), which
+    /// `EndCrystal.hurtServer` honours through `isInvulnerableToBase`.
+    pub fn set_invulnerable(&self, invulnerable: bool) {
+        self.entity.set_invulnerable(invulnerable);
+    }
+
+    #[must_use]
+    pub fn is_invulnerable(&self) -> bool {
+        self.entity.invulnerable.load(Ordering::Relaxed)
     }
 
     /// Vanilla `EndCrystal.getPickResult` (`EndCrystal.java:145-148`).
@@ -84,38 +106,44 @@ impl EntityBase for EndCrystalEntity {
         true
     }
 
-    fn damage_with_context<'a>(
-        &'a self,
-        _caller: &'a dyn EntityBase,
+    /// Vanilla `EndCrystal.hurtServer` (`EndCrystal.java:89-108`).
+    fn damage_with_context(
+        &self,
+        _caller: &dyn EntityBase,
         _amount: f32,
         damage_type: DamageType,
         _position: Option<Vector3<f64>>,
-        source: Option<&'a dyn EntityBase>,
-        _cause: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if source.is_some_and(|source| {
-                source.get_entity().entity_type == &pumpkin_data::entity::EntityType::ENDER_DRAGON
-            }) {
-                return false;
-            }
+        source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+    ) -> bool {
+        if self.entity.is_invulnerable_to(&damage_type) {
+            return false;
+        }
 
-            self.entity.remove().await;
-            if !is_explosion_damage(&damage_type) {
-                self.entity
-                    .world
-                    .load()
-                    .explode(
-                        self.entity.pos.load(),
-                        6.0,
-                        crate::world::ExplosionInteraction::Block,
-                    )
-                    .await;
-            }
+        if source.is_some_and(|source| {
+            source.get_entity().entity_type == &pumpkin_data::entity::EntityType::ENDER_DRAGON
+        }) {
+            return false;
+        }
 
-            // TODO
-            true
-        })
+        if self.entity.is_removed() {
+            return true;
+        }
+
+        self.entity.remove();
+        let world = self.entity.world.load();
+        if !is_explosion_damage(&damage_type) {
+            let pos = self.entity.pos.load();
+            world.explode(pos, 6.0, crate::world::ExplosionInteraction::Block);
+        }
+
+        if let Some(ref fight_mutex) = world.dragon_fight
+            && let Ok(mut fight) = fight_mutex.lock()
+        {
+            fight.on_crystal_destroyed(&world, self.entity.entity_uuid);
+        }
+
+        true
     }
 
     fn as_nbt_storage(&self) -> &dyn NBTStorage {

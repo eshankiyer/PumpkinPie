@@ -7,7 +7,7 @@ impl JavaClient {
     /// Vanilla `ServerGamePacketListenerImpl.handleSpectatorAction`: attach a spectator's camera
     /// to an entity it can actually see. Unlike `handle_teleport_to_entity`, this does not move
     /// the player to the target.
-    pub async fn handle_spectator_action(&self, player: &Arc<Player>, packet: SSpectatorAction) {
+    pub fn handle_spectator_action(&self, player: &Arc<Player>, packet: SSpectatorAction) {
         if !player.has_client_loaded() || player.gamemode.load() != GameMode::Spectator {
             return;
         }
@@ -27,7 +27,7 @@ impl JavaClient {
         if !world
             .worldborder
             .lock()
-            .await
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_block(target_pos.x.floor() as i32, target_pos.z.floor() as i32)
             || target
                 .get_entity()
@@ -41,6 +41,6 @@ impl JavaClient {
         }
 
         player.camera_target_id.store(Some(entity_id.0));
-        player.send_client_packet(&CSetCamera::new(entity_id)).await;
+        player.try_send_client_packet(&CSetCamera::new(entity_id));
     }
 }

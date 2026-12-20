@@ -64,8 +64,7 @@ fn overworld_block_census() {
             .and_then(|v| v.parse().ok())
             .unwrap_or(42),
     );
-    let dimension = Dimension::OVERWORLD;
-    let world_gen = get_world_gen(seed, dimension.clone(), false, Vec::new(), String::new());
+    let world_gen = get_world_gen(seed, Dimension::OVERWORLD, false, Vec::new(), String::new());
     let registry = BlockRegistry;
 
     let mut totals: HashMap<&'static str, u64> = HashMap::new();
@@ -84,15 +83,8 @@ fn overworld_block_census() {
         .unwrap_or(1);
     for cx in 0..n {
         for cz in 0..n {
-            let chunk = generate_single_chunk(
-                &dimension,
-                0,
-                &world_gen,
-                &registry,
-                cx * stride,
-                cz * stride,
-                stage,
-            );
+            let chunk =
+                generate_single_chunk(&world_gen, &registry, cx * stride, cz * stride, stage);
             let proto = match &chunk {
                 Chunk::Proto(p) => &**p,
                 Chunk::Level(_) => panic!("expected proto"),
@@ -136,19 +128,14 @@ fn env_i32(key: &str, default: i32) -> i32 {
         .unwrap_or(default)
 }
 
-fn census_gen() -> (
-    Dimension,
-    Box<pumpkin_world::generation::generator::WorldGenerator>,
-) {
+fn census_gen() -> Box<pumpkin_world::generation::generator::WorldGenerator> {
     let seed = Seed(
         std::env::var("CENSUS_SEED")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(42),
     );
-    let dimension = Dimension::OVERWORLD;
-    let world_gen = get_world_gen(seed, dimension.clone(), false, Vec::new(), String::new());
-    (dimension, world_gen)
+    get_world_gen(seed, Dimension::OVERWORLD, false, Vec::new(), String::new())
 }
 
 #[derive(Default)]
@@ -171,7 +158,7 @@ struct BiomeStat {
 #[test]
 #[ignore = "census instrument, run explicitly"]
 fn overworld_surface_census() {
-    let (dimension, world_gen) = census_gen();
+    let world_gen = census_gen();
     let registry = BlockRegistry;
     let n = env_i32("CENSUS_N", 8);
     let stride = env_i32("CENSUS_STRIDE", 13);
@@ -187,15 +174,8 @@ fn overworld_surface_census() {
 
     for cx in 0..n {
         for cz in 0..n {
-            let chunk = generate_single_chunk(
-                &dimension,
-                0,
-                &world_gen,
-                &registry,
-                cx * stride,
-                cz * stride,
-                stage,
-            );
+            let chunk =
+                generate_single_chunk(&world_gen, &registry, cx * stride, cz * stride, stage);
             let proto = match &chunk {
                 Chunk::Proto(p) => &**p,
                 Chunk::Level(_) => panic!("expected proto"),
@@ -292,7 +272,7 @@ fn print_surface_stats(stats: &HashMap<&'static str, BiomeStat>, columns: u64, c
 #[test]
 #[ignore = "census instrument, run explicitly"]
 fn overworld_carve_census() {
-    let (dimension, world_gen) = census_gen();
+    let world_gen = census_gen();
     let registry = BlockRegistry;
     let n = env_i32("CENSUS_N", 6);
     let stride = env_i32("CENSUS_STRIDE", 13);
@@ -306,24 +286,10 @@ fn overworld_carve_census() {
     for cx in 0..n {
         for cz in 0..n {
             let (gx, gz) = (cx * stride, cz * stride);
-            let before = generate_single_chunk(
-                &dimension,
-                0,
-                &world_gen,
-                &registry,
-                gx,
-                gz,
-                StagedChunkEnum::Surface,
-            );
-            let after = generate_single_chunk(
-                &dimension,
-                0,
-                &world_gen,
-                &registry,
-                gx,
-                gz,
-                StagedChunkEnum::Carvers,
-            );
+            let before =
+                generate_single_chunk(&world_gen, &registry, gx, gz, StagedChunkEnum::Surface);
+            let after =
+                generate_single_chunk(&world_gen, &registry, gx, gz, StagedChunkEnum::Carvers);
             let (Chunk::Proto(before), Chunk::Proto(after)) = (&before, &after) else {
                 panic!("expected proto");
             };
@@ -384,7 +350,7 @@ fn overworld_carve_census() {
 #[test]
 #[ignore = "census instrument, run explicitly"]
 fn overworld_biome_census() {
-    let (dimension, world_gen) = census_gen();
+    let world_gen = census_gen();
     let registry = BlockRegistry;
     let n = env_i32("CENSUS_N", 16);
     let stride = env_i32("CENSUS_STRIDE", 97);
@@ -395,8 +361,6 @@ fn overworld_biome_census() {
     for cx in 0..n {
         for cz in 0..n {
             let chunk = generate_single_chunk(
-                &dimension,
-                0,
                 &world_gen,
                 &registry,
                 cx * stride,

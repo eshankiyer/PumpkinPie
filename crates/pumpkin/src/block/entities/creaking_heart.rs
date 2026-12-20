@@ -1,4 +1,3 @@
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 use std::sync::{Mutex, PoisonError, Weak};
@@ -69,113 +68,104 @@ impl BlockEntity for CreakingHeartBlockEntity {
         entity
     }
 
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut NbtCompound,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let creaking_uuid = self.creaking_uuid.load();
-            if let Some(uuid) = creaking_uuid {
-                nbt.put("creaking", uuid_to_int_array(uuid));
-            }
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        let creaking_uuid = self.creaking_uuid.load();
+        if let Some(uuid) = creaking_uuid {
+            nbt.put("creaking", uuid_to_int_array(uuid));
+        }
     }
 
     /// `CreakingHeartBlockEntity.serverTick`, minus the protector spawn/upkeep branch.
     /// Vanilla's `CreakingHeartBlock.getTicker` returns null while the heart is UPROOTED,
     /// so an uprooted heart does not tick here either.
-    fn tick<'a>(&'a self, world: &'a Arc<World>) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let (block, state) = world.get_block_and_state(&self.position);
-            if block.id != Block::CREAKING_HEART.id {
-                return;
-            }
-            let mut props = CreakingHeartLikeProperties::from_state_id(state.id, block);
-            if props.creaking_heart_state == CreakingHeartState::Uprooted {
-                return;
-            }
+    fn tick(&self, world: &Arc<World>) {
+        let (block, state) = world.get_block_and_state(&self.position);
+        if block.id != Block::CREAKING_HEART.id {
+            return;
+        }
+        let mut props = CreakingHeartLikeProperties::from_state_id(state.id, block);
+        if props.creaking_heart_state == CreakingHeartState::Uprooted {
+            return;
+        }
 
-            // `entity.ticksExisted++` (`CreakingHeartBlockEntity.java:72`).
-            self.ticks_existed.fetch_add(1, Ordering::Relaxed);
+        // `entity.ticksExisted++` (`CreakingHeartBlockEntity.java:72`).
+        self.ticks_existed.fetch_add(1, Ordering::Relaxed);
 
-            let computed = self.compute_analog_output_signal(world);
-            if self.output_signal.swap(computed, Ordering::Relaxed) != computed {
-                world.update_comparators(&self.position, block).await;
-            }
+        let computed = self.compute_analog_output_signal(world);
+        if self.output_signal.swap(computed, Ordering::Relaxed) != computed {
+            world.update_comparators(&self.position, block);
+        }
 
-            // `if (entity.ticker-- < 0)`: post-decrement, so the body runs on the tick the
-            // pre-decrement value is negative. Reseeds to `nextInt(5) + 20`.
-            if self.ticker.fetch_sub(1, Ordering::Relaxed) >= 0 {
-                return;
-            }
-            self.ticker
-                .store(20 + rand::rng().random_range(0..5), Ordering::Relaxed);
+        // `if (entity.ticker-- < 0)`: post-decrement, so the body runs on the tick the
+        // pre-decrement value is negative. Reseeds to `nextInt(5) + 20`.
+        if self.ticker.fetch_sub(1, Ordering::Relaxed) >= 0 {
+            return;
+        }
+        self.ticker
+            .store(20 + rand::rng().random_range(0..5), Ordering::Relaxed);
 
-            // updateCreakingState: an uprooted-eligible heart (no logs, no bound creaking)
-            // goes UPROOTED, otherwise it tracks the creaking_active environment attribute.
-            let new_state = if has_required_logs(world, &self.position, props.axis)
-                || self.creaking_uuid.load().is_some()
-            {
-                if creaking_active(world).await {
-                    CreakingHeartState::Awake
-                } else {
-                    CreakingHeartState::Dormant
-                }
+        // updateCreakingState: an uprooted-eligible heart (no logs, no bound creaking)
+        // goes UPROOTED, otherwise it tracks the creaking_active environment attribute.
+        let new_state = if has_required_logs(world, &self.position, props.axis)
+            || self.creaking_uuid.load().is_some()
+        {
+            if creaking_active(world) {
+                CreakingHeartState::Awake
             } else {
-                CreakingHeartState::Uprooted
-            };
+                CreakingHeartState::Dormant
+            }
+        } else {
+            CreakingHeartState::Uprooted
+        };
 
-            if new_state != props.creaking_heart_state {
-                props.creaking_heart_state = new_state;
-                world
-                    .set_block_state(
-                        &self.position,
-                        props.to_state_id(block),
-                        BlockFlags::NOTIFY_ALL,
+        if new_state != props.creaking_heart_state {
+            props.creaking_heart_state = new_state;
+            world.set_block_state(
+                &self.position,
+                props.to_state_id(block),
+                BlockFlags::NOTIFY_ALL,
+            );
+            if new_state == CreakingHeartState::Uprooted {
+                return;
+            }
+        }
+
+        if self.creaking_uuid.load().is_none() {
+            // `serverLevel.isSpawningMonsters()` and a non-peaceful difficulty; the nearest
+            // player search does not filter out creative players, only spectators.
+            if new_state == CreakingHeartState::Awake
+                && world.should_spawn_monsters()
+                && world
+                    .get_closest_player_where(
+                        self.position.to_f64(),
+                        PLAYER_DETECTION_RANGE,
+                        |player| player.gamemode.load() != GameMode::Spectator,
                     )
-                    .await;
-                if new_state == CreakingHeartState::Uprooted {
-                    return;
-                }
-            }
-
-            if self.creaking_uuid.load().is_none() {
-                // `serverLevel.isSpawningMonsters()` and a non-peaceful difficulty; the nearest
-                // player search does not filter out creative players, only spectators.
-                if new_state == CreakingHeartState::Awake
-                    && world.should_spawn_monsters()
-                    && world
-                        .get_closest_player_where(
-                            self.position.to_f64(),
-                            PLAYER_DETECTION_RANGE,
-                            |player| player.gamemode.load() != GameMode::Spectator,
-                        )
-                        .is_some()
-                    && let Some(creaking) = self.spawn_protector(world).await
-                {
-                    creaking.make_sound(Sound::EntityCreakingSpawn);
-                    world.play_sound(
-                        Sound::BlockCreakingHeartSpawn,
-                        SoundCategory::Blocks,
-                        &self.position.to_centered_f64(),
-                    );
-                }
-            } else if let Some(entity) = self.get_creaking_protector(world)
-                && let Some(creaking) = entity.cast_any().downcast_ref::<CreakingEntity>()
+                    .is_some()
+                && let Some(creaking) = self.spawn_protector(world)
             {
-                let players = world
-                    .get_nearby_players(entity.get_entity().pos.load(), PLAYER_DETECTION_RANGE)
-                    .into_iter()
-                    .filter(|player| player.gamemode.load() != GameMode::Spectator)
-                    .collect::<Vec<_>>();
-                if (!creaking_active(world).await && !creaking.mob_entity.is_persistence_required())
-                    || self.distance_to_creaking(&entity) > DISTANCE_CREAKING_TOO_FAR
-                    || creaking.player_is_stuck_in_you(&players)
-                {
-                    self.remove_protector(world, None).await;
-                }
+                creaking.make_sound(Sound::EntityCreakingSpawn);
+                world.play_sound(
+                    Sound::BlockCreakingHeartSpawn,
+                    SoundCategory::Blocks,
+                    &self.position.to_centered_f64(),
+                );
             }
-        })
+        } else if let Some(entity) = self.get_creaking_protector(world)
+            && let Some(creaking) = entity.cast_any().downcast_ref::<CreakingEntity>()
+        {
+            let players = world
+                .get_nearby_players(entity.get_entity().pos.load(), PLAYER_DETECTION_RANGE)
+                .into_iter()
+                .filter(|player| player.gamemode.load() != GameMode::Spectator)
+                .collect::<Vec<_>>();
+            if (!creaking_active(world) && !creaking.mob_entity.is_persistence_required())
+                || self.distance_to_creaking(&entity) > DISTANCE_CREAKING_TOO_FAR
+                || creaking.player_is_stuck_in_you(&players)
+            {
+                self.remove_protector(world, None);
+            }
+        }
     }
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
@@ -189,17 +179,8 @@ impl BlockEntity for CreakingHeartBlockEntity {
     }
 
     /// `CreakingHeartBlockEntity.preRemoveSideEffects` (`CreakingHeartBlockEntity.java:309-312`).
-    fn pre_remove_side_effects<'a>(
-        self: Arc<Self>,
-        world: Arc<World>,
-        _position: BlockPos,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>
-    where
-        Self: 'a,
-    {
-        Box::pin(async move {
-            self.remove_protector_on_removal(&world).await;
-        })
+    fn pre_remove_side_effects(self: Arc<Self>, world: &Arc<World>, _position: &BlockPos) {
+        self.remove_protector_on_removal(world);
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -289,7 +270,7 @@ impl CreakingHeartBlockEntity {
     /// `spawnProtector` (`CreakingHeartBlockEntity.java:200-214`) over
     /// `SpawnUtil.trySpawnMob(CREAKING, SPAWNER, level, pos, 5, 16, 8,
     /// ON_TOP_OF_COLLIDER_NO_LEAVES, true)` (`SpawnUtil.java:19-75`).
-    async fn spawn_protector(&self, world: &Arc<World>) -> Option<Arc<CreakingEntity>> {
+    fn spawn_protector(&self, world: &Arc<World>) -> Option<Arc<CreakingEntity>> {
         let dimensions = EntityDimensions::new(
             EntityType::CREAKING.dimension[0],
             EntityType::CREAKING.dimension[1],
@@ -306,7 +287,7 @@ impl CreakingHeartBlockEntity {
             if !world
                 .worldborder
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .contains_block(search.0.x, search.0.z)
             {
                 continue;
@@ -358,14 +339,13 @@ impl CreakingHeartBlockEntity {
             creaking.set_transient(self.position);
             self.set_bound_creaking(creaking.get_entity().entity_uuid);
             let creaking_base: Arc<dyn EntityBase> = creaking.clone();
-            world.spawn_entity(creaking_base.clone()).await;
+            world.spawn_entity(creaking_base.clone());
             emit_game_event(
                 world,
                 GameEvent::EntityPlace,
                 creaking.get_entity().pos.load(),
                 GameEventContext::of_entity(creaking_base.clone()),
-            )
-            .await;
+            );
             world.send_entity_status(creaking.get_entity(), EntityStatus::Poof, None);
             return Some(creaking);
         }
@@ -406,14 +386,14 @@ impl CreakingHeartBlockEntity {
     /// `CreakingHeartBlockEntity.removeProtector(null)`
     /// (`CreakingHeartBlockEntity.java:309-327`): removal without a damage source tears down
     /// the bound creaking and clears the persisted binding atomically.
-    pub async fn remove_protector_on_removal(&self, world: &Arc<World>) {
-        self.remove_protector(world, None).await;
+    pub fn remove_protector_on_removal(&self, world: &Arc<World>) {
+        self.remove_protector(world, None);
     }
 
     /// `CreakingHeartBlockEntity.removeProtector` (`CreakingHeartBlockEntity.java:314-327`):
     /// damage removes the binding, starts the creaking death effects, and sets health to zero;
     /// removal without damage tears the protector down immediately.
-    pub async fn remove_protector(&self, world: &Arc<World>, damage_type: Option<DamageType>) {
+    pub fn remove_protector(&self, world: &Arc<World>, damage_type: Option<DamageType>) {
         let Some(uuid) = self.creaking_uuid.swap(None) else {
             return;
         };
@@ -424,7 +404,7 @@ impl CreakingHeartBlockEntity {
                 creaking.creaking_death_effects();
                 creaking.mob_entity.living_entity.set_health(0.0);
             } else {
-                creaking.tear_down().await;
+                creaking.tear_down();
             }
         }
     }

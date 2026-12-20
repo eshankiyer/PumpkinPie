@@ -2,17 +2,16 @@
 use super::*;
 
 impl JavaClient {
-    pub async fn handle_rotation(&self, player: &Player, rotation: SPlayerRotation) {
+    pub fn handle_rotation(&self, player: &Player, rotation: &SPlayerRotation) {
         if !player.has_client_loaded() {
             return;
         }
         if !rotation.yaw.is_finite() || !rotation.pitch.is_finite() {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 [],
-            ))
-            .await;
+            ));
             return;
         }
         let entity = &player.get_entity();
@@ -28,7 +27,7 @@ impl JavaClient {
         );
         // `Entity.turn` notifies the vehicle after passenger rotation changes
         // (`Entity.java:490-501`).
-        entity.notify_vehicle_of_turn().await;
+        entity.notify_vehicle_of_turn();
         // Send the new position to all other players.
         let entity_id = entity.entity_id;
         let yaw = (entity.yaw.load() * 256.0 / 360.0).rem_euclid(256.0);
@@ -59,11 +58,7 @@ impl JavaClient {
             VarULong(0),
         );
 
-        world.broadcast_packet_except_editioned_sync(
-            &[player.gameprofile.id],
-            &je_packet,
-            &be_packet,
-        );
+        world.broadcast_packet_except_editioned(&[player.gameprofile.id], &je_packet, &be_packet);
 
         let je_packet = CHeadRot::new(entity_id.into(), yaw as u8);
         world.broadcast_packet_except(&[player.gameprofile.id], &je_packet);

@@ -2,10 +2,10 @@
 use super::*;
 
 impl JavaClient {
-    pub async fn handle_player_command(
+    pub fn handle_player_command(
         &self,
         player: &Arc<Player>,
-        command: SPlayerCommand,
+        command: &SPlayerCommand,
         server: &Arc<Server>,
     ) {
         if command.entity_id != player.entity_id().into() {
@@ -21,38 +21,44 @@ impl JavaClient {
         match command.action {
             Action::StartSprinting => {
                 if !entity.is_sprinting() {
-                    send_cancellable! {{
+                    send_cancellable_blocking! {{
                         server;
                         PlayerToggleSprintEvent::new(player.clone(), true);
                         'after: {
-                            player.get_entity().set_sprinting(event.is_sprinting).await;
+                            player.set_sprinting(event.is_sprinting);
+                            player.update_player_pose();
                         }
                     }}
                 }
             }
             Action::StopSprinting => {
                 if entity.is_sprinting() {
-                    send_cancellable! {{
+                    send_cancellable_blocking! {{
                         server;
                         PlayerToggleSprintEvent::new(player.clone(), false);
                         'after: {
-                            player.get_entity().set_sprinting(event.is_sprinting).await;
+                            player.set_sprinting(event.is_sprinting);
+                            player.update_player_pose();
                         }
                     }}
                 }
             }
-            Action::LeaveBed => player.wake_up().await,
+            Action::LeaveBed => player.wake_up(),
 
             Action::StartHorseJump => {
                 // `ServerGamePacketListenerImpl.handlePlayerCommand` checks `canJump`, then
                 // calls `handleStartJump` (`ServerGamePacketListenerImpl.java:1721-1727`).
-                let vehicle = entity.vehicle.lock().await.clone();
-                let controls_vehicle = controls_vehicle(player, vehicle.as_ref()).await;
+                let vehicle = entity
+                    .vehicle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                let controls_vehicle = controls_vehicle(player, vehicle.as_ref());
                 if let Some(vehicle) = vehicle
                     && controls_vehicle
                     && let Some(mob) = vehicle.get_mob()
                     && jump_boost > 0
-                    && mob.can_jump().await
+                    && mob.can_jump()
                 {
                     // `AbstractHorse.onPlayerJump` stores the charge for `tickRidden`
                     // (`AbstractHorse.java:720-738,878-895`); the shared Mob hooks expose that
@@ -64,7 +70,11 @@ impl JavaClient {
             Action::StopHorseJump => {
                 // `ServerGamePacketListenerImpl.handlePlayerCommand` forwards stop-jump to the
                 // controlled vehicle (`ServerGamePacketListenerImpl.java:1729-1732`).
-                let vehicle = entity.vehicle.lock().await.clone();
+                let vehicle = entity
+                    .vehicle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 if let Some(vehicle) = vehicle
                     && let Some(mob) = vehicle.get_mob()
                 {
@@ -76,11 +86,15 @@ impl JavaClient {
                 // hook (`ServerGamePacketListenerImpl.java:1734-1737`); the horse and nautilus
                 // implementations eventually use `ServerPlayer.openHorseInventory` and
                 // `openNautilusInventory` (`ServerPlayer.java:1372-1395`).
-                let vehicle = entity.vehicle.lock().await.clone();
+                let vehicle = entity
+                    .vehicle
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 if let Some(vehicle) = vehicle
                     && let Some(mob) = vehicle.get_mob()
                 {
-                    mob.open_custom_inventory_screen(player).await;
+                    mob.open_custom_inventory_screen(player);
                 }
             }
             Action::StartFlyingElytra => {
@@ -91,17 +105,17 @@ impl JavaClient {
                 // resyncs the shared flag so the client ends its glide animation.
                 let living = &player.living_entity;
                 let caller: Arc<dyn EntityBase> = player.clone();
-                let try_start = player.try_to_start_fall_flying(&caller).await;
+                let try_start = player.try_to_start_fall_flying(&caller);
                 if try_start {
                     let mut event = crate::plugin::api::events::entity::entity_toggle_glide::EntityToggleGlideEvent::new(
                         living.entity.entity_id,
                         true,
                     );
-                    server.plugin_manager.fire(server, &mut event).await;
+                    server.plugin_manager.fire_blocking(server, &mut event);
                     if event.cancelled || !event.is_gliding {
                         living.entity.stop_fall_flying();
                     } else {
-                        player.start_fall_flying().await;
+                        player.start_fall_flying();
                     }
                 } else {
                     living.entity.stop_fall_flying();
@@ -111,19 +125,18 @@ impl JavaClient {
             Action::StartSneaking | Action::StopSneaking => {
                 self.handle_player_input(
                     player,
-                    SPlayerInput {
+                    &SPlayerInput {
                         input: SPlayerInput::SNEAK,
                     },
                     server,
-                )
-                .await;
+                );
             }
         }
     }
 }
 
 /// `Player.getControlledVehicle`: only the vehicle's first passenger controls it.
-async fn controls_vehicle(player: &Arc<Player>, vehicle: Option<&Arc<dyn EntityBase>>) -> bool {
+fn controls_vehicle(player: &Arc<Player>, vehicle: Option<&Arc<dyn EntityBase>>) -> bool {
     let Some(vehicle) = vehicle else {
         return false;
     };
@@ -131,7 +144,7 @@ async fn controls_vehicle(player: &Arc<Player>, vehicle: Option<&Arc<dyn EntityB
         .get_entity()
         .passengers
         .lock()
-        .await
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .first()
         .is_some_and(|passenger| passenger.get_entity().entity_id == player.entity_id())
 }

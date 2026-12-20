@@ -6,14 +6,11 @@ use std::sync::Arc;
 
 use crate::block::entities::sculk_catalyst::SculkCatalystBlockEntity;
 use crate::block::{
-    BlockBehaviour, BlockFuture, BlockMetadata, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs,
-    PlacedArgs,
+    BlockBehaviour, BlockMetadata, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs, PlacedArgs,
 };
 use crate::entity::experience_orb::ExperienceOrbEntity;
 use crate::world::World;
-use crate::world::game_event::{
-    GameEventContext, GameEventFuture, GameEventListener, PositionSource,
-};
+use crate::world::game_event::{GameEventContext, GameEventListener, PositionSource};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{
@@ -58,61 +55,50 @@ impl BlockMetadata for SculkCatalystBlock {
 }
 
 impl BlockBehaviour for SculkCatalystBlock {
-    fn on_place<'a>(&'a self, args: OnPlaceArgs<'a>) -> BlockFuture<'a, BlockStateId> {
-        Box::pin(async move {
-            let mut props = SculkCatalystLikeProperties::default(args.block);
-            props.bloom = false;
-            props.to_state_id(args.block)
-        })
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        let mut props = SculkCatalystLikeProperties::default(args.block);
+        props.bloom = false;
+        props.to_state_id(args.block)
     }
 
     /// The block entity itself is created by the generic `on_placed` path in
     /// `block/registry.rs` (`create_block_entity`); what vanilla gets from constructing
     /// `CatalystListener` alongside it has to be done explicitly here.
-    fn placed<'a>(&'a self, args: PlacedArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            args.world
-                .register_game_event_listener(Arc::new(CatalystListener {
-                    pos: *args.position,
-                }))
-                .await;
-        })
+    fn placed(&self, args: PlacedArgs<'_>) {
+        args.world
+            .register_game_event_listener(Arc::new(CatalystListener {
+                pos: *args.position,
+            }));
     }
 
     /// `SculkCatalystBlock.tick` (lines 43-48): clear `PULSE` once the bloom expires.
-    fn on_scheduled_tick<'a>(&'a self, args: OnScheduledTickArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            let state = args.world.get_block_state(args.position);
-            let mut props = SculkCatalystLikeProperties::from_state_id(state.id, args.block);
-            if props.bloom {
-                props.bloom = false;
-                args.world
-                    .set_block_state(
-                        args.position,
-                        props.to_state_id(args.block),
-                        BlockFlags::NOTIFY_ALL,
-                    )
-                    .await;
-            }
-        })
+    fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
+        let state = args.world.get_block_state(args.position);
+        let mut props = SculkCatalystLikeProperties::from_state_id(state.id, args.block);
+        if props.bloom {
+            props.bloom = false;
+            args.world.set_block_state(
+                args.position,
+                props.to_state_id(args.block),
+                BlockFlags::NOTIFY_ALL,
+            );
+        }
     }
 
     /// `SculkCatalystBlock.spawnAfterBreak` (`SculkCatalystBlock.java:61-66`) awards 5
     /// experience when the break is allowed to drop experience and the tool lacks Silk Touch.
-    fn broken<'a>(&'a self, args: BrokenArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            let tool = args.player.inventory().held_item().await;
-            if !should_drop_experience(
-                args.drop_experience,
-                args.world.level_info.load().game_rules.block_drops,
-                args.player.gamemode.load(),
-                tool.get_enchantment_level(&pumpkin_data::Enchantment::SILK_TOUCH) > 0,
-            ) {
-                return;
-            }
+    fn broken(&self, args: BrokenArgs<'_>) {
+        let tool = args.player.inventory().held_item();
+        if !should_drop_experience(
+            args.drop_experience,
+            args.world.level_info.load().game_rules.block_drops,
+            args.player.gamemode.load(),
+            tool.get_enchantment_level(&pumpkin_data::Enchantment::SILK_TOUCH) > 0,
+        ) {
+            return;
+        }
 
-            ExperienceOrbEntity::spawn(args.world, args.position.to_centered_f64(), 5).await;
-        })
+        ExperienceOrbEntity::spawn(args.world, args.position.to_centered_f64(), 5);
     }
 }
 
@@ -147,57 +133,59 @@ impl GameEventListener for CatalystListener {
     /// flag that `shouldDropExperience()` gates the orb on in the death path
     /// (`LivingEntity.java:278,1527,1680`). Without that the death would pay out twice,
     /// once as an orb and once as sculk charge.
-    fn handle_game_event<'a>(
-        &'a self,
-        world: &'a Arc<World>,
-        event: &'a GameEvent,
-        context: &'a GameEventContext,
+    fn handle_game_event(
+        &self,
+        world: &Arc<World>,
+        event: &GameEvent,
+        context: &GameEventContext,
         source_position: Vector3<f64>,
-    ) -> GameEventFuture<'a> {
-        Box::pin(async move {
-            if !matches!(event, GameEvent::EntityDie) {
-                return false;
-            }
-            let Some(source_entity) = context.source_entity.as_ref() else {
-                return false;
-            };
-            let Some(living) = source_entity.get_living_entity() else {
-                return false;
-            };
+    ) -> bool {
+        if !matches!(event, GameEvent::EntityDie) {
+            return false;
+        }
+        let Some(source_entity) = context.source_entity.as_ref() else {
+            return false;
+        };
+        let Some(living) = source_entity.get_living_entity() else {
+            return false;
+        };
 
-            let experience_would_drop = source_entity.get_experience_reward(None);
-            if experience_would_drop > 0 {
-                // Claim the drop before the death path reaches its orb spawn.
-                living
-                    .skip_drop_experience
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                // `BlockPos.containing(sourcePosition.relative(Direction.UP, 0.5))`.
-                let cursor_pos = BlockPos::floored(
-                    source_position.x,
-                    source_position.y + 0.5,
-                    source_position.z,
-                );
-                if let Some(block_entity) = world.get_block_entity(&self.pos)
-                    && let Some(catalyst) = block_entity
-                        .as_any()
-                        .downcast_ref::<SculkCatalystBlockEntity>()
-                {
-                    #[allow(clippy::cast_possible_wrap)]
-                    catalyst.spreader.lock().await.add_cursors(
+        let experience_would_drop = source_entity.get_experience_reward(None);
+        if experience_would_drop > 0 {
+            // Claim the drop before the death path reaches its orb spawn.
+            living
+                .skip_drop_experience
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            // `BlockPos.containing(sourcePosition.relative(Direction.UP, 0.5))`.
+            let cursor_pos = BlockPos::floored(
+                source_position.x,
+                source_position.y + 0.5,
+                source_position.z,
+            );
+            if let Some(block_entity) = world.get_block_entity(&self.pos)
+                && let Some(catalyst) = block_entity
+                    .as_any()
+                    .downcast_ref::<SculkCatalystBlockEntity>()
+            {
+                #[allow(clippy::cast_possible_wrap)]
+                catalyst
+                    .spreader
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .add_cursors(
                         cursor_pos,
                         experience_would_drop.min(i32::MAX as u32) as i32,
                     );
-                }
             }
+        }
 
-            bloom(world, self.pos).await;
-            true
-        })
+        bloom(world, self.pos);
+        true
     }
 }
 
 /// `CatalystListener.bloom` (lines 110-115).
-async fn bloom(world: &Arc<World>, pos: BlockPos) {
+fn bloom(world: &Arc<World>, pos: BlockPos) {
     let block = world.get_block(&pos);
     if block.id != BlockId::SCULK_CATALYST {
         return;
@@ -205,9 +193,7 @@ async fn bloom(world: &Arc<World>, pos: BlockPos) {
     let state = world.get_block_state(&pos);
     let mut props = SculkCatalystLikeProperties::from_state_id(state.id, block);
     props.bloom = true;
-    world
-        .set_block_state(&pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL)
-        .await;
+    world.set_block_state(&pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
     world.schedule_block_tick(block, pos, PULSE_TICKS, TickPriority::Normal);
 
     world.spawn_particle(

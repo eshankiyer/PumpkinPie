@@ -90,7 +90,7 @@ const BULLSEYE_MIN_HORIZONTAL_DISTANCE: f64 = 30.0;
 
 /// Powers a target block that a projectile just hit and grants the `adventure/bullseye`
 /// advancement to the shooter when the hit was worth a full signal from far enough away.
-pub async fn on_target_block_hit(
+pub fn on_target_block_hit(
     world: &Arc<World>,
     position: &BlockPos,
     face: BlockDirection,
@@ -98,7 +98,7 @@ pub async fn on_target_block_hit(
     owner_id: Option<i32>,
     delay: u8,
 ) {
-    let power = TargetBlock::trigger(world, position, face, hit_pos, delay).await;
+    let power = TargetBlock::trigger(world, position, face, hit_pos, delay);
     if power != TargetBlock::MAX_POWER {
         return;
     }
@@ -113,9 +113,7 @@ pub async fn on_target_block_hit(
         .sub(&hit_pos)
         .horizontal_length();
     if distance >= BULLSEYE_MIN_HORIZONTAL_DISTANCE {
-        player
-            .trigger_advancement(AdvancementTrigger::Bullseye)
-            .await;
+        player.trigger_advancement(AdvancementTrigger::Bullseye);
     }
 }
 
@@ -192,7 +190,7 @@ pub fn projectile_owner_id(source: &dyn EntityBase) -> Option<i32> {
 ///
 /// Player-owned projectiles obey spawn protection and the world border; other owners are governed
 /// by `mobGriefing`, while an unresolved owner has no restriction.
-pub async fn projectile_may_interact(
+pub fn projectile_may_interact(
     projectile: &dyn EntityBase,
     server: &Server,
     world: &Arc<World>,
@@ -205,13 +203,11 @@ pub async fn projectile_may_interact(
         return true;
     };
     if let Some(player) = owner.get_player() {
-        return !player
-            .is_under_spawn_protection(server, world, position)
-            .await
+        return !player.is_under_spawn_protection(server, world, position)
             && world
                 .worldborder
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .contains_block(position.0.x, position.0.z);
     }
     world.level_info.load().game_rules.mob_griefing
@@ -232,10 +228,10 @@ pub fn projectile_may_break(projectile: &dyn EntityBase, world: &World) -> bool 
 }
 
 /// Calls the block hook from `Projectile.onHitBlock` (`Projectile.java:312-315`).
-pub async fn on_projectile_block_hit(
+pub fn on_projectile_block_hit(
     world: &Arc<World>,
     server: &Server,
-    projectile: &Arc<dyn EntityBase>,
+    projectile: &dyn EntityBase,
     position: BlockPos,
     face: BlockDirection,
     hit_pos: Vector3<f64>,
@@ -253,16 +249,7 @@ pub async fn on_projectile_block_hit(
     let state = world.get_block_state(&position);
     world
         .block_registry
-        .on_projectile_hit(
-            block,
-            server,
-            world,
-            projectile.as_ref(),
-            &position,
-            state,
-            &hit,
-        )
-        .await;
+        .on_projectile_hit(block, server, world, projectile, &position, state, &hit);
 }
 
 /// The impact location vanilla passes to `GameEvent.PROJECTILE_LAND`.
@@ -291,12 +278,12 @@ pub fn projectile_land_pos(hit: &ProjectileHit) -> Vector3<f64> {
 ///
 /// The world-border branch of the same method (`Projectile.java:256-262`) is not ported: nothing
 /// here reports a world-border block hit.
-pub fn try_deflect(hit: &ProjectileHit, projectile: &Arc<dyn EntityBase>) -> bool {
+pub fn try_deflect(hit: &ProjectileHit, projectile: &dyn EntityBase) -> bool {
     let ProjectileHit::Entity { entity: target, .. } = hit else {
         return false;
     };
 
-    let deflection = target.projectile_deflection(projectile.as_ref());
+    let deflection = target.projectile_deflection(projectile);
     if matches!(
         deflection,
         crate::entity::projectile_deflection::ProjectileDeflectionType::None
@@ -307,7 +294,7 @@ pub fn try_deflect(hit: &ProjectileHit, projectile: &Arc<dyn EntityBase>) -> boo
     let target_id = target.get_entity().entity_id;
     let entity = projectile.get_entity();
     if entity.last_deflected_by.swap(target_id, Ordering::Relaxed) != target_id {
-        deflection.deflect(projectile.as_ref(), Some(target.as_ref()));
+        deflection.deflect(projectile, Some(target.as_ref()));
     }
     true
 }
@@ -315,7 +302,7 @@ pub fn try_deflect(hit: &ProjectileHit, projectile: &Arc<dyn EntityBase>) -> boo
 /// Mirrors `Projectile.checkLeftOwner` and `isOutsideOwnerCollisionRange`
 /// (`Projectile.java:105-127`). The movement loops below call this before their hit scan;
 /// the shared entity flag lets arrows and tridents retain the same state as thrown items.
-pub(crate) async fn check_left_owner(
+pub(crate) fn check_left_owner(
     entity: &Entity,
     owner_id: Option<i32>,
     movement: Vector3<f64>,
@@ -334,7 +321,7 @@ pub(crate) async fn check_left_owner(
         return;
     };
 
-    let root_id = owner.get_entity().root_vehicle_id().await;
+    let root_id = owner.get_entity().root_vehicle_id();
     let root = world
         .get_entity_by_id(root_id)
         .unwrap_or_else(|| owner.clone());
@@ -358,7 +345,7 @@ pub(crate) async fn check_left_owner(
                 .get_entity()
                 .passengers
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .iter()
                 .cloned(),
         );
@@ -384,7 +371,7 @@ pub(crate) fn projectile_target_pick_radius(target: &dyn EntityBase) -> f64 {
 /// `Projectile.onHit`, lines 299-300/304-305: `onHitEntity`/`onHitBlock` runs first,
 /// then `gameEvent(GameEvent.PROJECTILE_LAND, <impact location>, GameEvent.Context.of(this,
 /// ...))` fires for both the entity-hit and block-hit branches.
-pub async fn emit_projectile_land(
+pub fn emit_projectile_land(
     world: &Arc<World>,
     caller: &Arc<dyn EntityBase>,
     land_pos: Vector3<f64>,
@@ -394,14 +381,13 @@ pub async fn emit_projectile_land(
         pumpkin_data::game_event::GameEvent::ProjectileLand,
         land_pos,
         crate::world::game_event::GameEventContext::of_entity(caller.clone()),
-    )
-    .await;
+    );
 }
 
 /// `AbstractWindCharge` overrides both `canHitEntity` and the inertia getters, and
 /// `ThrownItemEntity` is the shared body those live on here, so the two wind-charge-only
 /// branches identify their projectile by downcasting the caller.
-fn is_wind_charge(caller: &Arc<dyn EntityBase>) -> bool {
+fn is_wind_charge(caller: &dyn EntityBase) -> bool {
     caller
         .cast_any()
         .downcast_ref::<wind_charge::WindChargeEntity>()
@@ -495,7 +481,7 @@ impl ThrownItemEntity {
 impl ThrownItemEntity {
     /// Process a tick for projectile movement and collisions
     #[expect(clippy::too_many_lines)]
-    pub async fn process_tick<'a>(&'a self, caller: &'a Arc<dyn EntityBase>, server: &'a Server) {
+    pub fn process_tick(&self, caller: &dyn EntityBase, server: &Server) {
         let entity = self.get_entity();
         let world = entity.world.load();
 
@@ -522,7 +508,7 @@ impl ThrownItemEntity {
 
         // `Projectile.checkLeftOwner` runs before the projectile hit scan
         // (`Projectile.java:105-127`).
-        check_left_owner(entity, self.owner_id, velocity).await;
+        check_left_owner(entity, self.owner_id, velocity);
 
         let start_pos = entity.pos.load();
         let delta = velocity;
@@ -559,9 +545,7 @@ impl ThrownItemEntity {
         let mut hit = None;
 
         // Block collisions
-        let (block_cols, block_positions) = world
-            .get_block_collisions(search_box, caller.as_ref())
-            .await;
+        let (block_cols, block_positions) = world.get_block_collisions(search_box, caller);
         for (idx, bb) in block_cols.iter().enumerate() {
             if let Some(t) = calculate_ray_intersection(&start_pos, &delta, bb)
                 && t < closest_t
@@ -627,23 +611,27 @@ impl ThrownItemEntity {
 
             // Just trigger hit effects and remove
             let land_pos = projectile_land_pos(&h);
+            // Resolve the shared handle before `on_hit`, which may despawn the projectile.
+            let caller_arc = world.get_entity_by_id(entity.entity_id);
             if let ProjectileHit::Block {
                 pos, face, hit_pos, ..
             } = &h
             {
-                on_projectile_block_hit(&world, server, caller, *pos, *face, *hit_pos).await;
+                on_projectile_block_hit(&world, server, caller, *pos, *face, *hit_pos);
             }
-            caller.on_hit(h).await;
-            emit_projectile_land(&world, caller, land_pos).await;
+            caller.on_hit(h);
+            if let Some(caller_arc) = caller_arc {
+                emit_projectile_land(&world, &caller_arc, land_pos);
+            }
 
-            entity.remove().await;
+            entity.remove();
         }
     }
 
     /// Returns if collision should be skipped (e.g. owner or projectile vs projectile)
     fn should_skip_collision(
         &self,
-        caller: &Arc<dyn EntityBase>,
+        caller: &dyn EntityBase,
         self_ent: &Entity,
         other: &Arc<dyn EntityBase>,
     ) -> bool {

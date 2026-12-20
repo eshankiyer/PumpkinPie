@@ -1,6 +1,4 @@
 use std::any::Any;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -13,7 +11,6 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::statistic::StatisticCategory;
 use pumpkin_util::GameMode;
-use pumpkin_world::inventory::Inventory;
 
 pub struct BowItem;
 
@@ -24,40 +21,27 @@ impl ItemMetadata for BowItem {
 }
 
 impl ItemBehaviour for BowItem {
-    fn normal_use<'a>(
-        &'a self,
-        _item: &'a Item,
-        player: &'a Player,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            // Check if player has arrows (or is in creative mode)
-            let has_arrows = self.has_arrows(player).await;
-            let gamemode = player.gamemode.load();
+    fn normal_use(&self, _item: &Item, player: &Player) {
+        // Check if player has arrows (or is in creative mode)
+        let has_arrows = Self::has_arrows(player);
+        let gamemode = player.gamemode.load();
 
-            if !has_arrows && gamemode != GameMode::Creative {
-                return;
-            }
+        if !has_arrows && gamemode != GameMode::Creative {
+            return;
+        }
 
-            // Get the held item stack
-            let inventory = player.inventory();
-            let stack = inventory.held_item().await;
+        // Get the held item stack
+        let inventory = player.inventory();
+        let stack = inventory.held_item();
 
-            // Start the bow drawing animation
-            player
-                .living_entity
-                .set_active_hand(pumpkin_util::Hand::Right, stack, Self::USE_DURATION)
-                .await;
-        })
+        // Start the bow drawing animation
+        player
+            .living_entity
+            .set_active_hand(pumpkin_util::Hand::Right, stack, Self::USE_DURATION);
     }
 
-    fn on_stopped_using<'a>(
-        &'a self,
-        _stack: &'a ItemStack,
-        player: &'a Player,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            Self::release_bow(player).await;
-        })
+    fn on_stopped_using(&self, _stack: &ItemStack, player: &Player) {
+        Self::release_bow(player);
     }
 
     fn get_use_duration(&self) -> i32 {
@@ -79,7 +63,7 @@ impl BowItem {
     const ARROW_SPEED_MULTIPLIER: f32 = 3.0;
 
     /// Called when the player releases the bow
-    pub async fn release_bow(player: &Player) {
+    pub fn release_bow(player: &Player) {
         // Get the used ticks
         let use_ticks = player.living_entity.item_use_time.load(Ordering::Relaxed);
         let use_ticks = Self::USE_DURATION - use_ticks;
@@ -90,19 +74,20 @@ impl BowItem {
         }
 
         // Check arrows again
-        let arrow_slot = player.find_arrow().await;
+        let arrow_slot = player.find_arrow();
         let gamemode = player.gamemode.load();
 
         if arrow_slot.is_none() && gamemode != GameMode::Creative {
             return;
         }
 
-        let projectile = if let Some(slot) = arrow_slot {
-            let stack = player.inventory().get_stack(slot).await;
-            stack.copy_with_count(1)
-        } else {
-            ItemStack::new(1, &Item::ARROW)
-        };
+        let projectile = arrow_slot.map_or_else(
+            || ItemStack::new(1, &Item::ARROW),
+            |slot| {
+                let stack = player.inventory.get_slot(slot);
+                stack.copy_with_count(1)
+            },
+        );
         let infinite_projectile = projectile.item.id == Item::ARROW.id;
 
         // Calculate power and fire
@@ -110,7 +95,7 @@ impl BowItem {
 
         // Check for Infinity enchantment
         let mut has_infinity = false;
-        let held = player.inventory().held_item().await;
+        let held = player.inventory().held_item();
         if let Some(enchantments) =
             held.get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>()
         {
@@ -124,23 +109,23 @@ impl BowItem {
         // use (creative, or Infinity on a plain arrow) as INTANGIBLE_PROJECTILE, which the
         // `AbstractArrow` constructor turns into `Pickup.CREATIVE_ONLY` (`AbstractArrow.java:99-101`).
         let intangible = gamemode == GameMode::Creative || (has_infinity && infinite_projectile);
-        Self::fire_arrow(player, power, projectile, intangible).await;
+        Self::fire_arrow(player, power, &projectile, intangible);
 
         // Consume arrow (if not creative and no Infinity)
         if let Some(slot) = arrow_slot
             && gamemode != GameMode::Creative
             && !(has_infinity && infinite_projectile)
         {
-            player.consume_arrow(slot).await;
+            player.consume_arrow(slot);
         }
 
         // Damage bow
-        player.damage_held_item(1).await;
+        player.damage_held_item(1);
     }
 
     /// Check if player has arrows in their inventory
-    async fn has_arrows(&self, player: &Player) -> bool {
-        player.find_arrow().await.is_some()
+    fn has_arrows(player: &Player) -> bool {
+        player.find_arrow().is_some()
     }
 
     /// Calculate the power/charge of the bow based on time held
@@ -155,7 +140,7 @@ impl BowItem {
     }
 
     /// Fire an arrow from the bow
-    pub async fn fire_arrow(player: &Player, power: f32, projectile: ItemStack, intangible: bool) {
+    pub fn fire_arrow(player: &Player, power: f32, projectile: &ItemStack, intangible: bool) {
         if power < 0.1 {
             return; // Not enough charge
         }
@@ -176,10 +161,10 @@ impl BowItem {
             ArrowPickup::Allowed
         };
 
-        let arrow = ArrowEntity::new_shot(arrow_entity, player.get_entity(), &projectile, pickup);
+        let arrow = ArrowEntity::new_shot(arrow_entity, player.get_entity(), projectile, pickup);
 
         // Read enchantments of the held item (bow)
-        let stack = player.inventory().held_item().await;
+        let stack = player.inventory().held_item();
         if let Some(enchantments) =
             stack.get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>()
         {
@@ -209,7 +194,7 @@ impl BowItem {
 
         // Spawn the arrow entity in the world
         let arrow_arc: Arc<dyn EntityBase> = Arc::new(arrow);
-        world.spawn_entity(arrow_arc).await;
+        world.spawn_entity(arrow_arc);
 
         // Vanilla `BowItem#releaseUsing`: level.playSound(null, player position, ARROW_SHOOT,
         // SoundSource.PLAYERS, 1.0F, 1.0F / (random.nextFloat() * 0.4F + 1.2F) + pow * 0.5F),
@@ -226,8 +211,6 @@ impl BowItem {
         // Vanilla `BowItem.releaseUsing` awards ITEM_USED after firing and playing the shot
         // sound (`BowItem.java:44-55`). This is the live release path reached by
         // `on_stopped_using` above.
-        player
-            .increment_stat(StatisticCategory::Used, Item::BOW.id as i32, 1)
-            .await;
+        player.increment_stat(StatisticCategory::Used, Item::BOW.id as i32, 1);
     }
 }

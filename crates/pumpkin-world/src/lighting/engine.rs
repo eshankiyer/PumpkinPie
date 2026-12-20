@@ -597,12 +597,9 @@ mod sky_light_heightmap_tests {
             }
         }
 
-        Cache {
-            x: -1,
-            z: -1,
-            size: 3,
-            chunks,
-        }
+        let mut cache = Cache::new(-1, -1, 3);
+        cache.chunks = chunks;
+        cache
     }
 
     /// A 3x3 cache of freshly generated proto chunks holding a synthetic ocean:
@@ -636,12 +633,9 @@ mod sky_light_heightmap_tests {
             }
         }
 
-        Cache {
-            x: -1,
-            z: -1,
-            size: 3,
-            chunks,
-        }
+        let mut cache = Cache::new(-1, -1, 3);
+        cache.chunks = chunks;
+        cache
     }
 
     /// Vanilla: water's `getLightBlock` is 1, and the sky light engine charges

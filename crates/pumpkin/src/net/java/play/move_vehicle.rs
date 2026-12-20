@@ -2,7 +2,7 @@
 use super::*;
 
 impl JavaClient {
-    pub async fn handle_move_vehicle(&self, player: &Arc<Player>, packet: SMoveVehicle) {
+    pub fn handle_move_vehicle(&self, player: &Arc<Player>, packet: &SMoveVehicle) {
         // `handleMoveVehicle` disconnects invalid coordinates or rotations before movement
         // handling (`ServerGamePacketListenerImpl.java:430-432,443-447`).
         if !packet.x.is_finite()
@@ -11,12 +11,11 @@ impl JavaClient {
             || !packet.yaw.is_finite()
             || !packet.pitch.is_finite()
         {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_VEHICLE_MOVEMENT,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_VEHICLE_MOVEMENT,
                 [],
-            ))
-            .await;
+            ));
             return;
         }
         // Vanilla only applies vehicle movement after the client-load and controlling-vehicle
@@ -26,13 +25,17 @@ impl JavaClient {
         }
         let entity = player.get_entity();
         let pos = Vector3::new(packet.x, packet.y, packet.z);
-        let vehicle = entity.vehicle.lock().await.clone();
+        let vehicle = entity
+            .vehicle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some(vehicle) = vehicle {
             let is_controlling_passenger = vehicle
                 .get_entity()
                 .passengers
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .first()
                 .is_some_and(|passenger| passenger.get_entity().entity_id == player.entity_id());
             if !is_controlling_passenger {
@@ -50,19 +53,17 @@ impl JavaClient {
             );
             // Vehicle movement calls `doCheckFallDamage` after applying the client delta
             // (`ServerGamePacketListenerImpl.java:507-508`).
-            vehicle_entity
-                .do_check_fall_damage(
-                    vehicle.clone(),
-                    pos.x - old_pos.x,
-                    pos.y - old_pos.y,
-                    pos.z - old_pos.z,
-                    packet.on_ground,
-                )
-                .await;
+            vehicle_entity.do_check_fall_damage(
+                vehicle.clone(),
+                pos.x - old_pos.x,
+                pos.y - old_pos.y,
+                pos.z - old_pos.z,
+                packet.on_ground,
+            );
 
             drop(vehicle);
             entity.set_pos(pos);
-            chunker::update_position(player).await;
+            chunker::update_position(player);
         }
     }
 }

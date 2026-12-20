@@ -4,7 +4,7 @@ use crate::chunk::ChunkHeightmapType;
 use crate::generation::biome_coords;
 use crate::generation::generator;
 use crate::generation::height_limit::HeightLimitView;
-use crate::generation::proto_chunk::{BiomeNeighborhood, GenerationCache, ProtoChunkCache};
+use crate::generation::proto_chunk::{GenerationCache, ProtoChunkCache};
 use crate::world::{BlockAccessor, WorldPortalExt};
 use pumpkin_config::lighting::LightingEngineConfig;
 use pumpkin_data::biome::Biome;
@@ -22,6 +22,123 @@ pub struct Cache {
     pub z: i32,
     pub size: i32,
     pub chunks: Vec<Chunk>,
+    surface_biomes: Option<Box<SurfaceBiomeNeighborhood>>,
+}
+
+struct SurfaceBiomePalette {
+    chunk_x: i32,
+    chunk_z: i32,
+    bottom_quart_y: i32,
+    height_quarts: usize,
+    biomes: Box<[u8]>,
+}
+
+impl SurfaceBiomePalette {
+    fn from_chunk(chunk: &Chunk) -> Option<Self> {
+        match chunk {
+            Chunk::Proto(chunk) => Some(Self {
+                chunk_x: chunk.x,
+                chunk_z: chunk.z,
+                bottom_quart_y: biome_coords::from_block(chunk.bottom_y() as i32),
+                height_quarts: chunk.height() as usize >> 2,
+                biomes: chunk.flat_biome_map.clone(),
+            }),
+            Chunk::Level(chunk) => {
+                let bottom_y = chunk.section.min_y;
+                let height_quarts = chunk.section.section_count() * 4;
+                let bottom_quart_y = biome_coords::from_block(bottom_y);
+                let mut biomes = vec![0; 4 * height_quarts * 4];
+
+                for local_x in 0..4 {
+                    for local_y in 0..height_quarts {
+                        for local_z in 0..4 {
+                            let index = height_quarts * 4 * local_x + 4 * local_y + local_z;
+                            biomes[index] = chunk.section.get_rough_biome_absolute_y(
+                                local_x << 2,
+                                biome_coords::to_block(bottom_quart_y + local_y as i32),
+                                local_z << 2,
+                            )?;
+                        }
+                    }
+                }
+
+                Some(Self {
+                    chunk_x: chunk.x,
+                    chunk_z: chunk.z,
+                    bottom_quart_y,
+                    height_quarts,
+                    biomes: biomes.into_boxed_slice(),
+                })
+            }
+        }
+    }
+
+    fn get_biome_id(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> Option<u8> {
+        if quart_x >> 2 != self.chunk_x || quart_z >> 2 != self.chunk_z {
+            return None;
+        }
+        if self.height_quarts == 0 {
+            return None;
+        }
+        // Vanilla `ChunkAccess.getNoiseBiome` clamps the quart Y into the chunk, so the fuzzy
+        // biome offset below the bottom (or above the top) reads the edge layer.
+        let local_y = (quart_y - self.bottom_quart_y).clamp(0, self.height_quarts as i32 - 1);
+        let local_x = (quart_x & 3) as usize;
+        let local_z = (quart_z & 3) as usize;
+        let index = self.height_quarts * 4 * local_x + 4 * local_y as usize + local_z;
+        self.biomes.get(index).copied()
+    }
+}
+
+pub(crate) struct SurfaceBiomeNeighborhood {
+    center_x: i32,
+    center_z: i32,
+    palettes: [Option<SurfaceBiomePalette>; 9],
+}
+
+impl SurfaceBiomeNeighborhood {
+    #[must_use]
+    pub(crate) fn new(center_x: i32, center_z: i32) -> Self {
+        Self {
+            center_x,
+            center_z,
+            palettes: std::array::from_fn(|_| None),
+        }
+    }
+
+    pub(crate) fn push_chunk(&mut self, chunk: &Chunk) -> bool {
+        let Some(palette) = SurfaceBiomePalette::from_chunk(chunk) else {
+            return false;
+        };
+        let dx = palette.chunk_x - self.center_x;
+        let dz = palette.chunk_z - self.center_z;
+        if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dz) {
+            return false;
+        }
+        let slot = &mut self.palettes[((dx + 1) * 3 + dz + 1) as usize];
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(palette);
+        true
+    }
+
+    #[must_use]
+    pub(crate) fn is_complete(&self) -> bool {
+        self.palettes.iter().all(Option::is_some)
+    }
+
+    #[must_use]
+    pub(crate) fn get_biome_id(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> Option<u8> {
+        let dx = (quart_x >> 2) - self.center_x;
+        let dz = (quart_z >> 2) - self.center_z;
+        if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dz) {
+            return None;
+        }
+        self.palettes[((dx + 1) * 3 + dz + 1) as usize]
+            .as_ref()
+            .and_then(|palette| palette.get_biome_id(quart_x, quart_y, quart_z))
+    }
 }
 
 impl HeightLimitView for Cache {
@@ -454,32 +571,8 @@ impl Cache {
             z,
             size,
             chunks: Vec::with_capacity((size * size) as usize),
+            surface_biomes: None,
         }
-    }
-    /// Collects the biome cells covering the centre chunk plus a one-cell border out of the
-    /// surrounding chunks, so that the surface builder's terrain-gen biome lookups resolve
-    /// against the chunk that actually owns the cell instead of wrapping within the centre
-    /// chunk. See `BiomeNeighborhood`.
-    fn build_biome_neighborhood(&self, mid: usize) -> Option<BiomeNeighborhood> {
-        // Without the surrounding ring there is nothing to resolve edge lookups against and the
-        // surface builder would silently fall back to the wrapped read, so make that loud.
-        debug_assert!(
-            self.size >= 3,
-            "surface generation needs a one-chunk ring to resolve edge biome lookups"
-        );
-        let Chunk::Proto(center) = &self.chunks[mid] else {
-            return None;
-        };
-        let (chunk_x, chunk_z) = (center.x, center.z);
-        let (bottom_y, height) = (center.bottom_y(), center.height());
-
-        Some(BiomeNeighborhood::build(
-            chunk_x,
-            chunk_z,
-            bottom_y,
-            height,
-            |biome_x, biome_y, biome_z| self.biome_id_at_cell(biome_x, biome_y, biome_z),
-        ))
     }
 
     /// Reads a single biome cell from the chunk that owns it, the way vanilla's
@@ -501,6 +594,31 @@ impl Cache {
         }
     }
 
+    pub(crate) fn set_surface_biomes(&mut self, biomes: SurfaceBiomeNeighborhood) {
+        debug_assert!(biomes.is_complete());
+        self.surface_biomes = Some(Box::new(biomes));
+    }
+
+    fn prepare_surface_biomes(&mut self) {
+        if self.surface_biomes.is_some() || self.size < 3 {
+            return;
+        }
+        let center_x = self.x + self.size / 2;
+        let center_z = self.z + self.size / 2;
+        let mut neighborhood = SurfaceBiomeNeighborhood::new(center_x, center_z);
+        for chunk_x in center_x - 1..=center_x + 1 {
+            for chunk_z in center_z - 1..=center_z + 1 {
+                let dx = chunk_x - self.x;
+                let dz = chunk_z - self.z;
+                let index = (dx * self.size + dz) as usize;
+                if !neighborhood.push_chunk(&self.chunks[index]) {
+                    return;
+                }
+            }
+        }
+        self.surface_biomes = Some(Box::new(neighborhood));
+    }
+
     #[allow(clippy::too_many_lines)]
     pub fn advance(
         &mut self,
@@ -509,6 +627,9 @@ impl Cache {
         block_registry: &dyn WorldPortalExt,
         lighting_config: &LightingEngineConfig,
     ) {
+        if stage == StagedChunkEnum::Surface {
+            self.prepare_surface_biomes();
+        }
         let mid = ((self.size * self.size) >> 1) as usize;
         match &self.chunks[mid] {
             Chunk::Level(_) => return,
@@ -575,10 +696,13 @@ impl Cache {
             },
             StagedChunkEnum::Surface => match generator {
                 generator::WorldGenerator::Noise(noise_gen) => {
-                    let neighborhood = self.build_biome_neighborhood(mid);
+                    let surface_biomes = self
+                        .surface_biomes
+                        .take()
+                        .expect("surface stage requires a complete biome neighborhood");
                     self.chunks[mid]
                         .get_proto_chunk_mut()
-                        .step_to_surface(noise_gen, neighborhood.as_ref());
+                        .step_to_surface(noise_gen, &surface_biomes);
                 }
                 generator::WorldGenerator::Flat(flat_gen) => {
                     flat_gen.step_to_surface(self.chunks[mid].get_proto_chunk_mut());
@@ -644,5 +768,31 @@ impl Cache {
             }
             StagedChunkEnum::None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Chunk, SurfaceBiomeNeighborhood};
+    use crate::chunk::ChunkData;
+    use pumpkin_data::biome::Biome;
+
+    #[test]
+    fn surface_biome_snapshot_copies_level_chunk_palettes() {
+        let chunk = ChunkData::empty_sync(12, -4);
+        chunk.section.set_relative_biome(3, 0, 2, Biome::DESERT.id);
+
+        let mut neighborhood = SurfaceBiomeNeighborhood::new(12, -4);
+        assert!(neighborhood.push_chunk(&Chunk::Level(chunk)));
+        assert_eq!(
+            neighborhood.get_biome_id(12 * 4 + 3, -16, -4 * 4 + 2),
+            Some(Biome::DESERT.id)
+        );
+        assert_eq!(neighborhood.get_biome_id(13 * 4, -16, -4 * 4), None);
+        // The fuzzy biome offset can reach one quart below the chunk; vanilla clamps it.
+        assert_eq!(
+            neighborhood.get_biome_id(12 * 4 + 3, -17, -4 * 4 + 2),
+            Some(Biome::DESERT.id)
+        );
     }
 }

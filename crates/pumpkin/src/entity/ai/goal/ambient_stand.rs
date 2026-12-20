@@ -4,7 +4,6 @@ use rand::RngExt;
 
 use super::{Controls, Goal};
 use crate::entity::{
-    ai::goal::GoalFuture,
     mob::{ABSTRACT_HORSE_AMBIENT_SOUND_INTERVAL, Mob},
     passive::equine::AbstractHorse,
 };
@@ -48,55 +47,51 @@ impl<T: AbstractHorse + Mob> AmbientStandGoal<T> {
 }
 
 impl<T: AbstractHorse + Mob + Send + Sync + 'static> Goal for AmbientStandGoal<T> {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(horse) = self.horse.upgrade() else {
-                return false;
-            };
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(horse) = self.horse.upgrade() else {
+            return false;
+        };
 
-            self.next_stand += 1;
-            let roll_1000 = mob.get_random().random_range(0..1000);
-            let roll_10 = mob.get_random().random_range(0..10);
-            let (should_reset, should_stand) =
-                evaluate_stand_trigger(self.next_stand, roll_1000, roll_10, horse.is_immobile());
+        self.next_stand += 1;
+        let roll_1000 = mob.get_random().random_range(0..1000);
+        let roll_10 = mob.get_random().random_range(0..10);
+        let (should_reset, should_stand) =
+            evaluate_stand_trigger(self.next_stand, roll_1000, roll_10, horse.is_immobile());
 
-            if should_reset {
-                // `resetStandInterval`: `getAmbientStandInterval` is `getAmbientSoundInterval`
-                // (`AbstractHorse.java:1033-1035`).
-                self.next_stand = -mob.get_ambient_sound_interval();
-            }
+        if should_reset {
+            // `resetStandInterval`: `getAmbientStandInterval` is `getAmbientSoundInterval`
+            // (`AbstractHorse.java:1033-1035`).
+            self.next_stand = -mob.get_ambient_sound_interval();
+        }
 
-            should_stand
-        })
+        should_stand
     }
 
     /// `RandomStandGoal.canContinueToUse` always returns `false`: this goal is instantaneous.
-    fn should_continue<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async { false })
+    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
+        false
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(horse) = self.horse.upgrade() {
-                horse.stand_if_possible();
-            }
-            // `RandomStandGoal.playStandSound` (`RandomStandGoal.java:17-25`): the ambient sound
-            // (`AbstractHorse.getAmbientStandSound`, `AbstractHorse.java:692-694`) through the
-            // plain `Entity.playSound(sound)`, so volume and pitch are `1.0`
-            // (`Entity.java:1492-1496`).
-            let entity = mob.get_entity();
-            if !entity.is_silent()
-                && let Some(sound) = mob.get_ambient_sound()
-            {
-                entity.world.load().play_sound_fine(
-                    sound,
-                    mob.get_sound_source(),
-                    &entity.pos.load(),
-                    1.0,
-                    1.0,
-                );
-            }
-        })
+    fn start(&mut self, mob: &dyn Mob) {
+        if let Some(horse) = self.horse.upgrade() {
+            horse.stand_if_possible();
+        }
+        // `RandomStandGoal.playStandSound` (`RandomStandGoal.java:17-25`): the ambient sound
+        // (`AbstractHorse.getAmbientStandSound`, `AbstractHorse.java:692-694`) through the
+        // plain `Entity.playSound(sound)`, so volume and pitch are `1.0`
+        // (`Entity.java:1492-1496`).
+        let entity = mob.get_entity();
+        if !entity.is_silent()
+            && let Some(sound) = mob.get_ambient_sound()
+        {
+            entity.world.load().play_sound_fine(
+                sound,
+                mob.get_sound_source(),
+                &entity.pos.load(),
+                1.0,
+                1.0,
+            );
+        }
     }
 
     fn should_run_every_tick(&self) -> bool {

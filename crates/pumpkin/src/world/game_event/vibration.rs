@@ -336,12 +336,12 @@ fn is_stepping_carefully(source: &dyn EntityBase) -> bool {
 
 /// `Entity.dampensVibrations` (`Entity.java:1537`): only wardens (`Warden.java:195`) and
 /// item entities holding a `#minecraft:dampens_vibrations` item (`ItemEntity.java:85-87`).
-async fn dampens_vibrations(source: &Arc<dyn EntityBase>) -> bool {
+fn dampens_vibrations(source: &Arc<dyn EntityBase>) -> bool {
     if source.get_entity().entity_type == &EntityType::WARDEN {
         return true;
     }
     if let Some(item) = source.clone().get_item_entity() {
-        return item.dampens_vibrations().await;
+        return item.dampens_vibrations();
     }
     false
 }
@@ -353,7 +353,7 @@ async fn dampens_vibrations(source: &Arc<dyn EntityBase>) -> bool {
 ///
 /// A sneaking player whose event is ignored earns the `avoid_vibration` advancement when the
 /// user `canTriggerAvoidVibration`.
-pub async fn is_valid_vibration(
+pub fn is_valid_vibration(
     event: &GameEvent,
     context: &GameEventContext,
     can_trigger_avoid_vibration: bool,
@@ -367,16 +367,14 @@ pub async fn is_valid_vibration(
         }
         if is_stepping_carefully(source.as_ref()) && ignored_when_sneaking(event) {
             if can_trigger_avoid_vibration && let Some(player) = source.get_player() {
-                player
-                    .trigger_advancement_criterion(
-                        Advancement::ADVENTURE_AVOID_VIBRATION,
-                        "avoid_vibration",
-                    )
-                    .await;
+                player.trigger_advancement_criterion(
+                    Advancement::ADVENTURE_AVOID_VIBRATION,
+                    "avoid_vibration",
+                );
             }
             return false;
         }
-        if dampens_vibrations(source).await {
+        if dampens_vibrations(source) {
             return false;
         }
     }

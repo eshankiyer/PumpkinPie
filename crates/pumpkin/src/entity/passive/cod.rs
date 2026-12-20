@@ -4,7 +4,7 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::sound::Sound;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         avoid_entity::AvoidEntityGoal, escape_danger::EscapeDangerGoal,
         follow_flock_leader::FollowFlockLeaderGoal, look_around::RandomLookAroundGoal,
@@ -66,9 +66,7 @@ impl Mob for CodEntity {
     }
 
     /// `AbstractFish.aiStep` flop.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            super::fish_flop(self, Sound::EntityCodFlop);
-        })
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        super::fish_flop(self, Sound::EntityCodFlop);
     }
 }

@@ -5,7 +5,7 @@ pub mod configured_features;
 // feature.
 pub mod placed_features;
 
-mod features;
+pub mod features;
 pub mod java_set;
 mod size;
 

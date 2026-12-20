@@ -14,7 +14,7 @@ use pumpkin_data::{
 use pumpkin_util::Difficulty;
 
 use crate::entity::{
-    Entity, NBTStorage, NbtFuture,
+    Entity, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal, avoid_entity::AvoidEntityGoal, flee_sun::FleeSunGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
@@ -212,14 +212,24 @@ impl SkeletonEntityBase {
         mob_arc
     }
 
-    pub async fn reassess_weapon_goal(&self, mob: &dyn Mob) {
+    pub fn reassess_weapon_goal(&self, mob: &dyn Mob) {
         let main_hand = {
-            let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.get(&EquipmentSlot::MAIN_HAND)
         };
         let main_is_bow = main_hand.item.registry_key == Item::BOW.registry_key;
         let off_hand = {
-            let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.get(&EquipmentSlot::OFF_HAND)
         };
         let is_bow = main_is_bow || off_hand.item.registry_key == Item::BOW.registry_key;
@@ -229,8 +239,8 @@ impl SkeletonEntityBase {
         }
 
         let mut goals = crate::entity::mob::MutexTakeGuard::new(&self.mob_entity.goals_selector);
-        goals.remove_goal::<RangedBowAttackGoal>(mob).await;
-        goals.remove_goal::<MeleeAttackGoal>(mob).await;
+        goals.remove_goal::<RangedBowAttackGoal>(mob);
+        goals.remove_goal::<MeleeAttackGoal>(mob);
         if is_bow {
             let entity = &self.mob_entity.living_entity.entity;
             let interval = attack_interval(
@@ -262,12 +272,12 @@ impl SkeletonEntityBase {
 }
 
 impl NBTStorage for SkeletonEntityBase {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        self.mob_entity.living_entity.write_nbt(nbt)
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        self.mob_entity.living_entity.read_nbt_non_mut(nbt)
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
     }
 }
 

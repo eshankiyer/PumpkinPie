@@ -18,10 +18,10 @@ use pumpkin_util::math::boundingbox::{BoundingBox, EntityDimensions};
 use pumpkin_util::math::vector3::Vector3;
 
 use crate::entity::{
-    Entity, EntityBase, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ageable::{AgeableData, AgeableMob},
     ai::control::{Control, MoveControlTrait},
-    ai::goal::{Controls, Goal, GoalFuture, to_goal_ticks},
+    ai::goal::{Controls, Goal, to_goal_ticks},
     item::ItemEntity,
     mob::{Mob, MobEntity},
     player::Player,
@@ -63,8 +63,8 @@ pub struct SulfurCubeEntity {
     // AbstractCubeMob.CubeMobMoveControl.isAggressive (AbstractCubeMob.java:435, 442-445):
     // set by `setDirection`, makes the next jump delay a third as long.
     aggressive: AtomicBool,
-    // Synchronous mirror of `has_body_item` for hooks that cannot await the equipment lock
-    // (`Mob::get_mob_y_velocity_drag`, `Mob::ground_step_sounds`). Refreshed wherever the BODY
+    // Cached mirror of `has_body_item` for hot per-tick hooks that avoid taking the equipment
+    // lock (`Mob::get_mob_y_velocity_drag`, `Mob::ground_step_sounds`). Refreshed wherever the BODY
     // slot changes and once per tick.
     has_body_item_cached: AtomicBool,
 }
@@ -209,8 +209,8 @@ impl SulfurCubeEntity {
 
     /// SulfurCube.java:928-930 (`canBePickedFromInside`): a sulfur cube carrying an item
     /// cannot be caught by an empty bucket.
-    pub async fn can_be_picked_from_inside(&self) -> bool {
-        !self.has_body_item().await
+    pub fn can_be_picked_from_inside(&self) -> bool {
+        !self.has_body_item()
     }
 
     /// SulfurCube.java:669-675 (`setSpawnSize`): unlike the generic cube-mob random size
@@ -223,68 +223,83 @@ impl SulfurCubeEntity {
         }
     }
 
-    pub(crate) async fn has_body_item(&self) -> bool {
-        let equipment = self.entity.living_entity.entity_equipment.lock().await;
+    pub(crate) fn has_body_item(&self) -> bool {
+        let equipment = self
+            .entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let stack = equipment.get(&EquipmentSlot::BODY);
         !stack.is_empty()
     }
 
     /// Reads the BODY slot and refreshes the synchronous mirror.
-    async fn refresh_body_item_cache(&self) -> bool {
-        let has_item = self.has_body_item().await;
+    fn refresh_body_item_cache(&self) -> bool {
+        let has_item = self.has_body_item();
         self.has_body_item_cached.store(has_item, Ordering::Relaxed);
         has_item
     }
 
-    pub(crate) async fn can_breathe_underwater(&self) -> bool {
-        self.has_body_item().await
+    pub(crate) fn can_breathe_underwater(&self) -> bool {
+        self.has_body_item()
     }
 
-    async fn can_hold_item(&self, item_stack: &ItemStack) -> bool {
+    fn can_hold_item(&self, item_stack: &ItemStack) -> bool {
         if self.is_baby() {
             return false;
         }
-        !self.has_body_item().await && is_swallowable_item(item_stack)
+        !self.has_body_item() && is_swallowable_item(item_stack)
     }
 
     /// SulfurCube.java:493-522 (`equipItem`).
-    pub(crate) async fn equip_item(&self, item_stack: &ItemStack) -> bool {
+    pub(crate) fn equip_item(&self, item_stack: &ItemStack) -> bool {
         if self.is_baby() {
             return false;
         }
 
         let equipment = self.entity.living_entity.entity_equipment.clone();
-        let body_stack = equipment.lock().await.get(&EquipmentSlot::BODY);
+        let body_stack = equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&EquipmentSlot::BODY);
         if !body_stack.is_empty() && body_stack.item.id == item_stack.item.id {
             return false;
         }
 
         let previous = {
-            let mut equipment = equipment.lock().await;
+            let mut equipment = equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.put(&EquipmentSlot::BODY, item_stack.copy_with_count(1))
         };
 
         if !previous.is_empty() {
             let entity = &self.entity.living_entity.entity;
             let world = entity.world.load();
-            world.drop_stack(&entity.block_pos.load(), previous).await;
+            world.drop_stack(&entity.block_pos.load(), previous);
         }
 
-        let new_body = equipment.lock().await.get(&EquipmentSlot::BODY);
+        let new_body = equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&EquipmentSlot::BODY);
         self.entity
             .living_entity
             .send_equipment_changes(&[(EquipmentSlot::BODY, new_body)]);
-        self.refresh_body_item_cache().await;
+        self.refresh_body_item_cache();
 
         self.play_sound(Sound::EntitySulfurCubeAbsorb);
         true
     }
 
     /// SulfurCube.java:607-614 (`shear`).
-    async fn shear(&self) {
+    fn shear(&self) {
         let equipment = self.entity.living_entity.entity_equipment.clone();
         let ejected = {
-            let mut equipment = equipment.lock().await;
+            let mut equipment = equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.put(&EquipmentSlot::BODY, ItemStack::EMPTY.clone())
         };
 
@@ -295,7 +310,7 @@ impl SulfurCubeEntity {
 
         let entity = &self.entity.living_entity.entity;
         let world = entity.world.load();
-        world.drop_stack(&entity.block_pos.load(), ejected).await;
+        world.drop_stack(&entity.block_pos.load(), ejected);
 
         self.entity
             .living_entity
@@ -323,10 +338,7 @@ impl SulfurCubeEntity {
     }
 
     fn get_squish_sound(&self) -> Sound {
-        Self::squish_sound_for(
-            self.get_size(),
-            futures::executor::block_on(self.has_body_item()),
-        )
+        Self::squish_sound_for(self.get_size(), self.has_body_item())
     }
 
     /// SulfurCube.java:569-576 (`getSquishSound`): tiny cubes squish, while an adult carrying
@@ -413,15 +425,19 @@ impl SulfurCubeEntity {
 
     /// SulfurCube.java:731-767 (`playerTouch`/`playerPush`): pushes an overlapping player or
     /// the player's root vehicle when the cube is carrying an item.
-    async fn player_push(&self, player: &Player) {
-        if !self.has_body_item().await {
+    fn player_push(&self, player: &Player) {
+        if !self.has_body_item() {
             return;
         }
 
         let player_entity = player.get_entity();
-        let player_is_passenger = player_entity.has_vehicle().await;
+        let player_is_passenger = player_entity.has_vehicle();
         let (pusher_position, pusher_height) = if player_is_passenger {
-            let mut vehicle = player_entity.vehicle.lock().await.clone();
+            let mut vehicle = player_entity
+                .vehicle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             let mut position = player_entity.pos.load();
             let mut height = player_entity.height();
             while let Some(current) = vehicle {
@@ -433,7 +449,11 @@ impl SulfurCubeEntity {
                 // clone-over-existing-value.
                 #[expect(clippy::assigning_clones)]
                 {
-                    vehicle = current_entity.vehicle.lock().await.clone();
+                    vehicle = current_entity
+                        .vehicle
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
                 }
             }
             (position, height)
@@ -522,34 +542,30 @@ impl AgeableMob for SulfurCubeEntity {
 }
 
 impl NBTStorage for SulfurCubeEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.entity.living_entity.write_nbt(nbt).await;
-            nbt.put_int("Size", self.get_size() - 1);
-            nbt.put_bool("wasOnGround", self.was_on_ground.load(Ordering::Relaxed));
-            self.write_ageable_nbt(nbt);
-            nbt.put_int("pickup_timer", self.pickup_timer.load(Ordering::Relaxed));
-            nbt.put_bool("from_bucket", self.from_bucket());
-            nbt.put_int("fuse", self.get_fuse());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.entity.living_entity.write_nbt(nbt);
+        nbt.put_int("Size", self.get_size() - 1);
+        nbt.put_bool("wasOnGround", self.was_on_ground.load(Ordering::Relaxed));
+        self.write_ageable_nbt(nbt);
+        nbt.put_int("pickup_timer", self.pickup_timer.load(Ordering::Relaxed));
+        nbt.put_bool("from_bucket", self.from_bucket());
+        nbt.put_int("fuse", self.get_fuse());
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.set_size(nbt.get_int("Size").unwrap_or(0) + 1, false);
-            self.was_on_ground.store(
-                nbt.get_bool("wasOnGround").unwrap_or(false),
-                Ordering::Relaxed,
-            );
-            self.read_ageable_nbt(nbt);
-            self.pickup_timer
-                .store(nbt.get_int("pickup_timer").unwrap_or(0), Ordering::Relaxed);
-            self.set_from_bucket(nbt.get_bool("from_bucket").unwrap_or(false));
-            self.fuse
-                .store(nbt.get_int("fuse").unwrap_or(-1), Ordering::Relaxed);
-            self.refresh_body_item_cache().await;
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.entity.living_entity.read_nbt_non_mut(nbt);
+        self.set_size(nbt.get_int("Size").unwrap_or(0) + 1, false);
+        self.was_on_ground.store(
+            nbt.get_bool("wasOnGround").unwrap_or(false),
+            Ordering::Relaxed,
+        );
+        self.read_ageable_nbt(nbt);
+        self.pickup_timer
+            .store(nbt.get_int("pickup_timer").unwrap_or(0), Ordering::Relaxed);
+        self.set_from_bucket(nbt.get_bool("from_bucket").unwrap_or(false));
+        self.fuse
+            .store(nbt.get_int("fuse").unwrap_or(-1), Ordering::Relaxed);
+        self.refresh_body_item_cache();
     }
 }
 
@@ -602,167 +618,144 @@ impl Mob for SulfurCubeEntity {
     /// `set_size` runs from `new` and from NBT load, both before the entity has any viewers,
     /// so its broadcast reaches nobody. This is the first point at which nearby players
     /// exist. Chains the baby flag from `Mob`'s default so overriding does not drop it.
-    fn mob_init_data_tracker(&self) -> crate::entity::EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.send_size_meta_data(self.get_size());
-            if self.is_baby() {
-                self.entity.living_entity.entity.send_meta_data(
-                    &[Metadata::new(tracked_data::sulfur_cube::BABY_ID, true)],
-                    None,
-                );
-            }
-        })
+    fn mob_init_data_tracker(&self) {
+        self.send_size_meta_data(self.get_size());
+        if self.is_baby() {
+            self.entity.living_entity.entity.send_meta_data(
+                &[Metadata::new(tracked_data::sulfur_cube::BABY_ID, true)],
+                None,
+            );
+        }
     }
 
-    fn mob_tick<'a>(
-        &'a self,
-        _caller: &'a Arc<dyn EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.refresh_body_item_cache().await;
-            let was_baby = self.is_baby();
-            self.ageable_ai_step();
-            if was_baby && !self.is_baby() {
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        self.refresh_body_item_cache();
+        let was_baby = self.is_baby();
+        self.ageable_ai_step();
+        if was_baby && !self.is_baby() {
+            self.age_boundary_reached();
+        }
+
+        self.o_squish.store(self.squish.load());
+        self.squish
+            .store(self.squish.load() + (self.target_squish.load() - self.squish.load()) * 0.5);
+
+        if self.pickup_timer.load(Ordering::Relaxed) > 0 {
+            self.pickup_timer.fetch_sub(1, Ordering::Relaxed);
+        }
+
+        // SulfurCube.java:355-362 (`customServerAiStep`): push sounds have a
+        // server-side cooldown measured in ticks.
+        if self.push_sound_cooldown.load(Ordering::Relaxed) > 0 {
+            self.push_sound_cooldown.fetch_sub(1, Ordering::Relaxed);
+        }
+
+        let on_ground = self
+            .entity
+            .living_entity
+            .entity
+            .on_ground
+            .load(Ordering::Relaxed);
+        let was_on_ground = self.was_on_ground.load(Ordering::Relaxed);
+
+        if on_ground && !was_on_ground {
+            let world = self.entity.living_entity.entity.world.load();
+            world.play_sound_fine(
+                self.get_squish_sound(),
+                SoundCategory::Neutral,
+                &self.entity.living_entity.entity.pos.load(),
+                self.get_sound_volume(),
+                ((rand::random_range(0.0..1.0) - rand::random_range(0.0..1.0)) * 0.2 + 1.0) / 0.8,
+            );
+
+            self.target_squish.store(-0.5);
+        } else if !on_ground && was_on_ground {
+            self.target_squish.store(1.0);
+        }
+
+        self.was_on_ground.store(on_ground, Ordering::Relaxed);
+        self.target_squish.store(self.target_squish.load() * 0.6);
+        self.speed_modifier.store(0.0);
+    }
+
+    fn mob_player_collision(&self, player: &Arc<Player>) {
+        // SulfurCube.java:731-767 (`playerTouch`/`playerPush`): a cube carrying
+        // an item pushes an overlapping player or the player's root vehicle.
+        self.player_push(player);
+    }
+
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if self.is_baby() {
+            if is_food_item(item_stack) && self.can_age_up() {
+                let age = self.get_age();
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+                self.age_up(Self::get_speed_up_seconds_when_feeding(-age), true);
                 self.age_boundary_reached();
+                self.play_sound(Sound::EntitySmallSulfurCubeEat);
+                return true;
             }
+            return self
+                .entity
+                .mob_interact(player, item_stack, self.can_be_leashed());
+        }
 
-            self.o_squish.store(self.squish.load());
-            self.squish
-                .store(self.squish.load() + (self.target_squish.load() - self.squish.load()) * 0.5);
+        if item_stack.item.id == Item::SHEARS.id && self.has_body_item() {
+            self.shear();
+            return true;
+        }
 
-            if self.pickup_timer.load(Ordering::Relaxed) > 0 {
-                self.pickup_timer.fetch_sub(1, Ordering::Relaxed);
+        if self.can_hold_item(item_stack) {
+            let equipped = self.equip_item(item_stack);
+            if equipped {
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
             }
+            return equipped;
+        }
 
-            // SulfurCube.java:355-362 (`customServerAiStep`): push sounds have a
-            // server-side cooldown measured in ticks.
-            if self.push_sound_cooldown.load(Ordering::Relaxed) > 0 {
-                self.push_sound_cooldown.fetch_sub(1, Ordering::Relaxed);
-            }
+        self.entity
+            .mob_interact(player, item_stack, self.can_be_leashed())
+    }
 
-            let on_ground = self
+    fn post_tick(&self) {
+        if self.entity.living_entity.dead.load(Ordering::Relaxed)
+            && self.get_size() > 1
+            && self
+                .has_split
+                .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            let size = self.get_size();
+            let world = self.entity.living_entity.entity.world.load();
+            let pos = self.entity.living_entity.entity.pos.load();
+            let half_size = size / 2;
+            let count = self.get_split_count();
+
+            let width = self
                 .entity
                 .living_entity
                 .entity
-                .on_ground
-                .load(Ordering::Relaxed);
-            let was_on_ground = self.was_on_ground.load(Ordering::Relaxed);
+                .entity_dimension
+                .load()
+                .width;
+            let xz_offset = width / 2.0;
 
-            if on_ground && !was_on_ground {
-                let world = self.entity.living_entity.entity.world.load();
-                world.play_sound_fine(
-                    self.get_squish_sound(),
-                    SoundCategory::Neutral,
-                    &self.entity.living_entity.entity.pos.load(),
-                    self.get_sound_volume(),
-                    ((rand::random_range(0.0..1.0) - rand::random_range(0.0..1.0)) * 0.2 + 1.0)
-                        / 0.8,
-                );
+            for i in 0..count {
+                let xd = ((i % 2) as f32 - 0.5) * xz_offset;
+                let zd = ((i / 2) as f32 - 0.5) * xz_offset;
 
-                self.target_squish.store(-0.5);
-            } else if !on_ground && was_on_ground {
-                self.target_squish.store(1.0);
-            }
-
-            self.was_on_ground.store(on_ground, Ordering::Relaxed);
-            self.target_squish.store(self.target_squish.load() * 0.6);
-            self.speed_modifier.store(0.0);
-        })
-    }
-
-    fn mob_player_collision<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            // SulfurCube.java:731-767 (`playerTouch`/`playerPush`): a cube carrying
-            // an item pushes an overlapping player or the player's root vehicle.
-            self.player_push(player).await;
-        })
-    }
-
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if self.is_baby() {
-                if is_food_item(item_stack) && self.can_age_up() {
-                    let age = self.get_age();
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-                    self.age_up(Self::get_speed_up_seconds_when_feeding(-age), true);
-                    self.age_boundary_reached();
-                    self.play_sound(Sound::EntitySmallSulfurCubeEat);
-                    return true;
-                }
-                return self
-                    .entity
-                    .mob_interact(player, item_stack, self.can_be_leashed())
-                    .await;
-            }
-
-            if item_stack.item.id == Item::SHEARS.id && self.has_body_item().await {
-                self.shear().await;
-                return true;
-            }
-
-            if self.can_hold_item(item_stack).await {
-                let equipped = self.equip_item(item_stack).await;
-                if equipped {
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-                }
-                return equipped;
-            }
-
-            self.entity
-                .mob_interact(player, item_stack, self.can_be_leashed())
-                .await
-        })
-    }
-
-    fn post_tick(&self) -> crate::entity::EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            if self.entity.living_entity.dead.load(Ordering::Relaxed)
-                && self.get_size() > 1
-                && self
-                    .has_split
-                    .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-            {
-                let size = self.get_size();
-                let world = self.entity.living_entity.entity.world.load();
-                let pos = self.entity.living_entity.entity.pos.load();
-                let half_size = size / 2;
-                let count = self.get_split_count();
-
-                let width = self
-                    .entity
+                let new_pos = Vector3::new(pos.x + xd as f64, pos.y + 0.5, pos.z + zd as f64);
+                let new_entity = Entity::new(world.clone(), new_pos, &EntityType::SULFUR_CUBE);
+                let cube = Self::new(new_entity);
+                cube.set_size(half_size, true);
+                cube.set_baby(true);
+                cube.entity
                     .living_entity
                     .entity
-                    .entity_dimension
-                    .load()
-                    .width;
-                let xz_offset = width / 2.0;
-
-                for i in 0..count {
-                    let xd = ((i % 2) as f32 - 0.5) * xz_offset;
-                    let zd = ((i / 2) as f32 - 0.5) * xz_offset;
-
-                    let new_pos = Vector3::new(pos.x + xd as f64, pos.y + 0.5, pos.z + zd as f64);
-                    let new_entity = Entity::new(world.clone(), new_pos, &EntityType::SULFUR_CUBE);
-                    let cube = Self::new(new_entity);
-                    cube.set_size(half_size, true);
-                    cube.set_baby(true);
-                    cube.entity
-                        .living_entity
-                        .entity
-                        .yaw
-                        .store(rand::random_range(0.0..360.0));
-                    world.spawn_entity(cube).await;
-                }
+                    .yaw
+                    .store(rand::random_range(0.0..360.0));
+                world.spawn_entity(cube);
             }
-        })
+        }
     }
 }
 
@@ -787,7 +780,7 @@ impl MoveControlTrait for SulfurCubeMoveControl {
 
         // SulfurCube.java:949-960 (`SulfurCubeMobMoveControl`): movement is suppressed
         // entirely while the body slot holds a swallowed item.
-        if futures::executor::block_on(cube.has_body_item()) {
+        if cube.has_body_item() {
             // `collectEquipmentChanges` (`SulfurCube.java:371-376`) calls `setSpeed(0.0F)`,
             // which also zeroes `zza`, when the slot fills; nothing refreshes them afterwards.
             let living_entity = &mob.get_mob_entity().living_entity;
@@ -859,28 +852,24 @@ impl SulfurCubeFloatGoal {
 }
 
 impl Goal for SulfurCubeFloatGoal {
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            // `collectEquipmentChanges` removes every goal while the BODY slot is filled.
-            if self.cube.has_body_item().await {
-                return false;
-            }
-            let entity = &self.cube.entity.living_entity.entity;
-            entity.touching_water.load(Ordering::Relaxed)
-                || entity.touching_lava.load(Ordering::Relaxed)
-        })
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        // `collectEquipmentChanges` removes every goal while the BODY slot is filled.
+        if self.cube.has_body_item() {
+            return false;
+        }
+        let entity = &self.cube.entity.living_entity.entity;
+        entity.touching_water.load(Ordering::Relaxed)
+            || entity.touching_lava.load(Ordering::Relaxed)
     }
 
-    fn tick<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if rand::random_range(0.0..1.0) < 0.8 {
-                self.cube
-                    .entity
-                    .jump_requested
-                    .store(true, Ordering::SeqCst);
-            }
-            self.cube.speed_modifier.store(1.2);
-        })
+    fn tick(&mut self, _mob: &dyn Mob) {
+        if rand::random_range(0.0..1.0) < 0.8 {
+            self.cube
+                .entity
+                .jump_requested
+                .store(true, Ordering::SeqCst);
+        }
+        self.cube.speed_modifier.store(1.2);
     }
 
     fn should_run_every_tick(&self) -> bool {
@@ -909,43 +898,39 @@ impl SulfurCubeRandomDirectionGoal {
 }
 
 impl Goal for SulfurCubeRandomDirectionGoal {
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            if self.cube.has_body_item().await {
-                return false;
-            }
-            self.cube
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        if self.cube.has_body_item() {
+            return false;
+        }
+        self.cube
+            .entity
+            .living_entity
+            .entity
+            .on_ground
+            .load(Ordering::Relaxed)
+            || self
+                .cube
                 .entity
                 .living_entity
                 .entity
-                .on_ground
+                .touching_water
                 .load(Ordering::Relaxed)
-                || self
-                    .cube
-                    .entity
-                    .living_entity
-                    .entity
-                    .touching_water
-                    .load(Ordering::Relaxed)
-                || self
-                    .cube
-                    .entity
-                    .living_entity
-                    .entity
-                    .touching_lava
-                    .load(Ordering::Relaxed)
-        })
+            || self
+                .cube
+                .entity
+                .living_entity
+                .entity
+                .touching_lava
+                .load(Ordering::Relaxed)
     }
 
-    fn tick<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            self.next_randomize_time -= 1;
-            if self.next_randomize_time <= 0 {
-                self.next_randomize_time = rand::random_range(40..100);
-                self.chosen_degrees = rand::random_range(0.0..360.0);
-            }
-            self.cube.set_direction(self.chosen_degrees, false);
-        })
+    fn tick(&mut self, _mob: &dyn Mob) {
+        self.next_randomize_time -= 1;
+        if self.next_randomize_time <= 0 {
+            self.next_randomize_time = rand::random_range(40..100);
+            self.chosen_degrees = rand::random_range(0.0..360.0);
+        }
+        self.cube.set_direction(self.chosen_degrees, false);
     }
 
     fn controls(&self) -> Controls {
@@ -964,20 +949,23 @@ impl SulfurCubeKeepOnJumpingGoal {
 }
 
 impl Goal for SulfurCubeKeepOnJumpingGoal {
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            if self.cube.has_body_item().await {
-                return false;
-            }
-            let vehicle = self.cube.entity.living_entity.entity.vehicle.lock().await;
-            vehicle.is_none()
-        })
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        if self.cube.has_body_item() {
+            return false;
+        }
+        let vehicle = self
+            .cube
+            .entity
+            .living_entity
+            .entity
+            .vehicle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        vehicle.is_none()
     }
 
-    fn tick<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            self.cube.speed_modifier.store(1.0);
-        })
+    fn tick(&mut self, _mob: &dyn Mob) {
+        self.cube.speed_modifier.store(1.0);
     }
 
     fn controls(&self) -> Controls {
@@ -994,105 +982,123 @@ impl Goal for SulfurCubeKeepOnJumpingGoal {
 /// externally equivalent simplification.
 pub struct SulfurCubeSearchForItemsGoal {
     cube: Arc<SulfurCubeEntity>,
-    target_item: tokio::sync::Mutex<Option<Arc<ItemEntity>>>,
+    target_item: std::sync::Mutex<Option<Arc<ItemEntity>>>,
 }
 
 impl SulfurCubeSearchForItemsGoal {
     pub fn new(cube: Arc<SulfurCubeEntity>) -> Self {
         Self {
             cube,
-            target_item: tokio::sync::Mutex::new(None),
+            target_item: std::sync::Mutex::new(None),
         }
     }
 }
 
 impl Goal for SulfurCubeSearchForItemsGoal {
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            if self.cube.is_baby()
-                || self.cube.pickup_timer.load(Ordering::Relaxed) > 0
-                || self.cube.has_body_item().await
-            {
-                return false;
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        if self.cube.is_baby()
+            || self.cube.pickup_timer.load(Ordering::Relaxed) > 0
+            || self.cube.has_body_item()
+        {
+            return false;
+        }
+
+        let entity = &self.cube.entity.living_entity.entity;
+        let world = entity.world.load();
+        let pos = entity.pos.load();
+
+        let mut nearest: Option<(Arc<ItemEntity>, f64)> = None;
+        for candidate in world.get_nearby_entities(pos, 8.0).values() {
+            if !candidate.get_entity().is_alive() {
+                continue;
             }
-
-            let entity = &self.cube.entity.living_entity.entity;
-            let world = entity.world.load();
-            let pos = entity.pos.load();
-
-            let mut nearest: Option<(Arc<ItemEntity>, f64)> = None;
-            for candidate in world.get_nearby_entities(pos, 8.0).values() {
-                if !candidate.get_entity().is_alive() {
-                    continue;
-                }
-                let Ok(item_entity) = Arc::downcast::<ItemEntity>(candidate.clone()) else {
-                    continue;
-                };
-
-                let is_swallowable = {
-                    let stack = item_entity.get_item_stack().lock().await;
-                    !stack.is_empty() && is_swallowable_item(&stack)
-                };
-                if !is_swallowable {
-                    continue;
-                }
-
-                let dist = pos.squared_distance_to_vec(&item_entity.get_entity().pos.load());
-                if nearest.as_ref().is_none_or(|(_, best)| dist < *best) {
-                    nearest = Some((item_entity, dist));
-                }
-            }
-
-            let found = nearest.is_some();
-            *self.target_item.lock().await = nearest.map(|(item, _)| item);
-            found
-        })
-    }
-
-    fn tick<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let target = self.target_item.lock().await.clone();
-            let Some(item_entity) = target else {
-                return;
+            let Ok(item_entity) = Arc::downcast::<ItemEntity>(candidate.clone()) else {
+                continue;
             };
 
-            let entity = &self.cube.entity.living_entity.entity;
-            let item_pos = item_entity.get_entity().pos.load();
-            let my_pos = entity.pos.load();
-            // SulfurCube.java:990-995: look at the item (10 degrees per tick) and steer
-            // aggressively toward it; the walking speed comes from the keep-on-jumping goal.
-            let yaw = self.cube.yaw_toward(item_pos, 10.0);
-            self.cube.set_direction(yaw, true);
+            let is_swallowable = {
+                let stack = item_entity
+                    .get_item_stack()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                !stack.is_empty() && is_swallowable_item(&stack)
+            };
+            if !is_swallowable {
+                continue;
+            }
 
-            if my_pos.squared_distance_to_vec(&item_pos) <= 1.5 * 1.5 {
-                let can_hold = {
-                    let stack = item_entity.get_item_stack().lock().await;
-                    !stack.is_empty() && self.cube.can_hold_item(&stack).await
+            let dist = pos.squared_distance_to_vec(&item_entity.get_entity().pos.load());
+            if nearest.as_ref().is_none_or(|(_, best)| dist < *best) {
+                nearest = Some((item_entity, dist));
+            }
+        }
+
+        let found = nearest.is_some();
+        *self
+            .target_item
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = nearest.map(|(item, _)| item);
+        found
+    }
+
+    fn tick(&mut self, _mob: &dyn Mob) {
+        let target = self
+            .target_item
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(item_entity) = target else {
+            return;
+        };
+
+        let entity = &self.cube.entity.living_entity.entity;
+        let item_pos = item_entity.get_entity().pos.load();
+        let my_pos = entity.pos.load();
+        // SulfurCube.java:990-995: look at the item (10 degrees per tick) and steer
+        // aggressively toward it; the walking speed comes from the keep-on-jumping goal.
+        let yaw = self.cube.yaw_toward(item_pos, 10.0);
+        self.cube.set_direction(yaw, true);
+
+        if my_pos.squared_distance_to_vec(&item_pos) <= 1.5 * 1.5 {
+            let can_hold = {
+                let stack = item_entity
+                    .get_item_stack()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                !stack.is_empty() && self.cube.can_hold_item(&stack)
+            };
+            if can_hold {
+                let picked = {
+                    let mut stack = item_entity
+                        .get_item_stack()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    stack.split(1)
                 };
-                if can_hold {
-                    let picked = {
-                        let mut stack = item_entity.get_item_stack().lock().await;
-                        stack.split(1)
-                    };
-                    if self.cube.equip_item(&picked).await {
-                        let remaining_empty = item_entity.get_item_stack().lock().await.is_empty();
-                        if remaining_empty {
-                            let world = entity.world.load();
-                            world.remove_entity(&*item_entity).await;
-                        }
+                if self.cube.equip_item(&picked) {
+                    let remaining_empty = item_entity
+                        .get_item_stack()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_empty();
+                    if remaining_empty {
+                        let world = entity.world.load();
+                        world.remove_entity(&*item_entity);
                     }
                 }
             }
-        })
+        }
     }
 
-    fn should_continue<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            !self.cube.is_baby()
-                && self.cube.pickup_timer.load(Ordering::Relaxed) <= 0
-                && !self.cube.has_body_item().await
-                && self.target_item.lock().await.is_some()
-        })
+    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
+        !self.cube.is_baby()
+            && self.cube.pickup_timer.load(Ordering::Relaxed) <= 0
+            && !self.cube.has_body_item()
+            && self
+                .target_item
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
     }
 
     // SulfurCube.java:967: LOOK only, so keep-on-jumping still supplies the movement.
@@ -1110,7 +1116,7 @@ const STOP_DISTANCE_SQUARED: f64 = 1.0;
 
 pub struct SulfurCubeTemptGoal {
     cube: Arc<SulfurCubeEntity>,
-    target_player: tokio::sync::Mutex<Option<Arc<Player>>>,
+    target_player: std::sync::Mutex<Option<Arc<Player>>>,
     // TemptGoal.calmDown (TemptGoal.java:24, 46-51, 102-108).
     calm_down: i32,
 }
@@ -1119,7 +1125,7 @@ impl SulfurCubeTemptGoal {
     pub fn new(cube: Arc<SulfurCubeEntity>) -> Self {
         Self {
             cube,
-            target_player: tokio::sync::Mutex::new(None),
+            target_player: std::sync::Mutex::new(None),
             calm_down: 0,
         }
     }
@@ -1135,12 +1141,12 @@ impl SulfurCubeTemptGoal {
         }
     }
 
-    async fn is_holding_tempt_item(&self, player: &Player) -> bool {
-        let main = player.inventory.held_item().await;
+    fn is_holding_tempt_item(&self, player: &Player) -> bool {
+        let main = player.inventory.held_item();
         if self.is_tempting(&main) {
             return true;
         }
-        let off = player.inventory.off_hand_item().await;
+        let off = player.inventory.off_hand_item();
         self.is_tempting(&off)
     }
 }
@@ -1148,80 +1154,85 @@ impl SulfurCubeTemptGoal {
 impl Goal for SulfurCubeTemptGoal {
     /// `TemptGoal.canUse` (`TemptGoal.java:45-53`): nearest player within `TEMPT_RANGE`
     /// holding a tempting item, unless still calming down after the last run.
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            // The goal does not exist while the BODY slot is filled; it is re-created fresh.
-            if self.cube.has_body_item().await {
-                self.calm_down = 0;
-                return false;
-            }
-            if self.calm_down > 0 {
-                self.calm_down -= 1;
-                return false;
-            }
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        // The goal does not exist while the BODY slot is filled; it is re-created fresh.
+        if self.cube.has_body_item() {
+            self.calm_down = 0;
+            return false;
+        }
+        if self.calm_down > 0 {
+            self.calm_down -= 1;
+            return false;
+        }
 
-            let entity = &self.cube.entity.living_entity.entity;
-            let pos = entity.pos.load();
-            let world = entity.world.load();
-            let range = self
-                .cube
-                .entity
-                .living_entity
-                .get_attribute_value(&Attributes::TEMPT_RANGE);
-            // TargetingConditions.test (TargetingConditions.java:112-118).
-            let visibility_distance = range.max(2.0);
+        let entity = &self.cube.entity.living_entity.entity;
+        let pos = entity.pos.load();
+        let world = entity.world.load();
+        let range = self
+            .cube
+            .entity
+            .living_entity
+            .get_attribute_value(&Attributes::TEMPT_RANGE);
+        // TargetingConditions.test (TargetingConditions.java:112-118).
+        let visibility_distance = range.max(2.0);
 
-            let mut nearest: Option<(Arc<Player>, f64)> = None;
-            for player in world.get_nearby_players(pos, visibility_distance) {
-                let dist = pos.squared_distance_to_vec(&player.get_entity().pos.load());
-                if dist > visibility_distance * visibility_distance {
-                    continue;
-                }
-                // TargetingConditions.test: `!target.canBeSeenByAnyone()` rejects spectators.
-                if player.get_entity().is_spectator() {
-                    continue;
-                }
-                if !self.is_holding_tempt_item(&player).await {
-                    continue;
-                }
-                if nearest.as_ref().is_none_or(|(_, best)| dist < *best) {
-                    nearest = Some((player, dist));
-                }
+        let mut nearest: Option<(Arc<Player>, f64)> = None;
+        for player in world.get_nearby_players(pos, visibility_distance) {
+            let dist = pos.squared_distance_to_vec(&player.get_entity().pos.load());
+            if dist > visibility_distance * visibility_distance {
+                continue;
             }
+            // TargetingConditions.test: `!target.canBeSeenByAnyone()` rejects spectators.
+            if player.get_entity().is_spectator() {
+                continue;
+            }
+            if !self.is_holding_tempt_item(&player) {
+                continue;
+            }
+            if nearest.as_ref().is_none_or(|(_, best)| dist < *best) {
+                nearest = Some((player, dist));
+            }
+        }
 
-            let found = nearest.is_some();
-            *self.target_player.lock().await = nearest.map(|(player, _)| player);
-            found
-        })
+        let found = nearest.is_some();
+        *self
+            .target_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = nearest.map(|(player, _)| player);
+        found
     }
 
     /// `SulfurCubeTemptGoal.navigateTowards`/`stopNavigation` (`SulfurCube.java:1003-1017`):
     /// within the stop distance the wanted movement is cleared, otherwise the cube turns
     /// toward the player and steers aggressively.
-    fn tick<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(player) = self.target_player.lock().await.clone() else {
-                return;
-            };
-            let entity = &self.cube.entity.living_entity.entity;
-            let my_pos = entity.pos.load();
-            let player_pos = player.get_entity().pos.load();
+    fn tick(&mut self, _mob: &dyn Mob) {
+        let Some(player) = self
+            .target_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        else {
+            return;
+        };
+        let entity = &self.cube.entity.living_entity.entity;
+        let my_pos = entity.pos.load();
+        let player_pos = player.get_entity().pos.load();
 
-            if my_pos.squared_distance_to_vec(&player_pos) < STOP_DISTANCE_SQUARED {
-                self.cube.speed_modifier.store(0.0);
-            } else {
-                let yaw = self.cube.yaw_toward(player_pos, 10.0);
-                self.cube.set_direction(yaw, true);
-            }
-        })
+        if my_pos.squared_distance_to_vec(&player_pos) < STOP_DISTANCE_SQUARED {
+            self.cube.speed_modifier.store(0.0);
+        } else {
+            let yaw = self.cube.yaw_toward(player_pos, 10.0);
+            self.cube.set_direction(yaw, true);
+        }
     }
 
-    fn stop<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            *self.target_player.lock().await = None;
-            self.cube.speed_modifier.store(0.0);
-            self.calm_down = to_goal_ticks(100);
-        })
+    fn stop(&mut self, _mob: &dyn Mob) {
+        *self
+            .target_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.cube.speed_modifier.store(0.0);
+        self.calm_down = to_goal_ticks(100);
     }
 
     // SulfurCube.java:1001: LOOK only, so keep-on-jumping keeps the cube hopping.

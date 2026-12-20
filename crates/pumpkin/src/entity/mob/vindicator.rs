@@ -8,12 +8,13 @@ use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::sound::Sound;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::difficulty::Difficulty;
 use rand::RngExt;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal,
         avoid_entity::AvoidEntityGoal,
@@ -42,6 +43,7 @@ pub struct VindicatorEntity {
 }
 
 impl VindicatorEntity {
+    #[must_use]
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
         let vindicator = Self {
@@ -152,22 +154,18 @@ impl VindicatorEntity {
 }
 
 impl NBTStorage for VindicatorEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            if self.is_johnny() {
-                nbt.put_bool("Johnny", true);
-            }
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        if self.is_johnny() {
+            nbt.put_bool("Johnny", true);
+        }
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            if nbt.get_bool("Johnny") == Some(true) {
-                self.is_johnny.store(true, Relaxed);
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        if nbt.get_bool("Johnny") == Some(true) {
+            self.is_johnny.store(true, Relaxed);
+        }
     }
 }
 
@@ -194,8 +192,8 @@ impl Mob for VindicatorEntity {
     }
 
     /// Vanilla: `Vindicator.java:121-123`.
-    fn get_celebrate_sound(&self) -> Option<pumpkin_data::sound::Sound> {
-        Some(pumpkin_data::sound::Sound::EntityVindicatorCelebrate)
+    fn get_celebrate_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityVindicatorCelebrate)
     }
 
     /// `AbstractIllager.considersEntityAsAlly` (`AbstractIllager.java:32-38`).
@@ -215,30 +213,24 @@ impl Mob for VindicatorEntity {
     /// tick of latency versus vanilla's setter-time latch, unobservable to a player).
     /// Also `customServerAiStep` (`Vindicator.java:85-92`):
     /// `getNavigation().setCanOpenDoors(level.isRaided(blockPosition()))`.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if !self.is_johnny.load(Relaxed)
-                && let Some(name) = &**self.mob_entity.living_entity.entity.custom_name.load()
-                && name.clone().get_text() == "Johnny"
-            {
-                self.is_johnny.store(true, Relaxed);
-            }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        if !self.is_johnny.load(Relaxed)
+            && let Some(name) = &**self.mob_entity.living_entity.entity.custom_name.load()
+            && name.clone().get_text() == "Johnny"
+        {
+            self.is_johnny.store(true, Relaxed);
+        }
 
-            // `!isNoAi() && hasGroundPathNavigation()`; vindicators always have ground navigation.
-            if !self.mob_entity.is_no_ai() {
-                let entity = &self.mob_entity.living_entity.entity;
-                let can_open_doors = entity
-                    .world
-                    .load()
-                    .is_raided_at(entity.block_pos.load())
-                    .await;
-                self.mob_entity
-                    .navigator
-                    .lock()
-                    .unwrap()
-                    .set_can_open_doors(can_open_doors);
-            }
-        })
+        // `!isNoAi() && hasGroundPathNavigation()`; vindicators always have ground navigation.
+        if !self.mob_entity.is_no_ai() {
+            let entity = &self.mob_entity.living_entity.entity;
+            let can_open_doors = entity.world.load().is_raided_at(entity.block_pos.load());
+            self.mob_entity
+                .navigator
+                .lock()
+                .unwrap()
+                .set_can_open_doors(can_open_doors);
+        }
     }
 
     /// Vanilla: `Vindicator.applyRaidBuffs` (`Vindicator.java:168-180`). Builds a fresh
@@ -248,44 +240,45 @@ impl Mob for VindicatorEntity {
     /// `<= getNumGroups(Normal)` and `raid/vindicator_post_wave_5` (Sharpness II) after.
     /// The `DifficultyInstance` argument is threaded through by vanilla but unused by
     /// `SingleEnchantment`, so no regional difficulty is consulted here.
-    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let living = &self.mob_entity.living_entity;
-            let mut axe = ItemStack::new(1, &Item::IRON_AXE);
+    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool) {
+        let living = &self.mob_entity.living_entity;
+        let mut axe = ItemStack::new(1, &Item::IRON_AXE);
 
-            // Vindicator.java:170-171: `shouldEnchant =
-            // this.random.nextFloat() <= raid.getEnchantOdds()` against
-            // `getCurrentRaid()`. Pumpkin keeps only the raid membership cached on the
-            // entity, so a missing membership/raid skips the roll entirely (vanilla can
-            // never reach this method without an active raid).
-            let should_enchant = {
-                let world = living.entity.world.load();
-                let raids = world.raids.lock().await;
-                living
-                    .raid_membership
-                    .load()
-                    .and_then(|membership| raids.raid(membership.raid_id))
-                    .is_some_and(|raid| self.get_random().random::<f32>() <= raid.enchant_odds())
-            };
-
-            // Vindicator.java:173-176: provider selection is
-            // `wave > raid.getNumGroups(Difficulty.NORMAL)`.
-            if should_enchant {
-                enchant_item_from_single_enchantment(
-                    &mut axe,
-                    &Enchantment::SHARPNESS,
-                    raid_vindicator_sharpness_level(wave),
-                );
-            }
-
-            // Vindicator.java:179: `setItemSlot(EquipmentSlot.MAINHAND, axe)` --
-            // unconditional, enchanted or not.
-            living
-                .entity_equipment
+        // Vindicator.java:170-171: `shouldEnchant =
+        // this.random.nextFloat() <= raid.getEnchantOdds()` against
+        // `getCurrentRaid()`. Pumpkin keeps only the raid membership cached on the
+        // entity, so a missing membership/raid skips the roll entirely (vanilla can
+        // never reach this method without an active raid).
+        let should_enchant = {
+            let world = living.entity.world.load();
+            let raids = world
+                .raids
                 .lock()
-                .await
-                .put(&EquipmentSlot::MAIN_HAND, axe);
-        })
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            living
+                .raid_membership
+                .load()
+                .and_then(|membership| raids.raid(membership.raid_id))
+                .is_some_and(|raid| self.get_random().random::<f32>() <= raid.enchant_odds())
+        };
+
+        // Vindicator.java:173-176: provider selection is
+        // `wave > raid.getNumGroups(Difficulty.NORMAL)`.
+        if should_enchant {
+            enchant_item_from_single_enchantment(
+                &mut axe,
+                &Enchantment::SHARPNESS,
+                raid_vindicator_sharpness_level(wave),
+            );
+        }
+
+        // Vindicator.java:179: `setItemSlot(EquipmentSlot.MAINHAND, axe)` --
+        // unconditional, enchanted or not.
+        living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(&EquipmentSlot::MAIN_HAND, axe);
     }
 }
 

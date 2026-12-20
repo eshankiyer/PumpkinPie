@@ -119,31 +119,35 @@ impl JavaClient {
     }
 
     #[expect(clippy::too_many_lines)]
-    pub async fn handle_position(
+    pub fn handle_position(
         &self,
         player: &Arc<Player>,
         server: &Arc<Server>,
-        packet: SPlayerPosition,
+        packet: &SPlayerPosition,
     ) {
         if !player.has_client_loaded() {
             return;
         }
-        if player.get_entity().has_vehicle().await {
+        if player.get_entity().has_vehicle() {
             return;
         }
         // Ignore movement packets while awaiting a teleport confirmation (vanilla behavior)
-        if player.awaiting_teleport.lock().await.is_some() {
+        if player
+            .awaiting_teleport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+        {
             return;
         }
         // y = feet Y
         let position = packet.position;
         if !has_finite_position(position) {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 [],
-            ))
-            .await;
+            ));
             return;
         }
         let position = Vector3::new(
@@ -153,7 +157,11 @@ impl JavaClient {
         );
         let entity = player.get_entity();
         let last_pos = entity.pos.load();
-        let flying = player.abilities.lock().await.flying;
+        let flying = player
+            .abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flying;
         let position =
             Self::maybe_back_off_from_edge(player, &player.world(), position, last_pos, flying);
         let (player_movement_check, elytra_movement_check) = {
@@ -178,11 +186,11 @@ impl JavaClient {
                 post_impulse_grace_time: player.living_entity.is_in_post_impulse_grace_time(),
             },
         ) {
-            self.force_tp(player, last_pos).await;
+            self.force_tp(player, last_pos);
             return;
         }
 
-        send_cancellable! {{
+        send_cancellable_blocking! {{
             server;
             PlayerMoveEvent {
                 player: player.clone(),
@@ -200,15 +208,13 @@ impl JavaClient {
                 let distance = last_pos.squared_distance_to_vec(&pos).sqrt();
                 let cm = (distance * 100.0) as i32;
                 if cm > 0 {
-                    let stat = player.get_movement_statistic().await;
-                    player
-                        .increment_stat(StatisticCategory::Custom, stat as i32, cm)
-                        .await;
+                    let stat = player.get_movement_statistic();
+                    player.increment_stat(StatisticCategory::Custom, stat as i32, cm);
                 }
 
                 let height_difference = pos.y - last_pos.y;
                 if entity.on_ground.load(Ordering::Relaxed) && packet.collision & FLAG_ON_GROUND == 0 && height_difference > 0.0 {
-                    player.jump().await;
+                    player.jump();
                 }
 
                 let new_on_ground = packet.collision & FLAG_ON_GROUND != 0;
@@ -220,7 +226,7 @@ impl JavaClient {
                     Ordering::Relaxed,
                 );
                 if new_on_ground && entity.is_fall_flying() {
-                    entity.set_fall_flying(false).await;
+                    entity.set_fall_flying(false);
                 }
                 // `handleMovePlayer` resets impulse context after a ground or liquid landing
                 // (`ServerGamePacketListenerImpl.java:1178-1184`).
@@ -234,7 +240,7 @@ impl JavaClient {
                 // TODO: Warn when player moves to quickly
                 if !Self::sync_position(player, world, pos, last_pos, entity.yaw.load(), entity.pitch.load(), packet.collision & FLAG_ON_GROUND != 0) {
                     // Send the new position to all other players.
-                    world.broadcast_packet_except_editioned_sync(
+                    world.broadcast_packet_except_editioned(
                         &[player.gameprofile.id],
                         &CUpdateEntityPos::new(
                             player.entity_id().into(),
@@ -270,9 +276,8 @@ impl JavaClient {
                         height_difference,
                         pos.z - last_pos.z,
                         packet.collision & FLAG_ON_GROUND != 0,
-                    )
-                    .await;
-                chunker::update_position(player).await;
+                    );
+                chunker::update_position(player);
                 let delta = Vector3::new(
                     pos.x - last_pos.x,
                     pos.y - last_pos.y,
@@ -285,41 +290,45 @@ impl JavaClient {
                 if delta.length_squared() > 1.0E-5 {
                     player.update_last_action_time();
                 }
-                player.progress_motion(delta).await;
+                player.progress_motion(delta);
             }
 
             'cancelled: {
-                self.force_tp(player, player.get_entity().pos.load()).await;
+                self.force_tp(player, player.get_entity().pos.load());
             }
         }}
     }
 
     #[expect(clippy::too_many_lines)]
-    pub async fn handle_position_rotation(
+    pub fn handle_position_rotation(
         &self,
         player: &Arc<Player>,
         server: &Arc<Server>,
-        packet: SPlayerPositionRotation,
+        packet: &SPlayerPositionRotation,
     ) {
         if !player.has_client_loaded() {
             return;
         }
-        if player.get_entity().has_vehicle().await {
+        if player.get_entity().has_vehicle() {
             return;
         }
         // Ignore movement packets while awaiting a teleport confirmation (vanilla behavior)
-        if player.awaiting_teleport.lock().await.is_some() {
+        if player
+            .awaiting_teleport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+        {
             return;
         }
         // y = feet Y
         let position = packet.position;
         if !has_finite_position(position) || !packet.yaw.is_finite() || !packet.pitch.is_finite() {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_PLAYER_MOVEMENT,
                 [],
-            ))
-            .await;
+            ));
             return;
         }
 
@@ -330,7 +339,11 @@ impl JavaClient {
         );
         let entity = player.get_entity();
         let last_pos = entity.pos.load();
-        let flying = player.abilities.lock().await.flying;
+        let flying = player
+            .abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flying;
         let position =
             Self::maybe_back_off_from_edge(player, &player.world(), position, last_pos, flying);
         let (player_movement_check, elytra_movement_check) = {
@@ -355,11 +368,11 @@ impl JavaClient {
                 post_impulse_grace_time: player.living_entity.is_in_post_impulse_grace_time(),
             },
         ) {
-            self.force_tp(player, last_pos).await;
+            self.force_tp(player, last_pos);
             return;
         }
 
-        send_cancellable! {{
+        send_cancellable_blocking! {{
             server;
             PlayerMoveEvent::new(
                 player.clone(),
@@ -376,10 +389,8 @@ impl JavaClient {
                 let distance = last_pos.squared_distance_to_vec(&pos).sqrt();
                 let cm = (distance * 100.0) as i32;
                 if cm > 0 {
-                    let stat = player.get_movement_statistic().await;
-                    player
-                        .increment_stat(StatisticCategory::Custom, stat as i32, cm)
-                        .await;
+                    let stat = player.get_movement_statistic();
+                    player.increment_stat(StatisticCategory::Custom, stat as i32, cm);
                 }
 
                 let height_difference = pos.y - last_pos.y;
@@ -387,7 +398,7 @@ impl JavaClient {
                     && (packet.collision & FLAG_ON_GROUND) != 0
                     && height_difference > 0.0
                 {
-                    player.jump().await;
+                    player.jump();
                 }
                 entity
                     .on_ground
@@ -410,7 +421,7 @@ impl JavaClient {
                 entity.set_rotation(wrap_degrees(packet.yaw) % 360.0, wrap_degrees(packet.pitch));
                 // `Entity.turn` notifies the vehicle after passenger rotation changes
                 // (`Entity.java:490-501`).
-                entity.notify_vehicle_of_turn().await;
+                entity.notify_vehicle_of_turn();
 
                 let entity_id = entity.entity_id;
 
@@ -424,7 +435,7 @@ impl JavaClient {
                     sync_position(player, &world, pos, last_pos, yaw, pitch, (packet.collision & FLAG_ON_GROUND) != 0)
                 {
                     // Send the new position to all other players.
-                    world.broadcast_packet_except_editioned_sync(
+                    world.broadcast_packet_except_editioned(
                         &[player.gameprofile.id],
                         &CUpdateEntityPosRot::new(
                             entity_id.into(),
@@ -453,12 +464,10 @@ impl JavaClient {
                     );
                 }
 
-                world
-                    .broadcast_packet_except(
-                        &[player.gameprofile.id],
-                        &CHeadRot::new(entity_id.into(), yaw as u8),
-                    )
-                   ;
+                world.broadcast_packet_except(
+                    &[player.gameprofile.id],
+                    &CHeadRot::new(entity_id.into(), yaw as u8),
+                );
                 // `ServerGamePacketListenerImpl` invokes `doCheckFallDamage` after accepting
                 // movement (`ServerGamePacketListenerImpl.java:1165-1167`).
                 entity
@@ -468,9 +477,8 @@ impl JavaClient {
                         height_difference,
                         pos.z - last_pos.z,
                         (packet.collision & FLAG_ON_GROUND) != 0,
-                    )
-                    .await;
-                chunker::update_position(player).await;
+                    );
+                chunker::update_position(player);
                 let delta = Vector3::new(
                     pos.x - last_pos.x,
                     pos.y - last_pos.y,
@@ -483,26 +491,29 @@ impl JavaClient {
                 if delta.length_squared() > 1.0E-5 {
                     player.update_last_action_time();
                 }
-                player.progress_motion(delta).await;
+                player.progress_motion(delta);
             }
 
             'cancelled: {
-                self.force_tp(player, position).await;
+                self.force_tp(player, position);
             }
         }}
     }
 
-    pub async fn force_tp(&self, player: &Arc<Player>, position: Vector3<f64>) {
+    pub fn force_tp(&self, player: &Arc<Player>, position: Vector3<f64>) {
         let teleport_id = player.teleport_id_count.fetch_add(1, Ordering::Relaxed) + 1;
-        *player.awaiting_teleport.lock().await = Some((teleport_id.into(), position));
-        self.enqueue_client_packet(&CPlayerPosition::new(
+        *player
+            .awaiting_teleport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((teleport_id.into(), position));
+        player.try_send_client_packet(&CPlayerPosition::new(
             teleport_id.into(),
             player.get_entity().pos.load(),
             Vector3::new(0.0, 0.0, 0.0),
             player.get_entity().yaw.load(),
             player.get_entity().pitch.load(),
             Vec::new(),
-        ))
-        .await;
+        ));
     }
 }

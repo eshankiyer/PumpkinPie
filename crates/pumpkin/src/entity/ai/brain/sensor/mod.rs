@@ -6,27 +6,22 @@
 pub mod nearest_item;
 pub mod nearest_living_entities;
 
-use std::pin::Pin;
-
 use crate::entity::ai::brain::Brain;
 use crate::entity::ai::brain::memory::MemoryKeyId;
 use crate::entity::mob::Mob;
 
-pub type SensorFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
-
 /// `Sensor<E>` (`sensing/Sensor.java:13-64`).
 ///
-/// Unlike [`super::behavior::Behavior`] this is async, because reading nearby entities and
-/// their item stacks in Pumpkin goes through `tokio::sync::Mutex`. Implementations MUST copy
-/// what they need out of the world first and only then take the brain's memory lock: the
-/// memory guard is a `std::sync::Mutex` guard and must never be held across an `.await`.
+/// Implementations MUST copy what they need out of the world first and only then take the
+/// brain's memory lock: the memory guard is a leaf `std::sync::Mutex` guard and must never be
+/// held while locking entity state (equipment, item stacks, controllers).
 pub trait Sensor: Send {
     /// `Sensor.requires()` (`sensing/Sensor.java:64`). Every returned memory is registered on
     /// the brain at construction (`Brain.java:87-89`).
     fn requires(&self) -> &[MemoryKeyId];
 
     /// `Sensor.doTick` (`sensing/Sensor.java:62`).
-    fn do_tick<'a>(&'a mut self, mob: &'a dyn Mob, brain: &'a Brain) -> SensorFuture<'a>;
+    fn do_tick(&mut self, mob: &dyn Mob, brain: &Brain);
 
     /// Countdown state backing `Sensor.tick`'s scan-rate gate.
     fn ticks_until_scan(&mut self) -> &mut i64;
@@ -42,15 +37,15 @@ pub trait Sensor: Send {
     /// `updateTargetingConditionRanges` (`:52-60`) is not ported: it mutates shared static
     /// `TargetingConditions` singletons, which has no Rust analogue and is only consulted by
     /// the targeting sensors this stage does not port.
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob, brain: &'a Brain) -> SensorFuture<'a> {
+    fn tick(&mut self, mob: &dyn Mob, brain: &Brain) {
         let scan_rate = self.scan_rate();
         let remaining = self.ticks_until_scan();
         *remaining -= 1;
         if *remaining > 0 {
-            return Box::pin(async {});
+            return;
         }
         *remaining = scan_rate;
-        self.do_tick(mob, brain)
+        self.do_tick(mob, brain);
     }
 }
 

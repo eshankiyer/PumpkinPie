@@ -3,11 +3,11 @@ use super::*;
 
 impl JavaClient {
     #[allow(clippy::too_many_lines)]
-    pub async fn handle_place_recipe(
+    pub fn handle_place_recipe(
         &self,
         server: &Arc<Server>,
         player: &Arc<Player>,
-        packet: SPlaceRecipe,
+        packet: &SPlaceRecipe,
     ) {
         use crate::net::java::recipe_helper::{
             AvailableItems, GenericIngredient, clamp_to_max_stack_size, move_item_to_grid,
@@ -26,7 +26,9 @@ impl JavaClient {
             format!("display_{}", packet.recipe_display_id.0),
             use_max,
         );
-        server.plugin_manager.fire(server, &mut click_event).await;
+        server
+            .plugin_manager
+            .fire_blocking(server, &mut click_event);
         if click_event.cancelled {
             return;
         }
@@ -44,11 +46,17 @@ impl JavaClient {
             .count();
         let cooking_display_count = RECIPES_COOKING.len();
         let stonecutting_display_count = pumpkin_data::recipes::RECIPES_STONECUTTING.len();
-        let dynamic_recipes = server.recipe_manager.get_dynamic_recipes().await;
+        let dynamic_recipes = server.recipe_manager.get_dynamic_recipes();
 
         let (grid_width, crafting_inv) = {
-            let screen_handler_arc = player.current_screen_handler.lock().await.clone();
-            let handler = screen_handler_arc.lock().await;
+            let screen_handler_arc = player
+                .current_screen_handler
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            let handler = screen_handler_arc
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let grid_width: usize = match handler.window_type() {
                 Some(WindowType::Crafting) => 3,
                 None => 2, // player inventory 2x2
@@ -198,18 +206,24 @@ impl JavaClient {
         // Current grid contents (vanilla reads the `inputGridSlots` directly).
         let mut grid_stacks = Vec::with_capacity(grid_size);
         for idx in 0..grid_size {
-            grid_stacks.push(crafting_inv.get_stack(idx).await);
+            grid_stacks.push(crafting_inv.get_stack(idx));
         }
 
         // `ServerPlaceRecipe.placeRecipe` (`ServerPlaceRecipe.java:36-42`): unless the player can
         // drop items (creative), a grid that cannot be handed back to the inventory changes nothing.
-        if !player.is_creative() && !test_clear_grid(&player.inventory, &grid_stacks).await {
+        if !player.is_creative() && !test_clear_grid(&player.inventory, &grid_stacks) {
             return;
         }
 
         // `inventory.fillStackedContents` + `menu.fillCraftSlotsStackedContents`.
         let mut available = AvailableItems::default();
-        for stack in player.inventory.main_inventory.read().await.iter() {
+        for stack in player
+            .inventory
+            .main_inventory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+        {
             available.account_simple_stack(stack);
         }
         for stack in &grid_stacks {
@@ -225,32 +239,37 @@ impl JavaClient {
         if available.plan(&active_ingredients, 1).is_none() {
             for (i, stack) in grid_stacks.iter().enumerate() {
                 if !stack.is_empty() {
-                    crafting_inv.remove_stack(i).await;
+                    crafting_inv.remove_stack(i);
                     player
                         .inventory
-                        .offer(stack.clone(), false, player.as_ref())
-                        .await;
+                        .offer(stack.clone(), false, player.as_ref());
                 }
             }
             if let Some(source) = ghost_source {
-                self.enqueue_client_packet(
+                self.try_send_packet(
                     &pumpkin_protocol::java::client::play::CPlaceGhostRecipe::new(
                         VarInt(i32::from(
                             player
                                 .current_screen_handler
                                 .lock()
-                                .await
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .lock()
-                                .await
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .sync_id(),
                         )),
                         source,
                     ),
-                )
-                .await;
+                );
             }
-            let screen_handler_arc = player.current_screen_handler.lock().await.clone();
-            screen_handler_arc.lock().await.send_content_updates().await;
+            let screen_handler_arc = player
+                .current_screen_handler
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            screen_handler_arc
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .send_content_updates();
             return;
         }
 
@@ -307,11 +326,10 @@ impl JavaClient {
         // `clearGrid`: hand the grid back to the inventory (`placeItemBackInInventory`).
         for (i, stack) in grid_stacks.iter().enumerate() {
             if !stack.is_empty() {
-                crafting_inv.remove_stack(i).await;
+                crafting_inv.remove_stack(i);
                 player
                     .inventory
-                    .offer(stack.clone(), false, player.as_ref())
-                    .await;
+                    .offer(stack.clone(), false, player.as_ref());
             }
         }
 
@@ -331,16 +349,21 @@ impl JavaClient {
                     idx,
                     item,
                     remaining,
-                )
-                .await
-                else {
+                ) else {
                     break;
                 };
                 remaining = left;
             }
         }
 
-        let screen_handler_arc = player.current_screen_handler.lock().await.clone();
-        screen_handler_arc.lock().await.send_content_updates().await;
+        let screen_handler_arc = player
+            .current_screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        screen_handler_arc
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .send_content_updates();
     }
 }

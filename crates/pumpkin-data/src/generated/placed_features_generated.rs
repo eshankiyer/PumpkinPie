@@ -5,14 +5,15 @@ fn build_placed_features()
     use crate::block::BlockStateCodec;
     use crate::generation::block_predicate::{
         AllOfBlockPredicate, AnyOfBlockPredicate, BlockPredicate, HasSturdyFacePredicate,
-        InsideWorldBoundsBlockPredicate, MatchingBlockTagPredicate, MatchingBlocksBlockPredicate,
-        MatchingBlocksWrapper, MatchingFluidsBlockPredicate, NotBlockPredicate,
-        OffsetBlocksBlockPredicate, ReplaceableBlockPredicate, SolidBlockPredicate,
-        WouldSurviveBlockPredicate,
+        InsideWorldBoundsBlockPredicate, MatchingBiomesBlockPredicate, MatchingBiomesWrapper,
+        MatchingBlockTagPredicate, MatchingBlocksBlockPredicate, MatchingBlocksWrapper,
+        MatchingFluidsBlockPredicate, NotBlockPredicate, OffsetBlocksBlockPredicate,
+        ReplaceableBlockPredicate, SolidBlockPredicate, WouldSurviveBlockPredicate,
     };
     use crate::generation::height_provider::{
-        HeightProvider, TrapezoidHeightProvider, UniformHeightProvider,
-        VeryBiasedToBottomHeightProvider,
+        BiasedToBottomHeightProvider, HeightProvider, TrapezoidHeightProvider,
+        UniformHeightProvider, VeryBiasedToBottomHeightProvider, WeightedHeightEntry,
+        WeightedListHeightProvider,
     };
     use pumpkin_data::{Block, BlockDirection};
     use pumpkin_util::HeightMap;

@@ -17,7 +17,7 @@ use crate::entity::ai::pathfinder::node::PathType;
 use crate::entity::attributes::{Modifier, ModifierOperation};
 use crate::entity::item_steerable::{ItemBasedSteering, ItemSteerable};
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ageable::AgeableMob,
     ai::goal::{
         breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal,
@@ -124,7 +124,7 @@ impl StriderEntity {
     /// Vanilla `Strider.setSuffocating` (`Strider.java:163-174`): publishes the synced flag and
     /// swaps the `minecraft:suffocating` movement-speed modifier. Both are idempotent in vanilla
     /// (an unchanged `entityData.set` sends nothing), so only a change does any work.
-    async fn set_suffocating(&self, flag: bool) {
+    fn set_suffocating(&self, flag: bool) {
         if self.suffocating.swap(flag, Ordering::Relaxed) == flag {
             return;
         }
@@ -147,8 +147,7 @@ impl StriderEntity {
         crate::entity::attributes::send_attribute_updates_for_living(
             living,
             vec![Attributes::MOVEMENT_SPEED],
-        )
-        .await;
+        );
     }
 
     /// Vanilla `Strider.isBeingTempted` (`Strider.java:320-322`).
@@ -193,24 +192,20 @@ impl AgeableMob for StriderEntity {
 }
 
 impl NBTStorage for StriderEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_ageable_nbt(nbt);
-            self.write_animal_nbt(nbt);
-            nbt.put_bool("Saddle", self.is_saddled());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_ageable_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        nbt.put_bool("Saddle", self.is_saddled());
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_ageable_nbt(nbt);
-            self.read_animal_nbt(nbt);
-            if let Some(saddle) = nbt.get_byte("Saddle") {
-                self.set_saddled(saddle == 1);
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_ageable_nbt(nbt);
+        self.read_animal_nbt(nbt);
+        if let Some(saddle) = nbt.get_byte("Saddle") {
+            self.set_saddled(saddle == 1);
+        }
     }
 }
 
@@ -261,80 +256,88 @@ impl Mob for StriderEntity {
 
     /// Vanilla `Strider.getControllingPassenger`: a saddled strider is controlled
     /// only by its first player passenger while holding warped fungus on a stick.
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move {
-            let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-            let saddle = equipment.get(&EquipmentSlot::SADDLE);
-            let saddled = self.get_entity().is_alive()
-                && !self.is_baby()
-                && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type);
-            drop(equipment);
-            if !saddled {
-                return Mob::has_controlling_passenger(self).await;
-            }
+    fn has_controlling_passenger(&self) -> bool {
+        let equipment = self
+            .mob_entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let saddle = equipment.get(&EquipmentSlot::SADDLE);
+        let saddled = self.get_entity().is_alive()
+            && !self.is_baby()
+            && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type);
+        drop(equipment);
+        if !saddled {
+            return Mob::has_controlling_passenger(self);
+        }
 
-            let passenger = self.get_entity().passengers.lock().await.first().cloned();
-            let Some(passenger) = passenger else {
-                return Mob::has_controlling_passenger(self).await;
-            };
-            let Some(player) = passenger.get_player() else {
-                return Mob::has_controlling_passenger(self).await;
-            };
-            let main_hand = player.inventory().held_item().await.item.id;
-            if main_hand == Item::WARPED_FUNGUS_ON_A_STICK.id {
-                return true;
-            }
-            player.inventory().off_hand_item().await.item.id == Item::WARPED_FUNGUS_ON_A_STICK.id
-                || Mob::has_controlling_passenger(self).await
-        })
+        let passenger = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        let Some(passenger) = passenger else {
+            return Mob::has_controlling_passenger(self);
+        };
+        let Some(player) = passenger.get_player() else {
+            return Mob::has_controlling_passenger(self);
+        };
+        let main_hand = player.inventory().held_item().item.id;
+        if main_hand == Item::WARPED_FUNGUS_ON_A_STICK.id {
+            return true;
+        }
+        player.inventory().off_hand_item().item.id == Item::WARPED_FUNGUS_ON_A_STICK.id
+            || Mob::has_controlling_passenger(self)
     }
 
     /// `Strider.tick` before `super.tick()` (`Strider.java:298-312`); `mob_tick` is skipped for
     /// `NoAI` mobs, which is exactly the `!isNoAi()` gate on the suffocation update.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = &self.mob_entity.living_entity.entity;
-            let sound = if self.is_being_tempted() && rand::random_range(0..140) == 0 {
-                Some(Sound::EntityStriderHappy)
-            } else if self.is_panicking() && rand::random_range(0..60) == 0 {
-                Some(Sound::EntityStriderRetreat)
-            } else {
-                None
-            };
-            if let Some(sound) = sound {
-                entity.world.load().play_sound_fine(
-                    sound,
-                    self.get_sound_source(),
-                    &entity.pos.load(),
-                    1.0,
-                    self.get_sound_pitch(),
-                );
-            }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = &self.mob_entity.living_entity.entity;
+        let sound = if self.is_being_tempted() && rand::random_range(0..140) == 0 {
+            Some(Sound::EntityStriderHappy)
+        } else if self.is_panicking() && rand::random_range(0..60) == 0 {
+            Some(Sound::EntityStriderRetreat)
+        } else {
+            None
+        };
+        if let Some(sound) = sound {
+            entity.world.load().play_sound_fine(
+                sound,
+                self.get_sound_source(),
+                &entity.pos.load(),
+                1.0,
+                self.get_sound_pitch(),
+            );
+        }
 
-            let in_warm_blocks = Block::from_state_id(entity.get_in_block_state().id)
+        let in_warm_blocks = Block::from_state_id(entity.get_in_block_state().id)
+            .has_tag(&tag::Block::MINECRAFT_STRIDER_WARM_BLOCKS)
+            || Block::from_state_id(entity.get_block_state_on_legacy().id)
                 .has_tag(&tag::Block::MINECRAFT_STRIDER_WARM_BLOCKS)
-                || Block::from_state_id(entity.get_block_state_on_legacy().id)
-                    .has_tag(&tag::Block::MINECRAFT_STRIDER_WARM_BLOCKS)
-                || entity.lava_height.load() > 0.0;
-            let vehicle = entity.vehicle.lock().await.clone();
-            let on_warm_strider = vehicle.is_some_and(|vehicle| {
-                vehicle
-                    .cast_any()
-                    .downcast_ref::<Self>()
-                    .is_some_and(|strider| !strider.is_suffocating())
-            });
-            self.set_suffocating(!in_warm_blocks && !on_warm_strider)
-                .await;
+            || entity.lava_height.load() > 0.0;
+        let vehicle = entity
+            .vehicle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let on_warm_strider = vehicle.is_some_and(|vehicle| {
+            vehicle
+                .cast_any()
+                .downcast_ref::<Self>()
+                .is_some_and(|strider| !strider.is_suffocating())
+        });
+        self.set_suffocating(!in_warm_blocks && !on_warm_strider);
 
-            self.steering.tick_ridden(self).await;
-        })
+        self.steering.tick_ridden(self);
     }
 
     /// `Strider.tick` after `super.tick()` (`Strider.java:317`).
-    fn post_tick(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.float_strider();
-        })
+    fn post_tick(&self) {
+        self.float_strider();
     }
 
     fn can_stand_on_fluid(&self, fluid: &Fluid) -> bool {
@@ -377,53 +380,59 @@ impl Mob for StriderEntity {
         1.0
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let has_food = self.is_food(item_stack);
-            let is_saddled = {
-                let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-                let saddle = equipment.get(&EquipmentSlot::SADDLE);
-                self.get_entity().is_alive()
-                    && !self.is_baby()
-                    && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type)
-            };
-            if !has_food
-                && is_saddled
-                && self.get_entity().passengers.lock().await.is_empty()
-                && !player.get_entity().is_sneaking()
-            {
-                super::equine::mount_player(&self.mob_entity, player).await;
-                return true;
-            }
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let has_food = self.is_food(item_stack);
+        let is_saddled = {
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let saddle = equipment.get(&EquipmentSlot::SADDLE);
+            self.get_entity().is_alive()
+                && !self.is_baby()
+                && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type)
+        };
+        if !has_food
+            && is_saddled
+            && self
+                .get_entity()
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+            && !player.get_entity().is_sneaking()
+        {
+            super::equine::mount_player(&self.mob_entity, player);
+            return true;
+        }
 
-            if self
-                .animal_interact(player, item_stack, Sound::EntityStriderEat)
-                .await
-            {
-                return true;
-            }
+        if self.animal_interact(player, item_stack, Sound::EntityStriderEat) {
+            return true;
+        }
 
-            let can_equip = {
-                let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-                let saddle = equipment.get(&EquipmentSlot::SADDLE);
-                saddle.is_empty()
-                    && self.get_entity().is_alive()
-                    && !self.is_baby()
-                    && super::equine::saddle_equip_on_interact(
-                        item_stack,
-                        self.get_entity().entity_type,
-                    )
-            };
-            if can_equip {
-                super::equine::equip_saddle_item(&self.mob_entity, player, item_stack).await;
-                return true;
-            }
-            false
-        })
+        let can_equip = {
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let saddle = equipment.get(&EquipmentSlot::SADDLE);
+            saddle.is_empty()
+                && self.get_entity().is_alive()
+                && !self.is_baby()
+                && super::equine::saddle_equip_on_interact(
+                    item_stack,
+                    self.get_entity().entity_type,
+                )
+        };
+        if can_equip {
+            super::equine::equip_saddle_item(&self.mob_entity, player, item_stack);
+            return true;
+        }
+        false
     }
 }
 

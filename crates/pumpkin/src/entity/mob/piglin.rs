@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal,
         avoid_entity::AvoidEntityGoal,
@@ -13,6 +13,7 @@ use crate::entity::{
         look_around::RandomLookAroundGoal,
         look_at_entity::LookAtEntityGoal,
         melee_attack::MeleeAttackGoal,
+        open_door::OpenDoorGoal,
         piglin_admire::{ADMIRE_DURATION_TICKS, PiglinAdmireGoal},
         piglin_avoid_repellent::PiglinAvoidRepellentGoal,
         ranged_crossbow_attack::RangedCrossbowAttackGoal,
@@ -20,8 +21,11 @@ use crate::entity::{
         swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
+    living::LivingEntity,
     mob::{
-        Mob, MobEntity, piglin_shared,
+        Mob, MobEntity,
+        crossbow_attack_mob::CrossbowAttackMob,
+        piglin_shared,
         zombification::{self, ZombificationTimer},
         zombified_piglin::ZombifiedPiglinEntity,
     },
@@ -41,8 +45,6 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 use rand::RngExt;
-
-use crate::entity::ai::target_predicate::TargetData;
 
 /// `PiglinAi.ADMIRING_DISABLED` lockout: `wasHurtBy` (PiglinAi.java:567) sets a
 /// 400-tick expiry when the attacker is a player, blocking `canAdmire` for that long.
@@ -83,14 +85,17 @@ const CROSSBOW_RANGE: f64 = 8.0;
 
 /// `PiglinAi.isWearingSafeArmor` (PiglinAi.java:648-656): true when ANY of the four armor
 /// slots holds an item in the `minecraft:piglin_safe_armor` tag (the four gold pieces).
-pub(crate) async fn is_wearing_safe_armor(living: &crate::entity::living::LivingEntity) -> bool {
+pub(crate) fn is_wearing_safe_armor(living: &LivingEntity) -> bool {
     const ARMOR_SLOTS: [EquipmentSlot; 4] = [
         EquipmentSlot::HEAD,
         EquipmentSlot::CHEST,
         EquipmentSlot::LEGS,
         EquipmentSlot::FEET,
     ];
-    let equipment = living.entity_equipment.lock().await;
+    let equipment = living
+        .entity_equipment
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     ARMOR_SLOTS.iter().any(|slot| {
         equipment
             .get(slot)
@@ -109,14 +114,8 @@ pub(crate) async fn is_wearing_safe_armor(living: &crate::entity::living::Living
 /// against a fully gold-armoured player. Here that path is `on_damage` ->
 /// `piglin_shared::retaliate_and_alert_piglins`, which sets the target directly and never
 /// consults this goal.
-async fn player_not_wearing_gold(target: TargetData, world: Arc<World>) -> bool {
-    let Some(entity) = world.get_entity_by_id(target.entity_id) else {
-        return false;
-    };
-    let Some(living) = entity.get_living_entity() else {
-        return false;
-    };
-    !is_wearing_safe_armor(living).await
+fn player_not_wearing_gold(target: &LivingEntity) -> bool {
+    !is_wearing_safe_armor(target)
 }
 
 /// Represents a Piglin.
@@ -178,8 +177,8 @@ pub struct PiglinEntity {
     /// Whether the piglin currently has an attack target, sampled once per `mob_tick`.
     ///
     /// `wantsToPickup` consults `MemoryModuleType.ATTACK_TARGET` (`PiglinAi.java:464`), but it
-    /// runs from the synchronous `Mob::wants_to_pick_up_item`, which cannot await the target
-    /// mutex. The sample is at most one tick stale.
+    /// runs from `Mob::wants_to_pick_up_item` inside the item-pickup pass, which reads this
+    /// tick-sampled flag rather than the target mutex. The sample is at most one tick stale.
     has_attack_target: AtomicBool,
     /// `Piglin.cannotHunt` (`Piglin.java:87`), read by `canHunt` (`Piglin.java:264-266`) and
     /// persisted as `CannotHunt`. Shared with the hunt target predicate.
@@ -190,6 +189,9 @@ pub struct PiglinEntity {
 }
 
 impl PiglinEntity {
+    /// `Piglin` constructor: `this.xpReward = 5` (`Piglin.java:103`).
+    pub const XP_REWARD: u32 = 5;
+
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
         let admiring_ticks = Arc::new(AtomicI32::new(0));
@@ -245,6 +247,9 @@ impl PiglinEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         goal_selector.add_goal(0, Box::new(SwimGoal::default()));
+        // `InteractWithDoor.create()` in `PiglinAi.initCoreActivity`: open wooden doors on the
+        // current path and close them again once through.
+        goal_selector.add_goal(1, Box::new(OpenDoorGoal::new(true)));
         goal_selector.add_goal(1, PiglinAdmireGoal::new(admiring_ticks));
         // `PiglinAi.avoidZombified` (`PiglinAi.java:298-302`). Note FIGHT actually outranks
         // AVOID in `updateActivity`'s first-valid list (`PiglinAi.java:307-309`); fleeing wins
@@ -349,9 +354,8 @@ impl PiglinEntity {
                 10,
                 true,
                 false,
-                Some(move |target: TargetData, world: Arc<World>| {
-                    let player_gate = player_gate.clone();
-                    async move { !player_gate() && player_not_wearing_gold(target, world).await }
+                Some(move |target: &LivingEntity, _world: &World| {
+                    !player_gate() && player_not_wearing_gold(target)
                 }),
             )),
         );
@@ -366,10 +370,7 @@ impl PiglinEntity {
                     10,
                     true,
                     false,
-                    Some(move |_target: TargetData, _world: Arc<World>| {
-                        let nemesis_gate = nemesis_gate.clone();
-                        async move { !nemesis_gate() }
-                    }),
+                    Some(move |_target: &LivingEntity, _world: &World| !nemesis_gate()),
                 )),
             );
         }
@@ -377,7 +378,7 @@ impl PiglinEntity {
         // `StartHuntingHoglin.create()` (`StartHuntingHoglin.java:10-30`), gated on
         // `Piglin.canHunt` (`Piglin.java:264-266`), on the piglin being an adult, and on
         // `HUNTED_RECENTLY` being absent. The hoglin must be an adult
-        // (`PiglinSpecificSensor.java:66-72`); `TargetData.age` carries the baby flag.
+        // (`PiglinSpecificSensor.java:66-72`); the target's entity age carries the baby flag.
         //
         // NOT ported: `broadcastAngerTarget` and the loop that also puts every visible adult
         // piglin on hunt cooldown (`StartHuntingHoglin.java:22-25`), together with the "no
@@ -391,22 +392,19 @@ impl PiglinEntity {
                 10,
                 true,
                 false,
-                Some(move |target: TargetData, _world: Arc<World>| {
-                    let hunt_gate = is_baby.clone();
-                    let hunted = hunted_recently_ticks.clone();
-                    let cannot_hunt = cannot_hunt.clone();
-                    async move {
-                        !hunt_gate()
-                            && !cannot_hunt.load(Ordering::Relaxed)
-                            && target.age >= 0
-                            && hunted.load(Ordering::Relaxed) <= 0
-                    }
+                Some(move |target: &LivingEntity, _world: &World| {
+                    !is_baby()
+                        && !cannot_hunt.load(Ordering::Relaxed)
+                        && target.entity.age.load(Ordering::Relaxed) >= 0
+                        && hunted_recently_ticks.load(Ordering::Relaxed) <= 0
                 }),
             )),
         );
     }
 
-    fn is_adult(&self) -> bool {
+    /// `PiglinEntity.isAdult`.
+    #[must_use]
+    pub fn is_adult(&self) -> bool {
         self.mob_entity
             .living_entity
             .entity
@@ -415,10 +413,37 @@ impl PiglinEntity {
             >= 0
     }
 
+    /// `AbstractPiglin.isBaby`.
+    #[must_use]
+    pub fn is_baby(&self) -> bool {
+        !self.is_adult()
+    }
+
+    /// `PiglinAi.isAdmiringItem`: the `ADMIRING_ITEM` memory is present, i.e. the admire
+    /// countdown is still running.
+    #[must_use]
+    pub fn is_admiring(&self) -> bool {
+        self.admiring_ticks.load(Ordering::Relaxed) > 0
+    }
+
+    /// `PiglinAi.isAdmiringDisabled`: the `ADMIRING_DISABLED` memory is present.
+    #[must_use]
+    pub fn is_admiring_disabled(&self) -> bool {
+        self.admiring_disabled_ticks.load(Ordering::Relaxed) > 0
+    }
+
+    /// `PiglinAi.hasEatenRecently`: the `ATE_RECENTLY` memory is present. This port never
+    /// lets a piglin eat (`wants_to_pick_up_item` rejects `ItemTags.PIGLIN_FOOD`), so the
+    /// memory is never set.
+    #[must_use]
+    pub const fn has_eaten_recently(&self) -> bool {
+        false
+    }
+
     /// `PiglinAi.isNotHoldingLovedItemInOffHand` (`PiglinAi.java:849-851`).
     ///
-    /// Read off the admire countdown rather than the offhand slot itself, which lives behind
-    /// an async mutex this is called from a synchronous context. The two agree in this port:
+    /// Read off the admire countdown rather than the offhand slot itself, so it never takes the
+    /// equipment lock from inside the item-pickup pass. The two agree in this port:
     /// the offhand is only ever filled by `hold_in_offhand_and_admire`, which sets the
     /// countdown in the same call, and is only ever emptied by `PiglinAdmireGoal`'s payout or
     /// by `on_damage`'s `cancelAdmiring`, both of which clear the countdown. Vanilla's other
@@ -436,14 +461,19 @@ impl PiglinEntity {
     /// `PiglinAi.holdInOffhand` (`PiglinAi.java:362-368`) followed by `admireGoldItem`
     /// (`PiglinAi.java:805-807`): drop whatever the offhand already held, equip the new stack,
     /// and start the 119-tick admire countdown that `PiglinAdmireGoal` pays out.
-    async fn hold_in_offhand_and_admire(&self, stack: ItemStack) {
-        let mut equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
+    fn hold_in_offhand_and_admire(&self, stack: ItemStack) {
+        let mut equipment = self
+            .mob_entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let previous = equipment.put(&EquipmentSlot::OFF_HAND, stack.clone());
         drop(equipment);
         // `Piglin.holdInOffHand` -> `setItemSlotAndDropWhenKilled` (`Piglin.java:363-364`,
         // `Mob.java:563-566`): the held item always drops on death. The trailing
         // `setPersistenceRequired` is skipped for the barter ingot (`Piglin.java:365`).
-        self.set_guaranteed_drop(EquipmentSlot::OFF_HAND).await;
+        self.set_guaranteed_drop(EquipmentSlot::OFF_HAND);
         if !previous.is_empty() {
             let pos = self.mob_entity.living_entity.entity.block_pos.load();
             self.mob_entity
@@ -451,8 +481,7 @@ impl PiglinEntity {
                 .entity
                 .world
                 .load()
-                .drop_stack(&pos, previous)
-                .await;
+                .drop_stack(&pos, previous);
         }
         self.mob_entity
             .living_entity
@@ -464,33 +493,29 @@ impl PiglinEntity {
 
 impl NBTStorage for PiglinEntity {
     /// `AbstractPiglin.addAdditionalSaveData` (`AbstractPiglin.java:65-70`).
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.zombification.write_nbt(nbt);
-            nbt.put_bool("CannotHunt", self.cannot_hunt.load(Ordering::Relaxed));
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.zombification.write_nbt(nbt);
+        nbt.put_bool("CannotHunt", self.cannot_hunt.load(Ordering::Relaxed));
     }
 
     /// `AbstractPiglin.readAdditionalSaveData` (`AbstractPiglin.java:72-78`). The
     /// immunity flag is synced because vanilla holds it in `DATA_IMMUNE_TO_ZOMBIFICATION`
     /// (`AbstractPiglin.java:26-28`), which `setImmuneToZombification` writes through.
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.zombification.read_nbt(nbt);
-            self.cannot_hunt.store(
-                nbt.get_bool("CannotHunt").unwrap_or(false),
-                Ordering::Relaxed,
-            );
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::piglin::DATA_IMMUNE_TO_ZOMBIFICATION,
-                    self.zombification.is_immune(),
-                )],
-                None,
-            );
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.zombification.read_nbt(nbt);
+        self.cannot_hunt.store(
+            nbt.get_bool("CannotHunt").unwrap_or(false),
+            Ordering::Relaxed,
+        );
+        self.mob_entity.living_entity.entity.send_meta_data(
+            &[Metadata::new(
+                pumpkin_data::tracked_data::piglin::DATA_IMMUNE_TO_ZOMBIFICATION,
+                self.zombification.is_immune(),
+            )],
+            None,
+        );
     }
 }
 
@@ -504,6 +529,14 @@ impl Mob for PiglinEntity {
     fn can_use_non_melee_weapon(&self, item: &ItemStack) -> bool {
         item.item.id == Item::CROSSBOW.id
             || item.get_data_component::<KineticWeaponImpl>().is_some()
+    }
+
+    fn get_base_experience_reward(&self) -> u32 {
+        Self::XP_REWARD
+    }
+
+    fn as_crossbow_attack_mob(&self) -> Option<&dyn CrossbowAttackMob> {
+        Some(self)
     }
 
     /// `Piglin.playStepSound` (`Piglin.java:432-435`); the volume stays at the default `0.15`.
@@ -586,52 +619,40 @@ impl Mob for PiglinEntity {
     ///
     /// `body.take(itemEntity, 1)` -- the client-side pickup animation -- is not sent: the
     /// caller in `mob/mod.rs` owns the `ItemEntity` and does not offer a hook for it.
-    fn on_item_pickup<'a>(
-        &'a self,
-        stack: &'a ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, u8> {
-        Box::pin(async move {
-            if stack.item.id != Item::GOLD_INGOT.id {
-                return 0;
-            }
-            let mut pending = self
-                .pending_offhand
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if pending.is_some() {
-                return 0;
-            }
-            *pending = Some(ItemStack::new(1, &Item::GOLD_INGOT));
-            1
-        })
+    fn on_item_pickup(&self, stack: &ItemStack) -> u8 {
+        if stack.item.id != Item::GOLD_INGOT.id {
+            return 0;
+        }
+        let mut pending = self
+            .pending_offhand
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending.is_some() {
+            return 0;
+        }
+        *pending = Some(ItemStack::new(1, &Item::GOLD_INGOT));
+        1
     }
 
     /// `PiglinAi.mobInteract`/`canAdmire` (PiglinAi.java:539-554): a player directly
     /// handing an adult, non-admiring, non-locked-out piglin a gold ingot starts
     /// admiring. Ground-item pickup (`isLovedItem`/broader `piglin_loved` tag) is not
     /// implemented -- see `piglin_admire.rs` module doc.
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let is_gold_ingot = item_stack.item.id == Item::GOLD_INGOT.id;
-            let admiring_disabled = self.admiring_disabled_ticks.load(Ordering::Relaxed) > 0;
-            let already_admiring = self.admiring_ticks.load(Ordering::Relaxed) > 0;
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let is_gold_ingot = item_stack.item.id == Item::GOLD_INGOT.id;
+        let admiring_disabled = self.admiring_disabled_ticks.load(Ordering::Relaxed) > 0;
+        let already_admiring = self.admiring_ticks.load(Ordering::Relaxed) > 0;
 
-            if !is_gold_ingot || admiring_disabled || already_admiring || !self.is_adult() {
-                return self
-                    .mob_entity
-                    .mob_interact(player, item_stack, self.can_be_leashed())
-                    .await;
-            }
+        if !is_gold_ingot || admiring_disabled || already_admiring || !self.is_adult() {
+            return self
+                .mob_entity
+                .mob_interact(player, item_stack, self.can_be_leashed());
+        }
 
-            let taken = ItemStack::new(1, &Item::GOLD_INGOT);
-            item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-            self.hold_in_offhand_and_admire(taken).await;
-            true
-        })
+        let taken = ItemStack::new(1, &Item::GOLD_INGOT);
+        item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+        self.hold_in_offhand_and_admire(taken);
+        true
     }
 
     /// `PiglinAi.wasHurtBy` (PiglinAi.java:556-587), simplified: cancels admiring,
@@ -640,144 +661,155 @@ impl Mob for PiglinEntity {
     /// (100-tick flee instead of retaliating) and the hoglin-outnumbered retreat
     /// branch -- both need per-mob-type special-casing beyond this goal-based
     /// approximation of `maybeRetaliate`.
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(source) = source
-                && source.get_entity().entity_type.id == EntityType::PIGLIN.id
-            {
-                // vanilla: `if (!(attacker instanceof Piglin))` guards the whole method.
-                return;
-            }
+    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+        if let Some(source) = source
+            && source.get_entity().entity_type.id == EntityType::PIGLIN.id
+        {
+            // vanilla: `if (!(attacker instanceof Piglin))` guards the whole method.
+            return;
+        }
 
-            self.admiring_ticks.store(0, Ordering::Relaxed);
-            // A ground pickup taken this tick but not yet equipped is cancelled too, so a
-            // piglin hit in the same tick it grabbed gold does not start admiring anyway.
-            self.pending_offhand
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
+        self.admiring_ticks.store(0, Ordering::Relaxed);
+        // A ground pickup taken this tick but not yet equipped is cancelled too, so a
+        // piglin hit in the same tick it grabbed gold does not start admiring anyway.
+        self.pending_offhand
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
 
-            // `cancelAdmiring` (PiglinAi.java:401-406): drop the offhand item instead
-            // of silently voiding it.
-            let mut equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-            let dropped = equipment.put(&EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone());
-            drop(equipment);
-            if !dropped.is_empty() {
-                let pos = self.mob_entity.living_entity.entity.block_pos.load();
-                self.mob_entity
-                    .living_entity
-                    .entity
-                    .world
-                    .load()
-                    .drop_stack(&pos, dropped)
-                    .await;
-                self.mob_entity
-                    .living_entity
-                    .send_equipment_changes(&[(EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone())]);
-            }
+        // `cancelAdmiring` (PiglinAi.java:401-406): drop the offhand item instead
+        // of silently voiding it.
+        let mut equipment = self
+            .mob_entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dropped = equipment.put(&EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone());
+        drop(equipment);
+        if !dropped.is_empty() {
+            let pos = self.mob_entity.living_entity.entity.block_pos.load();
+            self.mob_entity
+                .living_entity
+                .entity
+                .world
+                .load()
+                .drop_stack(&pos, dropped);
+            self.mob_entity
+                .living_entity
+                .send_equipment_changes(&[(EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone())]);
+        }
 
-            let attacker_is_player =
-                source.is_some_and(|s| s.get_entity().entity_type.id == EntityType::PLAYER.id);
-            if attacker_is_player {
-                self.admiring_disabled_ticks
-                    .store(ADMIRING_DISABLED_TICKS, Ordering::Relaxed);
-            }
+        let attacker_is_player =
+            source.is_some_and(|s| s.get_entity().entity_type.id == EntityType::PLAYER.id);
+        if attacker_is_player {
+            self.admiring_disabled_ticks
+                .store(ADMIRING_DISABLED_TICKS, Ordering::Relaxed);
+        }
 
-            if let Some(source) = source {
-                piglin_shared::retaliate_and_alert_piglins(self, source).await;
-            }
-        })
+        if let Some(source) = source {
+            piglin_shared::retaliate_and_alert_piglins(self, source);
+        }
     }
 
     /// Decrements the admiring-disabled lockout every tick, matching the passive
     /// expiry of vanilla's `ADMIRING_DISABLED` memory. Must run independently of
     /// `PiglinAdmireGoal` since the goal isn't running while admiring is disabled.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let remaining = self.admiring_disabled_ticks.load(Ordering::Relaxed);
-            if remaining > 0 {
-                self.admiring_disabled_ticks
-                    .store(remaining - 1, Ordering::Relaxed);
-            }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let remaining = self.admiring_disabled_ticks.load(Ordering::Relaxed);
+        if remaining > 0 {
+            self.admiring_disabled_ticks
+                .store(remaining - 1, Ordering::Relaxed);
+        }
 
-            // The equip half of `PiglinAi.pickUpItem`'s `isLovedItem` branch
-            // (`PiglinAi.java:348-351`), deferred out of the synchronous `on_item_pickup`.
-            let picked_up = self
-                .pending_offhand
+        // The equip half of `PiglinAi.pickUpItem`'s `isLovedItem` branch
+        // (`PiglinAi.java:348-351`), deferred out of the synchronous `on_item_pickup`.
+        let picked_up = self
+            .pending_offhand
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(stack) = picked_up {
+            self.hold_in_offhand_and_admire(stack);
+        }
+
+        // `HUNTED_RECENTLY`'s expiry, plus `PiglinAi.dontKillAnyMoreHoglinsForAWhile`
+        // (`StartHuntingHoglin.java:23`).
+        //
+        // Vanilla arms the cooldown the moment the hunt starts: `StartHuntingHoglin` is a
+        // one-shot behavior, and the hunt then lives on in the `ATTACK_TARGET` memory. That
+        // does not transfer. `TrackTargetGoal::should_continue` re-runs the target predicate
+        // every tick, so arming on acquisition would fail the predicate on the very next
+        // tick and drop the hoglin immediately. The cooldown is therefore armed when the
+        // hunt ENDS -- the hoglin dies, or the target is lost -- which still produces the
+        // 30-120 second spacing between hunts the vanilla constant exists for.
+        let (has_target, targeting_hoglin) = {
+            let target = self
+                .mob_entity
+                .target
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
-            if let Some(stack) = picked_up {
-                self.hold_in_offhand_and_admire(stack).await;
-            }
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                target.is_some(),
+                target
+                    .as_ref()
+                    .is_some_and(|t| t.get_entity().entity_type.id == EntityType::HOGLIN.id),
+            )
+        };
+        // Sampled for `wants_to_pick_up_item`'s `ATTACK_TARGET` check; see the field doc.
+        self.has_attack_target.store(has_target, Ordering::Relaxed);
+        let was_hunting = self
+            .hunting_hoglin
+            .swap(targeting_hoglin, Ordering::Relaxed);
 
-            // `HUNTED_RECENTLY`'s expiry, plus `PiglinAi.dontKillAnyMoreHoglinsForAWhile`
-            // (`StartHuntingHoglin.java:23`).
-            //
-            // Vanilla arms the cooldown the moment the hunt starts: `StartHuntingHoglin` is a
-            // one-shot behavior, and the hunt then lives on in the `ATTACK_TARGET` memory. That
-            // does not transfer. `TrackTargetGoal::should_continue` re-runs the target predicate
-            // every tick, so arming on acquisition would fail the predicate on the very next
-            // tick and drop the hoglin immediately. The cooldown is therefore armed when the
-            // hunt ENDS -- the hoglin dies, or the target is lost -- which still produces the
-            // 30-120 second spacing between hunts the vanilla constant exists for.
-            let (has_target, targeting_hoglin) = {
-                let target = self.mob_entity.target.lock().await;
-                (
-                    target.is_some(),
-                    target
-                        .as_ref()
-                        .is_some_and(|t| t.get_entity().entity_type.id == EntityType::HOGLIN.id),
-                )
-            };
-            // Sampled for `wants_to_pick_up_item`'s `ATTACK_TARGET` check; see the field doc.
-            self.has_attack_target.store(has_target, Ordering::Relaxed);
-            let was_hunting = self
-                .hunting_hoglin
-                .swap(targeting_hoglin, Ordering::Relaxed);
+        let hunted = self.hunted_recently_ticks.load(Ordering::Relaxed);
+        if hunted > 0 {
+            self.hunted_recently_ticks
+                .store(hunted - 1, Ordering::Relaxed);
+        } else if was_hunting && !targeting_hoglin {
+            self.hunted_recently_ticks.store(
+                self.get_random()
+                    .random_range(TIME_BETWEEN_HUNTS_MIN..=TIME_BETWEEN_HUNTS_MAX),
+                Ordering::Relaxed,
+            );
+        }
 
-            let hunted = self.hunted_recently_ticks.load(Ordering::Relaxed);
-            if hunted > 0 {
-                self.hunted_recently_ticks
-                    .store(hunted - 1, Ordering::Relaxed);
-            } else if was_hunting && !targeting_hoglin {
-                self.hunted_recently_ticks.store(
-                    self.get_random()
-                        .random_range(TIME_BETWEEN_HUNTS_MIN..=TIME_BETWEEN_HUNTS_MAX),
-                    Ordering::Relaxed,
+        // `AbstractPiglin.customServerAiStep` (`AbstractPiglin.java:80-96`).
+        if self.zombification.tick(&self.mob_entity) {
+            if self
+                .mob_entity
+                .living_entity
+                .entity
+                .world
+                .load()
+                .level_info
+                .load()
+                .difficulty
+                != Difficulty::Peaceful
+            {
+                zombification::play_converted_sound(
+                    &self.mob_entity,
+                    Sound::EntityPiglinConvertedToZombified,
                 );
             }
+            zombification::convert_to(
+                &self.mob_entity,
+                &EntityType::ZOMBIFIED_PIGLIN,
+                true,
+                ZombifiedPiglinEntity::new,
+            );
+        }
+    }
+}
 
-            // `AbstractPiglin.customServerAiStep` (`AbstractPiglin.java:80-96`).
-            if self.zombification.tick(&self.mob_entity) {
-                if self
-                    .mob_entity
-                    .living_entity
-                    .entity
-                    .world
-                    .load()
-                    .level_info
-                    .load()
-                    .difficulty
-                    != Difficulty::Peaceful
-                {
-                    zombification::play_converted_sound(
-                        &self.mob_entity,
-                        Sound::EntityPiglinConvertedToZombified,
-                    );
-                }
-                zombification::convert_to(
-                    &self.mob_entity,
-                    &EntityType::ZOMBIFIED_PIGLIN,
-                    true,
-                    ZombifiedPiglinEntity::new,
-                )
-                .await;
-            }
-        })
+/// Vanilla `Piglin implements CrossbowAttackMob`. Both views share the single synced
+/// `DATA_IS_CHARGING_CROSSBOW` state written by [`Mob::set_charging_crossbow`].
+impl CrossbowAttackMob for PiglinEntity {
+    fn set_charging_crossbow(&self, is_charging: bool) {
+        Mob::set_charging_crossbow(self, is_charging);
+    }
+
+    fn is_charging_crossbow(&self) -> bool {
+        self.is_charging_crossbow.load(Ordering::Relaxed)
     }
 }

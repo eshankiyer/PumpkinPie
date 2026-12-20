@@ -36,7 +36,7 @@
 //!
 //! Lock order, leaf-last: `runtime` -> `memory`, and `memory` is never held while taking the
 //! mob's `navigator` / `look_control` / `move_control` locks. The runtime take is guarded so
-//! an interrupted sensor await restores the live runtime instead of losing it.
+//! a panicking sensor or behavior restores the live runtime instead of losing it.
 
 pub mod behavior;
 pub mod memory;
@@ -230,7 +230,7 @@ impl Brain {
     //
     // Each of these takes the memory lock for the duration of exactly one field access. This
     // is the only sanctioned way for behaviors and external (non-AI-tick) code to touch
-    // memory; it makes "never hold the memory lock across an await, never hold it while
+    // memory; it makes "never hold the memory lock across another lock, never hold it while
     // taking a controller lock" structurally hard to get wrong.
 
     pub fn register<K: MemoryKey>(&self) {
@@ -493,16 +493,16 @@ impl Brain {
     ///
     /// `game_time` is the caller's tick timestamp; see `Mob::tick` for which clock is used and
     /// why it is not vanilla's `level.getGameTime()`.
-    pub async fn tick(&self, mob: &dyn Mob, game_time: i64) {
+    pub fn tick(&self, mob: &dyn Mob, game_time: i64) {
         self.memory.lock().unwrap().tick_expiry();
 
-        // Take the runtime out of its mutex so sensor `.await`s hold no lock. The memory half
+        // Take the runtime out of its mutex so sensors hold no runtime lock. The memory half
         // deliberately stays behind, live, accepting writes from damage/game-event code that
         // lands during this window.
         let mut runtime = RuntimeTakeGuard::new(&self.runtime);
 
         for sensor in &mut runtime.sensors {
-            sensor.tick(mob, self).await;
+            sensor.tick(mob, self);
         }
         runtime.start_each_non_running_behavior(mob, self, game_time);
         runtime.tick_each_running_behavior(mob, self, game_time);

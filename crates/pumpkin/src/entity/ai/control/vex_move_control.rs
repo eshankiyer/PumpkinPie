@@ -61,7 +61,7 @@ impl MoveControlTrait for VexMoveControl {
 
         // Vanilla downcasts to `Vex` here since `VexMoveControl` is specific to it; Pumpkin's
         // trait object doesn't expose the mob-specific target lookup, so read it via `try_lock`
-        // (this runs synchronously inside the tick loop, unlike goals which can `.await`).
+        // (a contended lock just falls back to facing the movement direction for this tick).
         let target = mob
             .cast_any()
             .downcast_ref::<VexEntity>()

@@ -1,10 +1,9 @@
 use super::BlockEntity;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
-use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::Mutex;
 
 use crate::world::World;
 use crate::world::game_event::vibration::VibrationData;
@@ -34,24 +33,19 @@ impl BlockEntity for SculkSensorBlockEntity {
     /// block entity map.
     ///
     /// The block's ticker is `VibrationSystem.Ticker.tick` (`SculkSensorBlock.java:157-165`).
-    fn tick<'a>(&'a self, world: &'a Arc<World>) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            crate::block::blocks::redstone::sculk_sensor::ensure_listener_registered(
-                world,
-                &self.position,
-            )
-            .await;
-            if crate::block::blocks::redstone::sculk_sensor::tick_vibration(
-                world,
-                &self.position,
-                &self.vibration_data,
-                Self::LISTENER_RADIUS,
-            )
-            .await
-            {
-                self.dirty.store(true, Ordering::Release);
-            }
-        })
+    fn tick(&self, world: &Arc<World>) {
+        crate::block::blocks::redstone::sculk_sensor::ensure_listener_registered(
+            world,
+            &self.position,
+        );
+        if crate::block::blocks::redstone::sculk_sensor::tick_vibration(
+            world,
+            &self.position,
+            &self.vibration_data,
+            Self::LISTENER_RADIUS,
+        ) {
+            self.dirty.store(true, Ordering::Release);
+        }
     }
 
     /// Vanilla saves the listener data and frequency (`SculkSensorBlockEntity.java:41-52`)
@@ -82,17 +76,21 @@ impl BlockEntity for SculkSensorBlockEntity {
         }
     }
 
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut NbtCompound,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            nbt.put_int(
-                "last_vibration_frequency",
-                *self.last_vibration_frequency.lock().await,
-            );
-            nbt.put_compound("listener", self.vibration_data.lock().await.to_nbt());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_int(
+            "last_vibration_frequency",
+            *self
+                .last_vibration_frequency
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        nbt.put_compound(
+            "listener",
+            self.vibration_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .to_nbt(),
+        );
     }
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
@@ -125,8 +123,11 @@ impl SculkSensorBlockEntity {
         }
     }
 
-    pub async fn set_last_vibration_frequency(&self, frequency: i32) {
-        *self.last_vibration_frequency.lock().await = frequency;
+    pub fn set_last_vibration_frequency(&self, frequency: i32) {
+        *self
+            .last_vibration_frequency
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = frequency;
         self.dirty.store(true, Ordering::Release);
     }
 }
@@ -141,7 +142,7 @@ mod tests {
         let sensor = SculkSensorBlockEntity::new(BlockPos::ZERO);
         assert!(!sensor.is_dirty());
 
-        futures::executor::block_on(sensor.set_last_vibration_frequency(7));
+        sensor.set_last_vibration_frequency(7);
         assert!(sensor.is_dirty());
 
         sensor.clear_dirty();

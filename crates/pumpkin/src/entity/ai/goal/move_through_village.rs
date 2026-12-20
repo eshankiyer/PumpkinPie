@@ -8,7 +8,7 @@
 //!
 //! Deviations, all from the missing infrastructure rather than from the vanilla logic:
 //! * `LandRandomPos.getPos(mob, 15, 7, weight)` scores each of its ten candidates with an
-//!   asynchronous village lookup, which `random_pos::land_get_pos` cannot take, so the candidates
+//!   village lookup, which `random_pos::land_get_pos` cannot take, so the candidates
 //!   come from [`land_get_candidates`] and are scored here (the same split as
 //!   `fox_stroll_through_village.rs`). Candidates with a `-inf` weight are never picked, as in
 //!   `RandomPos.generateRandomPos`.
@@ -32,7 +32,7 @@ use super::drowned_util::is_bright_outside;
 use super::interact_with_door::InteractWithDoorGoal;
 use super::move_back_to_village::{VillageSectionScan, at_bottom_center_of, section_of};
 use super::random_pos::{default_get_pos_towards, land_get_candidates};
-use super::{Controls, Goal, GoalFuture};
+use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::path::Path;
 use crate::entity::ai::pathfinder::{NavigationKind, NavigatorGoal};
 use crate::entity::mob::Mob;
@@ -133,7 +133,7 @@ impl MoveThroughVillageGoal {
 impl MoveThroughVillageGoal {
     /// The path half of `canUse` (`MoveThroughVillageGoal.java:89-117`): a path to the POI, else
     /// to a partial step towards it, redirected to the first wooden door the path crosses.
-    async fn plan_path(
+    fn plan_path(
         mob: &dyn Mob,
         world: &Arc<World>,
         target: BlockPos,
@@ -156,9 +156,7 @@ impl MoveThroughVillageGoal {
             f64::from(target.0.y),
             f64::from(target.0.z),
         );
-        let mut path = probe
-            .compute_path_with_reach_for_mob(mob, target_pos, 0)
-            .await;
+        let mut path = probe.compute_path_with_reach_for_mob(mob, target_pos, 0);
         probe.set_can_open_doors(true);
         mob_entity
             .navigator
@@ -175,9 +173,7 @@ impl MoveThroughVillageGoal {
                 std::f64::consts::FRAC_PI_2,
             )?;
             probe.set_can_open_doors(can_deal_with_doors);
-            path = probe
-                .compute_path_with_reach_for_mob(mob, partial_step, 0)
-                .await;
+            path = probe.compute_path_with_reach_for_mob(mob, partial_step, 0);
             probe.set_can_open_doors(true);
             path.as_ref()?;
         }
@@ -194,17 +190,15 @@ impl MoveThroughVillageGoal {
                 .map(|node| node.pos)
         });
         if let Some(node_pos) = door_node {
-            path = probe
-                .compute_path_with_reach_for_mob(
-                    mob,
-                    Vector3::new(
-                        f64::from(node_pos.0.x),
-                        f64::from(node_pos.0.y),
-                        f64::from(node_pos.0.z),
-                    ),
-                    0,
-                )
-                .await;
+            path = probe.compute_path_with_reach_for_mob(
+                mob,
+                Vector3::new(
+                    f64::from(node_pos.0.x),
+                    f64::from(node_pos.0.y),
+                    f64::from(node_pos.0.z),
+                ),
+                0,
+            );
         }
         path
     }
@@ -226,127 +220,117 @@ fn has_ground_navigation(mob: &dyn Mob) -> bool {
 }
 
 impl Goal for MoveThroughVillageGoal {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            if !has_ground_navigation(mob) {
-                return false;
-            }
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        if !has_ground_navigation(mob) {
+            return false;
+        }
 
-            self.update_visited();
-            let mob_entity = mob.get_mob_entity();
-            let entity = &mob_entity.living_entity.entity;
-            let world = entity.world.load_full();
-            if self.only_at_night && is_bright_outside(&world) {
-                return false;
-            }
+        self.update_visited();
+        let mob_entity = mob.get_mob_entity();
+        let entity = &mob_entity.living_entity.entity;
+        let world = entity.world.load_full();
+        if self.only_at_night && is_bright_outside(&world) {
+            return false;
+        }
 
-            let now = mob_entity.tick_count.load(Ordering::Relaxed);
-            if now < self.next_village_check_tick {
-                return false;
-            }
-            let pos = entity.block_pos.load();
-            // One snapshot serves `isCloseToVillage(pos, 6)`, every candidate's `isVillage` and
-            // every POI `find`: the candidates lie within one section of the mob.
-            let scan = VillageSectionScan::around(&world, pos, 1).await;
-            if scan.sections_to_village(section_of(pos)) > VILLAGE_SECTION_DISTANCE {
-                self.next_village_check_tick = now + VILLAGE_RECHECK_TICKS;
-                return false;
-            }
-            let snapshot = world
-                .village_poi_positions_in_range(pos, POI_SNAPSHOT_RADIUS)
-                .await;
+        let now = mob_entity.tick_count.load(Ordering::Relaxed);
+        if now < self.next_village_check_tick {
+            return false;
+        }
+        let pos = entity.block_pos.load();
+        // One snapshot serves `isCloseToVillage(pos, 6)`, every candidate's `isVillage` and
+        // every POI `find`: the candidates lie within one section of the mob.
+        let scan = VillageSectionScan::around(&world, pos, 1);
+        if scan.sections_to_village(section_of(pos)) > VILLAGE_SECTION_DISTANCE {
+            self.next_village_check_tick = now + VILLAGE_RECHECK_TICKS;
+            return false;
+        }
+        let snapshot = world.village_poi_positions_in_range(pos, POI_SNAPSHOT_RADIUS);
 
-            // `RandomPos.generateRandomPos`: the highest weight wins, `-inf` never does.
-            let mut best: Option<(f64, BlockPos)> = None;
-            for candidate in land_get_candidates(mob, LAND_HORIZONTAL_DIST, LAND_VERTICAL_DIST) {
-                let Some(weight) = self.village_weight(&scan, &snapshot, candidate, pos) else {
-                    continue;
-                };
-                if best.is_none_or(|(best_weight, _)| weight > best_weight) {
-                    best = Some((weight, candidate));
-                }
-            }
-            let Some((_, land_pos)) = best else {
-                return false;
+        // `RandomPos.generateRandomPos`: the highest weight wins, `-inf` never does.
+        let mut best: Option<(f64, BlockPos)> = None;
+        for candidate in land_get_candidates(mob, LAND_HORIZONTAL_DIST, LAND_VERTICAL_DIST) {
+            let Some(weight) = self.village_weight(&scan, &snapshot, candidate, pos) else {
+                continue;
             };
+            if best.is_none_or(|(best_weight, _)| weight > best_weight) {
+                best = Some((weight, candidate));
+            }
+        }
+        let Some((_, land_pos)) = best else {
+            return false;
+        };
 
-            let Some(target) = self.find_unvisited_poi(&snapshot, land_pos) else {
-                return false;
-            };
-            self.poi_pos = Some(target);
+        let Some(target) = self.find_unvisited_poi(&snapshot, land_pos) else {
+            return false;
+        };
+        self.poi_pos = Some(target);
 
-            let can_deal_with_doors = self.can_deal_with_doors.load(Ordering::Relaxed);
-            self.path = Self::plan_path(mob, &world, target, can_deal_with_doors).await;
-            self.path.is_some()
-        })
+        let can_deal_with_doors = self.can_deal_with_doors.load(Ordering::Relaxed);
+        self.path = Self::plan_path(mob, &world, target, can_deal_with_doors);
+        self.path.is_some()
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let mob_entity = mob.get_mob_entity();
-            let navigation_done = mob_entity
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_idle();
-            if navigation_done {
-                return false;
-            }
-            let Some(poi) = self.poi_pos else {
-                return false;
-            };
-            let entity = &mob_entity.living_entity.entity;
-            !closer_to_center_than(
-                poi,
-                entity.pos.load(),
-                f64::from(entity.width()) + f64::from(self.distance_to_poi),
-            )
-        })
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        let mob_entity = mob.get_mob_entity();
+        let navigation_done = mob_entity
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_idle();
+        if navigation_done {
+            return false;
+        }
+        let Some(poi) = self.poi_pos else {
+            return false;
+        };
+        let entity = &mob_entity.living_entity.entity;
+        !closer_to_center_than(
+            poi,
+            entity.pos.load(),
+            f64::from(entity.width()) + f64::from(self.distance_to_poi),
+        )
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(path) = self.path.take() else {
-                return;
-            };
-            let target = path.get_target();
-            let destination = Vector3::new(
-                f64::from(target.x),
-                f64::from(target.y),
-                f64::from(target.z),
+    fn start(&mut self, mob: &dyn Mob) {
+        let Some(path) = self.path.take() else {
+            return;
+        };
+        let target = path.get_target();
+        let destination = Vector3::new(
+            f64::from(target.x),
+            f64::from(target.y),
+            f64::from(target.z),
+        );
+        mob.get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_path(
+                NavigatorGoal::new(mob.get_entity().pos.load(), destination, self.speed),
+                path,
             );
-            mob.get_mob_entity()
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .set_path(
-                    NavigatorGoal::new(mob.get_entity().pos.load(), destination, self.speed),
-                    path,
-                );
-        })
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(poi) = self.poi_pos else {
-                return;
-            };
-            let navigation_done = mob
-                .get_mob_entity()
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_idle();
-            if navigation_done
-                || closer_to_center_than(
-                    poi,
-                    mob.get_entity().pos.load(),
-                    f64::from(self.distance_to_poi),
-                )
-            {
-                self.visited.push(poi);
-            }
-        })
+    fn stop(&mut self, mob: &dyn Mob) {
+        let Some(poi) = self.poi_pos else {
+            return;
+        };
+        let navigation_done = mob
+            .get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_idle();
+        if navigation_done
+            || closer_to_center_than(
+                poi,
+                mob.get_entity().pos.load(),
+                f64::from(self.distance_to_poi),
+            )
+        {
+            self.visited.push(poi);
+        }
     }
 
     fn controls(&self) -> Controls {

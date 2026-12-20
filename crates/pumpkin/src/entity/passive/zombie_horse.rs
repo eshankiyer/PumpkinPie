@@ -10,12 +10,11 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockState};
-use pumpkin_inventory::screen_handler::BoxFuture;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         ambient_stand::AmbientStandGoal, follow_parent::FollowParentGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
@@ -111,24 +110,14 @@ impl ZombieHorseEntity {
 }
 
 impl NBTStorage for ZombieHorseEntity {
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_horse_nbt(nbt);
-        })
+    fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_horse_nbt(nbt);
     }
 
-    fn read_nbt_non_mut<'a>(
-        &'a self,
-        nbt: &'a pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_horse_nbt(nbt);
-        })
+    fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_horse_nbt(nbt);
     }
 }
 
@@ -185,13 +174,15 @@ impl AbstractHorse for ZombieHorseEntity {
     /// `ZombieHorse.isMobControlled`: `getFirstPassenger() instanceof Mob` -- a non-player
     /// mob riding (e.g. a zombie jockey) counts as being "in control", which keeps
     /// `RunAroundLikeCrazyGoal` from bucking it.
-    fn is_mob_controlled(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async {
-            let passengers = self.get_entity().passengers.lock().await;
-            passengers
-                .first()
-                .is_some_and(|passenger| passenger.get_mob().is_some())
-        })
+    fn is_mob_controlled(&self) -> bool {
+        let passengers = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        passengers
+            .first()
+            .is_some_and(|passenger| passenger.get_mob().is_some())
     }
 
     /// `ZombieHorse.randomizeAttributes`: only jump-strength and speed, using
@@ -225,7 +216,7 @@ impl Mob for ZombieHorseEntity {
     }
 
     // `AbstractHorse` rider, breeding, and leash hooks (`AbstractHorse.java:189-205,878-905`).
-    fn can_jump(&self) -> EntityBaseFuture<'_, bool> {
+    fn can_jump(&self) -> bool {
         AbstractHorse::can_jump_now(self)
     }
 
@@ -245,25 +236,19 @@ impl Mob for ZombieHorseEntity {
         AbstractHorse::on_elastic_leash_pull(self);
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
         AbstractHorse::custom_travel(self, caller)
     }
 
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
-    fn post_tick(&self) -> EntityBaseFuture<'_, ()> {
+    fn post_tick(&self) {
         AbstractHorse::tick_horse_ai(self)
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        _source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            AbstractHorse::horse_on_damage(self);
-        })
+    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        AbstractHorse::horse_on_damage(self);
     }
 
     /// `AbstractHorse.isImmobile` (`AbstractHorse.java:504-507`): a grazing or rearing horse
@@ -287,10 +272,8 @@ impl Mob for ZombieHorseEntity {
         ))
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.send_horse_init_metadata();
-        })
+    fn mob_init_data_tracker(&self) {
+        self.send_horse_init_metadata();
     }
 
     /// `ZombieHorse.getAmbientSound` (`ZombieHorse.java:90-93`).
@@ -298,15 +281,11 @@ impl Mob for ZombieHorseEntity {
         Some(Sound::EntityZombieHorseAmbient)
     }
 
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
+    fn has_controlling_passenger(&self) -> bool {
         AbstractHorse::has_saddled_player_passenger(self)
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         self.abstract_horse_mob_interact(player, item_stack)
     }
 }

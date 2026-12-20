@@ -2,7 +2,7 @@
 use super::*;
 
 impl JavaClient {
-    pub async fn handle_attack(&self, player: &Arc<Player>, attack: SAttack, server: &Arc<Server>) {
+    pub fn handle_attack(&self, player: &Arc<Player>, attack: &SAttack, server: &Arc<Server>) {
         if !player.has_client_loaded() || player.gamemode.load() == GameMode::Spectator {
             return;
         }
@@ -12,12 +12,11 @@ impl JavaClient {
         let world = player_entity.world.load_full();
 
         if entity_id.0 == player.entity_id() {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
                 [],
-            ))
-            .await;
+            ));
             return;
         }
 
@@ -27,15 +26,14 @@ impl JavaClient {
             .map(|p| Arc::clone(p) as Arc<dyn EntityBase>)
             .or_else(|| world.get_entity_by_id(entity_id.0));
         let Some(target) = target else {
-            self.kick(TextComponent::translate_cross(
+            self.try_kick(&TextComponent::translate_cross(
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
                 translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
                 [],
-            ))
-            .await;
+            ));
             return;
         };
-        let main_hand = player.inventory().held_item().await;
+        let main_hand = player.inventory().held_item();
         // `ServerGamePacketListenerImpl.handleAttack` passes the held weapon and a 3.0 buffer
         // to `Player.isWithinAttackRange` (`ServerGamePacketListenerImpl.java:1807-1819`).
         if !player.is_within_attack_range(
@@ -67,6 +65,6 @@ impl JavaClient {
         if player.cannot_attack_with_item(&main_hand, 5) {
             return;
         }
-        player.attack(target).await;
+        player.attack(&target);
     }
 }

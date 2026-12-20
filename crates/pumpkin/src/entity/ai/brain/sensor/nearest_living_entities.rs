@@ -14,7 +14,7 @@ use crate::entity::ai::brain::memory::{
     MemoryKeyId, NearestLivingEntitiesMemory, NearestVisibleLivingEntities,
     NearestVisibleLivingEntitiesMemory,
 };
-use crate::entity::ai::brain::sensor::{Sensor, SensorFuture, randomly_delayed_start};
+use crate::entity::ai::brain::sensor::{Sensor, randomly_delayed_start};
 use crate::entity::mob::{Mob, MobEntity};
 
 const REQUIRES: [MemoryKeyId; 2] = [
@@ -42,7 +42,7 @@ impl NearestLivingEntitySensor {
     /// is `canBeSeenByAnyone` + the visibility-modified range check + line of sight. The
     /// shared-static range mutation from `Sensor.updateTargetingConditionRanges`
     /// (`sensing/Sensor.java:52-60`) is folded in as the `follow_range` parameter instead.
-    async fn is_targetable(
+    fn is_targetable(
         mob_entity: &MobEntity,
         observer_type: &EntityType,
         follow_range: f64,
@@ -58,7 +58,7 @@ impl NearestLivingEntitySensor {
         // Range check with the invisibility modifier
         // (`TargetingConditions.java:81-89`, modifier from
         // `LivingEntity.getVisibilityPercent`, LivingEntity.java:919-946).
-        let modifier = Self::visibility_percent(observer_type, candidate).await;
+        let modifier = Self::visibility_percent(observer_type, candidate);
         let visibility_distance = (follow_range * modifier).max(2.0);
         if distance_sq > visibility_distance * visibility_distance {
             return false;
@@ -66,15 +66,12 @@ impl NearestLivingEntitySensor {
 
         // `targeter instanceof Mob mob && !mob.getSensing().hasLineOfSight(target)`
         // (`TargetingConditions.java:91-93`); sensors only run on mobs.
-        mob_entity.has_line_of_sight(candidate.as_ref()).await
+        mob_entity.has_line_of_sight(candidate.as_ref())
     }
 
     /// `LivingEntity.getVisibilityPercent` (`LivingEntity.java:919-946`), evaluated on the
     /// observed entity with the observer's type driving the worn-head disguise branch.
-    ///
-    /// DEVIATION: vanilla reads the head slot synchronously; here the equipment map is a
-    /// tokio mutex, so the read is awaited inside this helper before any brain lock is taken.
-    async fn visibility_percent(observer_type: &EntityType, target: &Arc<dyn EntityBase>) -> f64 {
+    fn visibility_percent(observer_type: &EntityType, target: &Arc<dyn EntityBase>) -> f64 {
         let mut percent = 1.0;
 
         let entity = target.get_entity();
@@ -88,7 +85,10 @@ impl NearestLivingEntitySensor {
             };
             // `getArmorCoverPercentage` (`LivingEntity.java:2289-2308`): fraction of the four
             // humanoid armor slots that hold an item, floored at 0.1 by the caller above.
-            let equipment = living.entity_equipment.lock().await;
+            let equipment = living
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let armor_slots = [
                 EquipmentSlot::FEET,
                 EquipmentSlot::LEGS,
@@ -109,7 +109,7 @@ impl NearestLivingEntitySensor {
             let head_item = living
                 .entity_equipment
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&EquipmentSlot::HEAD);
             let disguised = (observer_type == &EntityType::SKELETON
                 && head_item.item == &Item::SKELETON_SKULL)
@@ -141,68 +141,62 @@ impl Sensor for NearestLivingEntitySensor {
     /// in a FOLLOW_RANGE-inflated bounding box, sort nearest-first, write the list into
     /// `NEAREST_LIVING_ENTITIES` and its per-entity visibility snapshot into
     /// `NEAREST_VISIBLE_LIVING_ENTITIES`.
-    fn do_tick<'a>(&'a mut self, mob: &'a dyn Mob, brain: &'a Brain) -> SensorFuture<'a> {
-        Box::pin(async move {
-            let mob_entity = mob.get_mob_entity();
-            let living_entity = &mob_entity.living_entity;
-            let entity = &living_entity.entity;
-            let mob_pos = entity.pos.load();
-            let world = entity.world.load();
-            let observer_type = entity.entity_type;
+    fn do_tick(&mut self, mob: &dyn Mob, brain: &Brain) {
+        let mob_entity = mob.get_mob_entity();
+        let living_entity = &mob_entity.living_entity;
+        let entity = &living_entity.entity;
+        let mob_pos = entity.pos.load();
+        let world = entity.world.load();
+        let observer_type = entity.entity_type;
 
-            let follow_range = living_entity.get_attribute_value(&Attributes::FOLLOW_RANGE);
-            let search_box =
-                entity
-                    .bounding_box
+        let follow_range = living_entity.get_attribute_value(&Attributes::FOLLOW_RANGE);
+        let search_box =
+            entity
+                .bounding_box
+                .load()
+                .expand(follow_range, follow_range, follow_range);
+
+        // `level.getEntitiesOfClass(LivingEntity.class, boundingBox, mob -> mob != body &&
+        // mob.isAlive())` (`NearestLivingEntitySensor.java:20`).
+        let mut candidates: Vec<(f64, Arc<dyn EntityBase>)> = world
+            .get_entities_at_box(&search_box)
+            .into_iter()
+            .filter_map(|candidate| {
+                if candidate.get_entity().entity_id == entity.entity_id
+                    || candidate.get_living_entity().is_none()
+                    || !candidate.get_entity().is_alive()
+                {
+                    return None;
+                }
+                let distance = candidate
+                    .get_entity()
+                    .pos
                     .load()
-                    .expand(follow_range, follow_range, follow_range);
+                    .squared_distance_to_vec(&mob_pos);
+                Some((distance, candidate))
+            })
+            .collect();
 
-            // `level.getEntitiesOfClass(LivingEntity.class, boundingBox, mob -> mob != body &&
-            // mob.isAlive())` (`NearestLivingEntitySensor.java:20`).
-            let mut candidates: Vec<(f64, Arc<dyn EntityBase>)> = world
-                .get_entities_at_box(&search_box)
-                .into_iter()
-                .filter_map(|candidate| {
-                    if candidate.get_entity().entity_id == entity.entity_id
-                        || candidate.get_living_entity().is_none()
-                        || !candidate.get_entity().is_alive()
-                    {
-                        return None;
-                    }
-                    let distance = candidate
-                        .get_entity()
-                        .pos
-                        .load()
-                        .squared_distance_to_vec(&mob_pos);
-                    Some((distance, candidate))
-                })
-                .collect();
+        // `livingEntities.sort(Comparator.comparingDouble(body::distanceToSqr))`
+        // (`NearestLivingEntitySensor.java:21`). This order is preserved into both
+        // memories, which is what makes findClosest "nearest".
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-            // `livingEntities.sort(Comparator.comparingDouble(body::distanceToSqr))`
-            // (`NearestLivingEntitySensor.java:21`). This order is preserved into both
-            // memories, which is what makes findClosest "nearest".
-            candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut nearby: Vec<Weak<dyn EntityBase>> = Vec::with_capacity(candidates.len());
+        let mut visible: Vec<(Weak<dyn EntityBase>, bool)> = Vec::with_capacity(candidates.len());
+        for (distance_sq, candidate) in candidates {
+            nearby.push(Arc::downgrade(&candidate));
+            let targetable = Self::is_targetable(
+                mob_entity,
+                observer_type,
+                follow_range,
+                distance_sq,
+                &candidate,
+            );
+            visible.push((Arc::downgrade(&candidate), targetable));
+        }
 
-            let mut nearby: Vec<Weak<dyn EntityBase>> = Vec::with_capacity(candidates.len());
-            let mut visible: Vec<(Weak<dyn EntityBase>, bool)> =
-                Vec::with_capacity(candidates.len());
-            for (distance_sq, candidate) in candidates {
-                nearby.push(Arc::downgrade(&candidate));
-                let targetable = Self::is_targetable(
-                    mob_entity,
-                    observer_type,
-                    follow_range,
-                    distance_sq,
-                    &candidate,
-                )
-                .await;
-                visible.push((Arc::downgrade(&candidate), targetable));
-            }
-
-            brain.set::<NearestLivingEntitiesMemory>(nearby);
-            brain.set::<NearestVisibleLivingEntitiesMemory>(NearestVisibleLivingEntities::new(
-                visible,
-            ));
-        })
+        brain.set::<NearestLivingEntitiesMemory>(nearby);
+        brain.set::<NearestVisibleLivingEntitiesMemory>(NearestVisibleLivingEntities::new(visible));
     }
 }

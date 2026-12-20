@@ -1,4 +1,5 @@
 use pumpkin_protocol::{
+    bedrock::client::CommandPermissionLevel,
     codec::var_int::VarInt,
     java::client::play::{
         ArgumentType, CCommands, ProtoNode, ProtoNodeType, StringProtoArgBehavior,
@@ -15,20 +16,19 @@ use crate::command::node::{
 use crate::entity::player::Player;
 use crate::server::Server;
 use pumpkin_protocol::bedrock::client::available_commands::{
-    CAvailableCommands, Command, CommandEnum, CommandOverload, CommandParameter, arg_flags,
-    arg_types, command_permissions,
+    CAvailableCommands, CommandData, EnumData, OverloadData, ParamData, arg_flags, arg_types,
 };
 use pumpkin_protocol::java::client::play::SuggestionProviders;
 use rustc_hash::FxHashSet;
 
 #[expect(clippy::too_many_lines)]
-pub async fn send_c_commands_packet(
+pub fn send_c_commands_packet(
     player: &Arc<Player>,
     server: &Server,
     dispatcher: &CommandDispatcher,
 ) {
     let cmd_src = super::CommandSender::Player(player.clone());
-    let permitted_nodes = permitted_nodes_for_player(player, dispatcher).await;
+    let permitted_nodes = permitted_nodes_for_player(player, dispatcher);
 
     let mut first_level = Vec::new();
 
@@ -52,7 +52,7 @@ pub async fn send_c_commands_packet(
             continue;
         };
 
-        if !cmd_src.has_permission(server, permission.as_str()).await {
+        if !cmd_src.has_permission(server, permission.as_str()) {
             continue;
         }
 
@@ -210,7 +210,7 @@ pub async fn send_c_commands_packet(
     }
 
     let packet = CCommands::new(proto_nodes.into(), VarInt(root_node_index as i32));
-    player.send_client_packet(&packet).await;
+    player.try_send_client_packet(&packet);
 }
 
 fn resolve_node_id(node_id: NodeId, node_id_offset: usize, root_node_index: usize) -> usize {
@@ -316,18 +316,18 @@ fn nodes_to_proto_node_builders<'a>(
 }
 
 // Commands.java:413-439 copies only nodes whose canUse check accepts the player.
-async fn permitted_nodes_for_player(
+fn permitted_nodes_for_player(
     player: &Arc<Player>,
     dispatcher: &CommandDispatcher,
 ) -> FxHashSet<NodeId> {
     let Some(server) = player.world().server.upgrade() else {
         return FxHashSet::default();
     };
-    let source = player.get_command_source(&server).await;
-    permitted_nodes_for_source(dispatcher, &source).await
+    let source = player.get_command_source(&server);
+    permitted_nodes_for_source(dispatcher, &source)
 }
 
-async fn permitted_nodes_for_source(
+fn permitted_nodes_for_source(
     dispatcher: &CommandDispatcher,
     source: &crate::command::context::command_source::CommandSource,
 ) -> FxHashSet<NodeId> {
@@ -335,7 +335,7 @@ async fn permitted_nodes_for_source(
     let mut pending = dispatcher.tree.get_children(ROOT_NODE_ID);
 
     while let Some(node) = pending.pop() {
-        if dispatcher.tree.can_use(node, source).await {
+        if dispatcher.tree.can_use(node, source) {
             permitted.insert(node);
             pending.extend(dispatcher.tree.get_children(node));
         }
@@ -346,21 +346,21 @@ async fn permitted_nodes_for_source(
 
 struct BuilderContext<'a> {
     enum_values: &'a mut Vec<String>,
-    enums: &'a mut Vec<CommandEnum>,
+    enums: &'a mut Vec<EnumData>,
 }
 
 #[expect(clippy::too_many_lines)]
-pub async fn send_bedrock_commands_packet(
+pub fn send_bedrock_commands_packet(
     player: &Arc<Player>,
     server: &Server,
     dispatcher: &CommandDispatcher,
 ) {
     let cmd_src = super::CommandSender::Player(player.clone());
-    let permitted_nodes = permitted_nodes_for_player(player, dispatcher).await;
+    let permitted_nodes = permitted_nodes_for_player(player, dispatcher);
 
     let mut enum_values: Vec<String> = Vec::new();
-    let mut enums: Vec<CommandEnum> = Vec::new();
-    let mut commands: Vec<Command> = Vec::new();
+    let mut enums: Vec<EnumData> = Vec::new();
+    let mut commands: Vec<CommandData> = Vec::new();
 
     let fallback_dispatcher = &dispatcher.fallback_dispatcher;
     for key in fallback_dispatcher.commands.keys() {
@@ -380,7 +380,7 @@ pub async fn send_bedrock_commands_packet(
             continue;
         };
 
-        if !cmd_src.has_permission(server, permission.as_str()).await {
+        if !cmd_src.has_permission(server, permission.as_str()) {
             continue;
         }
 
@@ -391,13 +391,13 @@ pub async fn send_bedrock_commands_packet(
 
         let overloads = build_overloads_from_nodes(&tree.nodes, &tree.children, &mut ctx);
 
-        commands.push(Command {
+        commands.push(CommandData {
             name: key.clone(),
             description: String::new(),
             flags: 0,
-            permission: command_permissions::ANY.to_string(),
-            aliases_enum_index: -1,
-            chained_subcommand_offsets: Vec::new(),
+            permission_level: CommandPermissionLevel::Any.into(),
+            alias_enum: -1,
+            command_data_chained_subcommand_indexes: Vec::new(),
             overloads,
         });
     }
@@ -470,13 +470,13 @@ pub async fn send_bedrock_commands_packet(
             &mut ctx,
         );
 
-        commands.push(Command {
+        commands.push(CommandData {
             name,
             description: String::new(),
             flags: 0,
-            permission: command_permissions::ANY.to_string(),
-            aliases_enum_index: -1,
-            chained_subcommand_offsets: Vec::new(),
+            permission_level: CommandPermissionLevel::Any.into(),
+            alias_enum: -1,
+            command_data_chained_subcommand_indexes: Vec::new(),
             overloads,
         });
     }
@@ -484,16 +484,18 @@ pub async fn send_bedrock_commands_packet(
     let packet = CAvailableCommands {
         enum_values,
         chained_subcommand_values: Vec::new(),
-        suffixes: Vec::new(),
-        chained_subcommands: Vec::new(),
-        enums,
+        post_fixes: Vec::new(),
+        chained_subcommand_data: Vec::new(),
+        enum_data: enums,
         commands,
         soft_enums: Vec::new(),
         constraints: Vec::new(),
     };
 
-    if let crate::net::ClientPlatform::Bedrock(bedrock_client) = player.client.as_ref() {
-        bedrock_client.send_packet(&packet).await;
+    if let crate::net::ClientPlatform::Bedrock(bedrock_client) = player.client.as_ref()
+        && let Ok(data) = bedrock_client.serialize_packet(&packet)
+    {
+        bedrock_client.try_enqueue_packet(data);
     }
 }
 
@@ -501,13 +503,13 @@ fn build_overloads_from_nodes(
     nodes: &[Node],
     children: &[usize],
     ctx: &mut BuilderContext,
-) -> Vec<CommandOverload> {
+) -> Vec<OverloadData> {
     let mut overloads = Vec::new();
     collect_overloads_from_nodes(nodes, children, &mut Vec::new(), &mut overloads, ctx);
     if overloads.is_empty() {
-        overloads.push(CommandOverload {
-            chaining: false,
-            parameters: Vec::new(),
+        overloads.push(OverloadData {
+            is_chaining: false,
+            parameter_data: Vec::new(),
         });
     }
     overloads
@@ -516,8 +518,8 @@ fn build_overloads_from_nodes(
 fn collect_overloads_from_nodes(
     nodes: &[Node],
     children: &[usize],
-    current_params: &mut Vec<CommandParameter>,
-    overloads: &mut Vec<CommandOverload>,
+    current_params: &mut Vec<ParamData>,
+    overloads: &mut Vec<OverloadData>,
     ctx: &mut BuilderContext,
 ) {
     let mut has_executable = false;
@@ -536,22 +538,22 @@ fn collect_overloads_from_nodes(
                     std::slice::from_ref(string),
                 );
                 let mut params = current_params.clone();
-                params.push(CommandParameter {
+                params.push(ParamData {
                     name: string.clone(),
-                    type_info: arg_flags::ARG_FLAG_VALID
+                    parse_symbol: arg_flags::ARG_FLAG_VALID
                         | arg_flags::ARG_FLAG_ENUM
                         | enum_idx as u32,
-                    optional: false,
+                    is_optional: false,
                     options: 0,
                 });
                 collect_overloads_from_nodes(nodes, &node.children, &mut params, overloads, ctx);
             }
             NodeType::Argument { name, consumer, .. } => {
                 let mut params = current_params.clone();
-                params.push(CommandParameter {
+                params.push(ParamData {
                     name: name.clone(),
-                    type_info: bedrock_param_type(&consumer.get_client_side_parser()),
-                    optional: false,
+                    parse_symbol: bedrock_param_type(&consumer.get_client_side_parser()),
+                    is_optional: false,
                     options: 0,
                 });
                 collect_overloads_from_nodes(nodes, &node.children, &mut params, overloads, ctx);
@@ -563,9 +565,9 @@ fn collect_overloads_from_nodes(
     }
 
     if has_executable {
-        overloads.push(CommandOverload {
-            chaining: false,
-            parameters: current_params.clone(),
+        overloads.push(OverloadData {
+            is_chaining: false,
+            parameter_data: current_params.clone(),
         });
     }
 }
@@ -576,12 +578,12 @@ fn build_overloads_from_attached_nodes(
     is_root_executable: bool,
     permitted_nodes: &FxHashSet<NodeId>,
     ctx: &mut BuilderContext,
-) -> Vec<CommandOverload> {
+) -> Vec<OverloadData> {
     let mut overloads = Vec::new();
     if is_root_executable {
-        overloads.push(CommandOverload {
-            chaining: false,
-            parameters: Vec::new(),
+        overloads.push(OverloadData {
+            is_chaining: false,
+            parameter_data: Vec::new(),
         });
     }
     collect_overloads_from_attached(
@@ -593,9 +595,9 @@ fn build_overloads_from_attached_nodes(
         ctx,
     );
     if overloads.is_empty() {
-        overloads.push(CommandOverload {
-            chaining: false,
-            parameters: Vec::new(),
+        overloads.push(OverloadData {
+            is_chaining: false,
+            parameter_data: Vec::new(),
         });
     }
     overloads
@@ -605,8 +607,8 @@ fn build_overloads_from_attached_nodes(
 fn collect_overloads_from_attached(
     tree: &[&AttachedNode],
     child_ids: &[NodeId],
-    current_params: &[CommandParameter],
-    overloads: &mut Vec<CommandOverload>,
+    current_params: &[ParamData],
+    overloads: &mut Vec<OverloadData>,
     permitted_nodes: &FxHashSet<NodeId>,
     ctx: &mut BuilderContext,
 ) {
@@ -627,12 +629,12 @@ fn collect_overloads_from_attached(
                     &[name.to_string()],
                 );
                 let mut params = current_params.to_vec();
-                params.push(CommandParameter {
+                params.push(ParamData {
                     name: name.to_string(),
-                    type_info: arg_flags::ARG_FLAG_VALID
+                    parse_symbol: arg_flags::ARG_FLAG_VALID
                         | arg_flags::ARG_FLAG_ENUM
                         | enum_idx as u32,
-                    optional: false,
+                    is_optional: false,
                     options: 0,
                 });
                 let grandchild_ids: Vec<NodeId> = node
@@ -642,9 +644,9 @@ fn collect_overloads_from_attached(
                     .filter(|id| permitted_nodes.contains(id))
                     .collect();
                 if lit.owned.command.is_some() {
-                    overloads.push(CommandOverload {
-                        chaining: false,
-                        parameters: params.clone(),
+                    overloads.push(OverloadData {
+                        is_chaining: false,
+                        parameter_data: params.clone(),
                     });
                 }
                 collect_overloads_from_attached(
@@ -665,12 +667,12 @@ fn collect_overloads_from_attached(
                     &[name.to_string()],
                 );
                 let mut params = current_params.to_vec();
-                params.push(CommandParameter {
+                params.push(ParamData {
                     name: name.to_string(),
-                    type_info: arg_flags::ARG_FLAG_VALID
+                    parse_symbol: arg_flags::ARG_FLAG_VALID
                         | arg_flags::ARG_FLAG_ENUM
                         | enum_idx as u32,
-                    optional: false,
+                    is_optional: false,
                     options: 0,
                 });
                 let grandchild_ids: Vec<NodeId> = node
@@ -680,9 +682,9 @@ fn collect_overloads_from_attached(
                     .filter(|id| permitted_nodes.contains(id))
                     .collect();
                 if cmd.owned.command.is_some() {
-                    overloads.push(CommandOverload {
-                        chaining: false,
-                        parameters: params.clone(),
+                    overloads.push(OverloadData {
+                        is_chaining: false,
+                        parameter_data: params.clone(),
                     });
                 }
                 collect_overloads_from_attached(
@@ -697,10 +699,10 @@ fn collect_overloads_from_attached(
             AttachedNode::Argument(arg) => {
                 let parser = arg.meta.argument_type.client_side_parser();
                 let mut params = current_params.to_vec();
-                params.push(CommandParameter {
+                params.push(ParamData {
                     name: arg.meta.name.to_string(),
-                    type_info: bedrock_param_type(&parser),
-                    optional: false,
+                    parse_symbol: bedrock_param_type(&parser),
+                    is_optional: false,
                     options: 0,
                 });
                 let grandchild_ids: Vec<NodeId> = node
@@ -710,9 +712,9 @@ fn collect_overloads_from_attached(
                     .filter(|id| permitted_nodes.contains(id))
                     .collect();
                 if arg.owned.command.is_some() {
-                    overloads.push(CommandOverload {
-                        chaining: false,
-                        parameters: params.clone(),
+                    overloads.push(OverloadData {
+                        is_chaining: false,
+                        parameter_data: params.clone(),
                     });
                 }
                 collect_overloads_from_attached(
@@ -741,7 +743,7 @@ fn ensure_enum_value(enum_values: &mut Vec<String>, value: &str) -> u32 {
 }
 
 fn ensure_command_enum(
-    enums: &mut Vec<CommandEnum>,
+    enums: &mut Vec<EnumData>,
     enum_values: &mut Vec<String>,
     name: &str,
     values: &[String],
@@ -750,14 +752,12 @@ fn ensure_command_enum(
         return pos;
     }
 
-    let value_indices: Vec<u32> = values
-        .iter()
-        .map(|val| ensure_enum_value(enum_values, val))
-        .collect();
-
-    enums.push(CommandEnum {
+    enums.push(EnumData {
         name: name.to_string(),
-        value_indices,
+        values: values
+            .iter()
+            .map(|val| ensure_enum_value(enum_values, val))
+            .collect(),
     });
 
     enums.len() - 1
@@ -802,17 +802,17 @@ mod tests {
     use crate::command::node::attached::NodeId;
     use crate::command::node::dispatcher::CommandDispatcher;
 
-    fn denied(_: &CommandSource) -> RequirementResult<'_> {
-        Box::pin(async { false })
+    fn denied(_: &CommandSource) -> RequirementResult {
+        false
     }
 
-    #[tokio::test]
-    async fn command_packets_omit_nodes_the_source_cannot_use() {
+    #[test]
+    fn command_packets_omit_nodes_the_source_cannot_use() {
         let mut dispatcher = CommandDispatcher::new();
         let allowed = dispatcher.register(command("allowed", "").build());
         let blocked = dispatcher.register(command("blocked", "").requires(denied).build());
 
-        let permitted = permitted_nodes_for_source(&dispatcher, &CommandSource::dummy()).await;
+        let permitted = permitted_nodes_for_source(&dispatcher, &CommandSource::dummy());
 
         assert!(permitted.contains(&NodeId::from(allowed)));
         assert!(!permitted.contains(&NodeId::from(blocked)));

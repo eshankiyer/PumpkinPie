@@ -17,7 +17,7 @@ use crate::entity::mob::zombie::{
 };
 use crate::entity::mob::zombification;
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     mob::{Mob, MobEntity},
 };
 
@@ -59,12 +59,12 @@ impl HuskEntity {
     /// (`Husk.java:82-88`): replaces this husk with a plain zombie at the same position through
     /// `convertToZombieType`, keeping its equipment, baby state and the other
     /// `ConversionType.SINGLE` state (see [`zombification::prepare_conversion`]).
-    async fn finish_conversion(&self) {
+    fn finish_conversion(&self) {
         let old_entity = self.get_entity();
-        let zombie = prepare_zombie_conversion(self, &EntityType::ZOMBIE, ZombieEntity::new).await;
+        let zombie = prepare_zombie_conversion(self, &EntityType::ZOMBIE, ZombieEntity::new);
         // A husk never breaks doors, so only a new leader can turn the flag on.
-        zombie.settle_conversion_door_breaking(false).await;
-        zombification::complete_conversion(&self.entity.mob_entity, zombie).await;
+        zombie.settle_conversion_door_breaking(false);
+        zombification::complete_conversion(&self.entity.mob_entity, zombie);
         if !old_entity.silent.load(Ordering::Relaxed) {
             old_entity.world.load().sync_world_event(
                 WorldEvent::SoundHuskToZombie,
@@ -82,26 +82,22 @@ impl ZombieFamily for HuskEntity {
 }
 
 impl NBTStorage for HuskEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.entity.write_nbt(nbt).await;
-            nbt.put_int(
-                "DrownedConversionTime",
-                self.conversion_time.load(Ordering::Relaxed),
-            );
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.entity.write_nbt(nbt);
+        nbt.put_int(
+            "DrownedConversionTime",
+            self.conversion_time.load(Ordering::Relaxed),
+        );
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.entity.read_nbt_non_mut(nbt).await;
-            let time = nbt.get_int("DrownedConversionTime").unwrap_or(-1);
-            self.conversion_time.store(time, Ordering::Relaxed);
-            if time != -1 {
-                // `startUnderWaterConversion(conversionTime)` (`Zombie.java:414-415`).
-                publish_under_water_conversion(self.get_entity());
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.entity.read_nbt_non_mut(nbt);
+        let time = nbt.get_int("DrownedConversionTime").unwrap_or(-1);
+        self.conversion_time.store(time, Ordering::Relaxed);
+        if time != -1 {
+            // `startUnderWaterConversion(conversionTime)` (`Zombie.java:414-415`).
+            publish_under_water_conversion(self.get_entity());
+        }
     }
 }
 
@@ -127,94 +123,81 @@ impl Mob for HuskEntity {
     }
 
     /// `Zombie::killedEntity` (`Zombie.java:421-435`), inherited by `Husk`.
-    fn killed_entity<'a>(&'a self, victim: &'a dyn EntityBase) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move { zombie_killed_entity(&self.entity, victim).await })
+    fn killed_entity(&self, victim: &dyn EntityBase) -> bool {
+        zombie_killed_entity(&self.entity, victim)
     }
 
     /// Delegates to `ZombieEntityBase`, which carries `Zombie::finalizeSpawn`'s
     /// `handleAttributes` roll (`Zombie.java:505`) that every zombie variant inherits.
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move { self.entity.mob_init_data_tracker().await })
+    fn mob_init_data_tracker(&self) {
+        self.entity.mob_init_data_tracker();
     }
 
     /// `Zombie::hurtServer`'s reinforcement half (`Zombie.java:288-340`), inherited by `Husk`.
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            crate::entity::mob::zombie::try_spawn_reinforcements(&self.entity.mob_entity, source)
-                .await;
-        })
+    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+        crate::entity::mob::zombie::try_spawn_reinforcements(&self.entity.mob_entity, source);
     }
 
     /// Vanilla `Husk::doHurtTarget` (`Husk.java:65-75`): `super.doHurtTarget` first -- so the
     /// ignite half of `Zombie::doHurtTarget` -- then an unarmed husk hit applies Hunger for
     /// `140 * getEffectiveDifficulty()` ticks.
-    fn on_successful_attack<'a>(&'a self, target: &'a dyn EntityBase) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            ignite_target_on_hit(&self.entity.mob_entity, target).await;
-            let entity = self.get_entity();
-            let held_item = self.entity.mob_entity.living_entity.held_item(entity).await;
-            let main_hand_empty = held_item.is_empty();
-            if !main_hand_empty {
-                return;
-            }
-            let Some(target_living) = target.get_living_entity() else {
-                return;
-            };
+    fn on_successful_attack(&self, target: &dyn EntityBase) {
+        ignite_target_on_hit(&self.entity.mob_entity, target);
+        let entity = self.get_entity();
+        let held_item = self.entity.mob_entity.living_entity.held_item(entity);
+        let main_hand_empty = held_item.is_empty();
+        if !main_hand_empty {
+            return;
+        }
+        let Some(target_living) = target.get_living_entity() else {
+            return;
+        };
 
-            let difficulty = RegionalDifficulty::at(&entity.world.load(), entity.pos.load());
-            let duration = husk_hunger_duration(difficulty.effective_difficulty);
-            target_living
-                .add_effect(Effect {
-                    effect_type: &StatusEffect::HUNGER,
-                    duration,
-                    amplifier: 0,
-                    ambient: false,
-                    show_particles: true,
-                    show_icon: true,
-                    blend: false,
-                })
-                .await;
-        })
+        let difficulty = RegionalDifficulty::at(&entity.world.load(), entity.pos.load());
+        let duration = husk_hunger_duration(difficulty.effective_difficulty);
+        target_living.add_effect(Effect {
+            effect_type: &StatusEffect::HUNGER,
+            duration,
+            amplifier: 0,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            blend: false,
+        });
     }
 
     /// Vanilla `Zombie::tick`'s underwater-conversion timer (`convertsInWater` is `true` for the
     /// base `Zombie`, and `Husk` doesn't override it, so husks convert to zombies just like any
     /// other zombie submerged for long enough).
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if self
-                .entity
-                .mob_entity
-                .living_entity
-                .dead
-                .load(Ordering::Relaxed)
-            {
-                return;
-            }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        if self
+            .entity
+            .mob_entity
+            .living_entity
+            .dead
+            .load(Ordering::Relaxed)
+        {
+            return;
+        }
 
-            let converting_time = self.conversion_time.load(Ordering::Relaxed);
-            if converting_time >= 0 {
-                let new_time = converting_time - 1;
-                self.conversion_time.store(new_time, Ordering::Relaxed);
-                if new_time < 0 {
-                    self.finish_conversion().await;
-                }
-            } else if is_eye_in_water(self.get_entity()) {
-                let new_time = self.in_water_time.fetch_add(1, Ordering::Relaxed) + 1;
-                if new_time >= WATER_TICKS_TO_START_CONVERSION {
-                    self.in_water_time.store(0, Ordering::Relaxed);
-                    self.conversion_time
-                        .store(CONVERSION_TICKS, Ordering::Relaxed);
-                    publish_under_water_conversion(self.get_entity());
-                }
-            } else {
-                self.in_water_time.store(-1, Ordering::Relaxed);
+        let converting_time = self.conversion_time.load(Ordering::Relaxed);
+        if converting_time >= 0 {
+            let new_time = converting_time - 1;
+            self.conversion_time.store(new_time, Ordering::Relaxed);
+            if new_time < 0 {
+                self.finish_conversion();
             }
-        })
+        } else if is_eye_in_water(self.get_entity()) {
+            let new_time = self.in_water_time.fetch_add(1, Ordering::Relaxed) + 1;
+            if new_time >= WATER_TICKS_TO_START_CONVERSION {
+                self.in_water_time.store(0, Ordering::Relaxed);
+                self.conversion_time
+                    .store(CONVERSION_TICKS, Ordering::Relaxed);
+                publish_under_water_conversion(self.get_entity());
+            }
+        } else {
+            self.in_water_time.store(-1, Ordering::Relaxed);
+        }
     }
 }
 

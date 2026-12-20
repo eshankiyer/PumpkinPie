@@ -18,7 +18,7 @@ use crate::entity::mob::zombie::{
 };
 use crate::entity::mob::zombification;
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     mob::{Mob, MobEntity},
 };
 
@@ -62,9 +62,27 @@ impl ZombieEntity {
         Arc::new(zombie)
     }
 
+    /// Vanilla `Zombie::canBreakDoors` (`Zombie.java:152-154`). A zombie whose spawn roll has not
+    /// run yet reports `false`, the same as vanilla's field initializer.
+    #[must_use]
+    pub fn can_break_doors(&self) -> bool {
+        self.can_break_doors.load(Ordering::Relaxed) == 1
+    }
+
+    /// Vanilla `Zombie::isBaby` (`Zombie.java:173-176`).
+    #[must_use]
+    pub fn is_baby(&self) -> bool {
+        self.entity.is_baby()
+    }
+
+    /// Vanilla `Zombie::setBaby` (`Zombie.java:187-197`): see [`ZombieEntityBase::set_baby`].
+    pub fn set_baby(&self, baby: bool) {
+        self.entity.set_baby(baby);
+    }
+
     /// `Zombie::setCanBreakDoors` (`Zombie.java:156-170`), minus the `navigation.canNavigateGround`
     /// guard (Pumpkin's `BreakDoorGoal`/`InteractWithDoorGoal` have no equivalent gate either).
-    async fn set_can_break_doors(&self, can_break_doors: bool) {
+    pub fn set_can_break_doors(&self, can_break_doors: bool) {
         let new_value = i8::from(can_break_doors);
         let previous = self.can_break_doors.swap(new_value, Ordering::Relaxed);
         self.entity
@@ -90,7 +108,7 @@ impl ZombieEntity {
                 let mut guard = self.entity.mob_entity.goals_selector.lock().unwrap();
                 std::mem::take(&mut *guard)
             };
-            goal_selector.remove_goal::<BreakDoorGoal>(self).await;
+            goal_selector.remove_goal::<BreakDoorGoal>(self);
             *self.entity.mob_entity.goals_selector.lock().unwrap() = goal_selector;
         }
     }
@@ -100,11 +118,10 @@ impl ZombieEntity {
     /// baby state and the other `ConversionType.SINGLE` state (see
     /// [`zombification::prepare_conversion`] for what is and is not carried over). The
     /// door-breaking flag is not: a `Drowned` here has no `setCanBreakDoors`.
-    async fn finish_conversion(&self) {
+    fn finish_conversion(&self) {
         let old_entity = self.get_entity();
-        let drowned =
-            prepare_zombie_conversion(self, &EntityType::DROWNED, DrownedEntity::new).await;
-        zombification::complete_conversion(&self.entity.mob_entity, drowned).await;
+        let drowned = prepare_zombie_conversion(self, &EntityType::DROWNED, DrownedEntity::new);
+        zombification::complete_conversion(&self.entity.mob_entity, drowned);
         if !old_entity.silent.load(Ordering::Relaxed) {
             old_entity.world.load().sync_world_event(
                 WorldEvent::SoundZombieToDrowned,
@@ -119,11 +136,10 @@ impl ZombieEntity {
     /// flag (`ConversionType.java:120-122`) and `handleAttributes` may force it on for a new leader
     /// (`Zombie.java:556`). Settling it here also stops `mob_init_data_tracker` from treating the
     /// zombie as an unrolled fresh spawn.
-    pub(super) async fn settle_conversion_door_breaking(&self, source_can_break_doors: bool) {
+    pub(super) fn settle_conversion_door_breaking(&self, source_can_break_doors: bool) {
         self.set_can_break_doors(
             source_can_break_doors || self.entity.is_leader.load(Ordering::Relaxed),
-        )
-        .await;
+        );
     }
 }
 
@@ -139,56 +155,48 @@ impl NBTStorage for ZombieEntity {
     /// `putInt("DrownedConversionTime", isUnderWaterConverting() ? conversionTime : -1)`.
     /// `conversion_time` is already `-1` except while actively converting, so writing it
     /// unconditionally already matches the gated vanilla value.
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.entity.write_nbt(nbt).await;
-            let in_water_time = if self
-                .entity
-                .mob_entity
-                .living_entity
-                .entity
-                .touching_water
-                .load(Ordering::Relaxed)
-            {
-                self.in_water_time.load(Ordering::Relaxed)
-            } else {
-                -1
-            };
-            nbt.put_int("InWaterTime", in_water_time);
-            nbt.put_int(
-                "DrownedConversionTime",
-                self.conversion_time.load(Ordering::Relaxed),
-            );
-            // `Zombie::addAdditionalSaveData` (`Zombie.java:402`): `putBoolean("CanBreakDoors",
-            // this.canBreakDoors())`. Still-undecided (never ticked) zombies save as `false`,
-            // same as `canBreakDoors()`'s own `false` initial value.
-            nbt.put_bool(
-                "CanBreakDoors",
-                self.can_break_doors.load(Ordering::Relaxed) == 1,
-            );
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.entity.write_nbt(nbt);
+        let in_water_time = if self
+            .entity
+            .mob_entity
+            .living_entity
+            .entity
+            .touching_water
+            .load(Ordering::Relaxed)
+        {
+            self.in_water_time.load(Ordering::Relaxed)
+        } else {
+            -1
+        };
+        nbt.put_int("InWaterTime", in_water_time);
+        nbt.put_int(
+            "DrownedConversionTime",
+            self.conversion_time.load(Ordering::Relaxed),
+        );
+        // `Zombie::addAdditionalSaveData` (`Zombie.java:402`): `putBoolean("CanBreakDoors",
+        // this.canBreakDoors())`. Still-undecided (never ticked) zombies save as `false`,
+        // same as `canBreakDoors()`'s own `false` initial value.
+        nbt.put_bool("CanBreakDoors", self.can_break_doors());
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.entity.read_nbt_non_mut(nbt).await;
-            self.in_water_time
-                .store(nbt.get_int("InWaterTime").unwrap_or(0), Ordering::Relaxed);
-            let time = nbt.get_int("DrownedConversionTime").unwrap_or(-1);
-            self.conversion_time.store(time, Ordering::Relaxed);
-            if time != -1 {
-                // `startUnderWaterConversion(conversionTime)` (`Zombie.java:414-415`).
-                publish_under_water_conversion(self.get_entity());
-            }
-            // `Zombie::readAdditionalSaveData` (`Zombie.java:411`):
-            // `setCanBreakDoors(input.getBooleanOr("CanBreakDoors", false))`. Routed through
-            // `set_can_break_doors` (rather than storing the flag directly) so a loaded zombie
-            // that can break doors actually gets `BreakDoorGoal` back in its goal selector, and so
-            // this settles the `CAN_BREAK_DOORS_UNDECIDED` sentinel before `mob_init_data_tracker`
-            // can roll a fresh chance for it.
-            self.set_can_break_doors(nbt.get_bool("CanBreakDoors").unwrap_or(false))
-                .await;
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.entity.read_nbt_non_mut(nbt);
+        self.in_water_time
+            .store(nbt.get_int("InWaterTime").unwrap_or(0), Ordering::Relaxed);
+        let time = nbt.get_int("DrownedConversionTime").unwrap_or(-1);
+        self.conversion_time.store(time, Ordering::Relaxed);
+        if time != -1 {
+            // `startUnderWaterConversion(conversionTime)` (`Zombie.java:414-415`).
+            publish_under_water_conversion(self.get_entity());
+        }
+        // `Zombie::readAdditionalSaveData` (`Zombie.java:411`):
+        // `setCanBreakDoors(input.getBooleanOr("CanBreakDoors", false))`. Routed through
+        // `set_can_break_doors` (rather than storing the flag directly) so a loaded zombie
+        // that can break doors actually gets `BreakDoorGoal` back in its goal selector, and so
+        // this settles the `CAN_BREAK_DOORS_UNDECIDED` sentinel before `mob_init_data_tracker`
+        // can roll a fresh chance for it.
+        self.set_can_break_doors(nbt.get_bool("CanBreakDoors").unwrap_or(false));
     }
 }
 
@@ -214,13 +222,13 @@ impl Mob for ZombieEntity {
     }
 
     /// The ignite half of `Zombie::doHurtTarget` (`Zombie.java:338-349`).
-    fn on_successful_attack<'a>(&'a self, target: &'a dyn EntityBase) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move { ignite_target_on_hit(&self.entity.mob_entity, target).await })
+    fn on_successful_attack(&self, target: &dyn EntityBase) {
+        ignite_target_on_hit(&self.entity.mob_entity, target);
     }
 
     /// `Zombie::killedEntity` (`Zombie.java:421-435`).
-    fn killed_entity<'a>(&'a self, victim: &'a dyn EntityBase) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move { zombie_killed_entity(&self.entity, victim).await })
+    fn killed_entity(&self, victim: &dyn EntityBase) -> bool {
+        zombie_killed_entity(&self.entity, victim)
     }
 
     /// Delegates to `ZombieEntityBase`'s default (baby-metadata) behavior, then -- on a fresh
@@ -229,71 +237,61 @@ impl Mob for ZombieEntity {
     /// a chunk already had `can_break_doors` settled by `read_nbt_non_mut` (which runs first), so
     /// `CAN_BREAK_DOORS_UNDECIDED` here means this is a genuine new spawn, matching vanilla's
     /// `finalizeSpawn` never running for loaded entities.
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.entity.mob_init_data_tracker().await;
-            if self.can_break_doors.load(Ordering::Relaxed) == CAN_BREAK_DOORS_UNDECIDED {
-                let entity = self.get_entity();
-                let world = entity.world.load_full();
-                let difficulty = RegionalDifficulty::at(&world, entity.pos.load());
-                let roll = BREAK_DOOR_CHANCE * difficulty.special_multiplier;
-                self.set_can_break_doors(rand::random::<f32>() < roll).await;
-            }
-            // `Zombie::handleAttributes` (`Zombie.java:556`) forces door breaking on for a
-            // leader zombie, after `finalizeSpawn`'s own roll above.
-            if self.entity.is_leader.load(Ordering::Relaxed) {
-                self.set_can_break_doors(true).await;
-            }
-        })
+    fn mob_init_data_tracker(&self) {
+        self.entity.mob_init_data_tracker();
+        if self.can_break_doors.load(Ordering::Relaxed) == CAN_BREAK_DOORS_UNDECIDED {
+            let entity = self.get_entity();
+            let world = entity.world.load_full();
+            let difficulty = RegionalDifficulty::at(&world, entity.pos.load());
+            let roll = BREAK_DOOR_CHANCE * difficulty.special_multiplier;
+            self.set_can_break_doors(rand::random::<f32>() < roll);
+        }
+        // `Zombie::handleAttributes` (`Zombie.java:556`) forces door breaking on for a
+        // leader zombie, after `finalizeSpawn`'s own roll above.
+        if self.entity.is_leader.load(Ordering::Relaxed) {
+            self.set_can_break_doors(true);
+        }
     }
 
     /// `Zombie::hurtServer`'s reinforcement half (`Zombie.java:288-340`). `on_damage` only runs
     /// once the hit landed, which is what vanilla's `if (!super.hurtServer(...)) return false;`
     /// guarantees.
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            try_spawn_reinforcements(&self.entity.mob_entity, source).await;
-        })
+    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+        try_spawn_reinforcements(&self.entity.mob_entity, source);
     }
 
     /// `Zombie::tick` (`Zombie.java:212-233`): the base-Zombie half of the underwater
     /// conversion timer that `Husk` also drives (see `HuskEntity::mob_tick`), this time
     /// converting into `Drowned` instead of plain `Zombie`.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if self
-                .entity
-                .mob_entity
-                .living_entity
-                .dead
-                .load(Ordering::Relaxed)
-            {
-                return;
-            }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        if self
+            .entity
+            .mob_entity
+            .living_entity
+            .dead
+            .load(Ordering::Relaxed)
+        {
+            return;
+        }
 
-            let converting_time = self.conversion_time.load(Ordering::Relaxed);
-            if converting_time >= 0 {
-                let new_time = converting_time - 1;
-                self.conversion_time.store(new_time, Ordering::Relaxed);
-                if new_time < 0 {
-                    self.finish_conversion().await;
-                }
-            } else if is_eye_in_water(self.get_entity()) {
-                let new_time = self.in_water_time.fetch_add(1, Ordering::Relaxed) + 1;
-                if new_time >= WATER_TICKS_TO_START_CONVERSION {
-                    self.in_water_time.store(0, Ordering::Relaxed);
-                    self.conversion_time
-                        .store(CONVERSION_TICKS, Ordering::Relaxed);
-                    publish_under_water_conversion(self.get_entity());
-                }
-            } else {
-                self.in_water_time.store(-1, Ordering::Relaxed);
+        let converting_time = self.conversion_time.load(Ordering::Relaxed);
+        if converting_time >= 0 {
+            let new_time = converting_time - 1;
+            self.conversion_time.store(new_time, Ordering::Relaxed);
+            if new_time < 0 {
+                self.finish_conversion();
             }
-        })
+        } else if is_eye_in_water(self.get_entity()) {
+            let new_time = self.in_water_time.fetch_add(1, Ordering::Relaxed) + 1;
+            if new_time >= WATER_TICKS_TO_START_CONVERSION {
+                self.in_water_time.store(0, Ordering::Relaxed);
+                self.conversion_time
+                    .store(CONVERSION_TICKS, Ordering::Relaxed);
+                publish_under_water_conversion(self.get_entity());
+            }
+        } else {
+            self.in_water_time.store(-1, Ordering::Relaxed);
+        }
     }
 }
 

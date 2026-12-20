@@ -368,7 +368,7 @@ impl MemorySlot {
 /// LOCK ORDER: this store's mutex is a leaf. Never acquire it while holding the mob's
 /// `navigator`, `look_control` or `move_control` lock; read what you need into locals, drop
 /// this guard, then take the controller lock. Every accessor here is a plain field access, so
-/// no guard ever needs to survive an `.await`.
+/// no guard ever needs to outlive a single access.
 pub struct MemoryStore {
     slots: Vec<MemorySlot>,
     registered: Vec<bool>,

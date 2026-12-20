@@ -1,5 +1,5 @@
 use super::melee_attack::MeleeAttackGoal;
-use super::{Controls, Goal, GoalFuture};
+use super::{Controls, Goal};
 use crate::entity::mob::Mob;
 use crate::entity::passive::fox::FoxEntity;
 use pumpkin_data::sound::Sound;
@@ -29,40 +29,36 @@ impl FoxMeleeAttackGoal {
 }
 
 impl Goal for FoxMeleeAttackGoal {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move { Self::gated(mob) && self.inner.can_start(mob).await })
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        Self::gated(mob) && self.inner.can_start(mob)
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         // Vanilla `FoxMeleeAttackGoal` only overrides `canUse`, not `canContinueToUse` -- once
         // started, a bite in progress isn't cancelled by e.g. going sleepy mid-attack.
         self.inner.should_continue(mob)
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(fox) = mob.cast_any().downcast_ref::<FoxEntity>() {
-                fox.set_is_interested(false);
-            }
-            self.inner.start(mob).await;
-        })
+    fn start(&mut self, mob: &dyn Mob) {
+        if let Some(fox) = mob.cast_any().downcast_ref::<FoxEntity>() {
+            fox.set_is_interested(false);
+        }
+        self.inner.start(mob);
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn stop(&mut self, mob: &dyn Mob) {
         self.inner.stop(mob)
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(target) = self.inner.tick_movement(mob).await else {
-                return;
-            };
-            if self.inner.can_perform_attack(mob, target.as_ref()).await {
-                self.inner.reset_attack_cooldown();
-                mob.try_attack(target.as_ref()).await;
-                mob.get_entity().play_sound(Sound::EntityFoxBite);
-            }
-        })
+    fn tick(&mut self, mob: &dyn Mob) {
+        let Some(target) = self.inner.tick_movement(mob) else {
+            return;
+        };
+        if self.inner.can_perform_attack(mob, target.as_ref()) {
+            self.inner.reset_attack_cooldown();
+            mob.try_attack(target.as_ref());
+            mob.get_entity().play_sound(Sound::EntityFoxBite);
+        }
     }
 
     fn should_run_every_tick(&self) -> bool {

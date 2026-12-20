@@ -1,10 +1,8 @@
-use futures::Future;
 use pumpkin_data::data_component_impl::IDSetContent;
 use pumpkin_data::tag::Taggable;
 use std::any::Any;
-use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item_stack::ItemStack;
@@ -14,11 +12,10 @@ use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use tokio::sync::Mutex;
 
 use crate::block::entities::{BlockEntity, PropertyDelegate};
 use crate::world::World;
-use pumpkin_world::inventory::{Clearable, Inventory, InventoryFuture};
+use pumpkin_world::inventory::{Clearable, Inventory};
 
 pub struct BeaconBlockEntity {
     pub position: BlockPos,
@@ -142,7 +139,7 @@ impl BeaconBlockEntity {
     }
 
     /// Replicates Java's `applyEffects` bounding box mapping and duration mapping
-    async fn apply_effects(&self, world: &Arc<World>, levels: i32) {
+    fn apply_effects(&self, world: &Arc<World>, levels: i32) {
         if levels <= 0 {
             return;
         }
@@ -181,34 +178,30 @@ impl BeaconBlockEntity {
 
         for player in players {
             if let Some(effect) = primary_effect {
-                player
-                    .add_effect(pumpkin_data::potion::Effect {
-                        effect_type: effect,
-                        duration: duration_ticks,
-                        amplifier: base_amp as u8,
-                        ambient: true,
-                        show_particles: true,
-                        show_icon: true,
-                        blend: false,
-                    })
-                    .await;
+                player.add_effect(pumpkin_data::potion::Effect {
+                    effect_type: effect,
+                    duration: duration_ticks,
+                    amplifier: base_amp as u8,
+                    ambient: true,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
             }
 
             if levels >= 4
                 && primary_id != secondary_id
                 && let Some(effect) = secondary_effect
             {
-                player
-                    .add_effect(pumpkin_data::potion::Effect {
-                        effect_type: effect,
-                        duration: duration_ticks,
-                        amplifier: 0,
-                        ambient: true,
-                        show_particles: true,
-                        show_icon: true,
-                        blend: false,
-                    })
-                    .await;
+                player.add_effect(pumpkin_data::potion::Effect {
+                    effect_type: effect,
+                    duration: duration_ticks,
+                    amplifier: 0,
+                    ambient: true,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
             }
         }
     }
@@ -258,13 +251,16 @@ impl BeaconBlockEntity {
 
     /// Vanilla `BeaconMenu.updateEffects`: validates the requested effects against the
     /// current pyramid tier, then consumes one payment item on success.
-    pub async fn update_effects(
+    pub fn update_effects(
         &self,
         world: &Arc<World>,
         primary: Option<i32>,
         secondary: Option<i32>,
     ) -> bool {
-        let mut payment = self.payment.lock().await;
+        let mut payment = self
+            .payment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if payment.is_empty() {
             return false;
         }
@@ -313,26 +309,17 @@ impl BlockEntity for BeaconBlockEntity {
     /// `BeaconBlockEntity.setRemoved` plays the deactivation sound (`BeaconBlockEntity.java:228-231`);
     /// it runs on every removal. Dropping the payment slot stays in the default
     /// `pre_remove_side_effects`, which honours the skip flag.
-    fn on_block_replaced<'a>(
-        self: Arc<Self>,
-        world: Arc<World>,
-        position: BlockPos,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>
-    where
-        Self: 'a,
-    {
-        Box::pin(async move {
-            let sound_position = Vector3::new(
-                position.0.x as f64 + 0.5,
-                position.0.y as f64 + 0.5,
-                position.0.z as f64 + 0.5,
-            );
-            world.play_sound(
-                Sound::BlockBeaconDeactivate,
-                SoundCategory::Blocks,
-                &sound_position,
-            );
-        })
+    fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        let sound_position = Vector3::new(
+            position.0.x as f64 + 0.5,
+            position.0.y as f64 + 0.5,
+            position.0.z as f64 + 0.5,
+        );
+        world.play_sound(
+            Sound::BlockBeaconDeactivate,
+            SoundCategory::Blocks,
+            &sound_position,
+        );
     }
 
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self
@@ -366,77 +353,78 @@ impl BlockEntity for BeaconBlockEntity {
         }
     }
 
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut NbtCompound,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            Self::store_effect(
-                nbt,
-                "primary_effect",
-                self.primary_effect.load(Ordering::Relaxed),
-            );
-            Self::store_effect(
-                nbt,
-                "secondary_effect",
-                self.secondary_effect.load(Ordering::Relaxed),
-            );
-            nbt.put_int("Levels", self.levels.load(Ordering::Relaxed));
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        Self::store_effect(
+            nbt,
+            "primary_effect",
+            self.primary_effect.load(Ordering::Relaxed),
+        );
+        Self::store_effect(
+            nbt,
+            "secondary_effect",
+            self.secondary_effect.load(Ordering::Relaxed),
+        );
+        nbt.put_int("Levels", self.levels.load(Ordering::Relaxed));
 
-            if let Some(name) = &*self.custom_name.lock().await {
-                nbt.put_string("CustomName", name.clone());
-            }
-            if let Some(lock) = &*self.lock_key.lock().await {
-                nbt.put("lock", lock.clone());
-            }
-        })
+        if let Some(name) = &*self
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            nbt.put_string("CustomName", name.clone());
+        }
+        if let Some(lock) = &*self
+            .lock_key
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            nbt.put("lock", lock.clone());
+        }
     }
 
-    fn tick<'a>(&'a self, world: &'a Arc<World>) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            // `BeaconBlockEntity.tick` (`BeaconBlockEntity.java:168-196`). `levels` only changes on
-            // the 80-tick step, so the transition sounds are decided there; the beam scan is
-            // instant here, so `beam_clear` stands in for a non-empty `beamSections`.
-            if world.get_world_age().await % 80 == 0 {
-                let previous_levels = self.levels.load(Ordering::Relaxed);
-                let beam_clear = self.beam_clear(world);
-                if beam_clear {
-                    self.levels
-                        .store(self.update_base(world), Ordering::Relaxed);
-                }
-
-                let levels = self.levels.load(Ordering::Relaxed);
-                let sound_position = Vector3::new(
-                    self.position.0.x as f64 + 0.5,
-                    self.position.0.y as f64 + 0.5,
-                    self.position.0.z as f64 + 0.5,
-                );
-                if levels > 0 && beam_clear {
-                    self.apply_effects(world, levels).await;
-                    world.play_sound(
-                        Sound::BlockBeaconAmbient,
-                        SoundCategory::Blocks,
-                        &sound_position,
-                    );
-                }
-
-                let was_active = previous_levels > 0;
-                let is_active = levels > 0;
-                if !was_active && is_active {
-                    world.play_sound(
-                        Sound::BlockBeaconActivate,
-                        SoundCategory::Blocks,
-                        &sound_position,
-                    );
-                } else if was_active && !is_active {
-                    world.play_sound(
-                        Sound::BlockBeaconDeactivate,
-                        SoundCategory::Blocks,
-                        &sound_position,
-                    );
-                }
+    fn tick(&self, world: &Arc<World>) {
+        // `BeaconBlockEntity.tick` (`BeaconBlockEntity.java:168-196`). `levels` only changes on
+        // the 80-tick step, so the transition sounds are decided there; the beam scan is
+        // instant here, so `beam_clear` stands in for a non-empty `beamSections`.
+        if world.get_world_age() % 80 == 0 {
+            let previous_levels = self.levels.load(Ordering::Relaxed);
+            let beam_clear = self.beam_clear(world);
+            if beam_clear {
+                self.levels
+                    .store(self.update_base(world), Ordering::Relaxed);
             }
-        })
+
+            let levels = self.levels.load(Ordering::Relaxed);
+            let sound_position = Vector3::new(
+                self.position.0.x as f64 + 0.5,
+                self.position.0.y as f64 + 0.5,
+                self.position.0.z as f64 + 0.5,
+            );
+            if levels > 0 && beam_clear {
+                self.apply_effects(world, levels);
+                world.play_sound(
+                    Sound::BlockBeaconAmbient,
+                    SoundCategory::Blocks,
+                    &sound_position,
+                );
+            }
+
+            let was_active = previous_levels > 0;
+            let is_active = levels > 0;
+            if !was_active && is_active {
+                world.play_sound(
+                    Sound::BlockBeaconActivate,
+                    SoundCategory::Blocks,
+                    &sound_position,
+                );
+            } else if was_active && !is_active {
+                world.play_sound(
+                    Sound::BlockBeaconDeactivate,
+                    SoundCategory::Blocks,
+                    &sound_position,
+                );
+            }
+        }
     }
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
@@ -507,57 +495,64 @@ impl Inventory for BeaconBlockEntity {
         1
     }
 
-    fn is_empty(&self) -> InventoryFuture<'_, bool> {
-        Box::pin(async move { self.payment.lock().await.is_empty() })
+    fn is_empty(&self) -> bool {
+        self.payment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
     }
 
-    fn get_stack(&self, slot: usize) -> InventoryFuture<'_, ItemStack> {
-        Box::pin(async move {
-            if slot == 0 {
-                self.payment.lock().await.clone()
-            } else {
-                ItemStack::EMPTY.clone()
-            }
-        })
+    fn get_stack(&self, slot: usize) -> ItemStack {
+        if slot == 0 {
+            self.payment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        } else {
+            ItemStack::EMPTY.clone()
+        }
     }
 
-    fn remove_stack(&self, slot: usize) -> InventoryFuture<'_, ItemStack> {
-        Box::pin(async move {
-            if slot == 0 {
-                let mut removed = ItemStack::EMPTY.clone();
-                let mut guard = self.payment.lock().await;
-                std::mem::swap(&mut removed, &mut *guard);
-                self.mark_dirty();
-                removed
-            } else {
-                ItemStack::EMPTY.clone()
-            }
-        })
+    fn remove_stack(&self, slot: usize) -> ItemStack {
+        if slot == 0 {
+            let mut removed = ItemStack::EMPTY.clone();
+            let mut guard = self
+                .payment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::swap(&mut removed, &mut *guard);
+            self.mark_dirty();
+            removed
+        } else {
+            ItemStack::EMPTY.clone()
+        }
     }
 
-    fn remove_stack_specific(&self, slot: usize, amount: u8) -> InventoryFuture<'_, ItemStack> {
-        Box::pin(async move {
-            if slot == 0 {
-                let mut stack = self.payment.lock().await;
-                if stack.is_empty() {
-                    return ItemStack::EMPTY.clone();
-                }
-                let res = stack.split(amount);
-                self.mark_dirty();
-                res
-            } else {
-                ItemStack::EMPTY.clone()
+    fn remove_stack_specific(&self, slot: usize, amount: u8) -> ItemStack {
+        if slot == 0 {
+            let mut stack = self
+                .payment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if stack.is_empty() {
+                return ItemStack::EMPTY.clone();
             }
-        })
+            let res = stack.split(amount);
+            self.mark_dirty();
+            res
+        } else {
+            ItemStack::EMPTY.clone()
+        }
     }
 
-    fn set_stack(&self, slot: usize, stack: ItemStack) -> InventoryFuture<'_, ()> {
-        Box::pin(async move {
-            if slot == 0 {
-                *self.payment.lock().await = stack;
-                self.mark_dirty();
-            }
-        })
+    fn set_stack(&self, slot: usize, stack: ItemStack) {
+        if slot == 0 {
+            *self
+                .payment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = stack;
+            self.mark_dirty();
+        }
     }
 
     fn mark_dirty(&self) {
@@ -570,12 +565,10 @@ impl Inventory for BeaconBlockEntity {
 }
 
 impl Clearable for BeaconBlockEntity {
-    fn clear(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        Box::pin(async move {
-            if let Ok(mut payment) = self.payment.try_lock() {
-                *payment = ItemStack::EMPTY.clone();
-            }
-        })
+    fn clear(&self) {
+        if let Ok(mut payment) = self.payment.try_lock() {
+            *payment = ItemStack::EMPTY.clone();
+        }
     }
 }
 

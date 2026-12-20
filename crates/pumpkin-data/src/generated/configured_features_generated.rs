@@ -12,10 +12,10 @@ fn build_configured_features()
     use crate::block::BlockStateCodec;
     use crate::generation::block_predicate::{
         AllOfBlockPredicate, AnyOfBlockPredicate, BlockPredicate, HasSturdyFacePredicate,
-        InsideWorldBoundsBlockPredicate, MatchingBlockTagPredicate, MatchingBlocksBlockPredicate,
-        MatchingBlocksWrapper, MatchingFluidsBlockPredicate, NotBlockPredicate,
-        OffsetBlocksBlockPredicate, ReplaceableBlockPredicate, SolidBlockPredicate,
-        WouldSurviveBlockPredicate,
+        InsideWorldBoundsBlockPredicate, MatchingBiomesBlockPredicate, MatchingBiomesWrapper,
+        MatchingBlockTagPredicate, MatchingBlocksBlockPredicate, MatchingBlocksWrapper,
+        MatchingFluidsBlockPredicate, NotBlockPredicate, OffsetBlocksBlockPredicate,
+        ReplaceableBlockPredicate, SolidBlockPredicate, WouldSurviveBlockPredicate,
     };
     use crate::generation::block_state_provider::{
         BlockStateProvider, BlockStateRule, DualNoiseBlockStateProvider, NoiseBlockStateProvider,
@@ -1549,13 +1549,21 @@ fn build_configured_features()
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::EndGatewayDelayed,
         ConfiguredFeature::EndGateway(
-            crate::generation::feature::features::end_gateway::EndGatewayFeature {},
+            crate::generation::feature::features::end_gateway::EndGatewayFeature {
+                exit: None,
+                exact: false,
+            },
         ),
     );
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::EndGatewayReturn,
         ConfiguredFeature::EndGateway(
-            crate::generation::feature::features::end_gateway::EndGatewayFeature {},
+            crate::generation::feature::features::end_gateway::EndGatewayFeature {
+                exit: Some(pumpkin_util::math::position::BlockPos::new(
+                    100i32, 50i32, 0i32,
+                )),
+                exact: true,
+            },
         ),
     );
     map.insert(
@@ -2402,33 +2410,7 @@ fn build_configured_features()
             crate::generation::feature::features::freeze_top_layer::FreezeTopLayerFeature {},
         ),
     );
-    map.insert(
-        pumpkin_data::configured_feature::ConfiguredFeature::GlowLichen,
-        ConfiguredFeature::MultifaceGrowth(
-            crate::generation::feature::features::multiface_growth::MultifaceGrowthFeature {
-                configuration: crate::generation::feature::features::multiface_growth::MultifaceGrowthConfiguration::new(
-                    pumpkin_data::BlockId::GLOW_LICHEN,
-                    20i32,
-                    false,
-                    true,
-                    true,
-                    0.5f32,
-                    vec![
-                        pumpkin_data::BlockId::STONE,
-                        pumpkin_data::BlockId::ANDESITE,
-                        pumpkin_data::BlockId::DIORITE,
-                        pumpkin_data::BlockId::GRANITE,
-                        pumpkin_data::BlockId::DRIPSTONE_BLOCK,
-                        pumpkin_data::BlockId::CALCITE,
-                        pumpkin_data::BlockId::TUFF,
-                        pumpkin_data::BlockId::DEEPSLATE,
-                        pumpkin_data::BlockId::SULFUR,
-                        pumpkin_data::BlockId::CINNABAR,
-                    ],
-                ),
-            },
-        ),
-    );
+    map . insert (pumpkin_data :: configured_feature :: ConfiguredFeature :: GlowLichen , ConfiguredFeature :: MultifaceGrowth (crate :: generation :: feature :: features :: multiface_growth :: MultifaceGrowthFeature { configuration : crate :: generation :: feature :: features :: multiface_growth :: MultifaceGrowthConfiguration :: new (pumpkin_data :: BlockId :: GLOW_LICHEN , 20i32 , false , true , true , 0.5f32 , vec ! [pumpkin_data :: BlockId :: STONE , pumpkin_data :: BlockId :: ANDESITE , pumpkin_data :: BlockId :: DIORITE , pumpkin_data :: BlockId :: GRANITE , pumpkin_data :: BlockId :: DRIPSTONE_BLOCK , pumpkin_data :: BlockId :: CALCITE , pumpkin_data :: BlockId :: TUFF , pumpkin_data :: BlockId :: DEEPSLATE , pumpkin_data :: BlockId :: SULFUR , pumpkin_data :: BlockId :: CINNABAR] ,) , })) ;
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::GlowstoneExtra,
         ConfiguredFeature::GlowstoneBlob(
@@ -4066,31 +4048,7 @@ fn build_configured_features()
             },
         ),
     );
-    map.insert(
-        pumpkin_data::configured_feature::ConfiguredFeature::SculkVein,
-        ConfiguredFeature::MultifaceGrowth(
-            crate::generation::feature::features::multiface_growth::MultifaceGrowthFeature {
-                configuration: crate::generation::feature::features::multiface_growth::MultifaceGrowthConfiguration::new(
-                    pumpkin_data::BlockId::SCULK_VEIN,
-                    20i32,
-                    true,
-                    true,
-                    true,
-                    1.0f32,
-                    vec![
-                        pumpkin_data::BlockId::STONE,
-                        pumpkin_data::BlockId::ANDESITE,
-                        pumpkin_data::BlockId::DIORITE,
-                        pumpkin_data::BlockId::GRANITE,
-                        pumpkin_data::BlockId::DRIPSTONE_BLOCK,
-                        pumpkin_data::BlockId::CALCITE,
-                        pumpkin_data::BlockId::TUFF,
-                        pumpkin_data::BlockId::DEEPSLATE,
-                    ],
-                ),
-            },
-        ),
-    );
+    map . insert (pumpkin_data :: configured_feature :: ConfiguredFeature :: SculkVein , ConfiguredFeature :: MultifaceGrowth (crate :: generation :: feature :: features :: multiface_growth :: MultifaceGrowthFeature { configuration : crate :: generation :: feature :: features :: multiface_growth :: MultifaceGrowthConfiguration :: new (pumpkin_data :: BlockId :: SCULK_VEIN , 20i32 , true , true , true , 1f32 , vec ! [pumpkin_data :: BlockId :: STONE , pumpkin_data :: BlockId :: ANDESITE , pumpkin_data :: BlockId :: DIORITE , pumpkin_data :: BlockId :: GRANITE , pumpkin_data :: BlockId :: DRIPSTONE_BLOCK , pumpkin_data :: BlockId :: CALCITE , pumpkin_data :: BlockId :: TUFF , pumpkin_data :: BlockId :: DEEPSLATE] ,) , })) ;
     map.insert(
         pumpkin_data::configured_feature::ConfiguredFeature::SeaPickle,
         ConfiguredFeature::SeaPickle(SeaPickleFeature {

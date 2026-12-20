@@ -786,6 +786,18 @@ fn mob_spawn_equipment_provider_enchant<R: Rng + ?Sized>(
     }
 }
 
+/// Applies the `minecraft:mob_spawn_equipment` enchantment provider to `stack` using the
+/// thread RNG. Entry point for the per-mob `Mob::enchant_spawned_equipment` hook
+/// (`Mob.java:1073-1081`), which has already rolled the enchant chance; the slot takes no
+/// further part because candidate filtering is driven by the stack's own item tags.
+pub fn apply_vanilla_enchantments(
+    stack: &mut ItemStack,
+    _slot: &EquipmentSlot,
+    special_multiplier: f32,
+) {
+    mob_spawn_equipment_provider_enchant(&mut rand::rng(), stack, special_multiplier);
+}
+
 /// Vanilla `EnchantmentHelper.enchantItemFromProvider` with the
 /// `minecraft:mob_spawn_equipment` provider key
 /// (`VanillaEnchantmentProviders.java:24`, `EnchantmentHelper.java:613-624`):
@@ -934,7 +946,7 @@ fn select_vanilla_armor(difficulty: &RegionalDifficulty) -> Vec<(EquipmentSlot, 
         first = false;
         pieces.push((
             slot.clone(),
-            create_equipment_item(tier[i], difficulty),
+            create_equipment_item(tier[i]),
             DEFAULT_EQUIPMENT_DROP_CHANCE,
         ));
     }
@@ -944,7 +956,7 @@ fn select_vanilla_armor(difficulty: &RegionalDifficulty) -> Vec<(EquipmentSlot, 
 /// Creates a fresh, full-durability `ItemStack` for mob equipment.
 /// Vanilla mobs always spawn with equipment at full durability.
 #[must_use]
-fn create_equipment_item(item: &'static Item, _difficulty: &RegionalDifficulty) -> ItemStack {
+fn create_equipment_item(item: &'static Item) -> ItemStack {
     ItemStack::new(1, item)
 }
 
@@ -969,7 +981,7 @@ fn equip_mob_from_def(
     // ── Weapon ──
     match def.weapon {
         WeaponConfig::Always(item) => {
-            let mut stack = create_equipment_item(item, difficulty);
+            let mut stack = create_equipment_item(item);
             if def.enchanted {
                 enchant_spawned_weapon(&mut rng, &mut stack, difficulty);
             }
@@ -981,7 +993,7 @@ fn equip_mob_from_def(
         }
         WeaponConfig::AlwaysWeighted(items) => {
             let item = weighted_select_item(items);
-            let mut stack = create_equipment_item(item, difficulty);
+            let mut stack = create_equipment_item(item);
             if def.enchanted {
                 enchant_spawned_weapon(&mut rng, &mut stack, difficulty);
             }
@@ -1003,7 +1015,7 @@ fn equip_mob_from_def(
             };
             if rng.random::<f32>() < chance {
                 let item = weighted_select_item(items);
-                let mut stack = create_equipment_item(item, difficulty);
+                let mut stack = create_equipment_item(item);
                 if def.enchanted {
                     enchant_spawned_weapon(&mut rng, &mut stack, difficulty);
                 }
@@ -1033,7 +1045,7 @@ fn equip_mob_from_def(
         ArmorConfig::CustomPerSlot(entries) => {
             for entry in entries {
                 if rng.random::<f32>() < entry.chance {
-                    let mut stack = create_equipment_item(entry.item, difficulty);
+                    let mut stack = create_equipment_item(entry.item);
                     if def.enchanted {
                         enchant_spawned_armor(&mut rng, &mut stack, difficulty);
                     }
@@ -1060,7 +1072,7 @@ fn equip_mob_from_def(
 /// and broadcasts the changes to nearby players.
 ///
 /// Mobs not listed in the registry silently receive no equipment.
-pub async fn equip_mob_on_spawn(mob: &dyn EntityBase, world: &Arc<crate::world::World>) {
+pub fn equip_mob_on_spawn(mob: &dyn EntityBase, world: &Arc<crate::world::World>) {
     let entity_type = mob.get_entity().entity_type;
     let pos = mob.get_entity().pos.load();
     let difficulty = RegionalDifficulty::at(world, pos);
@@ -1075,7 +1087,10 @@ pub async fn equip_mob_on_spawn(mob: &dyn EntityBase, world: &Arc<crate::world::
         return;
     };
 
-    let mut equipment = living.entity_equipment.lock().await;
+    let mut equipment = living
+        .entity_equipment
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut changes_with_drops = equip_mob_from_def(def, &difficulty);
 
     // Vanilla dispatches subclass weapon-enchant overrides through the virtual
@@ -1104,7 +1119,7 @@ pub async fn equip_mob_on_spawn(mob: &dyn EntityBase, world: &Arc<crate::world::
 
     if let Some(mob) = mob.get_mob() {
         for (slot, _, drop_chance) in changes_with_drops {
-            mob.set_drop_chance(slot, drop_chance).await;
+            mob.set_drop_chance(slot, drop_chance);
         }
     }
 

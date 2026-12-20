@@ -5,12 +5,11 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, item_stack::ItemStack};
 
 use crate::entity::{
-    EntityBaseFuture,
     ageable::{AgeableMob, speed_up_seconds_when_feeding},
     mob::Mob,
     player::Player,
 };
-use pumpkin_protocol::bedrock::server::actor_event::ActorEventType;
+use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
 use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 
 pub trait Animal: Mob {
@@ -70,86 +69,81 @@ pub trait Animal: Mob {
         mob_entity.set_love_ticks(in_love, love_cause);
     }
 
-    fn animal_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
+    fn animal_interact(
+        &self,
+        player: &Arc<Player>,
+        item_stack: &mut ItemStack,
         ambient_sound: Sound,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let mob_entity = self.get_mob_entity();
-            if self.is_food(item_stack) {
-                let age = mob_entity
-                    .living_entity
-                    .entity
-                    .age
-                    .load(std::sync::atomic::Ordering::Relaxed);
+    ) -> bool {
+        let mob_entity = self.get_mob_entity();
+        if self.is_food(item_stack) {
+            let age = mob_entity
+                .living_entity
+                .entity
+                .age
+                .load(std::sync::atomic::Ordering::Relaxed);
 
-                if age >= 0 && mob_entity.is_breeding_ready() && !mob_entity.is_in_love() {
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+            if age >= 0 && mob_entity.is_breeding_ready() && !mob_entity.is_in_love() {
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
 
-                    mob_entity.set_love_ticks(600, Some(player.gameprofile.id));
-                    let entity = &mob_entity.living_entity.entity;
-                    let world = entity.world.load();
-                    let pos = entity.pos.load();
+                mob_entity.set_love_ticks(600, Some(player.gameprofile.id));
+                let entity = &mob_entity.living_entity.entity;
+                let world = entity.world.load();
+                let pos = entity.pos.load();
 
-                    world.send_entity_status(
-                        entity,
-                        pumpkin_data::entity::EntityStatus::InLoveHearts,
-                        Some(ActorEventType::InLoveHearts),
-                    );
+                world.send_entity_status(
+                    entity,
+                    pumpkin_data::entity::EntityStatus::InLoveHearts,
+                    Some(ActorEventID::InLoveHearts),
+                );
 
-                    world.spawn_particle(
-                        pos + Vector3::new(0.0, f64::from(entity.height()), 0.0),
-                        Vector3::new(0.5, 0.5, 0.5),
-                        1.0,
-                        7,
-                        Particle::Heart,
-                    );
-                    world.play_sound(ambient_sound, SoundCategory::Neutral, &entity.pos.load());
-                    return true;
-                }
-
-                // Vanilla `Animal.mobInteract` (`Animal.java:141-146`): `canAgeUp()` is
-                // `isBaby() && !isAgeLocked()`; an age-locked baby falls through to `Mob`.
-                let ageable = self.as_ageable_mob();
-                let can_age_up =
-                    self.can_age_up() && ageable.map_or(age < 0, AgeableMob::can_age_up);
-                if can_age_up {
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-                    let seconds = speed_up_seconds_when_feeding(-age);
-                    if let Some(ageable) = ageable {
-                        ageable.age_up(seconds, true);
-                    } else {
-                        // No age state to route through (see `as_ageable_mob`): same arithmetic
-                        // as `AgeableMob.ageUp` without the forced-age bookkeeping.
-                        let new_age = (age + seconds * 20).min(0);
-                        mob_entity
-                            .living_entity
-                            .entity
-                            .age
-                            .store(new_age, std::sync::atomic::Ordering::Relaxed);
-                    }
-
-                    let entity = &mob_entity.living_entity.entity;
-                    let world = entity.world.load();
-                    let pos = entity.pos.load();
-
-                    world.spawn_particle(
-                        pos + Vector3::new(0.0, f64::from(entity.height()), 0.0),
-                        Vector3::new(0.5, 0.5, 0.5),
-                        1.0,
-                        7,
-                        Particle::HappyVillager,
-                    );
-                    self.play_eating_sound(ambient_sound);
-                    return true;
-                }
+                world.spawn_particle(
+                    pos + Vector3::new(0.0, f64::from(entity.height()), 0.0),
+                    Vector3::new(0.5, 0.5, 0.5),
+                    1.0,
+                    7,
+                    Particle::Heart,
+                );
+                world.play_sound(ambient_sound, SoundCategory::Neutral, &entity.pos.load());
+                return true;
             }
 
-            mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed())
-                .await
-        })
+            // Vanilla `Animal.mobInteract` (`Animal.java:141-146`): `canAgeUp()` is
+            // `isBaby() && !isAgeLocked()`; an age-locked baby falls through to `Mob`.
+            let ageable = self.as_ageable_mob();
+            let can_age_up = self.can_age_up() && ageable.map_or(age < 0, AgeableMob::can_age_up);
+            if can_age_up {
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+                let seconds = speed_up_seconds_when_feeding(-age);
+                if let Some(ageable) = ageable {
+                    ageable.age_up(seconds, true);
+                } else {
+                    // No age state to route through (see `as_ageable_mob`): same arithmetic
+                    // as `AgeableMob.ageUp` without the forced-age bookkeeping.
+                    let new_age = (age + seconds * 20).min(0);
+                    mob_entity
+                        .living_entity
+                        .entity
+                        .age
+                        .store(new_age, std::sync::atomic::Ordering::Relaxed);
+                }
+
+                let entity = &mob_entity.living_entity.entity;
+                let world = entity.world.load();
+                let pos = entity.pos.load();
+
+                world.spawn_particle(
+                    pos + Vector3::new(0.0, f64::from(entity.height()), 0.0),
+                    Vector3::new(0.5, 0.5, 0.5),
+                    1.0,
+                    7,
+                    Particle::HappyVillager,
+                );
+                self.play_eating_sound(ambient_sound);
+                return true;
+            }
+        }
+
+        mob_entity.mob_interact(player, item_stack, self.can_be_leashed())
     }
 }

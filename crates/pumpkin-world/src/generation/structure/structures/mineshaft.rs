@@ -2139,21 +2139,18 @@ mod tests {
     /// carries a mineshaft start; assert the vanilla furniture actually reaches the world.
     #[test]
     fn mineshaft_places_vanilla_corridor_furniture() {
-        let dim = Dimension::OVERWORLD;
-        let world_gen = get_world_gen(Seed(42), dim.clone(), false, Vec::new(), String::new());
+        let world_gen = get_world_gen(
+            Seed(42),
+            Dimension::OVERWORLD,
+            false,
+            Vec::new(),
+            String::new(),
+        );
         let registry = TestRegistry;
 
         let mut counts = std::collections::BTreeMap::new();
         for (cx, cz) in [(-23, -5), (-23, -4), (-22, -5)] {
-            let chunk = generate_single_chunk(
-                &dim,
-                0,
-                &world_gen,
-                &registry,
-                cx,
-                cz,
-                StagedChunkEnum::Full,
-            );
+            let chunk = generate_single_chunk(&world_gen, &registry, cx, cz, StagedChunkEnum::Full);
             let Chunk::Level(data) = chunk else {
                 panic!("expected a level chunk")
             };

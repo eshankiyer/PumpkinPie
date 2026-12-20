@@ -3,7 +3,6 @@ use std::sync::{
     Arc, Weak,
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
-use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use pumpkin_data::{
@@ -19,7 +18,7 @@ use pumpkin_data::{
 use pumpkin_inventory::generic_container_screen_handler::create_generic_3x3;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
-    BoxFuture, InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::java::client::play::Metadata;
@@ -29,7 +28,7 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::{Inventory, SimpleInventory};
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         breed::BreedGoal, escape_danger::EscapeDangerGoal, look_around::RandomLookAroundGoal,
         look_at_entity::LookAtEntityGoal, tempt::TemptGoal, wander_around::WanderAroundGoal,
@@ -96,17 +95,15 @@ pub struct NautilusEntity {
 struct NautilusScreenFactory(Arc<SimpleInventory>);
 
 impl ScreenHandlerFactory for NautilusScreenFactory {
-    fn create_screen_handler<'a>(
-        &'a self,
+    fn create_screen_handler(
+        &self,
         sync_id: u8,
-        player_inventory: &'a Arc<PlayerInventory>,
-        _player: &'a dyn InventoryPlayer,
-    ) -> BoxFuture<'a, Option<SharedScreenHandler>> {
-        Box::pin(async move {
-            let inventory: Arc<dyn Inventory> = self.0.clone();
-            let handler = create_generic_3x3(sync_id, player_inventory, inventory).await;
-            Some(Arc::new(Mutex::new(handler)) as SharedScreenHandler)
-        })
+        player_inventory: &Arc<PlayerInventory>,
+        _player: &dyn InventoryPlayer,
+    ) -> Option<SharedScreenHandler> {
+        let inventory: Arc<dyn Inventory> = self.0.clone();
+        let handler = create_generic_3x3(sync_id, player_inventory, inventory);
+        Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 
     fn get_display_name(&self) -> TextComponent {
@@ -164,12 +161,17 @@ impl NautilusEntity {
     }
 
     /// `AbstractNautilus.checkRestriction` (`AbstractNautilus.java:245-252`).
-    async fn check_restriction(&self) {
+    fn check_restriction(&self) {
         let entity = &self.mob_entity.living_entity.entity;
-        if !self.is_tame() || entity.is_leashed().await {
+        if !self.is_tame() || entity.is_leashed() {
             return;
         }
-        if !entity.passengers.lock().await.is_empty() {
+        if !entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+        {
             return;
         }
 
@@ -201,7 +203,7 @@ impl NautilusEntity {
     /// `AbstractNautilus.usePlayerItem` (`AbstractNautilus.java:102-108`): bucket foods become
     /// a water bucket through `ItemUtils.createFilledResult` (`ItemUtils.java:16-37`, with the
     /// creative stack-size limit); anything else is consumed normally.
-    async fn use_player_item(player: &Arc<Player>, item_stack: &mut ItemStack) {
+    fn use_player_item(player: &Arc<Player>, item_stack: &mut ItemStack) {
         if !tag::Item::MINECRAFT_NAUTILUS_BUCKET_FOOD
             .1
             .contains(&item_stack.item.id)
@@ -213,7 +215,7 @@ impl NautilusEntity {
         let mut filled = ItemStack::new(1, &Item::WATER_BUCKET);
         if player.gamemode.load() == GameMode::Creative {
             if !player.inventory.contains_item(&Item::WATER_BUCKET) {
-                player.inventory.insert_stack_anywhere(&mut filled).await;
+                player.inventory.insert_stack_anywhere(&mut filled);
             }
             return;
         }
@@ -222,10 +224,7 @@ impl NautilusEntity {
         if item_stack.is_empty() {
             *item_stack = filled;
         } else {
-            player
-                .inventory
-                .offer_or_drop_stack(filled, &**player)
-                .await;
+            player.inventory.offer_or_drop_stack(filled, &**player);
         }
     }
 
@@ -416,36 +415,32 @@ impl NautilusEntity {
 }
 
 impl NBTStorage for NautilusEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_animal_nbt(nbt);
-            nbt.put_bool("IsTame", self.is_tame.load(Ordering::Relaxed));
-            nbt.put_bool("Saddled", self.is_saddled.load(Ordering::Relaxed));
-            nbt.put_int("DashCooldown", self.dash_cooldown.load(Ordering::Relaxed));
-            if let Some(owner) = self.owner.load() {
-                nbt.put_uuid("Owner", owner);
-            }
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        nbt.put_bool("IsTame", self.is_tame.load(Ordering::Relaxed));
+        nbt.put_bool("Saddled", self.is_saddled.load(Ordering::Relaxed));
+        nbt.put_int("DashCooldown", self.dash_cooldown.load(Ordering::Relaxed));
+        if let Some(owner) = self.owner.load() {
+            nbt.put_uuid("Owner", owner);
+        }
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_animal_nbt(nbt);
-            if let Some(is_tame) = nbt.get_bool("IsTame") {
-                self.is_tame.store(is_tame, Ordering::Relaxed);
-            }
-            if let Some(saddled) = nbt.get_bool("Saddled") {
-                self.is_saddled.store(saddled, Ordering::Relaxed);
-            }
-            if let Some(dash) = nbt.get_int("DashCooldown") {
-                self.dash_cooldown.store(dash, Ordering::Relaxed);
-            }
-            if let Some(owner) = nbt.get_uuid("Owner") {
-                self.owner.store(Some(owner));
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_animal_nbt(nbt);
+        if let Some(is_tame) = nbt.get_bool("IsTame") {
+            self.is_tame.store(is_tame, Ordering::Relaxed);
+        }
+        if let Some(saddled) = nbt.get_bool("Saddled") {
+            self.is_saddled.store(saddled, Ordering::Relaxed);
+        }
+        if let Some(dash) = nbt.get_int("DashCooldown") {
+            self.dash_cooldown.store(dash, Ordering::Relaxed);
+        }
+        if let Some(owner) = nbt.get_uuid("Owner") {
+            self.owner.store(Some(owner));
+        }
     }
 }
 
@@ -476,27 +471,26 @@ impl Mob for NautilusEntity {
     /// `AbstractNautilus.openCustomInventoryScreen` gates the ridden inventory on taming and
     /// the controlling passenger (`AbstractNautilus.java:503-507`), then calls
     /// `ServerPlayer.openNautilusInventory` (`ServerPlayer.java:1385-1395`).
-    fn open_custom_inventory_screen<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if !self.is_tame() {
-                return;
-            }
-            let passengers = self.mob_entity.living_entity.entity.passengers.lock().await;
-            if passengers.is_empty()
-                || !passengers
-                    .iter()
-                    .any(|passenger| passenger.get_entity().entity_id == player.entity_id())
-            {
-                return;
-            }
-            drop(passengers);
-            player
-                .open_handled_screen(&NautilusScreenFactory(self.inventory.clone()), None)
-                .await;
-        })
+    fn open_custom_inventory_screen(&self, player: &Arc<Player>) {
+        if !self.is_tame() {
+            return;
+        }
+        let passengers = self
+            .mob_entity
+            .living_entity
+            .entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if passengers.is_empty()
+            || !passengers
+                .iter()
+                .any(|passenger| passenger.get_entity().entity_id == player.entity_id())
+        {
+            return;
+        }
+        drop(passengers);
+        player.open_handled_screen(&NautilusScreenFactory(self.inventory.clone()), None);
     }
 
     /// `Nautilus.getAmbientSound` (Nautilus.java:78-84), reached through the shared
@@ -505,204 +499,191 @@ impl Mob for NautilusEntity {
         Some(self.ambient_sound())
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::nautilus::DASH,
-                    self.is_dashing(),
-                )],
-                None,
-            );
-        })
+    fn mob_init_data_tracker(&self) {
+        self.mob_entity.living_entity.entity.send_meta_data(
+            &[Metadata::new(
+                pumpkin_data::tracked_data::nautilus::DASH,
+                self.is_dashing(),
+            )],
+            None,
+        );
     }
 
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = &self.mob_entity.living_entity.entity;
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = &self.mob_entity.living_entity.entity;
 
-            self.check_restriction().await;
+        self.check_restriction();
 
-            let passengers = entity.passengers.lock().await;
-            if let Some(passenger) = passengers.first()
-                && let Some(player) = passenger.cast_any().downcast_ref::<Player>()
-            {
+        // `try_lock` as upstream does here: the passenger list may already be held further up
+        // this tick's call stack, and the std mutex is not re-entrant.
+        if let Ok(passengers) = entity.passengers.try_lock()
+            && let Some(passenger) = passengers.first()
+            && let Some(player) = passenger.cast_any().downcast_ref::<Player>()
+        {
+            let world = entity.world.load();
+            let game_time = world.get_world_age();
+            if game_time % 40 == 0 {
+                player.add_effect(Effect {
+                    effect_type: &StatusEffect::BREATH_OF_THE_NAUTILUS,
+                    duration: 60,
+                    amplifier: 0,
+                    ambient: true,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: true,
+                });
+            }
+        }
+
+        if self.is_dashing() && self.dash_cooldown.load(Ordering::Relaxed) < 35 {
+            self.set_dashing(false);
+        }
+
+        let cooldown = self.dash_cooldown.load(Ordering::Relaxed);
+        if cooldown > 0 {
+            let next = cooldown - 1;
+            self.dash_cooldown.store(next, Ordering::Relaxed);
+            if next == 0 {
                 let world = entity.world.load();
-                let game_time = world.level_time.lock().await.world_age;
-                if game_time % 40 == 0 {
-                    player
-                        .living_entity
-                        .add_effect(Effect {
-                            effect_type: &StatusEffect::BREATH_OF_THE_NAUTILUS,
-                            duration: 60,
-                            amplifier: 0,
-                            ambient: true,
-                            show_particles: true,
-                            show_icon: true,
-                            blend: true,
-                        })
-                        .await;
-                }
+                world.play_sound(
+                    self.get_dash_ready_sound(),
+                    SoundCategory::Neutral,
+                    &entity.pos.load(),
+                );
             }
+        }
 
-            if self.is_dashing() && self.dash_cooldown.load(Ordering::Relaxed) < 35 {
-                self.set_dashing(false);
+        if entity.touching_water.load(Ordering::Relaxed) {
+            let velo = entity.velocity.load();
+            let speed = velo.length();
+            let prob = (speed * 2.0).clamp(0.15, 1.0);
+            if rand::random::<f64>() < prob {
+                let world = entity.world.load();
+                let pos = entity.pos.load();
+                world.spawn_particle(
+                    pos + Vector3::new(0.0, 0.25, 0.0),
+                    Vector3::new(0.4, 0.4, 0.4),
+                    0.5,
+                    2,
+                    Particle::Bubble,
+                );
             }
-
-            let cooldown = self.dash_cooldown.load(Ordering::Relaxed);
-            if cooldown > 0 {
-                let next = cooldown - 1;
-                self.dash_cooldown.store(next, Ordering::Relaxed);
-                if next == 0 {
-                    let world = entity.world.load();
-                    world.play_sound(
-                        self.get_dash_ready_sound(),
-                        SoundCategory::Neutral,
-                        &entity.pos.load(),
-                    );
-                }
-            }
-
-            if entity.touching_water.load(Ordering::Relaxed) {
-                let velo = entity.velocity.load();
-                let speed = velo.length();
-                let prob = (speed * 2.0).clamp(0.15, 1.0);
-                if rand::random::<f64>() < prob {
-                    let world = entity.world.load();
-                    let pos = entity.pos.load();
-                    world.spawn_particle(
-                        pos + Vector3::new(0.0, 0.25, 0.0),
-                        Vector3::new(0.4, 0.4, 0.4),
-                        0.5,
-                        2,
-                        Particle::Bubble,
-                    );
-                }
-            }
-        })
+        }
     }
 
     /// `Nautilus.getBreedOffspring` (`Nautilus.java:50-58`): a tame parent passes on its owner.
-    fn create_offspring<'a>(
-        &'a self,
-        _mate: &'a dyn EntityBase,
-        world: &'a Arc<World>,
-    ) -> EntityBaseFuture<'a, Option<Arc<dyn EntityBase>>> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            let baby = crate::entity::r#type::from_type(
-                entity.entity_type,
-                entity.pos.load(),
-                world,
-                Uuid::new_v4(),
-            );
-            if self.is_tame()
-                && let Some(baby_nautilus) = baby.cast_any().downcast_ref::<Self>()
-            {
-                baby_nautilus.set_tame(true, self.owner.load());
-            }
-            Some(baby)
-        })
+    fn create_offspring(
+        &self,
+        _mate: &dyn EntityBase,
+        world: &Arc<World>,
+    ) -> Option<Arc<dyn EntityBase>> {
+        let entity = self.get_entity();
+        let baby = crate::entity::r#type::from_type(
+            entity.entity_type,
+            entity.pos.load(),
+            world,
+            Uuid::new_v4(),
+        );
+        if self.is_tame()
+            && let Some(baby_nautilus) = baby.cast_any().downcast_ref::<Self>()
+        {
+            baby_nautilus.set_tame(true, self.owner.load());
+        }
+        Some(baby)
     }
 
     /// `AbstractNautilus.mobInteract` (`AbstractNautilus.java:395-432`).
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let mob_entity = &self.mob_entity;
-            let entity = &mob_entity.living_entity.entity;
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let mob_entity = &self.mob_entity;
+        let entity = &mob_entity.living_entity.entity;
 
-            if entity.age.load(Ordering::Relaxed) < 0 {
-                return self
-                    .animal_interact(player, item_stack, self.ambient_sound())
-                    .await;
-            }
+        if entity.age.load(Ordering::Relaxed) < 0 {
+            return self.animal_interact(player, item_stack, self.ambient_sound());
+        }
 
-            if self.is_tame() && player.get_entity().is_sneaking() {
-                self.open_custom_inventory_screen(player).await;
+        if self.is_tame() && player.get_entity().is_sneaking() {
+            self.open_custom_inventory_screen(player);
+            return true;
+        }
+
+        if !item_stack.is_empty() {
+            let is_food = self.is_food(item_stack);
+            if !self.is_tame() && is_food {
+                Self::use_player_item(player, item_stack);
+                self.try_to_tame(player);
                 return true;
             }
 
-            if !item_stack.is_empty() {
-                let is_food = self.is_food(item_stack);
-                if !self.is_tame() && is_food {
-                    Self::use_player_item(player, item_stack).await;
-                    self.try_to_tame(player);
-                    return true;
-                }
-
-                if is_food
-                    && mob_entity.living_entity.health.load()
-                        < mob_entity.living_entity.get_max_health()
+            if is_food
+                && mob_entity.living_entity.health.load()
+                    < mob_entity.living_entity.get_max_health()
+            {
+                // `feed(player, hand, stack, 2.0F, 1.0F)`: the bucket foods carry no food
+                // component, so they heal the default 1.0.
+                if tag::Item::MINECRAFT_NAUTILUS_BUCKET_FOOD
+                    .1
+                    .contains(&item_stack.item.id)
                 {
-                    // `feed(player, hand, stack, 2.0F, 1.0F)`: the bucket foods carry no food
-                    // component, so they heal the default 1.0.
-                    if tag::Item::MINECRAFT_NAUTILUS_BUCKET_FOOD
-                        .1
-                        .contains(&item_stack.item.id)
-                    {
-                        Self::use_player_item(player, item_stack).await;
-                        mob_entity.living_entity.heal(1.0);
-                        let world = entity.world.load();
-                        world.play_sound(
-                            self.get_eat_sound(),
-                            SoundCategory::Neutral,
-                            &entity.pos.load(),
-                        );
-                    } else {
-                        crate::entity::passive::tamable::feed(
-                            player,
-                            item_stack,
-                            &mob_entity.living_entity,
-                            2.0,
-                            1.0,
-                            Some(self.get_eat_sound()),
-                        );
-                    }
-                    return true;
-                }
-
-                // `itemStack.interactLivingEntity`: the saddle equips onto a tame nautilus.
-                if self.is_tame()
-                    && !self.is_saddled.load(Ordering::Relaxed)
-                    && item_stack.item == &Item::SADDLE
-                {
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-                    self.is_saddled.store(true, Ordering::Relaxed);
+                    Self::use_player_item(player, item_stack);
+                    mob_entity.living_entity.heal(1.0);
                     let world = entity.world.load();
                     world.play_sound(
-                        Sound::ItemNautilusSaddleEquip,
+                        self.get_eat_sound(),
                         SoundCategory::Neutral,
                         &entity.pos.load(),
                     );
-                    return true;
-                }
-            }
-
-            if self.is_tame() && !self.is_food(item_stack) {
-                // `doPlayerRide`: start riding, then drop the home if nothing is aboard.
-                if player.get_entity().can_start_riding().await {
-                    let world = player.world();
-                    if let Some(vehicle) = world.get_entity_by_id(entity.entity_id)
-                        && let Some(passenger) = world.get_player_by_id(player.entity_id())
-                    {
-                        entity
-                            .add_passenger(vehicle, passenger as Arc<dyn EntityBase>)
-                            .await;
-                    }
-                }
-                if entity.passengers.lock().await.is_empty() {
-                    mob_entity.clear_home();
+                } else {
+                    crate::entity::passive::tamable::feed(
+                        player,
+                        item_stack,
+                        &mob_entity.living_entity,
+                        2.0,
+                        1.0,
+                        Some(self.get_eat_sound()),
+                    );
                 }
                 return true;
             }
 
-            self.animal_interact(player, item_stack, self.ambient_sound())
-                .await
-        })
+            // `itemStack.interactLivingEntity`: the saddle equips onto a tame nautilus.
+            if self.is_tame()
+                && !self.is_saddled.load(Ordering::Relaxed)
+                && item_stack.item == &Item::SADDLE
+            {
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+                self.is_saddled.store(true, Ordering::Relaxed);
+                let world = entity.world.load();
+                world.play_sound(
+                    Sound::ItemNautilusSaddleEquip,
+                    SoundCategory::Neutral,
+                    &entity.pos.load(),
+                );
+                return true;
+            }
+        }
+
+        if self.is_tame() && !self.is_food(item_stack) {
+            // `doPlayerRide`: start riding, then drop the home if nothing is aboard.
+            if player.get_entity().can_start_riding() {
+                let world = player.world();
+                if let Some(vehicle) = world.get_entity_by_id(entity.entity_id)
+                    && let Some(passenger) = world.get_player_by_id(player.entity_id())
+                {
+                    entity.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);
+                }
+            }
+            if entity
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+            {
+                mob_entity.clear_home();
+            }
+            return true;
+        }
+
+        self.animal_interact(player, item_stack, self.ambient_sound())
     }
 
     fn is_saddled(&self) -> bool {

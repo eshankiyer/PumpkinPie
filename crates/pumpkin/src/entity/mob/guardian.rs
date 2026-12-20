@@ -8,7 +8,7 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::tag::{self, Taggable};
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::{
         control::guardian_move_control::GuardianMoveControl,
         goal::{
@@ -28,27 +28,24 @@ use crate::entity::{
 /// Scope reduction: `randomStrollGoal.trigger()` (Guardian.java:319-321) is skipped; a mob
 /// cannot reach an individual goal instance out of `goals_selector` here, so a hurt guardian
 /// does not immediately re-roll its stroll destination.
-pub(super) fn guardian_thorns<'a>(
+pub(super) fn guardian_thorns(
     moving: &AtomicBool,
     damage_type: DamageType,
-    source: Option<&'a dyn EntityBase>,
-) -> EntityBaseFuture<'a, ()> {
-    let moving = moving.load(Relaxed);
-    Box::pin(async move {
-        if moving
-            || damage_type.has_tag(&tag::DamageType::MINECRAFT_AVOIDS_GUARDIAN_THORNS)
-            || damage_type == DamageType::THORNS
-        {
-            return;
-        }
-        let Some(attacker) = source else {
-            return;
-        };
-        if attacker.get_living_entity().is_none() {
-            return;
-        }
-        attacker.damage(attacker, 2.0, DamageType::THORNS).await;
-    })
+    source: Option<&dyn EntityBase>,
+) {
+    if moving.load(Relaxed)
+        || damage_type.has_tag(&tag::DamageType::MINECRAFT_AVOIDS_GUARDIAN_THORNS)
+        || damage_type == DamageType::THORNS
+    {
+        return;
+    }
+    let Some(attacker) = source else {
+        return;
+    };
+    if attacker.get_living_entity().is_none() {
+        return;
+    }
+    attacker.damage(attacker, 2.0, DamageType::THORNS);
 }
 
 /// Installs `Guardian.GuardianMoveControl` (Guardian.java:65) and returns the shared
@@ -66,10 +63,10 @@ pub(super) fn install_move_control(mob_entity: &MobEntity) -> Arc<AtomicBool> {
 /// `Guardian.travelInWater` (Guardian.java:331-339): `moveRelative(0.1, input)`, move, a flat
 /// 0.9 drag and a slight sink when idle and untargeted, replacing the generic water friction.
 /// Outside water the generic travel path applies.
-pub(super) async fn travel_in_water(
+pub(super) fn travel_in_water(
     guardian: &dyn Mob,
     moving: &AtomicBool,
-    caller: &Arc<dyn EntityBase>,
+    caller: &dyn EntityBase,
 ) -> bool {
     let mob_entity = guardian.get_mob_entity();
     let living = &mob_entity.living_entity;
@@ -78,9 +75,9 @@ pub(super) async fn travel_in_water(
         return false;
     }
     entity.update_velocity_from_input(living.movement_input.load(), 0.1);
-    entity.move_entity(caller, entity.velocity.load()).await;
+    entity.move_entity(caller, entity.velocity.load());
     let mut velocity = entity.velocity.load() * 0.9;
-    if !moving.load(Relaxed) && mob_entity.get_target().await.is_none() {
+    if !moving.load(Relaxed) && mob_entity.get_target().is_none() {
         velocity.y -= 0.005;
     }
     entity.velocity.store(velocity);
@@ -155,21 +152,18 @@ impl GuardianEntity {
                     true,
                     false,
                     Some(
-                        move |target: crate::entity::ai::target_predicate::TargetData,
-                              _world: Arc<crate::world::World>| {
-                            let target_weak = target_weak.clone();
-                            async move {
-                                let Some(guardian) = target_weak.upgrade() else {
-                                    return false;
-                                };
-                                // `Guardian.GuardianAttackSelector.test` (Guardian.java:433).
-                                guardian
-                                    .get_entity()
-                                    .pos
-                                    .load()
-                                    .squared_distance_to_vec(&target.target_pos)
-                                    > 9.0
-                            }
+                        move |target: &crate::entity::living::LivingEntity,
+                              _world: &crate::world::World| {
+                            let Some(guardian) = target_weak.upgrade() else {
+                                return false;
+                            };
+                            // `Guardian.GuardianAttackSelector.test` (Guardian.java:433).
+                            guardian
+                                .get_entity()
+                                .pos
+                                .load()
+                                .squared_distance_to_vec(&target.entity.pos.load())
+                                > 9.0
                         },
                     ),
                 )),
@@ -187,15 +181,11 @@ impl Mob for GuardianEntity {
         &self.mob_entity
     }
 
-    fn on_damage<'a>(
-        &'a self,
-        damage_type: DamageType,
-        source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        guardian_thorns(&self.moving, damage_type, source)
+    fn on_damage(&self, damage_type: DamageType, source: Option<&dyn EntityBase>) {
+        guardian_thorns(&self.moving, damage_type, source);
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(travel_in_water(self, &self.moving, caller))
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        travel_in_water(self, &self.moving, caller)
     }
 }

@@ -6,7 +6,7 @@ use pumpkin_data::{data_component_impl::EquipmentSlot, entity::EntityType, item:
 use pumpkin_util::math::boundingbox::EntityDimensions;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ageable::AgeableMob,
     ai::goal::{
         breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal,
@@ -88,24 +88,20 @@ impl crate::entity::ageable::AgeableMob for PigEntity {
 }
 
 impl NBTStorage for PigEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_ageable_nbt(nbt);
-            self.write_animal_nbt(nbt);
-            nbt.put_bool("Saddle", self.is_saddled());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_ageable_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        nbt.put_bool("Saddle", self.is_saddled());
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_ageable_nbt(nbt);
-            self.read_animal_nbt(nbt);
-            if let Some(saddle) = nbt.get_byte("Saddle") {
-                self.set_saddled(saddle == 1);
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_ageable_nbt(nbt);
+        self.read_animal_nbt(nbt);
+        if let Some(saddle) = nbt.get_byte("Saddle") {
+            self.set_saddled(saddle == 1);
+        }
     }
 }
 
@@ -148,79 +144,85 @@ impl Mob for PigEntity {
 
     /// Vanilla `Pig.getControllingPassenger` (`Pig.java:96-101`): a saddled pig is controlled
     /// only by its first player passenger while that player holds a carrot on a stick.
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move {
-            let saddle = {
-                let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-                equipment.get(&EquipmentSlot::SADDLE)
-            };
-            let saddled = self.get_entity().is_alive()
-                && !self.is_baby()
-                && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type);
-            if !saddled {
-                return self.default_has_controlling_passenger().await;
-            }
+    fn has_controlling_passenger(&self) -> bool {
+        let saddle = {
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            equipment.get(&EquipmentSlot::SADDLE)
+        };
+        let saddled = self.get_entity().is_alive()
+            && !self.is_baby()
+            && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type);
+        if !saddled {
+            return self.default_has_controlling_passenger();
+        }
 
-            let passenger = self.get_entity().passengers.lock().await.first().cloned();
-            let Some(passenger) = passenger else {
-                return self.default_has_controlling_passenger().await;
-            };
-            let Some(player) = passenger.get_player() else {
-                return self.default_has_controlling_passenger().await;
-            };
-            let main_hand = player.inventory().held_item().await.item.id;
-            if main_hand == Item::CARROT_ON_A_STICK.id {
-                return true;
-            }
-            player.inventory().off_hand_item().await.item.id == Item::CARROT_ON_A_STICK.id
-                || self.default_has_controlling_passenger().await
-        })
+        let passenger = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        let Some(passenger) = passenger else {
+            return self.default_has_controlling_passenger();
+        };
+        let Some(player) = passenger.get_player() else {
+            return self.default_has_controlling_passenger();
+        };
+        let main_hand = player.inventory().held_item().item.id;
+        if main_hand == Item::CARROT_ON_A_STICK.id {
+            return true;
+        }
+        player.inventory().off_hand_item().item.id == Item::CARROT_ON_A_STICK.id
+            || self.default_has_controlling_passenger()
     }
 
     /// `Pig.thunderHit` (`Pig.java:198-210`): outside Peaceful the pig becomes a zombified
     /// piglin (its saddle is not kept, `keepEquipment = false`) holding a golden sword, or
     /// rarely a golden spear, instead of taking lightning damage.
-    fn mob_on_lightning_strike<'a>(
-        &'a self,
-        caller: &'a dyn EntityBase,
-        lightning: &'a crate::entity::lightning::LightningBoltEntity,
-    ) -> EntityBaseFuture<'a, ()> {
+    fn mob_on_lightning_strike(
+        &self,
+        caller: &dyn EntityBase,
+        lightning: &crate::entity::lightning::LightningBoltEntity,
+    ) {
         use crate::entity::mob::zombification;
         use rand::RngExt;
-        Box::pin(async move {
-            let world = self.get_entity().world.load_full();
-            if world.level_info.load().difficulty != pumpkin_util::Difficulty::Peaceful
-                && !self.get_entity().is_removed()
-            {
-                let zombified = zombification::prepare_conversion_with_equipment(
-                    &self.mob_entity,
-                    &EntityType::ZOMBIFIED_PIGLIN,
-                    false,
-                    ZombifiedPiglinEntity::new,
-                )
-                .await;
-                zombified.set_persistence_required();
-                // `ZombifiedPiglin.populateDefaultEquipmentSlots` (`ZombifiedPiglin.java:224-226`).
-                let weapon = if rand::rng().random_range(0..20) == 0 {
-                    &Item::GOLDEN_SPEAR
-                } else {
-                    &Item::GOLDEN_SWORD
-                };
-                if let Some(living) = zombified.get_living_entity() {
-                    living
-                        .entity_equipment
-                        .lock()
-                        .await
-                        .put(&EquipmentSlot::MAIN_HAND, ItemStack::new(1, weapon));
-                }
-                zombification::complete_conversion(&self.mob_entity, zombified).await;
-                return;
+
+        let world = self.get_entity().world.load_full();
+        if world.level_info.load().difficulty != pumpkin_util::Difficulty::Peaceful
+            && !self.get_entity().is_removed()
+        {
+            let zombified = zombification::prepare_conversion_with_equipment(
+                &self.mob_entity,
+                &EntityType::ZOMBIFIED_PIGLIN,
+                false,
+                ZombifiedPiglinEntity::new,
+            );
+            zombified.set_persistence_required();
+            // `ZombifiedPiglin.populateDefaultEquipmentSlots` (`ZombifiedPiglin.java:224-226`).
+            let weapon = if rand::rng().random_range(0..20) == 0 {
+                &Item::GOLDEN_SPEAR
+            } else {
+                &Item::GOLDEN_SWORD
+            };
+            if let Some(living) = zombified.get_living_entity() {
+                living
+                    .entity_equipment
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .put(&EquipmentSlot::MAIN_HAND, ItemStack::new(1, weapon));
             }
-            self.mob_entity
-                .living_entity
-                .on_lightning_strike(caller, lightning)
-                .await;
-        })
+            zombification::complete_conversion(&self.mob_entity, zombified);
+            return;
+        }
+        self.mob_entity
+            .living_entity
+            .on_lightning_strike(caller, lightning);
     }
 
     /// `Pig.playStepSound` (`Pig.java:145-148`).
@@ -233,60 +235,65 @@ impl Mob for PigEntity {
         })
     }
 
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.steering.tick_ridden(self).await;
-        })
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        self.steering.tick_ridden(self);
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         use super::animal::Animal;
-        Box::pin(async move {
-            let has_food = self.is_food(item_stack);
-            let is_saddled = {
-                let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-                let saddle = equipment.get(&EquipmentSlot::SADDLE);
-                self.get_entity().is_alive()
-                    && !self.is_baby()
-                    && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type)
-            };
-            if !has_food
-                && is_saddled
-                && self.get_entity().passengers.lock().await.is_empty()
-                && !player.get_entity().is_sneaking()
-            {
-                super::equine::mount_player(&self.mob_entity, player).await;
-                return true;
-            }
 
-            if self
-                .animal_interact(player, item_stack, Sound::EntityPigAmbient)
-                .await
-            {
-                return true;
-            }
+        let has_food = self.is_food(item_stack);
+        let is_saddled = {
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let saddle = equipment.get(&EquipmentSlot::SADDLE);
+            self.get_entity().is_alive()
+                && !self.is_baby()
+                && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type)
+        };
+        if !has_food
+            && is_saddled
+            && self
+                .get_entity()
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+            && !player.get_entity().is_sneaking()
+        {
+            super::equine::mount_player(&self.mob_entity, player);
+            return true;
+        }
 
-            let can_equip = {
-                let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
-                let saddle = equipment.get(&EquipmentSlot::SADDLE);
-                saddle.is_empty()
-                    && self.get_entity().is_alive()
-                    && !self.is_baby()
-                    && super::equine::saddle_equip_on_interact(
-                        item_stack,
-                        self.get_entity().entity_type,
-                    )
-            };
-            if can_equip {
-                super::equine::equip_saddle_item(&self.mob_entity, player, item_stack).await;
-                return true;
-            }
-            false
-        })
+        if self.animal_interact(player, item_stack, Sound::EntityPigAmbient) {
+            return true;
+        }
+
+        let can_equip = {
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let saddle = equipment.get(&EquipmentSlot::SADDLE);
+            saddle.is_empty()
+                && self.get_entity().is_alive()
+                && !self.is_baby()
+                && super::equine::saddle_equip_on_interact(
+                    item_stack,
+                    self.get_entity().entity_type,
+                )
+        };
+        if can_equip {
+            super::equine::equip_saddle_item(&self.mob_entity, player, item_stack);
+            return true;
+        }
+        false
     }
 }
 

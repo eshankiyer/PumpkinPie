@@ -1,17 +1,16 @@
-use std::collections::HashSet;
-
 use crate::{
     block::{
-        BlockBehaviour, BlockFuture, BlockIsReplacing, CanPlaceAtArgs, CanUpdateAtArgs,
-        GetStateForNeighborUpdateArgs, OnPlaceArgs, RandomTickArgs, UseWithItemArgs,
-        blocks::abstract_multiface::can_attach_to, registry::BlockActionResult,
+        BlockBehaviour, CanPlaceAtArgs, CanUpdateAtArgs, GetStateForNeighborUpdateArgs,
+        OnPlaceArgs, RandomTickArgs, UseWithItemArgs, blocks::abstract_multiface::can_attach_to,
+        registry::BlockActionResult,
     },
     entity::{EntityBase, player::Player},
     world::World,
 };
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId, FacingExt, HorizontalFacingExt,
+    Block, BlockDirection, BlockState, BlockStateId, FacingExt, HorizontalFacingExt,
     block_properties::{BlockProperties, VineLikeProperties},
+    block_rotation::{Mirror, Rotation},
     item::Item,
 };
 use pumpkin_macros::pumpkin_block;
@@ -22,135 +21,225 @@ use rand::RngExt;
 #[pumpkin_block("minecraft:vine")]
 pub struct VineBlock;
 
+/// Every face a vine can carry (`VineBlock.PROPERTY_BY_DIRECTION`: all directions but `DOWN`).
+const FACE_COUNT: usize = 5;
+
 impl BlockBehaviour for VineBlock {
     /// `VineBlock.randomTick` (`VineBlock.java:169-248`).
-    fn random_tick<'a>(&'a self, args: RandomTickArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            if !args.world.level_info.load().game_rules.spread_vines {
-                return;
-            }
-            if rand::rng().random_range(0..4) != 0 {
-                return;
-            }
-            spread(args.world, args.position).await;
-        })
+    fn random_tick(&self, args: RandomTickArgs<'_>) {
+        if !args.world.level_info.load().game_rules.spread_vines {
+            return;
+        }
+        if rand::rng().random_range(0..4) != 0 {
+            return;
+        }
+        spread(args.world, args.position);
     }
 
-    fn on_place<'a>(&'a self, args: OnPlaceArgs<'a>) -> BlockFuture<'a, BlockStateId> {
-        Box::pin(async move {
-            if let BlockIsReplacing::Itself(state_id) = args.replacing {
-                let (Some(direction), _) = get_accurate_direction(
-                    args.world,
-                    args.position,
-                    Some(args.player),
-                    args.direction,
-                    true,
-                ) else {
-                    return Block::AIR.default_state.id;
-                };
-                let mut props = VineLikeProperties::from_state_id(state_id, args.block);
-                vine_direction_mapper(direction, &mut props);
-                return props.to_state_id(args.block);
-            }
-            let (Some(direction), _) = get_accurate_direction(
-                args.world,
-                args.position,
-                Some(args.player),
-                args.direction,
-                false,
-            ) else {
-                return Block::AIR.default_state.id;
-            };
-            let mut props = VineLikeProperties::default(args.block);
-            vine_direction_mapper(direction, &mut props);
-            props.to_state_id(args.block)
-        })
-    }
-    fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
-        can_place_vine_at(
-            args.block_accessor,
-            args.position,
-            args.direction,
-            args.player,
-            false,
-        )
-    }
-    fn get_state_for_neighbor_update<'a>(
-        &'a self,
-        args: GetStateForNeighborUpdateArgs<'a>,
-    ) -> BlockFuture<'a, BlockStateId> {
-        Box::pin(async move {
-            let old_props = VineLikeProperties::from_state_id(args.state_id, args.block);
-            let old_directions = get_vine_block_directions(old_props);
-            let mut new_directions = old_directions.clone();
-            for old_dir in old_directions {
-                let support_block = args
-                    .world
-                    .get_block(&args.position.offset(old_dir.to_offset()));
-                if !supports_vine(support_block)
-                    && !is_top_block_full_vine(args.world, args.position)
-                {
-                    new_directions.remove(&old_dir);
+    /// `VineBlock.getStateForPlacement`: the first of the player's nearest looking directions
+    /// (excluding `DOWN`) that is not already occupied and can support a face gets one.
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        let (clicked_block, clicked_state_id) = args.world.get_block_and_state_id(args.position);
+        let clicked_is_vine = clicked_block == &Block::VINE;
+        let result = if clicked_is_vine {
+            VineLikeProperties::from_state_id(clicked_state_id, args.block)
+        } else {
+            VineLikeProperties::default(args.block)
+        };
+
+        let nearest_directions =
+            get_nearest_looking_directions(args.player, clicked_is_vine, args.direction);
+
+        for direction in nearest_directions {
+            if direction != BlockDirection::Down {
+                let face_occupied = clicked_is_vine && face(result, direction);
+                if !face_occupied && can_support_at_face(args.world, args.position, direction) {
+                    return with_face(result, direction, true).to_state_id(args.block);
                 }
             }
-            if new_directions.is_empty() {
-                return Block::AIR.default_state.id;
-            }
-            let mut new_props = VineLikeProperties::default(args.block);
+        }
 
-            for new_dir in new_directions {
-                vine_direction_mapper(new_dir, &mut new_props);
-            }
-
-            new_props.to_state_id(args.block)
-        })
+        if clicked_is_vine && count_faces(result) > 0 {
+            result.to_state_id(args.block)
+        } else {
+            Block::AIR.default_state.id
+        }
     }
-    fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
-        get_accurate_direction(
+
+    /// Placement check mirroring `getStateForPlacement` returning non-null.
+    fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
+        let (clicked_block, clicked_state) = args.block_accessor.get_block_and_state(args.position);
+        let clicked_is_vine = clicked_block == &Block::VINE;
+        let result = if clicked_is_vine {
+            VineLikeProperties::from_state_id(clicked_state.id, args.block)
+        } else {
+            VineLikeProperties::default(args.block)
+        };
+
+        if clicked_is_vine && count_faces(result) >= FACE_COUNT {
+            return false;
+        }
+
+        let nearest_directions = args.player.map_or_else(
+            || {
+                args.direction.map_or(
+                    [
+                        BlockDirection::North,
+                        BlockDirection::South,
+                        BlockDirection::West,
+                        BlockDirection::East,
+                        BlockDirection::Up,
+                        BlockDirection::Down,
+                    ],
+                    |click_dir| {
+                        [
+                            click_dir.opposite(),
+                            BlockDirection::Up,
+                            BlockDirection::North,
+                            BlockDirection::South,
+                            BlockDirection::West,
+                            BlockDirection::East,
+                        ]
+                    },
+                )
+            },
+            |player| {
+                let click_dir = args.direction.unwrap_or(BlockDirection::Down);
+                get_nearest_looking_directions(player, clicked_is_vine, click_dir)
+            },
+        );
+
+        for direction in nearest_directions {
+            if direction != BlockDirection::Down {
+                let face_occupied = clicked_is_vine && face(result, direction);
+                if !face_occupied
+                    && can_support_at_face(args.block_accessor, args.position, direction)
+                {
+                    return true;
+                }
+            }
+        }
+
+        clicked_is_vine && count_faces(result) > 0
+    }
+
+    /// `VineBlock.updateShape` (`VineBlock.java:150-165`).
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        if args.direction == BlockDirection::Down {
+            return args.state_id;
+        }
+
+        let updated = get_updated_state(
+            VineLikeProperties::from_state_id(args.state_id, args.block),
             args.world,
             args.position,
-            Some(args.player),
-            args.direction,
-            true,
-        )
-        .0
-        .is_some()
+        );
+        if count_faces(updated) == 0 {
+            Block::AIR.default_state.id
+        } else {
+            updated.to_state_id(args.block)
+        }
     }
-    fn use_with_item<'a>(
-        &'a self,
-        args: UseWithItemArgs<'a>,
-    ) -> BlockFuture<'a, BlockActionResult> {
-        Box::pin(async move {
-            let state = args.world.get_block_state(args.position);
-            let mut props = VineLikeProperties::from_state_id(state.id, args.block);
 
-            let item = args.item_stack.item;
+    /// `VineBlock.canBeReplaced`: a vine can take another face while it has fewer than five.
+    fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
+        let (clicked_block, clicked_state) = args.world.get_block_and_state(args.position);
+        if clicked_block != &Block::VINE {
+            return false;
+        }
+        let props = VineLikeProperties::from_state_id(clicked_state.id, clicked_block);
+        count_faces(props) < FACE_COUNT
+    }
 
-            if item.id != Item::VINE.id {
-                return BlockActionResult::Pass;
-            }
-            let (Some(accurate_dir), _) = get_accurate_direction(
-                args.world.as_ref(),
-                args.position,
-                Some(args.player),
-                BlockDirection::Down,
-                true,
-            ) else {
-                return BlockActionResult::Fail;
-            };
-            vine_direction_mapper(accurate_dir, &mut props);
+    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        if args.item_stack.item.id != Item::VINE.id {
+            return BlockActionResult::Pass;
+        }
 
-            args.world
-                .set_block_state(
+        let state = args.world.get_block_state(args.position);
+        let props = VineLikeProperties::from_state_id(state.id, args.block);
+        if count_faces(props) >= FACE_COUNT {
+            return BlockActionResult::Pass;
+        }
+
+        let nearest_directions =
+            get_nearest_looking_directions(args.player, true, BlockDirection::Down);
+
+        for direction in nearest_directions {
+            if direction != BlockDirection::Down
+                && !face(props, direction)
+                && can_support_at_face(args.world.as_ref(), args.position, direction)
+            {
+                args.world.set_block_state(
                     args.position,
-                    props.to_state_id(args.block),
+                    with_face(props, direction, true).to_state_id(args.block),
                     BlockFlags::NOTIFY_ALL,
-                )
-                .await;
-            BlockActionResult::Consume
-        })
+                );
+                return BlockActionResult::Consume;
+            }
+        }
+
+        BlockActionResult::Pass
+    }
+
+    /// `VineBlock.rotate`.
+    fn rotate(
+        &self,
+        block: &Block,
+        state_id: BlockStateId,
+        rotation: Rotation,
+    ) -> &'static BlockState {
+        let props = VineLikeProperties::from_state_id(state_id, block);
+        let mut rotated_props = props;
+        match rotation {
+            Rotation::Rotate180 => {
+                rotated_props.north = props.south;
+                rotated_props.east = props.west;
+                rotated_props.south = props.north;
+                rotated_props.west = props.east;
+            }
+            Rotation::CounterClockwise90 => {
+                rotated_props.north = props.east;
+                rotated_props.east = props.south;
+                rotated_props.south = props.west;
+                rotated_props.west = props.north;
+            }
+            Rotation::Clockwise90 => {
+                rotated_props.north = props.west;
+                rotated_props.east = props.north;
+                rotated_props.south = props.east;
+                rotated_props.west = props.south;
+            }
+            Rotation::None => {}
+        }
+        BlockState::from_id(rotated_props.to_state_id(block))
+    }
+
+    /// `VineBlock.mirror`.
+    fn mirror(&self, block: &Block, state_id: BlockStateId, mirror: Mirror) -> &'static BlockState {
+        let props = VineLikeProperties::from_state_id(state_id, block);
+        let mut mirrored_props = props;
+        match mirror {
+            Mirror::LeftRight => {
+                mirrored_props.north = props.south;
+                mirrored_props.south = props.north;
+            }
+            Mirror::FrontBack => {
+                mirrored_props.east = props.west;
+                mirrored_props.west = props.east;
+            }
+            Mirror::None => {}
+        }
+        BlockState::from_id(mirrored_props.to_state_id(block))
     }
 }
+
+/// `BlockPlaceContext.getNearestLookingDirections`: the player's facing order, with the
+/// opposite of the clicked face moved to the front unless the clicked block is being replaced.
+#[must_use]
 pub fn get_nearest_looking_directions(
     player: &Player,
     replace_clicked: bool,
@@ -170,146 +259,63 @@ pub fn get_nearest_looking_directions(
 
     if !replace_clicked {
         let target = clicked_face.opposite();
-
         let mut index = 0;
-
         while index < directions.len() && directions[index] != target {
             index += 1;
         }
 
-        if index > 0 {
+        if index > 0 && index < directions.len() {
             directions.copy_within(0..index, 1);
             directions[0] = target;
         }
     }
     directions
 }
-fn can_place_vine_at(
-    block_accessor: &dyn BlockAccessor,
-    block_pos: &BlockPos,
-    click_direction_wrapper: Option<BlockDirection>,
-    player_wrapper: Option<&Player>,
-    replacing: bool,
-) -> bool {
-    let Some(click_direction) = click_direction_wrapper else {
-        return false;
-    };
-    let (direction, _) = get_accurate_direction(
-        block_accessor,
-        block_pos,
-        player_wrapper,
-        click_direction,
-        replacing,
-    );
-    let Some(direction) = direction else {
-        return false;
-    };
 
-    let support_pos = block_pos.offset(direction.to_offset());
-    let (support_block, _support_block_state) = block_accessor.get_block_and_state(&support_pos);
-    if !supports_vine(support_block) && !is_top_block_full_vine(block_accessor, block_pos) {
-        return false;
-    }
-    true
+/// `VineBlock.countFaces`.
+const fn count_faces(props: VineLikeProperties) -> usize {
+    props.up as usize
+        + props.north as usize
+        + props.south as usize
+        + props.west as usize
+        + props.east as usize
 }
-const fn supports_vine(support_block: &Block) -> bool {
-    if support_block.default_state.is_full_cube() {
-        return true;
-    }
-    false
-}
-//returns (accurate direction, boolean)
-// true if this direction is for hanging vine
-// false if it is not
-fn get_accurate_direction(
-    block_accessor: &dyn BlockAccessor,
-    block_pos: &BlockPos,
-    player_wrapper: Option<&Player>,
-    click_direction: BlockDirection,
-    replacing: bool,
-) -> (Option<BlockDirection>, bool) {
-    let clicked_block = block_accessor.get_block(&block_pos.offset(click_direction.to_offset()));
-    if !replacing && clicked_block == &Block::VINE && click_direction != BlockDirection::Up {
-        return (None, false);
-    }
 
-    if click_direction != BlockDirection::Down && supports_vine(clicked_block) {
-        return (Some(click_direction), false);
-    }
-    let (replacing_block, replacing_block_state) = block_accessor.get_block_and_state(block_pos);
-    let already_active_directions = if replacing_block == &Block::VINE {
-        let props = VineLikeProperties::from_state_id(replacing_block_state.id, replacing_block);
-        get_vine_block_directions(props)
-    } else {
-        HashSet::new()
-    };
-    if let Some(player) = player_wrapper {
-        let mut up = false;
-        for dir in get_nearest_looking_directions(player, replacing, click_direction) {
-            if dir != BlockDirection::Down && !already_active_directions.contains(&dir) {
-                let support_pos = block_pos.offset(dir.to_offset());
-                let (support_block, _support_block_state) =
-                    block_accessor.get_block_and_state(&support_pos);
-                if !supports_vine(support_block) {
-                    //handler for hanging vine
-                    if is_top_block_full_vine(block_accessor, block_pos) {
-                        if dir == BlockDirection::Up {
-                            continue;
-                        }
-                        return (Some(dir), true);
-                    }
-                    continue;
-                }
-                if dir == BlockDirection::Up && !replacing {
-                    up = true;
-                    continue;
-                }
-
-                return (Some(dir), false);
-            }
-        }
-        if up {
-            return (Some(BlockDirection::Up), false);
-        }
-    }
-    (None, false)
-}
-fn is_top_block_full_vine(block_accessor: &dyn BlockAccessor, block_pos: &BlockPos) -> bool {
-    let (top_block, top_block_state) = block_accessor.get_block_and_state(&block_pos.up());
-    if top_block != &Block::VINE {
-        return false;
-    }
-    let props = VineLikeProperties::from_state_id(top_block_state.id, top_block);
-    props.up && props.west && props.east && props.north && props.south
-}
-fn get_vine_block_directions(props: VineLikeProperties) -> HashSet<BlockDirection> {
-    let mut set = HashSet::new();
-    if props.north {
-        set.insert(BlockDirection::North);
-    }
-    if props.south {
-        set.insert(BlockDirection::South);
-    }
-    if props.east {
-        set.insert(BlockDirection::East);
-    }
-    if props.west {
-        set.insert(BlockDirection::West);
-    }
+/// `VineBlock.getUpdatedState` (`VineBlock.java:124-148`).
+fn get_updated_state(
+    mut props: VineLikeProperties,
+    accessor: &dyn BlockAccessor,
+    pos: &BlockPos,
+) -> VineLikeProperties {
+    let above_pos = pos.up();
     if props.up {
-        set.insert(BlockDirection::Up);
+        // Vanilla passes `Direction.DOWN` here (not `UP`), so `canAttachTo` tests the face of
+        // the block above that points *up*; kept as-is for parity.
+        props.up = is_acceptable_neighbour(accessor, &above_pos, BlockDirection::Down);
     }
-    set
-}
-const fn vine_direction_mapper(direction: BlockDirection, props: &mut VineLikeProperties) {
-    match direction {
-        BlockDirection::Down => (),
-        BlockDirection::Up => props.up = true,
-        BlockDirection::North => props.north = true,
-        BlockDirection::South => props.south = true,
-        BlockDirection::West => props.west = true,
-        BlockDirection::East => props.east = true,
+
+    let mut above_props: Option<Option<VineLikeProperties>> = None;
+    for direction in [
+        BlockDirection::North,
+        BlockDirection::East,
+        BlockDirection::South,
+        BlockDirection::West,
+    ] {
+        if face(props, direction) {
+            let mut can_support = can_support_at_face(accessor, pos, direction);
+            if !can_support {
+                let above = above_props.get_or_insert_with(|| {
+                    let (above_block, above_state) = accessor.get_block_and_state(&above_pos);
+                    (above_block == &Block::VINE)
+                        .then(|| VineLikeProperties::from_state_id(above_state.id, above_block))
+                });
+                can_support = above.is_some_and(|above| face(above, direction));
+            }
+            props = with_face(props, direction, can_support);
+        }
     }
+
+    props
 }
 
 /// `VineBlock.getPropertyForFace` read (`VineBlock.java:343`). `DOWN` has no property in
@@ -417,7 +423,7 @@ fn copy_random_faces(from: VineLikeProperties, mut to: VineLikeProperties) -> Vi
 /// `VineBlock.randomTick`'s body (`VineBlock.java:171-247`), entered once the
 /// `nextInt(4) == 0` gate and the `spreadVines` game rule have both passed.
 #[expect(clippy::too_many_lines)]
-async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
+fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
     let (block, state_id) = world.get_block_and_state_id(pos);
     if block != &Block::VINE {
         return;
@@ -440,9 +446,9 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
             let ccw_test_pos = test_pos.offset(ccw.to_offset());
 
             if cw_connected && is_acceptable_neighbour(world.as_ref(), &cw_test_pos, cw) {
-                place_vine(world, &test_pos, cw).await;
+                place_vine(world, &test_pos, cw);
             } else if ccw_connected && is_acceptable_neighbour(world.as_ref(), &ccw_test_pos, ccw) {
-                place_vine(world, &test_pos, ccw).await;
+                place_vine(world, &test_pos, ccw);
             } else {
                 let opposite = test_direction.opposite();
                 if cw_connected
@@ -453,7 +459,7 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
                         opposite,
                     )
                 {
-                    place_vine(world, &cw_test_pos, opposite).await;
+                    place_vine(world, &cw_test_pos, opposite);
                 } else if ccw_connected
                     && world.get_block_state(&ccw_test_pos).is_air()
                     && is_acceptable_neighbour(
@@ -462,22 +468,20 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
                         opposite,
                     )
                 {
-                    place_vine(world, &ccw_test_pos, opposite).await;
+                    place_vine(world, &ccw_test_pos, opposite);
                 } else if rand::rng().random::<f32>() < 0.05
                     && is_acceptable_neighbour(world.as_ref(), &test_pos.up(), BlockDirection::Up)
                 {
-                    place_vine(world, &test_pos, BlockDirection::Up).await;
+                    place_vine(world, &test_pos, BlockDirection::Up);
                 }
             }
         } else if is_acceptable_neighbour(world.as_ref(), &test_pos, test_direction) {
             let grown = with_face(state, test_direction, true);
-            world
-                .set_block_state(
-                    pos,
-                    grown.to_state_id(&Block::VINE),
-                    BlockFlags::NOTIFY_LISTENERS,
-                )
-                .await;
+            world.set_block_state(
+                pos,
+                grown.to_state_id(&Block::VINE),
+                BlockFlags::NOTIFY_LISTENERS,
+            );
         }
         return;
     }
@@ -485,13 +489,11 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
     if test_direction == BlockDirection::Up && pos.0.y < world.get_top_y() {
         if can_support_at_face(world.as_ref(), pos, test_direction) {
             let grown = with_face(state, BlockDirection::Up, true);
-            world
-                .set_block_state(
-                    pos,
-                    grown.to_state_id(&Block::VINE),
-                    BlockFlags::NOTIFY_LISTENERS,
-                )
-                .await;
+            world.set_block_state(
+                pos,
+                grown.to_state_id(&Block::VINE),
+                BlockFlags::NOTIFY_LISTENERS,
+            );
             return;
         }
 
@@ -513,13 +515,11 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
                 }
             }
             if has_horizontal_connection(above_state) {
-                world
-                    .set_block_state(
-                        &above_pos,
-                        above_state.to_state_id(&Block::VINE),
-                        BlockFlags::NOTIFY_LISTENERS,
-                    )
-                    .await;
+                world.set_block_state(
+                    &above_pos,
+                    above_state.to_state_id(&Block::VINE),
+                    BlockFlags::NOTIFY_LISTENERS,
+                );
             }
             return;
         }
@@ -536,27 +536,23 @@ async fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
             };
             let after = copy_random_faces(state, before);
             if before != after && has_horizontal_connection(after) {
-                world
-                    .set_block_state(
-                        &below_pos,
-                        after.to_state_id(&Block::VINE),
-                        BlockFlags::NOTIFY_LISTENERS,
-                    )
-                    .await;
+                world.set_block_state(
+                    &below_pos,
+                    after.to_state_id(&Block::VINE),
+                    BlockFlags::NOTIFY_LISTENERS,
+                );
             }
         }
     }
 }
 
-async fn place_vine(world: &std::sync::Arc<World>, pos: &BlockPos, direction: BlockDirection) {
+fn place_vine(world: &std::sync::Arc<World>, pos: &BlockPos, direction: BlockDirection) {
     let props = with_face(VineLikeProperties::default(&Block::VINE), direction, true);
-    world
-        .set_block_state(
-            pos,
-            props.to_state_id(&Block::VINE),
-            BlockFlags::NOTIFY_LISTENERS,
-        )
-        .await;
+    world.set_block_state(
+        pos,
+        props.to_state_id(&Block::VINE),
+        BlockFlags::NOTIFY_LISTENERS,
+    );
 }
 
 #[cfg(test)]

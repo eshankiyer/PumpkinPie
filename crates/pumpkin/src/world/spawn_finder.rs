@@ -228,7 +228,12 @@ const fn flat_spawn_height(min_y: i32, dimension_height: i32, layer_count: i32) 
 /// succeeds, matching vanilla's own fallback and its Adventure-mode shortcut.
 pub async fn find_safe_world_spawn(world: &World, suggestion: BlockPos) -> Vector3<f64> {
     let adventure_mode = if let Some(server) = world.server.upgrade() {
-        server.defaultgamemode.lock().await.gamemode == GameMode::Adventure
+        server
+            .defaultgamemode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .gamemode
+            == GameMode::Adventure
     } else {
         false
     };
@@ -241,7 +246,10 @@ pub async fn find_safe_world_spawn(world: &World, suggestion: BlockPos) -> Vecto
     let mut radius = i32::try_from(respawn_radius.max(0)).unwrap_or(i32::MAX);
 
     let dist_to_border = {
-        let border = world.worldborder.lock().await;
+        let border = world
+            .worldborder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         border
             .distance_to_border(f64::from(suggestion.0.x), f64::from(suggestion.0.z))
             .floor() as i32

@@ -18,7 +18,10 @@ use pumpkin_util::random::{RandomImpl, get_carver_seed};
 use pumpkin_util::{
     HeightMap,
     math::{block_box::BlockBox, position::BlockPos, vector2::Vector2, vector3::Vector3},
-    random::{RandomGenerator, get_decorator_seed, xoroshiro128::Xoroshiro},
+    random::{
+        RandomGenerator, get_decorator_seed, worldgen_random::WorldgenRandom,
+        xoroshiro128::Xoroshiro,
+    },
 };
 use rustc_hash::FxHashMap;
 
@@ -37,7 +40,7 @@ use super::{
 use crate::biome::{BiomeSupplier, MultiNoiseBiomeSupplier, end::TheEndBiomeSupplier};
 use crate::chunk::format::{LightContainer, block_entity_position_from_tag};
 use crate::chunk::{ChunkData, ChunkHeightmapType, ChunkLight};
-use crate::chunk_system::StagedChunkEnum;
+use crate::chunk_system::{StagedChunkEnum, generation_cache::SurfaceBiomeNeighborhood};
 use crate::generation::height_limit::HeightLimitView;
 use crate::generation::noise::aquifer_sampler::{FluidLevel, FluidLevelSamplerImpl};
 use crate::generation::noise::perlin::DoublePerlinNoiseSampler;
@@ -318,20 +321,24 @@ fn visit_feature(
 fn possible_biomes_for_dimension(dimension: &Dimension) -> Vec<u8> {
     if dimension == &Dimension::OVERWORLD {
         // This is the first-occurrence order from
-        // MultiNoiseBiomeSourceParameterList.Preset.OVERWORLD. The generated
+        // MultiNoiseBiomeSourceParameterList.Preset.OVERWORLD, i.e. the emission order of
+        // `OverworldBiomeBuilder.addBiomes`: off-coast first (mushroom fields, then deep/shallow
+        // ocean per temperature), then the inland slices (the first non-negative weirdness slice,
+        // `addValleys`, introduces the variants before `addLowSlice` adds windswept savanna),
+        // then the underground biomes. The generated
         // climate tree is spatially reordered for lookup and cannot be used
         // for FeatureSorter indices.
         return vec![
             Biome::MUSHROOM_FIELDS.id,
             Biome::DEEP_FROZEN_OCEAN.id,
-            Biome::DEEP_COLD_OCEAN.id,
-            Biome::DEEP_OCEAN.id,
-            Biome::DEEP_LUKEWARM_OCEAN.id,
-            Biome::WARM_OCEAN.id,
             Biome::FROZEN_OCEAN.id,
+            Biome::DEEP_COLD_OCEAN.id,
             Biome::COLD_OCEAN.id,
+            Biome::DEEP_OCEAN.id,
             Biome::OCEAN.id,
+            Biome::DEEP_LUKEWARM_OCEAN.id,
             Biome::LUKEWARM_OCEAN.id,
+            Biome::WARM_OCEAN.id,
             Biome::STONY_SHORE.id,
             Biome::SWAMP.id,
             Biome::MANGROVE_SWAMP.id,
@@ -366,11 +373,11 @@ fn possible_biomes_for_dimension(dimension: &Dimension) -> Vec<u8> {
             Biome::ICE_SPIKES.id,
             Biome::OLD_GROWTH_PINE_TAIGA.id,
             Biome::SUNFLOWER_PLAINS.id,
-            Biome::WINDSWEPT_SAVANNA.id,
             Biome::OLD_GROWTH_BIRCH_FOREST.id,
             Biome::SPARSE_JUNGLE.id,
             Biome::BAMBOO_JUNGLE.id,
             Biome::ERODED_BADLANDS.id,
+            Biome::WINDSWEPT_SAVANNA.id,
             Biome::CHERRY_GROVE.id,
             Biome::FROZEN_PEAKS.id,
             Biome::DRIPSTONE_CAVES.id,
@@ -1198,10 +1205,10 @@ impl ProtoChunk {
         self.stage = StagedChunkEnum::Noise;
     }
 
-    pub fn step_to_surface(
+    pub(crate) fn step_to_surface(
         &mut self,
         generator: &super::generator::VanillaGenerator,
-        neighborhood: Option<&BiomeNeighborhood>,
+        surface_biomes: &SurfaceBiomeNeighborhood,
     ) {
         debug_assert_eq!(self.stage, StagedChunkEnum::Noise);
         let start_x = start_block_x(self.x);
@@ -1227,8 +1234,8 @@ impl ProtoChunk {
 
         self.build_surface(
             generator,
+            surface_biomes,
             &mut surface_height_estimate_sampler,
-            neighborhood,
         );
         self.stage = StagedChunkEnum::Surface;
     }
@@ -1432,29 +1439,40 @@ impl ProtoChunk {
         self.get_biome_id(seed_biome_pos.x, seed_biome_pos.y, seed_biome_pos.z)
     }
 
+    /// Resolves the terrain-gen biome against the surface stage's 3x3 biome snapshot. Cells
+    /// inside this chunk read its own map; cells spilled into a neighbour (see
+    /// [`Self::get_terrain_gen_biome_id_in`]) read the snapshot of the owning chunk.
+    pub(crate) fn get_terrain_gen_biome_id_from_neighborhood(
+        &self,
+        surface_biomes: &SurfaceBiomeNeighborhood,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<u8> {
+        let biome_pos = self.terrain_gen_biome_cell(x, y, z);
+
+        if biome_pos.x >> 2 == self.x && biome_pos.z >> 2 == self.z {
+            return Some(self.get_biome_id(biome_pos.x, biome_pos.y, biome_pos.z));
+        }
+
+        surface_biomes.get_biome_id(biome_pos.x, biome_pos.y, biome_pos.z)
+    }
+
     #[must_use]
     pub fn get_terrain_gen_biome(&self, x: i32, y: i32, z: i32) -> &'static Biome {
         Biome::from_id(self.get_terrain_gen_biome_id(x, y, z)).unwrap_or(&Biome::PLAINS)
     }
 
-    #[must_use]
-    #[allow(clippy::unwrap_used)]
-    pub fn get_terrain_gen_biome_in(
-        &self,
-        neighborhood: Option<&BiomeNeighborhood>,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> &'static Biome {
-        Biome::from_id(self.get_terrain_gen_biome_id_in(neighborhood, x, y, z)).unwrap()
-    }
-
     #[expect(clippy::too_many_lines)]
-    pub fn build_surface(
+    #[expect(
+        clippy::panic,
+        reason = "surface scheduling guarantees a complete 3x3 biome neighborhood"
+    )]
+    pub(crate) fn build_surface(
         &mut self,
         generator: &super::generator::VanillaGenerator,
+        surface_biomes: &SurfaceBiomeNeighborhood,
         surface_height_estimate_sampler: &mut SurfaceHeightEstimateSampler,
-        neighborhood: Option<&BiomeNeighborhood>,
     ) {
         let start_x = chunk_pos::start_block_x(self.x);
         let start_z = chunk_pos::start_block_z(self.z);
@@ -1487,7 +1505,11 @@ impl ProtoChunk {
                     top_block
                 };
 
-                let this_biome = self.get_terrain_gen_biome_id_in(neighborhood, x, biome_y, z);
+                let Some(this_biome) =
+                    self.get_terrain_gen_biome_id_from_neighborhood(surface_biomes, x, biome_y, z)
+                else {
+                    panic!("surface biome neighborhood must cover fuzzy biome lookup");
+                };
                 if this_biome == Biome::ERODED_BADLANDS {
                     terrain_cache
                         .terrain_builder
@@ -1544,12 +1566,15 @@ impl ProtoChunk {
                     context.init_vertical(stone_depth_above, stone_depth_below, y, fluid_height);
 
                     if state.id == self.default_block.id {
-                        context.biome = self.get_terrain_gen_biome_in(
-                            neighborhood,
+                        let Some(biome_id) = self.get_terrain_gen_biome_id_from_neighborhood(
+                            surface_biomes,
                             context.block_pos_x,
                             context.block_pos_y,
                             context.block_pos_z,
-                        );
+                        ) else {
+                            panic!("surface biome neighborhood must cover fuzzy biome lookup");
+                        };
+                        context.biome = Biome::from_id(biome_id).unwrap_or(&Biome::PLAINS);
                         let new_state = try_apply_material_rule(
                             &settings.surface_rule,
                             self,
@@ -1612,7 +1637,7 @@ impl ProtoChunk {
         let origin_pos = BlockPos::new(start_block_x, min_y, start_block_z);
 
         let population_seed =
-            Xoroshiro::get_population_seed(random_config.seed, start_block_x, start_block_z);
+            WorldgenRandom::get_population_seed(random_config.seed, start_block_x, start_block_z);
 
         let features_per_step = features_per_step_for_dimension(dimension);
         for step in 0..11.max(features_per_step.len()) {
@@ -1639,7 +1664,7 @@ impl ProtoChunk {
                         step as u64,
                     );
                     let mut random =
-                        RandomGenerator::Xoroshiro(Xoroshiro::from_seed(decorator_seed));
+                        RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
 
                     feature.generate(
                         cache,
@@ -1735,7 +1760,7 @@ impl ProtoChunk {
         }
 
         let decorator_seed = get_decorator_seed(population_seed, 0, step as u64);
-        let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(decorator_seed));
+        let mut random = RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
 
         let chunk = cache.get_center_chunk_mut();
         for collector_arc in tasks {
@@ -2200,8 +2225,8 @@ impl GenerationCache for ProtoChunk {
 #[cfg(test)]
 mod tests {
     use super::{
-        Biome, Dimension, build_features_per_step, collect_possible_biomes_3x3,
-        features_for_biomes_at_step, possible_biomes_for_dimension,
+        Biome, Dimension, OVERWORLD_FEATURES_PER_STEP, PlacedFeature, build_features_per_step,
+        collect_possible_biomes_3x3, features_for_biomes_at_step, possible_biomes_for_dimension,
     };
     use crate::generation::{get_world_gen, proto_chunk::ProtoChunk};
     use pumpkin_nbt::compound::NbtCompound;
@@ -2296,6 +2321,53 @@ mod tests {
     }
 
     #[test]
+    fn dry_grass_uses_vanilla_global_feature_index() {
+        let step = &OVERWORLD_FEATURES_PER_STEP[9];
+        assert_eq!(
+            step.iter()
+                .position(|feature| *feature == PlacedFeature::PatchDryGrassDesert),
+            Some(69)
+        );
+        assert_eq!(
+            step.iter()
+                .position(|feature| *feature == PlacedFeature::PatchDryGrassBadlands),
+            Some(71)
+        );
+    }
+
+    #[test]
+    fn biome_selection_keeps_global_indices_and_order() {
+        let selected = features_for_biomes_at_step(
+            &[Biome::SAVANNA.id, Biome::DESERT.id],
+            9,
+            &OVERWORLD_FEATURES_PER_STEP,
+        );
+        assert!(selected.windows(2).all(|pair| pair[0] < pair[1]));
+        let step = &OVERWORLD_FEATURES_PER_STEP[9];
+        assert!(selected.contains(&69));
+        assert_eq!(step[69], PlacedFeature::PatchDryGrassDesert);
+        assert!(
+            !selected
+                .iter()
+                .any(|&index| step[index] == PlacedFeature::PatchDryGrassBadlands)
+        );
+        assert!(selected.contains(&12));
+        assert_eq!(step[12], PlacedFeature::PatchGrassSavanna);
+    }
+
+    #[test]
+    fn selection_deduplicates_biomes_from_neighbor_chunks() {
+        let once =
+            features_for_biomes_at_step(&[Biome::DESERT.id], 9, &OVERWORLD_FEATURES_PER_STEP);
+        let repeated = features_for_biomes_at_step(
+            &[Biome::DESERT.id, Biome::DESERT.id, Biome::DESERT.id],
+            9,
+            &OVERWORLD_FEATURES_PER_STEP,
+        );
+        assert_eq!(once, repeated);
+    }
+
+    #[test]
     fn feature_sort_sources_are_scoped_to_the_active_dimension() {
         let nether = possible_biomes_for_dimension(&Dimension::THE_NETHER);
         assert_eq!(
@@ -2325,14 +2397,14 @@ mod tests {
             vec![
                 Biome::MUSHROOM_FIELDS.id,
                 Biome::DEEP_FROZEN_OCEAN.id,
-                Biome::DEEP_COLD_OCEAN.id,
-                Biome::DEEP_OCEAN.id,
-                Biome::DEEP_LUKEWARM_OCEAN.id,
-                Biome::WARM_OCEAN.id,
                 Biome::FROZEN_OCEAN.id,
+                Biome::DEEP_COLD_OCEAN.id,
                 Biome::COLD_OCEAN.id,
+                Biome::DEEP_OCEAN.id,
                 Biome::OCEAN.id,
+                Biome::DEEP_LUKEWARM_OCEAN.id,
                 Biome::LUKEWARM_OCEAN.id,
+                Biome::WARM_OCEAN.id,
                 Biome::STONY_SHORE.id,
                 Biome::SWAMP.id,
                 Biome::MANGROVE_SWAMP.id,
@@ -2367,11 +2439,11 @@ mod tests {
                 Biome::ICE_SPIKES.id,
                 Biome::OLD_GROWTH_PINE_TAIGA.id,
                 Biome::SUNFLOWER_PLAINS.id,
-                Biome::WINDSWEPT_SAVANNA.id,
                 Biome::OLD_GROWTH_BIRCH_FOREST.id,
                 Biome::SPARSE_JUNGLE.id,
                 Biome::BAMBOO_JUNGLE.id,
                 Biome::ERODED_BADLANDS.id,
+                Biome::WINDSWEPT_SAVANNA.id,
                 Biome::CHERRY_GROVE.id,
                 Biome::FROZEN_PEAKS.id,
                 Biome::DRIPSTONE_CAVES.id,

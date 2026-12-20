@@ -1,5 +1,4 @@
 use super::{Mob, MobEntity, zombification};
-use crate::entity::EntityBaseFuture;
 use crate::entity::ageable::AgeableMob;
 use crate::entity::ai::goal::destroy_egg::DestroyEggGoal;
 use crate::entity::ai::goal::look_around::RandomLookAroundGoal;
@@ -18,7 +17,7 @@ use crate::entity::passive::villager::VillagerEntity;
 use crate::entity::passive::villager::gossip::GossipContainer;
 use crate::entity::r#type::{SpawnRuleContext, check_spawn_rules, from_type};
 use crate::entity::{
-    Entity, EntityBase, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{active_target::ActiveTargetGoal, look_at_entity::LookAtEntityGoal},
 };
 use crate::world::World;
@@ -176,7 +175,7 @@ impl ZombieEntityBase {
     /// `onSyncedDataUpdated` reaction to `DATA_BABY_ID` (`Zombie.java:199-206`), which refreshes
     /// the dimensions: publishes the synced flag, swaps the `minecraft:baby` movement-speed
     /// modifier and resizes the hitbox.
-    pub async fn set_baby(&self, baby: bool) {
+    pub fn set_baby(&self, baby: bool) {
         let living = &self.mob_entity.living_entity;
         let entity = &living.entity;
         self.is_baby.store(baby, Ordering::Relaxed);
@@ -199,8 +198,7 @@ impl ZombieEntityBase {
         crate::entity::attributes::send_attribute_updates_for_living(
             living,
             vec![Attributes::MOVEMENT_SPEED],
-        )
-        .await;
+        );
 
         // `Zombie.getDefaultDimensions` (`Zombie.java:437-440`) and the per-variant overrides.
         let dimensions = if baby {
@@ -243,7 +241,7 @@ impl ZombieEntityBase {
 
     /// Runs `Zombie::handleAttributes` (`Zombie.java:531-558`) once, and only for a genuine
     /// fresh spawn, recording the leader outcome in `is_leader`.
-    pub async fn roll_spawn_attributes(&self) {
+    pub fn roll_spawn_attributes(&self) {
         if self.restored_from_nbt.load(Ordering::Relaxed) {
             return;
         }
@@ -254,8 +252,7 @@ impl ZombieEntityBase {
             &self.mob_entity.living_entity,
             difficulty.special_multiplier,
             true,
-        )
-        .await;
+        );
         self.is_leader.store(is_leader, Ordering::Relaxed);
     }
 
@@ -264,7 +261,7 @@ impl ZombieEntityBase {
     /// `Zombie::convertVillagerToZombieVillager` (`Zombie.java:256-274`, through `finalizeSpawn`)
     /// run on the replacement. A converted zombie keeps its health, so a leader roll does not
     /// heal (`Zombie.java:552-554`).
-    async fn handle_conversion_attributes(&self) {
+    fn handle_conversion_attributes(&self) {
         let entity = &self.mob_entity.living_entity.entity;
         let world = entity.world.load_full();
         let difficulty = RegionalDifficulty::at(&world, entity.pos.load());
@@ -272,33 +269,28 @@ impl ZombieEntityBase {
             &self.mob_entity.living_entity,
             difficulty.special_multiplier,
             false,
-        )
-        .await;
+        );
         self.is_leader.store(is_leader, Ordering::Relaxed);
     }
 }
 
 impl NBTStorage for ZombieEntityBase {
     /// `Zombie::addAdditionalSaveData` (`Zombie.java:399-405`), its `IsBaby` half.
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            nbt.put_bool("IsBaby", self.is_baby());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_bool("IsBaby", self.is_baby());
     }
 
     /// `Zombie::readAdditionalSaveData` (`Zombie.java:407-419`), its `IsBaby` half:
     /// `setBaby(getBooleanOr("IsBaby", false))`. This is also what a spawner or `/summon` tag such
     /// as `IsBaby:1b` goes through.
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mark_restored_from_nbt();
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            let baby = nbt.get_bool("IsBaby").unwrap_or(false);
-            if baby != self.is_baby() {
-                self.set_baby(baby).await;
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mark_restored_from_nbt();
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        let baby = nbt.get_bool("IsBaby").unwrap_or(false);
+        if baby != self.is_baby() {
+            self.set_baby(baby);
+        }
     }
 }
 
@@ -316,15 +308,13 @@ impl Mob for ZombieEntityBase {
     /// sharing the first member's roll (`Zombie.java:463-465`). The chicken jockey that follows a
     /// baby roll (`Zombie.java:470-490`) is not modeled: Pumpkin has no chicken-jockey state and
     /// nothing can mount a mob from inside `World::spawn_entity`.
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            if !self.restored_from_nbt.load(Ordering::Relaxed)
-                && spawn_as_baby_odds(rand::random::<f32>())
-            {
-                self.set_baby(true).await;
-            }
-            self.roll_spawn_attributes().await;
-        })
+    fn mob_init_data_tracker(&self) {
+        if !self.restored_from_nbt.load(Ordering::Relaxed)
+            && spawn_as_baby_odds(rand::random::<f32>())
+        {
+            self.set_baby(true);
+        }
+        self.roll_spawn_attributes();
     }
 
     fn get_base_experience_reward(&self) -> u32 {
@@ -444,11 +434,7 @@ fn randomize_reinforcements_chance(living: &LivingEntity) {
 /// passes `true`; a conversion, which keeps the converted mob's health, passes `false`. A mob
 /// read back from disk never reaches this function.
 #[allow(clippy::too_many_lines)]
-pub async fn handle_attributes(
-    living: &LivingEntity,
-    difficulty_modifier: f32,
-    heal: bool,
-) -> bool {
+pub fn handle_attributes(living: &LivingEntity, difficulty_modifier: f32, heal: bool) -> bool {
     randomize_reinforcements_chance(living);
 
     // `Zombie.java:533-535`: KNOCKBACK_RESISTANCE += random.nextDouble() * 0.05F.
@@ -502,7 +488,7 @@ pub async fn handle_attributes(
         }
     }
 
-    crate::entity::attributes::send_attribute_updates_for_living(living, touched).await;
+    crate::entity::attributes::send_attribute_updates_for_living(living, touched);
     is_leader
 }
 
@@ -565,13 +551,13 @@ fn reinforcement_fits(
 ///   non-worldgen context this codebase models.
 /// * positions in unloaded chunks are skipped instead of forcing a chunk load.
 #[allow(clippy::too_many_lines)]
-pub async fn try_spawn_reinforcements(mob: &MobEntity, source: Option<&dyn EntityBase>) {
+pub fn try_spawn_reinforcements(mob: &MobEntity, source: Option<&dyn EntityBase>) {
     let living = &mob.living_entity;
     let entity = &living.entity;
     let world = entity.world.load_full();
 
     // `Zombie.java:289-292`: the current target, falling back to the attacker.
-    let target = if let Some(target) = mob.get_target().await {
+    let target = if let Some(target) = mob.get_target() {
         target
     } else {
         let Some(source) = source else {
@@ -609,7 +595,11 @@ pub async fn try_spawn_reinforcements(mob: &MobEntity, source: Option<&dyn Entit
     let base_y = pos.y.floor() as i32;
     let base_z = pos.z.floor() as i32;
     let entity_type = entity.entity_type;
-    let is_thundering = world.weather.lock().await.thundering;
+    let is_thundering = world
+        .weather
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .thundering;
 
     for _ in 0..REINFORCEMENT_ATTEMPTS {
         // `Zombie.java:304-306`: `Mth.nextInt` is inclusive on both bounds.
@@ -666,8 +656,7 @@ pub async fn try_spawn_reinforcements(mob: &MobEntity, source: Option<&dyn Entit
             // `Zombie.java:317`.
             reinforcement_mob
                 .get_mob_entity()
-                .set_target(Some(target.clone()))
-                .await;
+                .set_target(Some(target.clone()));
         }
         if let Some(reinforcement_living) = reinforcement.get_living_entity() {
             // `Zombie.java:327`.
@@ -699,7 +688,7 @@ pub async fn try_spawn_reinforcements(mob: &MobEntity, source: Option<&dyn Entit
         // `Zombie.java:318-319`: `finalizeSpawn` then `addFreshEntityWithPassengers`.
         // `World::spawn_entity` runs `init_data_tracker`, which is where this codebase's
         // `finalizeSpawn` equivalent (`Mob::mob_init_data_tracker`) lives.
-        world.spawn_entity(reinforcement).await;
+        world.spawn_entity(reinforcement);
         break;
     }
 }
@@ -742,10 +731,10 @@ const fn ignite_seconds(effective_difficulty: f32) -> f32 {
 /// A burning zombie with an empty main hand sets its target alight with probability
 /// `effectiveDifficulty * 0.3`, for `2 * (int)effectiveDifficulty` seconds. `Husk` and `Drowned`
 /// reach it through their superclass.
-pub async fn ignite_target_on_hit(mob: &MobEntity, target: &dyn EntityBase) {
+pub fn ignite_target_on_hit(mob: &MobEntity, target: &dyn EntityBase) {
     let living = &mob.living_entity;
     let entity = &living.entity;
-    if !living.held_item(entity).await.is_empty() || !is_on_fire(entity) {
+    if !living.held_item(entity).is_empty() || !is_on_fire(entity) {
         return;
     }
     let difficulty =
@@ -767,7 +756,7 @@ pub async fn ignite_target_on_hit(mob: &MobEntity, target: &dyn EntityBase) {
 /// Divergence: `ConversionType.convertCommon`'s `setCanBreakDoors(true)` for a door-breaking
 /// zombie (`ConversionType.java:120-122`) is the caller's to apply, because only `ZombieEntity`
 /// has that state and a `Drowned` here does not.
-pub(super) async fn prepare_zombie_conversion<Old, New>(
+pub(super) fn prepare_zombie_conversion<Old, New>(
     old: &Old,
     new_type: &'static EntityType,
     build: impl FnOnce(Entity) -> Arc<New>,
@@ -777,13 +766,13 @@ where
     New: ZombieFamily + EntityBase + Send + Sync + 'static,
 {
     let old_base = old.zombie_base();
-    let converted = zombification::prepare_conversion(&old_base.mob_entity, new_type, build).await;
+    let converted = zombification::prepare_conversion(&old_base.mob_entity, new_type, build);
     let new_base = converted.zombie_base();
     if old_base.is_baby() {
-        new_base.set_baby(true).await;
+        new_base.set_baby(true);
     }
     new_base.mark_restored_from_nbt();
-    new_base.handle_conversion_attributes().await;
+    new_base.handle_conversion_attributes();
     converted
 }
 
@@ -799,7 +788,7 @@ where
 /// Divergences: the `VillagerDataFinalized` flag is copied as `true`, because Pumpkin's villager
 /// has no such flag and always carries final data. `finalizeSpawn`'s `setCanBreakDoors` roll is
 /// not run: a zombie villager has no door-breaking state here.
-pub async fn convert_villager_to_zombie_villager(
+pub fn convert_villager_to_zombie_villager(
     zombie: &ZombieEntityBase,
     villager: &VillagerEntity,
 ) -> bool {
@@ -812,22 +801,35 @@ pub async fn convert_villager_to_zombie_villager(
         old,
         &EntityType::ZOMBIE_VILLAGER,
         ZombieVillagerEntity::new,
-    )
-    .await;
+    );
     let base = zombie_villager.zombie_base();
     if AgeableMob::is_baby(villager) {
-        base.set_baby(true).await;
+        base.set_baby(true);
     }
     base.mark_restored_from_nbt();
-    base.handle_conversion_attributes().await;
+    base.handle_conversion_attributes();
 
     zombie_villager.set_villager_data_finalized(true);
-    let data = *villager.villager_data.lock().await;
-    zombie_villager.set_villager_data(data).await;
-    let gossips = GossipContainer::from_raw(villager.gossips.lock().await.raw().clone());
-    zombie_villager.set_gossips(gossips).await;
-    let offers = villager.offers.lock().await.clone();
-    zombie_villager.set_trade_offers(offers).await;
+    let data = *villager
+        .villager_data
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    zombie_villager.set_villager_data(data);
+    let gossips = GossipContainer::from_raw(
+        villager
+            .gossips
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .raw()
+            .clone(),
+    );
+    zombie_villager.set_gossips(gossips);
+    let offers = villager
+        .offers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    zombie_villager.set_trade_offers(offers);
     zombie_villager.set_villager_xp(villager.xp.load(Ordering::Relaxed));
 
     let zombie_entity = &zombie.mob_entity.living_entity.entity;
@@ -839,7 +841,7 @@ pub async fn convert_villager_to_zombie_villager(
         );
     }
 
-    zombification::complete_conversion(old, zombie_villager).await;
+    zombification::complete_conversion(old, zombie_villager);
     true
 }
 
@@ -848,7 +850,7 @@ pub async fn convert_villager_to_zombie_villager(
 /// `perished` is whether the victim still dies the ordinary death. On Normal a villager is
 /// infected half the time, on Hard always; an infected villager is replaced by a zombie villager
 /// and so drops nothing.
-pub async fn zombie_killed_entity(zombie: &ZombieEntityBase, victim: &dyn EntityBase) -> bool {
+pub fn zombie_killed_entity(zombie: &ZombieEntityBase, victim: &dyn EntityBase) -> bool {
     let difficulty = zombie
         .mob_entity
         .living_entity
@@ -867,7 +869,7 @@ pub async fn zombie_killed_entity(zombie: &ZombieEntityBase, victim: &dyn Entity
     if difficulty != Difficulty::Hard && rand::random::<bool>() {
         return true;
     }
-    !convert_villager_to_zombie_villager(zombie, villager).await
+    !convert_villager_to_zombie_villager(zombie, villager)
 }
 
 #[cfg(test)]

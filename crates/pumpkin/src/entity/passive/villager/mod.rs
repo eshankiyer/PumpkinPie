@@ -22,12 +22,12 @@ use pumpkin_data::tag::{Enchantment as EnchantmentTag, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_inventory::merchant::merchant_screen_handler::MerchantScreenHandler;
 use pumpkin_inventory::screen_handler::{
-    BoxFuture, InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::bedrock::{
-    client::set_actor_data::{EntityMetadata, MetadataValue, entity_data_key},
-    server::actor_event::ActorEventType,
+    client::set_actor_data::{MetadataValue, SyncedActorDataList, entity_data_key},
+    server::actor_event::ActorEventID,
 };
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::java::client::play::{CMerchantOffers, Metadata};
@@ -35,7 +35,6 @@ use pumpkin_util::math::{boundingbox::BoundingBox, position::BlockPos, vector3::
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::version::JavaMinecraftVersion;
 use pumpkin_world::inventory::SimpleInventory;
-use tokio::sync::Mutex;
 
 use crate::entity::player::Player;
 use crate::entity::{
@@ -76,12 +75,10 @@ pub use data::{
 };
 pub use gossip::GossipContainer;
 
-async fn trigger_trade_advancement(player: &Player) {
-    player
-        .trigger_advancement(
-            crate::entity::player::advancement::trigger::AdvancementTrigger::TradedWithVillager,
-        )
-        .await;
+pub(crate) fn trigger_trade_advancement(player: &Player) {
+    player.trigger_advancement(
+        crate::entity::player::advancement::trigger::AdvancementTrigger::TradedWithVillager,
+    );
 }
 
 fn enchanted_book_offer_items(
@@ -185,7 +182,7 @@ fn enchant_trade_item(
     Some((stack, additional_cost))
 }
 
-fn apply_random_dye(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
+pub(crate) fn apply_random_dye(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::{DataComponentImpl, DyedColorImpl};
     use rand::RngExt;
@@ -218,7 +215,7 @@ fn apply_random_dye(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
     ));
 }
 
-fn apply_random_stew_effect(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
+pub(crate) fn apply_random_stew_effect(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::{
         DataComponentImpl, SuspiciousStewEffect, SuspiciousStewEffectsImpl,
@@ -249,7 +246,7 @@ fn apply_random_stew_effect(rng: &mut impl rand::Rng, stack: &mut ItemStack) {
     ));
 }
 
-fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
+pub(crate) fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::{DataComponentImpl, PotionContentsImpl};
 
@@ -276,14 +273,14 @@ fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
 
 pub struct VillagerEntity {
     pub mob_entity: MobEntity,
-    pub villager_data: Mutex<VillagerData>,
+    pub villager_data: std::sync::Mutex<VillagerData>,
     pub food_level: AtomicI32,
     pub xp: AtomicI32,
     pub last_restock_time: AtomicI64,
     pub last_restock_check_day: AtomicI64,
     pub last_worked_at_poi: AtomicI64,
     pub restocks_today: AtomicI32,
-    pub gossips: Mutex<GossipContainer>,
+    pub gossips: std::sync::Mutex<GossipContainer>,
     pub last_gossip_decay_time: AtomicI64,
     /// Vanilla `lastGossipTime` (`Villager.java:814-819`): world-age tick of the
     /// last successful gossip exchange, gating the 1200-tick per-side cooldown.
@@ -295,14 +292,14 @@ pub struct VillagerEntity {
     /// successful golem spawn and by nearby-golem detection. World-age tick after which the
     /// memory is considered expired; 0 == not set.
     pub golem_detected_until: AtomicI64,
-    pub inventory: Arc<Mutex<Vec<Arc<Mutex<ItemStack>>>>>,
+    pub inventory: std::sync::Mutex<Vec<ItemStack>>,
     pub merchant_inventory: Arc<SimpleInventory>,
-    pub offers: Mutex<Vec<pumpkin_protocol::java::client::play::MerchantOffer>>,
+    pub offers: std::sync::Mutex<Vec<pumpkin_protocol::java::client::play::MerchantOffer>>,
     pub merchant_update_timer: AtomicI32,
     pub unhappy_counter: AtomicI32,
     pub trade_sound_cooldown: AtomicI32,
     pub increase_profession_level_on_update: AtomicBool,
-    pub last_traded_player: Mutex<Option<Uuid>>,
+    pub last_traded_player: std::sync::Mutex<Option<Uuid>>,
     pub trading_player: std::sync::Mutex<Option<(Uuid, u8)>>,
     pub is_trading: AtomicBool,
     pub job_site: std::sync::Mutex<Option<BlockPos>>,
@@ -324,11 +321,11 @@ pub struct VillagerEntity {
 }
 
 impl VillagerEntity {
-    fn bedrock_metadata(data: VillagerData, xp: i32) -> EntityMetadata {
+    fn bedrock_metadata(data: VillagerData, xp: i32) -> SyncedActorDataList {
         const PROFESSIONS: [i32; 15] = [0, 8, 11, 6, 7, 1, 2, 4, 12, 5, 13, 14, 3, 10, 9];
         const REGIONS: [i32; 7] = [1, 2, 0, 3, 4, 5, 6];
 
-        let mut metadata = EntityMetadata::new();
+        let mut metadata = SyncedActorDataList::new();
         metadata.set(
             entity_data_key::VARIANT,
             MetadataValue::Int(
@@ -365,34 +362,30 @@ impl VillagerEntity {
         let villager_type = data::villager_type_at(&entity);
         let mob_entity = MobEntity::new(entity);
         let villager_data = VillagerData::new(villager_type, VillagerProfession::None, 1);
-        let inventory = Arc::new(Mutex::new(
-            (0..8)
-                .map(|_| Arc::new(Mutex::new(ItemStack::EMPTY.clone())))
-                .collect(),
-        ));
+        let inventory = std::sync::Mutex::new((0..8).map(|_| ItemStack::EMPTY.clone()).collect());
 
         let villager = Self {
             mob_entity,
-            villager_data: Mutex::new(villager_data),
+            villager_data: std::sync::Mutex::new(villager_data),
             food_level: AtomicI32::new(0),
             xp: AtomicI32::new(0),
             last_restock_time: AtomicI64::new(0),
             last_restock_check_day: AtomicI64::new(0),
             last_worked_at_poi: AtomicI64::new(0),
             restocks_today: AtomicI32::new(0),
-            gossips: Mutex::new(GossipContainer::new()),
+            gossips: std::sync::Mutex::new(GossipContainer::new()),
             last_gossip_decay_time: AtomicI64::new(0),
             last_gossip_time: AtomicI64::new(0),
             last_slept_time: AtomicI64::new(0),
             golem_detected_until: AtomicI64::new(0),
             inventory,
             merchant_inventory: Arc::new(SimpleInventory::new(3)),
-            offers: Mutex::new(Vec::new()),
+            offers: std::sync::Mutex::new(Vec::new()),
             merchant_update_timer: AtomicI32::new(0),
             unhappy_counter: AtomicI32::new(0),
             trade_sound_cooldown: AtomicI32::new(0),
             increase_profession_level_on_update: AtomicBool::new(false),
-            last_traded_player: Mutex::new(None),
+            last_traded_player: std::sync::Mutex::new(None),
             trading_player: std::sync::Mutex::new(None),
             is_trading: AtomicBool::new(false),
             job_site: std::sync::Mutex::new(None),
@@ -418,7 +411,7 @@ impl VillagerEntity {
             .mob_entity
             .navigator
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .set_can_open_doors(true);
 
         {
@@ -550,11 +543,13 @@ impl VillagerEntity {
         mob_arc
     }
 
-    pub async fn count_food_points_in_inventory(&self) -> i32 {
-        let inventory = self.inventory.lock().await;
+    pub fn count_food_points_in_inventory(&self) -> i32 {
+        let inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut total = 0;
-        for stack_mutex in inventory.iter() {
-            let stack = stack_mutex.lock().await;
+        for stack in inventory.iter() {
             if !stack.is_empty() {
                 total += get_food_points(stack.get_item()) * stack.item_count as i32;
             }
@@ -572,13 +567,15 @@ impl VillagerEntity {
         Some(owner)
     }
 
-    pub async fn eat_until_full(&self) {
+    pub fn eat_until_full(&self) {
         if self.food_level.load(Ordering::Relaxed) >= BREEDING_FOOD_THRESHOLD {
             return;
         }
-        let inventory = self.inventory.lock().await;
-        for stack_mutex in inventory.iter() {
-            let mut stack = stack_mutex.lock().await;
+        let mut inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for stack in inventory.iter_mut() {
             if !stack.is_empty() {
                 let points = get_food_points(stack.get_item());
                 if points > 0 {
@@ -599,9 +596,12 @@ impl VillagerEntity {
         }
     }
 
-    pub async fn set_villager_data(&self, data: VillagerData) {
+    pub fn set_villager_data(&self, data: VillagerData) {
         let old_profession = {
-            let mut villager_data = self.villager_data.lock().await;
+            let mut villager_data = self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let old_profession = villager_data.profession;
             *villager_data = data;
             old_profession
@@ -613,12 +613,15 @@ impl VillagerEntity {
         );
 
         if old_profession != data.profession {
-            self.offers.lock().await.clear();
+            self.offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
         }
     }
 
     #[expect(clippy::too_many_lines)]
-    async fn create_explorer_map(&self, destination: &str) -> Option<ItemStack> {
+    fn create_explorer_map(&self, destination: &str) -> Option<ItemStack> {
         use pumpkin_data::data_component::DataComponent;
         use pumpkin_data::data_component_impl::{DataComponentImpl, ItemNameImpl, MapIdImpl};
         use pumpkin_data::structures::{StructureKeys, StructureSet};
@@ -707,7 +710,7 @@ impl VillagerEntity {
             2,
         );
         map.lock()
-            .await
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .decorations
             .push(crate::world::map::MapDecoration {
                 // MapItemSavedData uses a stable marker key when replacing decorations
@@ -732,15 +735,22 @@ impl VillagerEntity {
         Some(stack)
     }
 
-    pub async fn add_trades(&self, profession: VillagerProfession, level: i32) {
+    pub fn add_trades(&self, profession: VillagerProfession, level: i32) {
         use pumpkin_data::villager::VillagerTradeModifier;
         use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
         use rand::seq::IndexedRandom;
         use rand::{RngExt, SeedableRng, rngs::StdRng};
         use std::borrow::Cow;
 
-        let villager_type = self.villager_data.lock().await.type_enum();
-        let mut offers = self.offers.lock().await;
+        let villager_type = self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .type_enum();
+        let mut offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         if let Some(trade_set) = profession.trade_set(level) {
             let mut rng = StdRng::from_rng(&mut rand::rng());
@@ -784,7 +794,7 @@ impl VillagerEntity {
                         base_cost_a.set_count(count as u8);
                     }
                     VillagerTradeModifier::ExplorationMap { destination } => {
-                        let Some(map) = self.create_explorer_map(destination).await else {
+                        let Some(map) = self.create_explorer_map(destination) else {
                             continue;
                         };
                         output = map;
@@ -821,25 +831,30 @@ impl VillagerEntity {
         }
     }
 
-    pub async fn generate_trades(&self, profession: VillagerProfession, level: i32) {
-        self.offers.lock().await.clear();
-        self.add_trades(profession, level).await;
+    pub fn generate_trades(&self, profession: VillagerProfession, level: i32) {
+        self.offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.add_trades(profession, level);
     }
 
-    async fn update_special_prices(&self, player: &Player) {
+    fn update_special_prices(&self, player: &Player) {
         let player_uuid = player.get_entity().entity_uuid;
         let reputation = self
             .gossips
             .lock()
-            .await
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_reputation(player_uuid, |_| true);
         let hero_amplifier = player
             .living_entity
             .get_effect(&StatusEffect::HERO_OF_THE_VILLAGE)
-            .await
             .map(|effect| i32::from(effect.amplifier));
 
-        let mut offers = self.offers.lock().await;
+        let mut offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for offer in offers.iter_mut() {
             // Vanilla `MerchantOffer::setSpecialPriceDiff`/`addToSpecialPriceDiff`
             // (`MerchantOffer.java:173-187`) apply reputation and hero discounts cumulatively.
@@ -855,8 +870,13 @@ impl VillagerEntity {
         }
     }
 
-    async fn reset_special_prices(&self) {
-        for offer in self.offers.lock().await.iter_mut() {
+    fn reset_special_prices(&self) {
+        for offer in self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter_mut()
+        {
             // Vanilla `MerchantOffer::resetSpecialPriceDiff` (`MerchantOffer.java:177-179`).
             offer.reset_special_price_diff();
         }
@@ -891,9 +911,12 @@ impl VillagerEntity {
                 < range * range
     }
 
-    async fn complete_trade(&self, offer_index: usize, world: &Arc<World>, player_uuid: Uuid) {
+    fn complete_trade(&self, offer_index: usize, world: &Arc<World>, player_uuid: Uuid) {
         let (xp_gain, reward_exp) = {
-            let mut offers = self.offers.lock().await;
+            let mut offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(offer) = offers.get_mut(offer_index) else {
                 return;
             };
@@ -904,7 +927,10 @@ impl VillagerEntity {
         };
 
         let current_xp = self.xp.fetch_add(xp_gain, Ordering::Relaxed) + xp_gain;
-        let villager_data = *self.villager_data.lock().await;
+        let villager_data = *self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bedrock_metadata = Self::bedrock_metadata(villager_data, current_xp);
         self.get_entity().send_meta_data(
             &[Metadata::new(
@@ -937,18 +963,21 @@ impl VillagerEntity {
         self.get_entity()
             .play_sound(pumpkin_data::sound::Sound::EntityVillagerYes);
         self.trade_sound_cooldown.store(20, Ordering::Relaxed);
-        *self.last_traded_player.lock().await = Some(player_uuid);
+        *self
+            .last_traded_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(player_uuid);
         if reward_exp {
             let position = self.get_entity().pos.load().add_raw(0.0, 0.5, 0.0);
-            ExperienceOrbEntity::spawn(world, position, reward_xp).await;
+            ExperienceOrbEntity::spawn(world, position, reward_xp);
         }
 
         if let Some(player) = world.get_player_by_uuid(player_uuid) {
-            trigger_trade_advancement(&player).await;
+            trigger_trade_advancement(&player);
         }
     }
 
-    async fn resend_offers_to_trading_player(&self) {
+    fn resend_offers_to_trading_player(&self) {
         let trading_player = *self
             .trading_player
             .lock()
@@ -960,26 +989,38 @@ impl VillagerEntity {
         let Some(player) = world.get_player_by_uuid(player_uuid) else {
             return;
         };
-        let offers = self.offers.lock().await.clone();
-        let villager_data = *self.villager_data.lock().await;
+        let offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let villager_data = *self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let screen = player.current_screen_handler.lock().await.clone();
-        let mut screen = screen.lock().await;
+        let screen = player
+            .current_screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut screen = screen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if screen.sync_id() != sync_id {
             return;
         }
         if let Some(handler) = screen.as_any_mut().downcast_mut::<MerchantScreenHandler>() {
             handler.offers.clone_from(&offers);
-            handler.update_result_slot().await;
+            handler.update_result_slot();
         } else {
             return;
         }
         drop(screen);
-        self.send_trade_offers(&player, sync_id, offers, villager_data)
-            .await;
+        self.send_trade_offers(&player, sync_id, &offers, villager_data);
     }
 
-    async fn decay_gossips(&self, game_time: i64) {
+    fn decay_gossips(&self, game_time: i64) {
         let last_decay = self.last_gossip_decay_time.load(Ordering::Relaxed);
         if last_decay == 0 {
             self.last_gossip_decay_time
@@ -990,12 +1031,15 @@ impl VillagerEntity {
             return;
         }
 
-        self.gossips.lock().await.decay();
+        self.gossips
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .decay();
         self.last_gossip_decay_time
             .store(game_time, Ordering::Relaxed);
     }
 
-    async fn work_at_job_site(&self, world: &Arc<World>, game_time: i64, day_time: i64, day: i64) {
+    fn work_at_job_site(&self, world: &Arc<World>, game_time: i64, day_time: i64, day: i64) {
         use rand::RngExt;
 
         if !(2_000..9_000).contains(&day_time)
@@ -1017,20 +1061,27 @@ impl VillagerEntity {
             return;
         }
 
-        let profession = self.villager_data.lock().await.profession_enum();
+        let profession = self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .profession_enum();
         if let Some(sound) = profession.work_sound() {
             self.get_entity().play_sound(sound);
         }
 
         if profession == VillagerProfession::Farmer {
-            self.work_at_composter(world, job_site).await;
+            self.work_at_composter(world, job_site);
         }
 
         let last_restock = self.last_restock_time.load(Ordering::Relaxed);
         let last_check_day = self.last_restock_check_day.swap(day, Ordering::Relaxed);
         if game_time > last_restock + 12_000 || (last_check_day > 0 && day > last_check_day) {
             let missed_restock_count = (2 - self.restocks_today.load(Ordering::Relaxed)).max(0);
-            let mut offers = self.offers.lock().await;
+            let mut offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if missed_restock_count > 0 {
                 for offer in offers.iter_mut() {
                     offer.reset_uses();
@@ -1044,7 +1095,7 @@ impl VillagerEntity {
             drop(offers);
             self.last_restock_time.store(game_time, Ordering::Relaxed);
             self.restocks_today.store(0, Ordering::Relaxed);
-            self.resend_offers_to_trading_player().await;
+            self.resend_offers_to_trading_player();
         }
 
         let restocks_today = self.restocks_today.load(Ordering::Relaxed);
@@ -1055,7 +1106,10 @@ impl VillagerEntity {
             return;
         }
 
-        let mut offers = self.offers.lock().await;
+        let mut offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !offers
             .iter()
             .any(pumpkin_protocol::java::client::play::MerchantOffer::needs_restock)
@@ -1069,14 +1123,14 @@ impl VillagerEntity {
         self.last_restock_time.store(game_time, Ordering::Relaxed);
         self.restocks_today.fetch_add(1, Ordering::Relaxed);
         drop(offers);
-        self.resend_offers_to_trading_player().await;
+        self.resend_offers_to_trading_player();
     }
 
     /// `WorkAtComposter.useWorkstation` (`WorkAtComposter.java:23-31`) is the farmer-specific
     /// workstation effect that the generic work/re-stock path does not provide. It is called
     /// only after the existing `WorkAtPoi`-equivalent distance, cooldown, and random checks have
     /// succeeded, so the behavior remains reachable through the villager's normal work path.
-    async fn work_at_composter(&self, world: &Arc<World>, job_site: BlockPos) {
+    fn work_at_composter(&self, world: &Arc<World>, job_site: BlockPos) {
         let (block, state_id) = world.get_block_and_state_id(&job_site);
         if block != &Block::COMPOSTER {
             return;
@@ -1086,14 +1140,12 @@ impl VillagerEntity {
         if initial_level == 8 {
             // `WorkAtComposter.compostItems` (`WorkAtComposter.java:35-39`) extracts bone meal
             // before using seeds, exactly as a player empty-handedly uses a full composter.
-            ComposterBlock
-                .clear_composter(world, &job_site, state_id, block)
-                .await;
+            ComposterBlock.clear_composter(world, &job_site, state_id, block);
             let (_, cleared_state_id) = world.get_block_and_state_id(&job_site);
             initial_level = ComposterLikeProperties::from_state_id(cleared_state_id, block).level;
         }
 
-        self.make_bread(world).await;
+        self.make_bread(world);
 
         // `WorkAtComposter.compostItems` (`WorkAtComposter.java:41-70`) keeps ten items of each
         // supported seed type in the inventory and uses at most twenty excess items, scanning
@@ -1101,12 +1153,14 @@ impl VillagerEntity {
         let compostable = [Item::WHEAT_SEEDS, Item::BEETROOT_SEEDS];
         let mut total_items_to_use = 20u8;
         let mut items_seen = [0u8; 2];
-        let inventory = self.inventory.lock().await;
-        for slot in inventory.iter().rev() {
+        let mut inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for stack in inventory.iter_mut().rev() {
             if total_items_to_use == 0 {
                 break;
             }
-            let mut stack = slot.lock().await;
             let Some(index) = compostable.iter().position(|item| item.id == stack.item.id) else {
                 continue;
             };
@@ -1115,7 +1169,7 @@ impl VillagerEntity {
             let available = items_seen[index].saturating_sub(10);
             let items_to_use = available.min(total_items_to_use).min(stack_size);
             for _ in 0..items_to_use {
-                if !ComposterBlock::insert_item_from_villager(world, &job_site, &mut stack).await {
+                if !ComposterBlock::insert_item_from_villager(world, &job_site, stack) {
                     let (_, current_state_id) = world.get_block_and_state_id(&job_site);
                     let current_level =
                         ComposterLikeProperties::from_state_id(current_state_id, block).level;
@@ -1160,13 +1214,15 @@ impl VillagerEntity {
     /// `WorkAtComposter.makeBread` (`WorkAtComposter.java:77-90`): farmers craft at most three
     /// loaves when carrying no more than thirty-six bread, consume three wheat per loaf, and
     /// drop any loaf that does not fit in their inventory.
-    async fn make_bread(&self, world: &Arc<World>) {
+    fn make_bread(&self, world: &Arc<World>) {
         let (bread_count, wheat_count) = {
-            let inventory = self.inventory.lock().await;
+            let inventory = self
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut bread = 0u16;
             let mut wheat = 0u16;
-            for slot in inventory.iter() {
-                let stack = slot.lock().await;
+            for stack in inventory.iter() {
                 if stack.item.id == Item::BREAD.id {
                     bread += u16::from(stack.item_count);
                 } else if stack.item.id == Item::WHEAT.id {
@@ -1182,12 +1238,14 @@ impl VillagerEntity {
         let loaves = (wheat_count / 3).min(3) as u8;
         let mut wheat_to_remove = loaves * 3;
         {
-            let inventory = self.inventory.lock().await;
-            for slot in inventory.iter() {
+            let mut inventory = self
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for stack in inventory.iter_mut() {
                 if wheat_to_remove == 0 {
                     break;
                 }
-                let mut stack = slot.lock().await;
                 if stack.item.id != Item::WHEAT.id {
                     continue;
                 }
@@ -1212,12 +1270,15 @@ impl VillagerEntity {
             Entity::new(world.clone(), position, &EntityType::ITEM),
             leftover,
         );
-        world.spawn_entity(Arc::new(entity)).await;
+        world.spawn_entity(Arc::new(entity));
     }
 
     #[expect(clippy::too_many_lines)]
-    async fn update_job_site(&self, world: &crate::world::World) {
-        let data = *self.villager_data.lock().await;
+    fn update_job_site(&self, world: &crate::world::World) {
+        let data = *self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let profession = data.profession_enum();
         let is_adult = self.get_entity().age.load(Ordering::Relaxed) >= 0;
 
@@ -1226,7 +1287,7 @@ impl VillagerEntity {
                 world
                     .villager_poi
                     .lock()
-                    .await
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .release(site, self.get_entity().entity_uuid);
                 *self
                     .job_site
@@ -1248,8 +1309,7 @@ impl VillagerEntity {
             && data.level.0 <= 1
         {
             let r#type = data.type_enum();
-            self.set_villager_data(VillagerData::new(r#type, VillagerProfession::None, 1))
-                .await;
+            self.set_villager_data(VillagerData::new(r#type, VillagerProfession::None, 1));
             return;
         }
 
@@ -1268,7 +1328,7 @@ impl VillagerEntity {
             let valid = world
                 .villager_poi
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .claim(current_site, block, owner.clone(), expected)
                 .is_some();
 
@@ -1282,15 +1342,22 @@ impl VillagerEntity {
                     && data.level.0 <= 1
                     && profession != VillagerProfession::None
                 {
-                    let r#type = self.villager_data.lock().await.type_enum();
-                    self.set_villager_data(VillagerData::new(r#type, VillagerProfession::None, 1))
-                        .await;
+                    let r#type = self
+                        .villager_data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .type_enum();
+                    self.set_villager_data(VillagerData::new(r#type, VillagerProfession::None, 1));
                 }
             }
         }
 
         if self.get_job_site().is_none() {
-            let profession = self.villager_data.lock().await.profession_enum();
+            let profession = self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .profession_enum();
             let expected = (profession != VillagerProfession::None).then_some(profession);
             let pos = self.get_entity().block_pos.load();
             let start = BlockPos::new(pos.0.x - 10, pos.0.y - 4, pos.0.z - 10);
@@ -1300,9 +1367,13 @@ impl VillagerEntity {
             let indexed_sites = world
                 .villager_poi
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .available_job_sites(pos, 48, expected);
-            let saved_sites = world.portal_poi.lock().await.get_in_square(pos, 48, None);
+            let saved_sites = world
+                .portal_poi
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_in_square(pos, 48, None);
             for position in indexed_sites.into_iter().chain(saved_sites) {
                 let delta = position.0 - pos.0;
                 if i64::from(delta.x).pow(2) + i64::from(delta.y).pow(2) + i64::from(delta.z).pow(2)
@@ -1348,16 +1419,13 @@ impl VillagerEntity {
             for (_, position, block, _) in candidates.into_iter().take(5) {
                 // `Mob.onPathfindingStart/Done` wrap evaluator preparation and cleanup
                 // (`Mob.java:194-198`, `WalkNodeEvaluator.java:39-49`).
-                if !navigator
-                    .can_reach_within_for_mob(self, position.to_centered_f64(), 1.73)
-                    .await
-                {
+                if !navigator.can_reach_within_for_mob(self, position.to_centered_f64(), 1.73) {
                     continue;
                 }
                 if world
                     .villager_poi
                     .lock()
-                    .await
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .claim(position, block, owner.clone(), expected)
                     .is_some()
                 {
@@ -1384,20 +1452,27 @@ impl VillagerEntity {
         {
             let (block, _state) = world.get_block_and_state(&site);
             if let Some(claimed_profession) = profession_for_block(block) {
-                let profession = self.villager_data.lock().await.profession_enum();
+                let profession = self
+                    .villager_data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .profession_enum();
                 if profession != VillagerProfession::None && profession != claimed_profession {
                     return;
                 }
                 world.send_entity_status(
                     self.get_entity(),
                     pumpkin_data::entity::EntityStatus::VillagerHappy,
-                    Some(ActorEventType::VillagerHappy),
+                    Some(ActorEventID::VillagerHappy),
                 );
                 self.job_site_pending.store(false, Ordering::Relaxed);
                 if profession == VillagerProfession::None {
-                    let r#type = self.villager_data.lock().await.type_enum();
-                    self.set_villager_data(VillagerData::new(r#type, claimed_profession, 1))
-                        .await;
+                    let r#type = self
+                        .villager_data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .type_enum();
+                    self.set_villager_data(VillagerData::new(r#type, claimed_profession, 1));
                 }
             }
         }
@@ -1406,21 +1481,21 @@ impl VillagerEntity {
     /// `Villager.stopTrading` (`Villager.java:342-345`) over `AbstractVillager.stopTrading`
     /// (`AbstractVillager.java:194-196`): forget the trading player and reset the special
     /// prices. Vanilla does not close the player's screen.
-    async fn stop_trading(&self) {
+    fn stop_trading(&self) {
         self.trading_player
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         self.is_trading.store(false, Ordering::Relaxed);
-        self.reset_special_prices().await;
+        self.reset_special_prices();
     }
 
     /// `Villager.releaseAllPois` (`Villager.java:606-611`): release every claimed POI ticket
     /// unconditionally, murderer or not (fall damage, starvation, conversion, etc.), so a
     /// dead villager never permanently locks a job-site/bed/bell that no other villager can
-    /// ever claim. Positions are taken into an owned `Vec` before the first `.await` so no
-    /// `std::sync::MutexGuard` (non-`Send`) is held across it.
-    async fn release_all_pois(&self, world: &Arc<World>) {
+    /// ever claim. Positions are taken into an owned `Vec` first so none of the
+    /// `std::sync::MutexGuard`s is held while the world releases the tickets.
+    fn release_all_pois(&self, world: &Arc<World>) {
         let claimed_pois: Vec<BlockPos> = [
             self.job_site.lock().unwrap().take(),
             self.home_pos.lock().unwrap().take(),
@@ -1430,7 +1505,7 @@ impl VillagerEntity {
         .flatten()
         .collect();
         for pos in claimed_pois {
-            world.release_poi(pos).await;
+            world.release_poi(pos);
         }
     }
 
@@ -1447,24 +1522,30 @@ impl VillagerEntity {
         entity.world.load().send_entity_status(
             entity,
             pumpkin_data::entity::EntityStatus::VillagerAngry,
-            Some(ActorEventType::VillagerAngry),
+            Some(ActorEventID::VillagerAngry),
         );
         entity.play_sound(pumpkin_data::sound::Sound::EntityVillagerNo);
     }
 
-    pub async fn open_trading_screen(&self, player: &Arc<Player>) {
+    pub fn open_trading_screen(&self, player: &Arc<Player>) {
         // Open the merchant screen and then send the current offers packet
-        if let Some(sync_id) = player.open_handled_screen(self, None).await {
-            let offers = self.offers.lock().await.clone();
-            let villager_data = *self.villager_data.lock().await;
-            self.send_trade_offers(player, sync_id, offers, villager_data)
-                .await;
+        if let Some(sync_id) = player.open_handled_screen(self, None) {
+            let offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            let villager_data = *self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.send_trade_offers(player, sync_id, &offers, villager_data);
         }
     }
 
     /// Vanilla `LivingEntity::stopSleeping`, invoked by `BedBlock::kickVillagerOutOfBed`
     /// when a player uses an occupied bed: un-occupies the bed and stands the villager up.
-    pub async fn stop_sleeping(&self, world: &Arc<World>) {
+    pub fn stop_sleeping(&self, world: &Arc<World>) {
         let home_pos = *self.home_pos.lock().unwrap();
         let mut stand_up_position = None;
         if let Some(home_pos) = home_pos {
@@ -1479,7 +1560,7 @@ impl VillagerEntity {
                         self.get_entity().yaw.load(),
                         &EntityType::VILLAGER,
                     );
-                    BedBlock::set_occupied(false, world, block, &home_pos, state.id).await;
+                    BedBlock::set_occupied(false, world, block, &home_pos, state.id);
                 }
             }
         }
@@ -1514,7 +1595,7 @@ impl VillagerEntity {
 
     /// Vanilla `Villager::spawnGolemIfNeeded` (`Villager.java:834-848`), called from
     /// `Villager::gossip` after a successful exchange.
-    pub async fn spawn_golem_if_needed(
+    pub fn spawn_golem_if_needed(
         &self,
         world: &Arc<World>,
         world_age: i64,
@@ -1587,7 +1668,7 @@ impl VillagerEntity {
             &EntityType::IRON_GOLEM,
         );
         let golem = crate::entity::passive::iron_golem::IronGolemEntity::new(entity);
-        world.spawn_entity(golem).await;
+        world.spawn_entity(golem);
 
         // `nearbyVillagers.forEach(GolemSensor::golemDetected)` (`Villager.java:844`) --
         // every villager in the *unfiltered* nearby list is suppressed, not just the ones
@@ -1611,8 +1692,8 @@ impl VillagerEntity {
     /// have the Brain interaction-target/sensor graph, so `mob_tick` supplies those conditions
     /// with the existing MEET schedule, the same distance threshold, and a block raycast.
     /// Gossip mutexes are acquired in entity-id order because both villagers can run this
-    /// symmetric check concurrently; neither mutex is held across an await.
-    pub async fn gossip_with(&self, world: &Arc<World>, target: &Self, timestamp: i64) {
+    /// symmetric check concurrently; both guards are released before the golem check.
+    pub fn gossip_with(&self, world: &Arc<World>, target: &Self, timestamp: i64) {
         let self_id = self.get_entity().entity_id;
         let target_id = target.get_entity().entity_id;
         if self_id == target_id {
@@ -1627,19 +1708,31 @@ impl VillagerEntity {
             return;
         }
 
-        // ThreadRng is !Send on this rand version. Keep it and both mutex guards inside a
-        // synchronous scope so the mob-tick future never carries them across the next await.
+        // Keep the RNG and both mutex guards inside a scope so neither gossip lock is still
+        // held when `spawn_golem_if_needed` scans the nearby villagers below.
         if self_id < target_id {
             {
-                let mut self_gossips = self.gossips.lock().await;
-                let target_gossips = target.gossips.lock().await;
+                let mut self_gossips = self
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let target_gossips = target
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut rng = rand::rng();
                 self_gossips.transfer_from(&target_gossips, &mut rng, 10);
             }
         } else {
             {
-                let target_gossips = target.gossips.lock().await;
-                let mut self_gossips = self.gossips.lock().await;
+                let target_gossips = target
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut self_gossips = self
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut rng = rand::rng();
                 self_gossips.transfer_from(&target_gossips, &mut rng, 10);
             }
@@ -1649,7 +1742,7 @@ impl VillagerEntity {
         target.last_gossip_time.store(timestamp, Ordering::Relaxed);
 
         // `Villager::gossip` unconditionally follows a successful transfer with this call.
-        self.spawn_golem_if_needed(world, timestamp, 5).await;
+        self.spawn_golem_if_needed(world, timestamp, 5);
     }
 }
 
@@ -1771,18 +1864,18 @@ impl VillagerEntity {
         data
     }
 
-    async fn send_trade_offers(
+    fn send_trade_offers(
         &self,
         player: &Player,
         sync_id: u8,
-        offers: Vec<pumpkin_protocol::java::client::play::MerchantOffer>,
+        offers: &[pumpkin_protocol::java::client::play::MerchantOffer],
         villager_data: VillagerData,
     ) {
         use pumpkin_protocol::{bedrock::client::CUpdateTrade, codec::var_long::VarLong};
 
         let java = CMerchantOffers::new(
             VarInt(i32::from(sync_id)),
-            offers.clone(),
+            offers.to_owned(),
             villager_data.level,
             VarInt(self.xp.load(Ordering::Relaxed)),
             true,
@@ -1798,103 +1891,92 @@ impl VillagerEntity {
             display_name: ScreenHandlerFactory::get_display_name(self).to_pretty_console(),
             use_new_trade_screen: true,
             using_economy_trade: true,
-            data: Self::bedrock_trade_data(&offers, villager_data.level.0),
+            data: Self::bedrock_trade_data(offers, villager_data.level.0),
         };
-        player
-            .client
-            .enqueue_packet_editioned(&java, &bedrock)
-            .await;
+        player.client.try_enqueue_packet_editioned(&java, &bedrock);
     }
 }
 
 impl ScreenHandlerFactory for VillagerEntity {
     #[allow(clippy::too_many_lines)]
-    fn create_screen_handler<'a>(
-        &'a self,
+    fn create_screen_handler(
+        &self,
         sync_id: u8,
-        player_inventory: &'a Arc<pumpkin_inventory::player::player_inventory::PlayerInventory>,
-        player: &'a dyn InventoryPlayer,
-    ) -> BoxFuture<'a, Option<SharedScreenHandler>> {
-        Box::pin(async move {
-            let self_weak = self
-                .self_weak
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()?;
-            let server_player = player.as_any().downcast_ref::<Player>();
-            let player_uuid =
-                server_player.map_or_else(uuid::Uuid::nil, |p| p.get_entity().entity_uuid);
-            if let Some(player) = server_player {
-                self.update_special_prices(player).await;
+        player_inventory: &Arc<pumpkin_inventory::player::player_inventory::PlayerInventory>,
+        player: &dyn InventoryPlayer,
+    ) -> Option<SharedScreenHandler> {
+        let self_weak = self
+            .self_weak
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()?;
+        let server_player = player.as_any().downcast_ref::<Player>();
+        let player_uuid =
+            server_player.map_or_else(uuid::Uuid::nil, |p| p.get_entity().entity_uuid);
+        if let Some(player) = server_player {
+            self.update_special_prices(player);
+        }
+        let offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let world = self.get_entity().world.load().clone();
+
+        let mut handler = MerchantScreenHandler::new(
+            sync_id,
+            player_inventory,
+            self.merchant_inventory.clone(),
+            offers,
+        );
+
+        self.is_trading.store(true, Ordering::Relaxed);
+        *self
+            .trading_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((player_uuid, sync_id));
+        let validity_weak = self_weak.clone();
+        handler.validity_check = Some(Box::new(move |inventory_player| {
+            validity_weak.upgrade().is_some_and(|villager| {
+                villager.can_continue_trading(inventory_player, player_uuid, sync_id)
+            })
+        }));
+        let update_weak = self_weak.clone();
+        handler.on_trade_updated = Some(Box::new(move |has_result| {
+            let Some(villager) = update_weak.upgrade() else {
+                return;
+            };
+            if villager
+                .trade_sound_cooldown
+                .compare_exchange(0, 20, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                villager.get_entity().play_sound(if has_result {
+                    pumpkin_data::sound::Sound::EntityVillagerYes
+                } else {
+                    pumpkin_data::sound::Sound::EntityVillagerNo
+                });
             }
-            let offers = self.offers.lock().await;
-            let world = self.get_entity().world.load().clone();
+        }));
+        let close_weak = self_weak.clone();
+        handler.on_close = Some(Box::new(move || {
+            if let Some(villager) = close_weak.upgrade() {
+                villager.is_trading.store(false, Ordering::Relaxed);
+                *villager
+                    .trading_player
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                villager.reset_special_prices();
+            }
+        }));
 
-            let mut handler = MerchantScreenHandler::new(
-                sync_id,
-                player_inventory,
-                self.merchant_inventory.clone(),
-                offers.clone(),
-            )
-            .await;
+        handler.on_trade = Some(Box::new(move |offer_index| {
+            if let Some(villager) = self_weak.upgrade() {
+                villager.complete_trade(offer_index, &world, player_uuid);
+            }
+        }));
 
-            self.is_trading.store(true, Ordering::Relaxed);
-            *self
-                .trading_player
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((player_uuid, sync_id));
-            let validity_weak = self_weak.clone();
-            handler.validity_check = Some(Box::new(move |inventory_player| {
-                validity_weak.upgrade().is_some_and(|villager| {
-                    villager.can_continue_trading(inventory_player, player_uuid, sync_id)
-                })
-            }));
-            let update_weak = self_weak.clone();
-            handler.on_trade_updated = Some(Box::new(move |has_result| {
-                let Some(villager) = update_weak.upgrade() else {
-                    return;
-                };
-                if villager
-                    .trade_sound_cooldown
-                    .compare_exchange(0, 20, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-                {
-                    villager.get_entity().play_sound(if has_result {
-                        pumpkin_data::sound::Sound::EntityVillagerYes
-                    } else {
-                        pumpkin_data::sound::Sound::EntityVillagerNo
-                    });
-                }
-            }));
-            let close_weak = self_weak.clone();
-            handler.on_close = Some(Box::new(move || {
-                let close_weak = close_weak.clone();
-                Box::pin(async move {
-                    if let Some(villager) = close_weak.upgrade() {
-                        villager.is_trading.store(false, Ordering::Relaxed);
-                        *villager
-                            .trading_player
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                        villager.reset_special_prices().await;
-                    }
-                })
-            }));
-
-            handler.on_trade = Some(Box::new(move |offer_index| {
-                let self_weak = self_weak.clone();
-                let world = world.clone();
-                Box::pin(async move {
-                    if let Some(villager) = self_weak.upgrade() {
-                        villager
-                            .complete_trade(offer_index, &world, player_uuid)
-                            .await;
-                    }
-                })
-            }));
-
-            Some(Arc::new(Mutex::new(handler)) as SharedScreenHandler)
-        })
+        Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 
     /// `Villager.startTrading` passes `getDisplayName()` (`Villager.java:326-329`), which
@@ -1959,10 +2041,10 @@ pub const fn breed_offspring_type(
 
 impl VillagerEntity {
     /// `Villager.canBreed` (`Villager.java:645-647`).
-    pub async fn can_breed_villager(&self) -> bool {
+    pub fn can_breed_villager(&self) -> bool {
         can_breed_from(
             self.food_level.load(Ordering::Relaxed),
-            self.count_food_points_in_inventory().await,
+            self.count_food_points_in_inventory(),
             self.get_entity().pose.load() == EntityPose::Sleeping,
             self.get_entity().age.load(Ordering::Relaxed),
         )
@@ -1970,30 +2052,28 @@ impl VillagerEntity {
 
     /// `Villager.eatAndDigestFood` (`Villager.java:683-686`): top the food bar up from the
     /// inventory, then spend 12 points on the breed.
-    pub async fn eat_and_digest_food(&self) {
-        self.eat_until_full().await;
+    pub fn eat_and_digest_food(&self) {
+        self.eat_until_full();
         self.food_level
             .fetch_sub(BREEDING_FOOD_THRESHOLD, Ordering::Relaxed);
     }
 
     /// `Villager.hasExcessFood` (`Villager.java:784-786`).
-    pub async fn has_excess_food(&self) -> bool {
-        self.count_food_points_in_inventory().await >= 2 * BREEDING_FOOD_THRESHOLD
+    pub fn has_excess_food(&self) -> bool {
+        self.count_food_points_in_inventory() >= 2 * BREEDING_FOOD_THRESHOLD
     }
 
     /// `Villager.wantsMoreFood` (`Villager.java:788-790`).
-    pub async fn wants_more_food(&self) -> bool {
-        self.count_food_points_in_inventory().await < BREEDING_FOOD_THRESHOLD
+    pub fn wants_more_food(&self) -> bool {
+        self.count_food_points_in_inventory() < BREEDING_FOOD_THRESHOLD
     }
 
     pub(super) fn send_breeding_event(&self, status: pumpkin_data::entity::EntityStatus) {
         let world = self.get_entity().world.load();
         let bedrock = match status {
-            pumpkin_data::entity::EntityStatus::InLoveHearts => Some(ActorEventType::InLoveHearts),
-            pumpkin_data::entity::EntityStatus::LoveHearts => Some(ActorEventType::LoveHearts),
-            pumpkin_data::entity::EntityStatus::VillagerAngry => {
-                Some(ActorEventType::VillagerAngry)
-            }
+            pumpkin_data::entity::EntityStatus::InLoveHearts => Some(ActorEventID::InLoveHearts),
+            pumpkin_data::entity::EntityStatus::LoveHearts => Some(ActorEventID::LoveHearts),
+            pumpkin_data::entity::EntityStatus::VillagerAngry => Some(ActorEventID::VillagerAngry),
             _ => None,
         };
         world.send_entity_status(self.get_entity(), status, bedrock);
@@ -2001,14 +2081,21 @@ impl VillagerEntity {
 
     /// `Villager.getBreedOffspring` (`Villager.java:738-753`): the child's type is the local
     /// biome's half the time, otherwise one parent's, and it is always unemployed at level 1.
-    async fn breed_offspring_data(&self, partner: &Self) -> VillagerData {
+    fn breed_offspring_data(&self, partner: &Self) -> VillagerData {
         use rand::RngExt;
         let roll = rand::rng().random::<f64>();
         let r#type = breed_offspring_type(
             roll,
             villager_type_at(self.get_entity()),
-            self.villager_data.lock().await.type_enum(),
-            partner.villager_data.lock().await.type_enum(),
+            self.villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .type_enum(),
+            partner
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .type_enum(),
         );
         VillagerData::new(r#type, VillagerProfession::None, 1)
     }
@@ -2017,7 +2104,7 @@ impl VillagerEntity {
     /// `giveBedToChild` helpers. Returns `true` when a baby was actually spawned; a village
     /// with no vacant bed within 48 blocks produces entity event 13 and no child, which is
     /// the mechanic every villager breeder depends on.
-    pub async fn try_to_give_birth(&self, partner: &Self) -> bool {
+    pub fn try_to_give_birth(&self, partner: &Self) -> bool {
         // Both parents run their own copy of the breeding goal, so claim the birth by moving
         // both ages 0 -> 6000 atomically (`VillagerMakeLove.java:107-108`) before doing
         // anything else. Vanilla gets the same exclusion for free because the loser's
@@ -2042,14 +2129,11 @@ impl VillagerEntity {
         }
 
         let world = self.get_entity().world.load();
-        let Some(bed) = world
-            .acquire_poi(
-                crate::world::village_poi::POI_TYPE_HOME,
-                self.get_entity().block_pos.load(),
-                48,
-            )
-            .await
-        else {
+        let Some(bed) = world.acquire_poi(
+            crate::world::village_poi::POI_TYPE_HOME,
+            self.get_entity().block_pos.load(),
+            48,
+        ) else {
             // `VillagerMakeLove.tryToGiveBirth` only broadcasts event 13 here and never
             // reaches `breed`, so neither parent takes the post-breed cooldown: release the
             // claim so the pair can try again once a bed frees up.
@@ -2059,25 +2143,25 @@ impl VillagerEntity {
             return false;
         };
 
-        let data = self.breed_offspring_data(partner).await;
+        let data = self.breed_offspring_data(partner);
         let pos = self.get_entity().pos.load();
         let baby =
             crate::entity::r#type::from_type(&EntityType::VILLAGER, pos, &world, Uuid::new_v4());
         let Some(baby_villager) = baby.cast_any().downcast_ref::<Self>() else {
             // `VillagerMakeLove.java:73-76`: a null child releases the bed ticket again.
-            world.release_poi(bed).await;
+            world.release_poi(bed);
             self.release_birth_claim(partner);
             return false;
         };
 
-        baby_villager.set_villager_data(data).await;
+        baby_villager.set_villager_data(data);
         baby_villager.set_age(crate::entity::ageable::BABY_START_AGE);
         *baby_villager
             .home_pos
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bed);
 
-        world.spawn_entity(baby.clone()).await;
+        world.spawn_entity(baby.clone());
         baby_villager.send_breeding_event(pumpkin_data::entity::EntityStatus::LoveHearts);
         true
     }
@@ -2090,18 +2174,15 @@ impl VillagerEntity {
     /// `InventoryCarrier.pickUpItem` -> `SimpleContainer.addItem`, over the villager's own
     /// eight-slot inventory. A contended inventory lock simply declines the pickup this tick.
     fn add_to_inventory(&self, stack: &ItemStack) -> u8 {
-        let Ok(inventory) = self.inventory.try_lock() else {
+        let Ok(mut inventory) = self.inventory.try_lock() else {
             return 0;
         };
         let mut taken = 0u8;
         let mut remaining = stack.item_count;
-        for slot in inventory.iter() {
+        for existing in inventory.iter_mut() {
             if remaining == 0 {
                 break;
             }
-            let Ok(mut existing) = slot.try_lock() else {
-                continue;
-            };
             if existing.is_empty() {
                 let mut new_stack = stack.clone();
                 new_stack.item_count = remaining;
@@ -2123,183 +2204,210 @@ impl VillagerEntity {
 }
 
 impl NBTStorage for VillagerEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            let data = self.villager_data.lock().await;
-            // `Villager.addAdditionalSaveData` (Villager.java:475-480): `VillagerData.CODEC`
-            // compound plus the finalized flag. Pumpkin fixes the type at construction, so
-            // the data is always finalized.
-            nbt.put_compound("VillagerData", data.to_nbt());
-            nbt.put_bool("VillagerDataFinalized", true);
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        let data = self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // `Villager.addAdditionalSaveData` (Villager.java:475-480): `VillagerData.CODEC`
+        // compound plus the finalized flag. Pumpkin fixes the type at construction, so
+        // the data is always finalized.
+        nbt.put_compound("VillagerData", data.to_nbt());
+        nbt.put_bool("VillagerDataFinalized", true);
 
-            self.write_ageable_nbt(nbt);
-            nbt.put_int("FoodLevel", self.food_level.load(Ordering::Relaxed));
-            nbt.put_int("Xp", self.xp.load(Ordering::Relaxed));
-            nbt.put_long(
-                "LastRestock",
-                self.last_restock_time.load(Ordering::Relaxed),
+        self.write_ageable_nbt(nbt);
+        nbt.put_int("FoodLevel", self.food_level.load(Ordering::Relaxed));
+        nbt.put_int("Xp", self.xp.load(Ordering::Relaxed));
+        nbt.put_long(
+            "LastRestock",
+            self.last_restock_time.load(Ordering::Relaxed),
+        );
+        nbt.put_int("RestocksToday", self.restocks_today.load(Ordering::Relaxed));
+        nbt.put_long(
+            "LastGossipDecay",
+            self.last_gossip_decay_time.load(Ordering::Relaxed),
+        );
+
+        let job_site_pos = *self
+            .job_site
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pos) = job_site_pos {
+            nbt.put_int("JobSiteX", pos.0.x);
+            nbt.put_int("JobSiteY", pos.0.y);
+            nbt.put_int("JobSiteZ", pos.0.z);
+            nbt.put_bool(
+                "JobSitePending",
+                self.job_site_pending.load(Ordering::Relaxed),
             );
-            nbt.put_int("RestocksToday", self.restocks_today.load(Ordering::Relaxed));
-            nbt.put_long(
-                "LastGossipDecay",
-                self.last_gossip_decay_time.load(Ordering::Relaxed),
-            );
+        }
 
-            let job_site_pos = *self
-                .job_site
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(pos) = job_site_pos {
-                nbt.put_int("JobSiteX", pos.0.x);
-                nbt.put_int("JobSiteY", pos.0.y);
-                nbt.put_int("JobSiteZ", pos.0.z);
-                nbt.put_bool(
-                    "JobSitePending",
-                    self.job_site_pending.load(Ordering::Relaxed),
-                );
+        let home_pos = *self
+            .home_pos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pos) = home_pos {
+            nbt.put_int("HomeX", pos.0.x);
+            nbt.put_int("HomeY", pos.0.y);
+            nbt.put_int("HomeZ", pos.0.z);
+        }
+
+        let meeting_pos = *self.meeting_point.lock().unwrap();
+        if let Some(pos) = meeting_pos {
+            nbt.put_int("MeetingX", pos.0.x);
+            nbt.put_int("MeetingY", pos.0.y);
+            nbt.put_int("MeetingZ", pos.0.z);
+        }
+
+        // Save Offers
+        nbt.put_compound(
+            "Offers",
+            offers_to_nbt(
+                &self
+                    .offers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            ),
+        );
+
+        // Inventory
+        let inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inventory_list = Vec::new();
+        for stack in inventory.iter() {
+            if !stack.is_empty() {
+                let mut item_nbt = NbtCompound::new();
+                stack.write_item_stack(&mut item_nbt);
+                inventory_list.push(pumpkin_nbt::tag::NbtTag::Compound(item_nbt));
             }
+        }
+        nbt.put("Inventory", pumpkin_nbt::tag::NbtTag::List(inventory_list));
 
-            let home_pos = *self
-                .home_pos
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(pos) = home_pos {
-                nbt.put_int("HomeX", pos.0.x);
-                nbt.put_int("HomeY", pos.0.y);
-                nbt.put_int("HomeZ", pos.0.z);
-            }
-
-            let meeting_pos = *self.meeting_point.lock().unwrap();
-            if let Some(pos) = meeting_pos {
-                nbt.put_int("MeetingX", pos.0.x);
-                nbt.put_int("MeetingY", pos.0.y);
-                nbt.put_int("MeetingZ", pos.0.z);
-            }
-
-            // Save Offers
-            nbt.put_compound("Offers", offers_to_nbt(&self.offers.lock().await));
-
-            // Inventory
-            let inventory = self.inventory.lock().await;
-            let mut inventory_list = Vec::new();
-            for stack_mutex in inventory.iter() {
-                let stack = stack_mutex.lock().await;
-                if !stack.is_empty() {
-                    let mut item_nbt = NbtCompound::new();
-                    stack.write_item_stack(&mut item_nbt);
-                    inventory_list.push(pumpkin_nbt::tag::NbtTag::Compound(item_nbt));
-                }
-            }
-            nbt.put("Inventory", pumpkin_nbt::tag::NbtTag::List(inventory_list));
-
-            // Gossips
-            nbt.put("Gossips", gossips_to_nbt(&*self.gossips.lock().await));
-        })
+        // Gossips
+        nbt.put(
+            "Gossips",
+            gossips_to_nbt(
+                &*self
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            ),
+        );
     }
 
     #[allow(clippy::too_many_lines)]
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            // `input.read("VillagerData", VillagerData.CODEC)` (Villager.java:490): a
-            // compound the codec rejects leaves the current data untouched.
-            if let Some(parsed) = nbt
-                .get_compound("VillagerData")
-                .and_then(VillagerData::from_nbt)
-            {
-                *self.villager_data.lock().await = parsed;
-            }
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        // `input.read("VillagerData", VillagerData.CODEC)` (Villager.java:490): a
+        // compound the codec rejects leaves the current data untouched.
+        if let Some(parsed) = nbt
+            .get_compound("VillagerData")
+            .and_then(VillagerData::from_nbt)
+        {
+            *self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = parsed;
+        }
 
-            self.read_ageable_nbt(nbt);
-            if let Some(food) = nbt.get_int("FoodLevel") {
-                self.food_level.store(food, Ordering::Relaxed);
-            }
-            if let Some(xp) = nbt.get_int("Xp") {
-                self.xp.store(xp, Ordering::Relaxed);
-            }
-            if let Some(restock) = nbt.get_long("LastRestock") {
-                self.last_restock_time.store(restock, Ordering::Relaxed);
-            }
-            if let Some(today) = nbt.get_int("RestocksToday") {
-                self.restocks_today.store(today, Ordering::Relaxed);
-            }
-            if let Some(last_decay) = nbt.get_long("LastGossipDecay") {
-                self.last_gossip_decay_time
-                    .store(last_decay, Ordering::Relaxed);
-            }
+        self.read_ageable_nbt(nbt);
+        if let Some(food) = nbt.get_int("FoodLevel") {
+            self.food_level.store(food, Ordering::Relaxed);
+        }
+        if let Some(xp) = nbt.get_int("Xp") {
+            self.xp.store(xp, Ordering::Relaxed);
+        }
+        if let Some(restock) = nbt.get_long("LastRestock") {
+            self.last_restock_time.store(restock, Ordering::Relaxed);
+        }
+        if let Some(today) = nbt.get_int("RestocksToday") {
+            self.restocks_today.store(today, Ordering::Relaxed);
+        }
+        if let Some(last_decay) = nbt.get_long("LastGossipDecay") {
+            self.last_gossip_decay_time
+                .store(last_decay, Ordering::Relaxed);
+        }
 
-            if let (Some(x), Some(y), Some(z)) = (
-                nbt.get_int("JobSiteX"),
-                nbt.get_int("JobSiteY"),
-                nbt.get_int("JobSiteZ"),
-            ) {
-                *self
-                    .job_site
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(BlockPos::new(x, y, z));
-                self.job_site_pending.store(
-                    nbt.get_bool("JobSitePending").unwrap_or(false),
-                    Ordering::Relaxed,
-                );
-            } else {
-                *self
-                    .job_site
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                self.job_site_pending.store(false, Ordering::Relaxed);
-            }
+        if let (Some(x), Some(y), Some(z)) = (
+            nbt.get_int("JobSiteX"),
+            nbt.get_int("JobSiteY"),
+            nbt.get_int("JobSiteZ"),
+        ) {
+            *self
+                .job_site
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(BlockPos::new(x, y, z));
+            self.job_site_pending.store(
+                nbt.get_bool("JobSitePending").unwrap_or(false),
+                Ordering::Relaxed,
+            );
+        } else {
+            *self
+                .job_site
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.job_site_pending.store(false, Ordering::Relaxed);
+        }
 
-            if let (Some(x), Some(y), Some(z)) = (
-                nbt.get_int("HomeX").or_else(|| nbt.get_int("BedX")),
-                nbt.get_int("HomeY").or_else(|| nbt.get_int("BedY")),
-                nbt.get_int("HomeZ").or_else(|| nbt.get_int("BedZ")),
-            ) {
-                *self
-                    .home_pos
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(BlockPos::new(x, y, z));
-            } else {
-                *self
-                    .home_pos
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            }
+        if let (Some(x), Some(y), Some(z)) = (
+            nbt.get_int("HomeX").or_else(|| nbt.get_int("BedX")),
+            nbt.get_int("HomeY").or_else(|| nbt.get_int("BedY")),
+            nbt.get_int("HomeZ").or_else(|| nbt.get_int("BedZ")),
+        ) {
+            *self
+                .home_pos
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(BlockPos::new(x, y, z));
+        } else {
+            *self
+                .home_pos
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
 
-            if let (Some(x), Some(y), Some(z)) = (
-                nbt.get_int("MeetingX"),
-                nbt.get_int("MeetingY"),
-                nbt.get_int("MeetingZ"),
-            ) {
-                *self.meeting_point.lock().unwrap() = Some(BlockPos::new(x, y, z));
-            } else {
-                *self.meeting_point.lock().unwrap() = None;
-            }
+        if let (Some(x), Some(y), Some(z)) = (
+            nbt.get_int("MeetingX"),
+            nbt.get_int("MeetingY"),
+            nbt.get_int("MeetingZ"),
+        ) {
+            *self.meeting_point.lock().unwrap() = Some(BlockPos::new(x, y, z));
+        } else {
+            *self.meeting_point.lock().unwrap() = None;
+        }
 
-            if let Some(offers) = nbt.get_compound("Offers").and_then(offers_from_nbt) {
-                *self.offers.lock().await = offers;
-            }
+        if let Some(offers) = nbt.get_compound("Offers").and_then(offers_from_nbt) {
+            *self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = offers;
+        }
 
-            // Inventory
-            if let Some(inventory_list) = nbt.get_list("Inventory") {
-                let mut inventory = self.inventory.lock().await;
-                inventory.clear();
-                for tag in inventory_list {
-                    if let Some(item_compound) = tag.extract_compound()
-                        && let Some(stack) = ItemStack::read_item_stack(item_compound)
-                    {
-                        inventory.push(Arc::new(Mutex::new(stack)));
-                    }
+        // Inventory
+        if let Some(inventory_list) = nbt.get_list("Inventory") {
+            let mut inventory = self
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            inventory.clear();
+            for tag in inventory_list {
+                if let Some(item_compound) = tag.extract_compound()
+                    && let Some(stack) = ItemStack::read_item_stack(item_compound)
+                {
+                    inventory.push(stack);
                 }
             }
+        }
 
-            // Gossips
-            if let Some(gossip_list) = nbt.get_list("Gossips") {
-                *self.gossips.lock().await = gossips_from_nbt(gossip_list);
-            }
-        })
+        // Gossips
+        if let Some(gossip_list) = nbt.get_list("Gossips") {
+            *self
+                .gossips
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = gossips_from_nbt(gossip_list);
+        }
     }
 }
 
@@ -2546,65 +2654,57 @@ impl Mob for VillagerEntity {
 
     /// `Villager.thunderHit` (`Villager.java:755-770`): outside Peaceful the villager becomes
     /// a witch (no equipment kept, POIs released) instead of taking lightning damage.
-    fn mob_on_lightning_strike<'a>(
-        &'a self,
-        caller: &'a dyn EntityBase,
-        lightning: &'a crate::entity::lightning::LightningBoltEntity,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let world = self.get_entity().world.load_full();
-            if world.level_info.load().difficulty != pumpkin_util::Difficulty::Peaceful
-                && !self.get_entity().is_removed()
-            {
-                let witch = crate::entity::mob::zombification::prepare_conversion(
-                    &self.mob_entity,
-                    &EntityType::WITCH,
-                    crate::entity::mob::witch::WitchEntity::new,
-                )
-                .await;
-                witch.set_persistence_required();
-                self.release_all_pois(&world).await;
-                crate::entity::mob::zombification::complete_conversion(&self.mob_entity, witch)
-                    .await;
-                return;
-            }
-            self.mob_entity
-                .living_entity
-                .on_lightning_strike(caller, lightning)
-                .await;
-        })
+    fn mob_on_lightning_strike(
+        &self,
+        caller: &dyn EntityBase,
+        lightning: &crate::entity::lightning::LightningBoltEntity,
+    ) {
+        let world = self.get_entity().world.load_full();
+        if world.level_info.load().difficulty != pumpkin_util::Difficulty::Peaceful
+            && !self.get_entity().is_removed()
+        {
+            let witch = crate::entity::mob::zombification::prepare_conversion(
+                &self.mob_entity,
+                &EntityType::WITCH,
+                crate::entity::mob::witch::WitchEntity::new,
+            );
+            witch.set_persistence_required();
+            self.release_all_pois(&world);
+            crate::entity::mob::zombification::complete_conversion(&self.mob_entity, witch);
+            return;
+        }
+        self.mob_entity
+            .living_entity
+            .on_lightning_strike(caller, lightning);
     }
 
     fn mob_bedrock_identifier(&self) -> Option<&'static str> {
         Some("minecraft:villager_v2")
     }
 
-    fn mob_java_spawn_metadata(
-        &self,
-        version: JavaMinecraftVersion,
-    ) -> crate::entity::EntityBaseFuture<'_, Option<Box<[u8]>>> {
-        Box::pin(async move {
-            let mut metadata = Vec::new();
-            Metadata::new(
-                tracked_data::villager::VILLAGER_DATA,
-                *self.villager_data.lock().await,
-            )
-            .write(&mut metadata, &version)
-            .ok()?;
-            metadata.push(255);
-            Some(metadata.into_boxed_slice())
-        })
+    fn mob_java_spawn_metadata(&self, version: JavaMinecraftVersion) -> Option<Box<[u8]>> {
+        let mut metadata = Vec::new();
+        Metadata::new(
+            tracked_data::villager::VILLAGER_DATA,
+            *self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+        .write(&mut metadata, &version)
+        .ok()?;
+        metadata.push(255);
+        Some(metadata.into_boxed_slice())
     }
 
-    fn mob_bedrock_spawn_metadata(
-        &self,
-    ) -> crate::entity::EntityBaseFuture<'_, Option<EntityMetadata>> {
-        Box::pin(async move {
-            Some(Self::bedrock_metadata(
-                *self.villager_data.lock().await,
-                self.xp.load(Ordering::Relaxed),
-            ))
-        })
+    fn mob_bedrock_spawn_metadata(&self) -> Option<SyncedActorDataList> {
+        Some(Self::bedrock_metadata(
+            *self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            self.xp.load(Ordering::Relaxed),
+        ))
     }
 
     /// Vanilla persists `CanPickUpLoot: 1b` on every villager
@@ -2632,11 +2732,8 @@ impl Mob for VillagerEntity {
         })
     }
 
-    fn on_item_pickup<'a>(
-        &'a self,
-        stack: &'a ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, u8> {
-        Box::pin(async move { self.add_to_inventory(stack) })
+    fn on_item_pickup(&self, stack: &ItemStack) -> u8 {
+        self.add_to_inventory(stack)
     }
 
     fn get_job_site(&self) -> Option<BlockPos> {
@@ -2646,35 +2743,28 @@ impl Mob for VillagerEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn is_job_site_pending(&self) -> crate::entity::EntityBaseFuture<'_, bool> {
-        Box::pin(async move { self.job_site_pending.load(Ordering::Relaxed) })
+    fn is_job_site_pending(&self) -> bool {
+        self.job_site_pending.load(Ordering::Relaxed)
     }
 
-    fn release_pending_job_site(
-        &self,
-        position: BlockPos,
-    ) -> crate::entity::EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            if self.get_job_site() != Some(position)
-                || !self.job_site_pending.load(Ordering::Relaxed)
-            {
-                return;
-            }
-            self.get_entity()
-                .world
-                .load()
-                .villager_poi
+    fn release_pending_job_site(&self, position: BlockPos) {
+        if self.get_job_site() != Some(position) || !self.job_site_pending.load(Ordering::Relaxed) {
+            return;
+        }
+        self.get_entity()
+            .world
+            .load()
+            .villager_poi
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .release(position, self.get_entity().entity_uuid);
+        if self.get_job_site() == Some(position) {
+            *self
+                .job_site
                 .lock()
-                .await
-                .release(position, self.get_entity().entity_uuid);
-            if self.get_job_site() == Some(position) {
-                *self
-                    .job_site
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                self.job_site_pending.store(false, Ordering::Relaxed);
-            }
-        })
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.job_site_pending.store(false, Ordering::Relaxed);
+        }
     }
 
     fn get_trading_player(&self) -> Option<Arc<Player>> {
@@ -2706,24 +2796,22 @@ impl Mob for VillagerEntity {
     /// `Villager.setLastHurtByMob` (`Villager.java:584-594`): the hurter is remembered as
     /// `VILLAGER_HURT` (`MINOR_NEGATIVE`, 25) gossip, and a still-living villager hurt by a
     /// player shows angry particles. Vanilla never spawns a golem from a hit.
-    fn on_hurt_by_mob<'a>(
-        &'a self,
-        hurt_by: &'a dyn EntityBase,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.gossips.lock().await.add(
+    fn on_hurt_by_mob(&self, hurt_by: &dyn EntityBase) {
+        self.gossips
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .add(
                 hurt_by.get_entity().entity_uuid,
                 GossipType::MinorNegative,
                 25,
             );
-            if self.mob_entity.living_entity.health.load() > 0.0 && hurt_by.get_player().is_some() {
-                self.get_entity().world.load().send_entity_status(
-                    self.get_entity(),
-                    pumpkin_data::entity::EntityStatus::VillagerAngry,
-                    Some(ActorEventType::VillagerAngry),
-                );
-            }
-        })
+        if self.mob_entity.living_entity.health.load() > 0.0 && hurt_by.get_player().is_some() {
+            self.get_entity().world.load().send_entity_status(
+                self.get_entity(),
+                pumpkin_data::entity::EntityStatus::VillagerAngry,
+                Some(ActorEventID::VillagerAngry),
+            );
+        }
     }
 
     /// `Villager::tellWitnessesThatIWasMurdered` -> `onReputationEventFrom(VILLAGER_KILLED, ...)`
@@ -2731,422 +2819,275 @@ impl Mob for VillagerEntity {
     /// `NEAREST_VISIBLE_LIVING_ENTITIES` memory; approximated here with the living villagers
     /// within the 16-block default `FOLLOW_RANGE` that have line of sight, since Pumpkin has
     /// no brain/sensor system) records `MAJOR_NEGATIVE` gossip against the murderer.
-    fn on_mob_death<'a>(
-        &'a self,
-        cause: Option<&'a dyn EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let world = self.get_entity().world.load();
+    fn on_mob_death(&self, cause: Option<&dyn EntityBase>) {
+        let world = self.get_entity().world.load();
 
-            self.release_all_pois(&world).await;
+        self.release_all_pois(&world);
 
-            let Some(murderer) = cause else {
-                return;
-            };
-            let murderer_uuid = murderer.get_entity().entity_uuid;
+        let Some(murderer) = cause else {
+            return;
+        };
+        let murderer_uuid = murderer.get_entity().entity_uuid;
+        let pos = self.get_entity().pos.load();
+        let aabb = BoundingBox::new(
+            Vector3::new(pos.x - 16.0, pos.y - 16.0, pos.z - 16.0),
+            Vector3::new(pos.x + 16.0, pos.y + 16.0, pos.z + 16.0),
+        );
+        for entity in world.get_all_at_box(&aabb) {
+            if entity.get_entity().entity_id == self.get_entity().entity_id
+                || entity.get_entity().entity_type != &EntityType::VILLAGER
+                || !entity.get_entity().is_alive()
+            {
+                continue;
+            }
+            // `Sensor.isEntityTargetable` -> `TargetingConditions.forNonCombat()`
+            // ranged to the follow range: within 16 blocks (sphere) and in line of sight
+            // (invisibility scaling of the range is not modeled).
+            if pos.squared_distance_to_vec(&entity.get_entity().pos.load()) > 16.0 * 16.0 {
+                continue;
+            }
+            let visible = world
+                .raycast(
+                    self.get_eye_pos(),
+                    entity.get_entity().get_eye_pos(),
+                    |block_pos, world| world.get_block_state(block_pos).is_solid(),
+                )
+                .is_none();
+            if !visible {
+                continue;
+            }
+            if let Some(villager) = entity.cast_any().downcast_ref::<Self>() {
+                villager
+                    .gossips
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .add(murderer_uuid, GossipType::MajorNegative, 25);
+            }
+        }
+    }
+
+    fn mob_init_data_tracker(&self) {
+        let entity = self.get_entity();
+        let data = *self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bedrock_metadata = Self::bedrock_metadata(data, self.xp.load(Ordering::Relaxed));
+        entity.send_meta_data(
+            &[Metadata::new(tracked_data::villager::VILLAGER_DATA, data)],
+            Some(&bedrock_metadata),
+        );
+        if entity.age.load(Ordering::Relaxed) < 0 {
+            entity.send_meta_data(
+                &[Metadata::new(tracked_data::villager::BABY_ID, true)],
+                None,
+            );
+        }
+    }
+
+    #[expect(clippy::too_many_lines)]
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let world = self.get_entity().world.load();
+
+        let unhappy_counter = self.unhappy_counter.load(Ordering::Relaxed);
+        if unhappy_counter > 0 {
+            let unhappy_counter = unhappy_counter - 1;
+            self.unhappy_counter
+                .store(unhappy_counter, Ordering::Relaxed);
+            self.get_entity().send_meta_data(
+                &[Metadata::new(
+                    tracked_data::villager::UNHAPPY_COUNTER,
+                    VarInt(unhappy_counter),
+                )],
+                None,
+            );
+        }
+        self.trade_sound_cooldown
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cooldown| {
+                (cooldown > 0).then_some(cooldown - 1)
+            })
+            .ok();
+
+        let last_traded_player = self
+            .last_traded_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(player_uuid) = last_traded_player {
+            self.gossips
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .add(player_uuid, GossipType::Trading, 2);
+            world.send_entity_status(
+                self.get_entity(),
+                pumpkin_data::entity::EntityStatus::VillagerHappy,
+                Some(ActorEventID::VillagerHappy),
+            );
+        }
+
+        if !self.is_trading.load(Ordering::Relaxed)
+            && self.merchant_update_timer.load(Ordering::Relaxed) > 0
+            && self.merchant_update_timer.fetch_sub(1, Ordering::Relaxed) == 1
+        {
+            if self
+                .increase_profession_level_on_update
+                .swap(false, Ordering::Relaxed)
+            {
+                let mut data = *self
+                    .villager_data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                data.level.0 += 1;
+                self.set_villager_data(data);
+                self.add_trades(data.profession_enum(), data.level.0);
+            }
+            self.mob_entity.living_entity.add_effect(Effect {
+                effect_type: &StatusEffect::REGENERATION,
+                duration: 200,
+                amplifier: 0,
+                ambient: false,
+                show_particles: true,
+                show_icon: true,
+                blend: false,
+            });
+        }
+
+        // `Villager.customServerAiStep` (`Villager.java:263-268`): sweat particles while an
+        // active raid is nearby.
+        if !self.mob_entity.is_no_ai()
+            && rand::random::<u32>().is_multiple_of(100)
+            && world.is_raid_active_at(self.get_entity().block_pos.load())
+        {
+            world.send_entity_status(
+                self.get_entity(),
+                pumpkin_data::entity::EntityStatus::VillagerSweat,
+                None,
+            );
+        }
+
+        // `Villager.java:270-272`: losing the profession ends any open trade.
+        if self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .profession_enum()
+            == VillagerProfession::None
+            && self.is_trading.load(Ordering::Relaxed)
+        {
+            self.stop_trading();
+        }
+
+        let (game_time, day_time, day) = {
+            let time = world
+                .level_time
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (time.world_age, time.query_daytime(), time.query_day())
+        };
+        self.decay_gossips(game_time);
+        self.work_at_job_site(&world, game_time, day_time, day);
+
+        // `AgeableMob.aiStep`: babies grow up, and a post-breed cooldown counts back
+        // down to 0. Must run every tick, ahead of the sensor-cadence gate below.
+        self.ageable_ai_step();
+
+        if self.sensor_tick.fetch_add(1, Ordering::Relaxed) % 20 != 0 {
+            return;
+        }
+        self.update_job_site(&world);
+
+        // `Villager::maybeDecayGossip` (Villager.java:824-832) runs above in
+        // `decay_gossips`.
+        let world_age = world.get_world_age();
+
+        // `GolemSensor` equivalent (`GolemSensor.java`): approximated with a 16-block box
+        // (vanilla scans the brain's `NEAREST_LIVING_ENTITIES` memory, itself populated
+        // from a follow-range-sized box -- Pumpkin has no such memory, so this piggybacks
+        // on the existing 20-tick cadence instead of a distinct sensor abstraction).
+        {
             let pos = self.get_entity().pos.load();
             let aabb = BoundingBox::new(
                 Vector3::new(pos.x - 16.0, pos.y - 16.0, pos.z - 16.0),
                 Vector3::new(pos.x + 16.0, pos.y + 16.0, pos.z + 16.0),
             );
+            if world
+                .get_all_at_box(&aabb)
+                .iter()
+                .any(|e| e.get_entity().entity_type == &EntityType::IRON_GOLEM)
+            {
+                self.golem_detected_until
+                    .store(world_age + 599, Ordering::Relaxed);
+            }
+        }
+
+        // `TradeWithVillager.tick` (`TradeWithVillager.java:44-62`) is brain-driven in
+        // vanilla. The existing schedule goal already models the MEET activity, so use it
+        // as the activity gate while the Brain interaction-target/sensor graph is absent.
+        if villager_schedule::villager_activity_for_time(world.get_time_of_day())
+            == villager_schedule::VillagerActivity::Meet
+        {
+            let pos = self.get_entity().pos.load();
+            let aabb = BoundingBox::new(
+                Vector3::new(pos.x - 3.0, pos.y - 3.0, pos.z - 3.0),
+                Vector3::new(pos.x + 3.0, pos.y + 3.0, pos.z + 3.0),
+            );
             for entity in world.get_all_at_box(&aabb) {
                 if entity.get_entity().entity_id == self.get_entity().entity_id
-                    || entity.get_entity().entity_type != &EntityType::VILLAGER
                     || !entity.get_entity().is_alive()
+                    || entity.get_entity().entity_type != &EntityType::VILLAGER
                 {
                     continue;
                 }
-                // `Sensor.isEntityTargetable` -> `TargetingConditions.forNonCombat()`
-                // ranged to the follow range: within 16 blocks (sphere) and in line of sight
-                // (invisibility scaling of the range is not modeled).
-                if pos.squared_distance_to_vec(&entity.get_entity().pos.load()) > 16.0 * 16.0 {
+                let Some(other) = entity.cast_any().downcast_ref::<Self>() else {
+                    continue;
+                };
+                if pos.squared_distance_to_vec(&entity.get_entity().pos.load()) > 5.0 {
                     continue;
                 }
+
+                // `BehaviorUtils.targetIsValid` requires the target to be in
+                // `NEAREST_VISIBLE_LIVING_ENTITIES`; use the same raycast primitive as
+                // the existing target-visibility goal for this sensor approximation.
                 let visible = world
                     .raycast(
                         self.get_eye_pos(),
                         entity.get_entity().get_eye_pos(),
-                        async |block_pos, world| world.get_block_state(block_pos).is_solid(),
+                        |block_pos, world| world.get_block_state(block_pos).is_solid(),
                     )
-                    .await
                     .is_none();
-                if !visible {
-                    continue;
-                }
-                if let Some(villager) = entity.cast_any().downcast_ref::<Self>() {
-                    villager
-                        .gossips
-                        .lock()
-                        .await
-                        .add(murderer_uuid, GossipType::MajorNegative, 25);
+                if visible {
+                    self.gossip_with(&world, other, world_age);
                 }
             }
-        })
-    }
+        }
 
-    fn mob_init_data_tracker(&self) -> crate::entity::EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            let data = *self.villager_data.lock().await;
-            let bedrock_metadata = Self::bedrock_metadata(data, self.xp.load(Ordering::Relaxed));
-            entity.send_meta_data(
-                &[Metadata::new(tracked_data::villager::VILLAGER_DATA, data)],
-                Some(&bedrock_metadata),
-            );
-            if entity.age.load(Ordering::Relaxed) < 0 {
-                entity.send_meta_data(
-                    &[Metadata::new(tracked_data::villager::BABY_ID, true)],
-                    None,
-                );
-            }
-        })
-    }
+        // 1. Bed / Sleeping logic (for all villagers: babies, nitwits, adults)
+        let is_sleeping = self.get_entity().pose.load() == EntityPose::Sleeping;
+        let self_pos = self.get_entity().pos.load();
 
-    #[expect(clippy::too_many_lines)]
-    fn mob_tick<'a>(
-        &'a self,
-        _caller: &'a Arc<dyn EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let world = self.get_entity().world.load();
-
-            let unhappy_counter = self.unhappy_counter.load(Ordering::Relaxed);
-            if unhappy_counter > 0 {
-                let unhappy_counter = unhappy_counter - 1;
-                self.unhappy_counter
-                    .store(unhappy_counter, Ordering::Relaxed);
-                self.get_entity().send_meta_data(
-                    &[Metadata::new(
-                        tracked_data::villager::UNHAPPY_COUNTER,
-                        VarInt(unhappy_counter),
-                    )],
-                    None,
-                );
-            }
-            self.trade_sound_cooldown
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cooldown| {
-                    (cooldown > 0).then_some(cooldown - 1)
-                })
-                .ok();
-
-            let last_traded_player = self.last_traded_player.lock().await.take();
-            if let Some(player_uuid) = last_traded_player {
-                self.gossips
-                    .lock()
-                    .await
-                    .add(player_uuid, GossipType::Trading, 2);
-                world.send_entity_status(
-                    self.get_entity(),
-                    pumpkin_data::entity::EntityStatus::VillagerHappy,
-                    Some(ActorEventType::VillagerHappy),
-                );
-            }
-
-            if !self.is_trading.load(Ordering::Relaxed)
-                && self.merchant_update_timer.load(Ordering::Relaxed) > 0
-                && self.merchant_update_timer.fetch_sub(1, Ordering::Relaxed) == 1
-            {
-                if self
-                    .increase_profession_level_on_update
-                    .swap(false, Ordering::Relaxed)
-                {
-                    let mut data = *self.villager_data.lock().await;
-                    data.level.0 += 1;
-                    self.set_villager_data(data).await;
-                    self.add_trades(data.profession_enum(), data.level.0).await;
-                }
-                self.mob_entity
-                    .living_entity
-                    .add_effect(Effect {
-                        effect_type: &StatusEffect::REGENERATION,
-                        duration: 200,
-                        amplifier: 0,
-                        ambient: false,
-                        show_particles: true,
-                        show_icon: true,
-                        blend: false,
-                    })
-                    .await;
-            }
-
-            // `Villager.customServerAiStep` (`Villager.java:263-268`): sweat particles while an
-            // active raid is nearby.
-            if !self.mob_entity.is_no_ai()
-                && rand::random::<u32>().is_multiple_of(100)
-                && world
-                    .is_raid_active_at(self.get_entity().block_pos.load())
-                    .await
-            {
-                world.send_entity_status(
-                    self.get_entity(),
-                    pumpkin_data::entity::EntityStatus::VillagerSweat,
-                    None,
-                );
-            }
-
-            // `Villager.java:270-272`: losing the profession ends any open trade.
-            if self.villager_data.lock().await.profession_enum() == VillagerProfession::None
-                && self.is_trading.load(Ordering::Relaxed)
-            {
-                self.stop_trading().await;
-            }
-
-            let (game_time, day_time, day) = {
-                let time = world.level_time.lock().await;
-                (time.world_age, time.query_daytime(), time.query_day())
+        // Check if current bed is still valid
+        if let Some(current_home) = self.get_home_pos()
+            && close_to_poi(self_pos, current_home)
+        {
+            let (block, state) = world.get_block_and_state(&current_home);
+            let valid = if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
+                let bed_props = BedProperties::from_state_id(state.id, block);
+                bed_props.part == BedPart::Head
+            } else {
+                false
             };
-            self.decay_gossips(game_time).await;
-            self.work_at_job_site(&world, game_time, day_time, day)
-                .await;
 
-            // `AgeableMob.aiStep`: babies grow up, and a post-breed cooldown counts back
-            // down to 0. Must run every tick, ahead of the sensor-cadence gate below.
-            self.ageable_ai_step();
-
-            if self.sensor_tick.fetch_add(1, Ordering::Relaxed) % 20 != 0 {
-                return;
-            }
-            self.update_job_site(&world).await;
-
-            // `Villager::maybeDecayGossip` (Villager.java:824-832) runs above in
-            // `decay_gossips`.
-            let world_age = world.get_world_age().await;
-
-            // `GolemSensor` equivalent (`GolemSensor.java`): approximated with a 16-block box
-            // (vanilla scans the brain's `NEAREST_LIVING_ENTITIES` memory, itself populated
-            // from a follow-range-sized box -- Pumpkin has no such memory, so this piggybacks
-            // on the existing 20-tick cadence instead of a distinct sensor abstraction).
-            {
-                let pos = self.get_entity().pos.load();
-                let aabb = BoundingBox::new(
-                    Vector3::new(pos.x - 16.0, pos.y - 16.0, pos.z - 16.0),
-                    Vector3::new(pos.x + 16.0, pos.y + 16.0, pos.z + 16.0),
-                );
-                if world
-                    .get_all_at_box(&aabb)
-                    .iter()
-                    .any(|e| e.get_entity().entity_type == &EntityType::IRON_GOLEM)
-                {
-                    self.golem_detected_until
-                        .store(world_age + 599, Ordering::Relaxed);
-                }
-            }
-
-            // `TradeWithVillager.tick` (`TradeWithVillager.java:44-62`) is brain-driven in
-            // vanilla. The existing schedule goal already models the MEET activity, so use it
-            // as the activity gate while the Brain interaction-target/sensor graph is absent.
-            if villager_schedule::villager_activity_for_time(world.get_time_of_day().await)
-                == villager_schedule::VillagerActivity::Meet
-            {
-                let pos = self.get_entity().pos.load();
-                let aabb = BoundingBox::new(
-                    Vector3::new(pos.x - 3.0, pos.y - 3.0, pos.z - 3.0),
-                    Vector3::new(pos.x + 3.0, pos.y + 3.0, pos.z + 3.0),
-                );
-                for entity in world.get_all_at_box(&aabb) {
-                    if entity.get_entity().entity_id == self.get_entity().entity_id
-                        || !entity.get_entity().is_alive()
-                        || entity.get_entity().entity_type != &EntityType::VILLAGER
-                    {
-                        continue;
-                    }
-                    let Some(other) = entity.cast_any().downcast_ref::<Self>() else {
-                        continue;
-                    };
-                    if pos.squared_distance_to_vec(&entity.get_entity().pos.load()) > 5.0 {
-                        continue;
-                    }
-
-                    // `BehaviorUtils.targetIsValid` requires the target to be in
-                    // `NEAREST_VISIBLE_LIVING_ENTITIES`; use the same raycast primitive as
-                    // the existing target-visibility goal for this sensor approximation.
-                    let visible = world
-                        .raycast(
-                            self.get_eye_pos(),
-                            entity.get_entity().get_eye_pos(),
-                            async |block_pos, world| world.get_block_state(block_pos).is_solid(),
-                        )
-                        .await
-                        .is_none();
-                    if visible {
-                        self.gossip_with(&world, other, world_age).await;
-                    }
-                }
-            }
-
-            // 1. Bed / Sleeping logic (for all villagers: babies, nitwits, adults)
-            let is_sleeping = self.get_entity().pose.load() == EntityPose::Sleeping;
-            let self_pos = self.get_entity().pos.load();
-
-            // Check if current bed is still valid
-            if let Some(current_home) = self.get_home_pos()
-                && close_to_poi(self_pos, current_home)
-            {
-                let (block, state) = world.get_block_and_state(&current_home);
-                let valid = if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                    let bed_props = BedProperties::from_state_id(state.id, block);
-                    bed_props.part == BedPart::Head
-                } else {
-                    false
-                };
-
-                if !valid {
-                    // Vanilla `ValidateNearbyPoi`/`Villager.releasePoi`:
-                    // release the claimed bed's ticket once it's no longer a
-                    // valid (head-part) bed, e.g. it was broken.
-                    world.release_poi(current_home).await;
-                    *self
-                        .home_pos
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                    if is_sleeping {
-                        // Wake up if bed was broken
-                        self.get_entity().set_pose(EntityPose::Standing);
-                        self.get_entity().send_meta_data(
-                            &[Metadata::new(
-                                pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                                None::<BlockPos>,
-                            )],
-                            None,
-                        );
-                    }
-                }
-            }
-
-            // If no bed, atomically claim the closest unclaimed one -
-            // vanilla `AcquirePoi` (`SCAN_RANGE = 48`), via
-            // `World::acquire_poi` (`PoiManager.take`,
-            // `Occupancy.HAS_SPACE`). Because acquisition decrements the
-            // POI's `free_tickets`, no other villager can claim the same
-            // bed - unlike the old ad-hoc scan, this doesn't need to ask
-            // every nearby villager what it has already claimed.
-            if self.get_home_pos().is_none() {
-                let pos = self.get_entity().block_pos.load();
-                if let Some(home) = world
-                    .acquire_poi(crate::world::village_poi::POI_TYPE_HOME, pos, 48)
-                    .await
-                {
-                    *self
-                        .home_pos
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(home);
-                } else {
-                    let start = BlockPos::new(pos.0.x - 16, pos.0.y - 4, pos.0.z - 16);
-                    let end = BlockPos::new(pos.0.x + 16, pos.0.y + 4, pos.0.z + 16);
-
-                    let aabb = BoundingBox::new(
-                        Vector3::new(
-                            pos.0.x as f64 - 32.0,
-                            pos.0.y as f64 - 16.0,
-                            pos.0.z as f64 - 32.0,
-                        ),
-                        Vector3::new(
-                            pos.0.x as f64 + 32.0,
-                            pos.0.y as f64 + 16.0,
-                            pos.0.z as f64 + 32.0,
-                        ),
-                    );
-                    let nearby_entities = world.get_all_at_box(&aabb);
-
-                    let mut claimed_homes = Vec::new();
-                    for entity in nearby_entities {
-                        if entity.get_entity().entity_id != self.get_entity().entity_id
-                            && entity.get_entity().entity_type
-                                == &pumpkin_data::entity::EntityType::VILLAGER
-                            && let Some(home) = entity.get_home_pos()
-                        {
-                            claimed_homes.push(home);
-                        }
-                    }
-
-                    let mut best_home = None;
-                    let mut best_dist = f64::MAX;
-
-                    for p in BlockPos::iterate(start, end) {
-                        let (block, state) = world.get_block_and_state(&p);
-                        if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                            let bed_props = BedProperties::from_state_id(state.id, block);
-                            let bed_head_pos = if bed_props.part == BedPart::Head {
-                                p
-                            } else {
-                                p.offset(bed_props.facing.to_offset())
-                            };
-
-                            if claimed_homes.contains(&bed_head_pos) {
-                                continue;
-                            }
-
-                            let dist = bed_head_pos
-                                .to_f64()
-                                .squared_distance_to_vec(&self.get_entity().pos.load());
-                            if dist < best_dist {
-                                best_dist = dist;
-                                best_home = Some(bed_head_pos);
-                            }
-                        }
-                    }
-
-                    if let Some(home) = best_home {
-                        *self
-                            .home_pos
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(home);
-                    }
-                }
-            }
-
-            // Handle Sleeping/Waking up based on time
-            let is_sleeping = self.get_entity().pose.load() == EntityPose::Sleeping;
-            if let Some(home_pos) = self.get_home_pos() {
-                let time = world.level_time.lock().await.time_of_day;
-                let is_night = (12000..=23000).contains(&time);
-
-                if is_night {
-                    if !is_sleeping {
-                        // Check distance to bed. If close enough, go to sleep
-                        let dist = home_pos
-                            .to_f64()
-                            .squared_distance_to_vec(&self.get_entity().pos.load());
-                        if dist <= 4.0 {
-                            // Within 2 blocks (squared distance 4.0)
-                            let (block, state) = world.get_block_and_state(&home_pos);
-                            if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                                let bed_props = BedProperties::from_state_id(state.id, block);
-                                if !bed_props.occupied {
-                                    // Make bed occupied
-                                    BedBlock::set_occupied(
-                                        true, &world, block, &home_pos, state.id,
-                                    )
-                                    .await;
-
-                                    self.get_entity().set_pose(EntityPose::Sleeping);
-                                    // Vanilla `LAST_SLEPT` brain memory, set whenever the
-                                    // sleep-behavior brain task puts the villager to sleep
-                                    // (referenced by `golemSpawnConditionsMet`,
-                                    // `Villager.java:896-899`; the task that sets it wasn't
-                                    // itself read for this pass).
-                                    self.last_slept_time.store(world_age, Ordering::Relaxed);
-                                    self.get_entity().send_meta_data(
-                                        &[Metadata::new(
-                                            pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                                            Some(home_pos),
-                                        )],
-                                        None,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                } else if is_sleeping {
-                    // It is day, wake up!
-                    let (block, state) = world.get_block_and_state(&home_pos);
-                    if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                        let bed_props = BedProperties::from_state_id(state.id, block);
-                        if bed_props.occupied {
-                            BedBlock::set_occupied(false, &world, block, &home_pos, state.id).await;
-                        }
-                    }
-
+            if !valid {
+                // Vanilla `ValidateNearbyPoi`/`Villager.releasePoi`:
+                // release the claimed bed's ticket once it's no longer a
+                // valid (head-part) bed, e.g. it was broken.
+                world.release_poi(current_home);
+                *self
+                    .home_pos
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                if is_sleeping {
+                    // Wake up if bed was broken
                     self.get_entity().set_pose(EntityPose::Standing);
                     self.get_entity().send_meta_data(
                         &[Metadata::new(
@@ -3157,240 +3098,390 @@ impl Mob for VillagerEntity {
                     );
                 }
             }
+        }
 
-            let is_adult = self.get_entity().age.load(Ordering::Relaxed) >= 0;
-
-            // 1b. Meeting-point (bell) POI - `AcquirePoi.create(p -> p.is(PoiTypes.MEETING),
-            // MEETING_POINT, true, ...)` (`VillagerGoalPackages.getCorePackage`, priority 10).
-            // `onlyIfAdult = true`, unconditional on profession (even Nitwits gather at the
-            // bell), so this runs ahead of the profession early-return below.
-            if is_adult {
-                let self_pos = self.get_entity().pos.load();
-                if let Some(current_meeting) = self.get_meeting_point()
-                    && close_to_poi(self_pos, current_meeting)
-                {
-                    let (block, _state) = world.get_block_and_state(&current_meeting);
-                    if block != &Block::BELL {
-                        world.release_poi(current_meeting).await;
-                        *self.meeting_point.lock().unwrap() = None;
-                    }
-                }
-                if self.get_meeting_point().is_none() {
-                    let pos = self.get_entity().block_pos.load();
-                    if let Some(meeting) = world
-                        .acquire_poi(crate::world::village_poi::POI_TYPE_MEETING, pos, 48)
-                        .await
-                    {
-                        *self.meeting_point.lock().unwrap() = Some(meeting);
-                    }
-                }
-            }
-
-            // 2. Job / Profession logic (skip for Nitwits and babies)
-            let data = self.villager_data.lock().await;
-            let xp = self.xp.load(Ordering::Relaxed);
-            let profession = data.profession_enum();
-            drop(data);
-
-            if profession == VillagerProfession::Nitwit || !is_adult {
-                return;
-            }
-
-            if let Some(current_site) = self.get_job_site()
-                && close_to_poi(self.get_entity().pos.load(), current_site)
+        // If no bed, atomically claim the closest unclaimed one -
+        // vanilla `AcquirePoi` (`SCAN_RANGE = 48`), via
+        // `World::acquire_poi` (`PoiManager.take`,
+        // `Occupancy.HAS_SPACE`). Because acquisition decrements the
+        // POI's `free_tickets`, no other villager can claim the same
+        // bed - unlike the old ad-hoc scan, this doesn't need to ask
+        // every nearby villager what it has already claimed.
+        if self.get_home_pos().is_none() {
+            let pos = self.get_entity().block_pos.load();
+            if let Some(home) = world.acquire_poi(crate::world::village_poi::POI_TYPE_HOME, pos, 48)
             {
-                let (block, _state) = world.get_block_and_state(&current_site);
-                let valid = if profession == VillagerProfession::None {
-                    block_to_profession(block).is_some()
-                } else {
-                    profession_matches_block(profession, block)
-                };
+                *self
+                    .home_pos
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(home);
+            } else {
+                let start = BlockPos::new(pos.0.x - 16, pos.0.y - 4, pos.0.z - 16);
+                let end = BlockPos::new(pos.0.x + 16, pos.0.y + 4, pos.0.z + 16);
 
-                if !valid {
-                    // Vanilla `ValidateNearbyPoi`: release the job-site ticket once the block
-                    // stops matching (e.g. broken), same as the bed-release path above.
-                    world.release_poi(current_site).await;
-                    *self
-                        .job_site
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                    if xp == 0 && profession != VillagerProfession::None {
-                        let r#type = self.villager_data.lock().await.type_enum();
-                        self.set_villager_data(VillagerData::new(
-                            r#type,
-                            VillagerProfession::None,
-                            1,
-                        ))
-                        .await;
-                        self.offers.lock().await.clear();
+                let aabb = BoundingBox::new(
+                    Vector3::new(
+                        pos.0.x as f64 - 32.0,
+                        pos.0.y as f64 - 16.0,
+                        pos.0.z as f64 - 32.0,
+                    ),
+                    Vector3::new(
+                        pos.0.x as f64 + 32.0,
+                        pos.0.y as f64 + 16.0,
+                        pos.0.z as f64 + 32.0,
+                    ),
+                );
+                let nearby_entities = world.get_all_at_box(&aabb);
+
+                let mut claimed_homes = Vec::new();
+                for entity in nearby_entities {
+                    if entity.get_entity().entity_id != self.get_entity().entity_id
+                        && entity.get_entity().entity_type
+                            == &pumpkin_data::entity::EntityType::VILLAGER
+                        && let Some(home) = entity.get_home_pos()
+                    {
+                        claimed_homes.push(home);
                     }
-                } else if profession == VillagerProfession::None
-                    && let Some(prof) = block_to_profession(block)
-                {
-                    // `AssignProfessionFromJobSite` (`VillagerGoalPackages.java`, priority 10):
-                    // a valid job-site claim with no profession yet assigns one. Covers a
-                    // villager loaded from a save with a claimed `JobSiteX` but no profession
-                    // (e.g. an interrupted acquisition), not just the fresh-acquisition path
-                    // below.
-                    let r#type = self.villager_data.lock().await.type_enum();
-                    self.set_villager_data(VillagerData::new(r#type, prof, 1))
-                        .await;
+                }
+
+                let mut best_home = None;
+                let mut best_dist = f64::MAX;
+
+                for p in BlockPos::iterate(start, end) {
+                    let (block, state) = world.get_block_and_state(&p);
+                    if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
+                        let bed_props = BedProperties::from_state_id(state.id, block);
+                        let bed_head_pos = if bed_props.part == BedPart::Head {
+                            p
+                        } else {
+                            p.offset(bed_props.facing.to_offset())
+                        };
+
+                        if claimed_homes.contains(&bed_head_pos) {
+                            continue;
+                        }
+
+                        let dist = bed_head_pos
+                            .to_f64()
+                            .squared_distance_to_vec(&self.get_entity().pos.load());
+                        if dist < best_dist {
+                            best_dist = dist;
+                            best_home = Some(bed_head_pos);
+                        }
+                    }
+                }
+
+                if let Some(home) = best_home {
+                    *self
+                        .home_pos
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(home);
                 }
             }
+        }
 
-            // Atomically claim the closest unclaimed job-site POI - vanilla `AcquirePoi`
-            // (`AcquirePoi.SCAN_RANGE = 48`). Ticket-based via `World::acquire_poi[_where]`
-            // (`PoiManager.take`), matching the bed acquisition above: no other villager can
-            // claim the same block, so there is no need to separately scan nearby villagers
-            // for what they've already claimed. An employed villager is restricted to POIs
-            // whose block still matches its own profession (`AssignProfessionFromJobSite`
-            // never reassigns an already-employed villager away from its trade).
-            if self.get_job_site().is_none() {
+        // Handle Sleeping/Waking up based on time
+        let is_sleeping = self.get_entity().pose.load() == EntityPose::Sleeping;
+        if let Some(home_pos) = self.get_home_pos() {
+            let time = world
+                .level_time
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .time_of_day;
+            let is_night = (12000..=23000).contains(&time);
+
+            if is_night {
+                if !is_sleeping {
+                    // Check distance to bed. If close enough, go to sleep
+                    let dist = home_pos
+                        .to_f64()
+                        .squared_distance_to_vec(&self.get_entity().pos.load());
+                    if dist <= 4.0 {
+                        // Within 2 blocks (squared distance 4.0)
+                        let (block, state) = world.get_block_and_state(&home_pos);
+                        if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
+                            let bed_props = BedProperties::from_state_id(state.id, block);
+                            if !bed_props.occupied {
+                                // Make bed occupied
+                                BedBlock::set_occupied(true, &world, block, &home_pos, state.id);
+
+                                self.get_entity().set_pose(EntityPose::Sleeping);
+                                // Vanilla `LAST_SLEPT` brain memory, set whenever the
+                                // sleep-behavior brain task puts the villager to sleep
+                                // (referenced by `golemSpawnConditionsMet`,
+                                // `Villager.java:896-899`; the task that sets it wasn't
+                                // itself read for this pass).
+                                self.last_slept_time.store(world_age, Ordering::Relaxed);
+                                self.get_entity().send_meta_data(
+                                    &[Metadata::new(
+                                        pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+                                        Some(home_pos),
+                                    )],
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            } else if is_sleeping {
+                // It is day, wake up!
+                let (block, state) = world.get_block_and_state(&home_pos);
+                if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
+                    let bed_props = BedProperties::from_state_id(state.id, block);
+                    if bed_props.occupied {
+                        BedBlock::set_occupied(false, &world, block, &home_pos, state.id);
+                    }
+                }
+
+                self.get_entity().set_pose(EntityPose::Standing);
+                self.get_entity().send_meta_data(
+                    &[Metadata::new(
+                        pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+                        None::<BlockPos>,
+                    )],
+                    None,
+                );
+            }
+        }
+
+        let is_adult = self.get_entity().age.load(Ordering::Relaxed) >= 0;
+
+        // 1b. Meeting-point (bell) POI - `AcquirePoi.create(p -> p.is(PoiTypes.MEETING),
+        // MEETING_POINT, true, ...)` (`VillagerGoalPackages.getCorePackage`, priority 10).
+        // `onlyIfAdult = true`, unconditional on profession (even Nitwits gather at the
+        // bell), so this runs ahead of the profession early-return below.
+        if is_adult {
+            let self_pos = self.get_entity().pos.load();
+            if let Some(current_meeting) = self.get_meeting_point()
+                && close_to_poi(self_pos, current_meeting)
+            {
+                let (block, _state) = world.get_block_and_state(&current_meeting);
+                if block != &Block::BELL {
+                    world.release_poi(current_meeting);
+                    *self.meeting_point.lock().unwrap() = None;
+                }
+            }
+            if self.get_meeting_point().is_none() {
                 let pos = self.get_entity().block_pos.load();
-                let claimed = if profession == VillagerProfession::None {
-                    world
-                        .acquire_poi(crate::world::village_poi::POI_TYPE_JOB_SITE, pos, 48)
-                        .await
-                } else {
-                    world
-                        .acquire_poi_where(
-                            crate::world::village_poi::POI_TYPE_JOB_SITE,
-                            pos,
-                            48,
-                            |block| profession_matches_block(profession, block),
-                        )
-                        .await
-                };
+                if let Some(meeting) =
+                    world.acquire_poi(crate::world::village_poi::POI_TYPE_MEETING, pos, 48)
+                {
+                    *self.meeting_point.lock().unwrap() = Some(meeting);
+                }
+            }
+        }
 
-                if let Some(site) = claimed {
+        // 2. Job / Profession logic (skip for Nitwits and babies)
+        let data = self
+            .villager_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let xp = self.xp.load(Ordering::Relaxed);
+        let profession = data.profession_enum();
+        drop(data);
+
+        if profession == VillagerProfession::Nitwit || !is_adult {
+            return;
+        }
+
+        if let Some(current_site) = self.get_job_site()
+            && close_to_poi(self.get_entity().pos.load(), current_site)
+        {
+            let (block, _state) = world.get_block_and_state(&current_site);
+            let valid = if profession == VillagerProfession::None {
+                block_to_profession(block).is_some()
+            } else {
+                profession_matches_block(profession, block)
+            };
+
+            if !valid {
+                // Vanilla `ValidateNearbyPoi`: release the job-site ticket once the block
+                // stops matching (e.g. broken), same as the bed-release path above.
+                world.release_poi(current_site);
+                *self
+                    .job_site
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                if xp == 0 && profession != VillagerProfession::None {
+                    let r#type = self
+                        .villager_data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .type_enum();
+                    self.set_villager_data(VillagerData::new(r#type, VillagerProfession::None, 1));
+                    self.offers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clear();
+                }
+            } else if profession == VillagerProfession::None
+                && let Some(prof) = block_to_profession(block)
+            {
+                // `AssignProfessionFromJobSite` (`VillagerGoalPackages.java`, priority 10):
+                // a valid job-site claim with no profession yet assigns one. Covers a
+                // villager loaded from a save with a claimed `JobSiteX` but no profession
+                // (e.g. an interrupted acquisition), not just the fresh-acquisition path
+                // below.
+                let r#type = self
+                    .villager_data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .type_enum();
+                self.set_villager_data(VillagerData::new(r#type, prof, 1));
+            }
+        }
+
+        // Atomically claim the closest unclaimed job-site POI - vanilla `AcquirePoi`
+        // (`AcquirePoi.SCAN_RANGE = 48`). Ticket-based via `World::acquire_poi[_where]`
+        // (`PoiManager.take`), matching the bed acquisition above: no other villager can
+        // claim the same block, so there is no need to separately scan nearby villagers
+        // for what they've already claimed. An employed villager is restricted to POIs
+        // whose block still matches its own profession (`AssignProfessionFromJobSite`
+        // never reassigns an already-employed villager away from its trade).
+        if self.get_job_site().is_none() {
+            let pos = self.get_entity().block_pos.load();
+            let claimed = if profession == VillagerProfession::None {
+                world.acquire_poi(crate::world::village_poi::POI_TYPE_JOB_SITE, pos, 48)
+            } else {
+                world.acquire_poi_where(
+                    crate::world::village_poi::POI_TYPE_JOB_SITE,
+                    pos,
+                    48,
+                    |block| profession_matches_block(profession, block),
+                )
+            };
+
+            if let Some(site) = claimed {
+                *self
+                    .job_site
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(site);
+            } else {
+                let start = BlockPos::new(pos.0.x - 16, pos.0.y - 4, pos.0.z - 16);
+                let end = BlockPos::new(pos.0.x + 16, pos.0.y + 4, pos.0.z + 16);
+                let aabb = BoundingBox::new(
+                    Vector3::new(
+                        pos.0.x as f64 - 32.0,
+                        pos.0.y as f64 - 16.0,
+                        pos.0.z as f64 - 32.0,
+                    ),
+                    Vector3::new(
+                        pos.0.x as f64 + 32.0,
+                        pos.0.y as f64 + 16.0,
+                        pos.0.z as f64 + 32.0,
+                    ),
+                );
+                let nearby_entities = world.get_all_at_box(&aabb);
+
+                let mut claimed_sites = Vec::new();
+                for entity in nearby_entities {
+                    if entity.get_entity().entity_id != self.get_entity().entity_id
+                        && entity.get_entity().entity_type
+                            == &pumpkin_data::entity::EntityType::VILLAGER
+                        && let Some(site) = entity.get_job_site_pos()
+                    {
+                        claimed_sites.push(site);
+                    }
+                }
+
+                let mut best_site = None;
+                let mut best_dist = f64::MAX;
+                for p in BlockPos::iterate(start, end) {
+                    if claimed_sites.contains(&p) {
+                        continue;
+                    }
+
+                    let (block, _state) = world.get_block_and_state(&p);
+                    if let Some(prof) = block_to_profession(block) {
+                        if profession != VillagerProfession::None && prof != profession {
+                            continue;
+                        }
+
+                        let dist = p
+                            .to_f64()
+                            .squared_distance_to_vec(&self.get_entity().pos.load());
+                        if dist < best_dist {
+                            best_dist = dist;
+                            best_site = Some(p);
+                        }
+                    }
+                }
+
+                if let Some(site) = best_site {
                     *self
                         .job_site
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(site);
-                } else {
-                    let start = BlockPos::new(pos.0.x - 16, pos.0.y - 4, pos.0.z - 16);
-                    let end = BlockPos::new(pos.0.x + 16, pos.0.y + 4, pos.0.z + 16);
-                    let aabb = BoundingBox::new(
-                        Vector3::new(
-                            pos.0.x as f64 - 32.0,
-                            pos.0.y as f64 - 16.0,
-                            pos.0.z as f64 - 32.0,
-                        ),
-                        Vector3::new(
-                            pos.0.x as f64 + 32.0,
-                            pos.0.y as f64 + 16.0,
-                            pos.0.z as f64 + 32.0,
-                        ),
-                    );
-                    let nearby_entities = world.get_all_at_box(&aabb);
-
-                    let mut claimed_sites = Vec::new();
-                    for entity in nearby_entities {
-                        if entity.get_entity().entity_id != self.get_entity().entity_id
-                            && entity.get_entity().entity_type
-                                == &pumpkin_data::entity::EntityType::VILLAGER
-                            && let Some(site) = entity.get_job_site_pos()
-                        {
-                            claimed_sites.push(site);
-                        }
-                    }
-
-                    let mut best_site = None;
-                    let mut best_dist = f64::MAX;
-                    for p in BlockPos::iterate(start, end) {
-                        if claimed_sites.contains(&p) {
-                            continue;
-                        }
-
-                        let (block, _state) = world.get_block_and_state(&p);
+                    if profession == VillagerProfession::None {
+                        let (block, _state) = world.get_block_and_state(&site);
                         if let Some(prof) = block_to_profession(block) {
-                            if profession != VillagerProfession::None && prof != profession {
-                                continue;
-                            }
-
-                            let dist = p
-                                .to_f64()
-                                .squared_distance_to_vec(&self.get_entity().pos.load());
-                            if dist < best_dist {
-                                best_dist = dist;
-                                best_site = Some(p);
-                            }
-                        }
-                    }
-
-                    if let Some(site) = best_site {
-                        *self
-                            .job_site
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(site);
-                        if profession == VillagerProfession::None {
-                            let (block, _state) = world.get_block_and_state(&site);
-                            if let Some(prof) = block_to_profession(block) {
-                                let r#type = self.villager_data.lock().await.type_enum();
-                                self.set_villager_data(VillagerData::new(r#type, prof, 1))
-                                    .await;
-                            }
+                            let r#type = self
+                                .villager_data
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .type_enum();
+                            self.set_villager_data(VillagerData::new(r#type, prof, 1));
                         }
                     }
                 }
             }
-        })
+        }
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut pumpkin_data::item_stack::ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, bool> {
-        let player = player.clone();
-        Box::pin(async move {
-            if item_stack.item == &Item::VILLAGER_SPAWN_EGG
-                || self.mob_entity.living_entity.health.load() <= 0.0
-                || self.is_trading.load(Ordering::Relaxed)
-                || self.get_entity().pose.load() == EntityPose::Sleeping
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if item_stack.item == &Item::VILLAGER_SPAWN_EGG
+            || self.mob_entity.living_entity.health.load() <= 0.0
+            || self.is_trading.load(Ordering::Relaxed)
+            || self.get_entity().pose.load() == EntityPose::Sleeping
+        {
+            return false;
+        }
+        if self.get_entity().age.load(Ordering::Relaxed) < 0 {
+            self.set_unhappy();
+            return true;
+        }
+
+        let mut offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if offers.is_empty() {
+            let data = self
+                .villager_data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if data.profession_enum() != VillagerProfession::None
+                && data.profession_enum() != VillagerProfession::Nitwit
             {
-                return false;
+                let prof = data.profession_enum();
+                let level = data.level.0;
+                drop(data);
+                drop(offers);
+                self.generate_trades(prof, level);
+                offers = self
+                    .offers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            } else {
+                drop(data);
             }
-            if self.get_entity().age.load(Ordering::Relaxed) < 0 {
-                self.set_unhappy();
-                return true;
-            }
+        }
 
-            let mut offers = self.offers.lock().await;
-            if offers.is_empty() {
-                let data = self.villager_data.lock().await;
-                if data.profession_enum() != VillagerProfession::None
-                    && data.profession_enum() != VillagerProfession::Nitwit
-                {
-                    let prof = data.profession_enum();
-                    let level = data.level.0;
-                    drop(data);
-                    drop(offers);
-                    self.generate_trades(prof, level).await;
-                    offers = self.offers.lock().await;
-                } else {
-                    drop(data);
-                }
-            }
+        if offers.is_empty() {
+            self.set_unhappy();
+            return true;
+        }
+        drop(offers);
 
-            if offers.is_empty() {
-                self.set_unhappy();
-                return true;
-            }
-            drop(offers);
+        player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::TalkedToVillager as i32,
+            1,
+        );
 
-            player
-                .increment_stat(
-                    pumpkin_data::statistic::StatisticCategory::Custom,
-                    pumpkin_data::statistic::CustomStatistic::TalkedToVillager as i32,
-                    1,
-                )
-                .await;
+        self.open_trading_screen(player);
 
-            self.open_trading_screen(&player).await;
-
-            true
-        })
+        true
     }
 }
 

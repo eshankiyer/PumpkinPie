@@ -38,8 +38,7 @@ impl RandomSpreadFoliagePlacer {
         }
         foliage_positions
     }
-    // TODO: getRandomRadius
-    pub fn get_random_height(&self, random: &mut RandomGenerator, _trunk_height: i32) -> i32 {
+    pub fn get_random_height(&self, random: &mut RandomGenerator) -> i32 {
         self.foliage_height.get(random)
     }
 }
@@ -63,6 +62,6 @@ mod tests {
         };
         let mut random = RandomGenerator::Legacy(LegacyRand::from_seed(1));
 
-        assert_eq!(placer.get_random_height(&mut random, 32), 7);
+        assert_eq!(placer.get_random_height(&mut random), 7);
     }
 }

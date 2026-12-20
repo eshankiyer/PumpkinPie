@@ -40,7 +40,7 @@
 //
 // - The main-hand item is mirrored into a plain `std::sync::Mutex<ItemStack>`. Vanilla reads
 //   it via `getItemInHand`, but `Mob::wants_to_pick_up_item` is a synchronous trait method and
-//   `LivingEntity::entity_equipment` is behind a `tokio::sync::Mutex`, so the sync mirror is
+//   `LivingEntity::entity_equipment` was behind an async mutex when this was ported, so the mirror is
 //   what `wantsToPickUp` and `canPickUpLoot` consult. Every write goes to both. An external
 //   equipment write (`/item replace`) would desync the mirror; vanilla blocks dispensers from
 //   this slot anyway (`canDispenserEquipIntoSlot`, `Allay.java:271-274`).
@@ -89,14 +89,14 @@ use crate::entity::ai::brain::{Activity, ActivityData, Brain};
 use crate::entity::ai::control::flying_move_control::FlyingMoveControl;
 use crate::entity::player::Player;
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     living::LivingEntity,
     mob::{Mob, MobEntity},
 };
 use crate::world::World;
 use crate::world::game_event::vibration::{VibrationData, VibrationInfo, is_valid_vibration};
 use crate::world::game_event::{
-    GameEventContext, GameEventFuture, GameEventListener, PositionSource, vibration_frequency,
+    GameEventContext, GameEventListener, PositionSource, vibration_frequency,
 };
 
 /// `Allay.DUPLICATION_COOLDOWN_TICKS`
@@ -396,7 +396,7 @@ impl AllayEntity {
     /// Returns the origin of a vibration that has finished travelling, which
     /// `Allay.VibrationUser.onReceiveVibration` (`Allay.java:577-589`) hands to `hearNoteblock`:
     /// the only listenable event is `note_block_play`, so no event kind has to be stored.
-    async fn tick_vibration(&self) -> Option<BlockPos> {
+    fn tick_vibration(&self) -> Option<BlockPos> {
         let needs_tick = {
             let data = self.vibration_data.lock().unwrap();
             data.current_vibration.is_some() || !data.selector.is_empty()
@@ -410,8 +410,7 @@ impl AllayEntity {
                 .entity
                 .world
                 .load()
-                .get_world_age()
-                .await,
+                .get_world_age(),
         )
         .unwrap_or(0);
         let mut data = self.vibration_data.lock().unwrap();
@@ -439,13 +438,13 @@ impl AllayEntity {
     }
 
     /// Writes both the sync mirror and the real equipment slot.
-    async fn set_item_in_hand(&self, stack: ItemStack) {
+    fn set_item_in_hand(&self, stack: ItemStack) {
         *self.item_in_hand.lock().unwrap() = stack.clone();
         self.mob_entity
             .living_entity
             .entity_equipment
             .lock()
-            .await
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(&EquipmentSlot::MAIN_HAND, stack);
     }
 
@@ -465,17 +464,17 @@ impl AllayEntity {
     }
 
     /// `Allay.duplicateAllay`
-    async fn duplicate(&self) {
+    fn duplicate(&self) {
         let world = self.mob_entity.living_entity.entity.world.load_full();
         let pos = self.mob_entity.living_entity.entity.pos.load();
         let new_entity = Entity::new(world.clone(), pos, &EntityType::ALLAY);
         let clone = Self::new(new_entity);
         clone.reset_duplication_cooldown();
         self.reset_duplication_cooldown();
-        world.spawn_entity(clone).await;
+        world.spawn_entity(clone);
     }
 
-    async fn register_listeners_once(&self) {
+    fn register_listeners_once(&self) {
         if self.listener_registered.swap(true, Ordering::Relaxed) {
             return;
         }
@@ -483,10 +482,10 @@ impl AllayEntity {
         let jukebox_listener = self.jukebox_listener.lock().unwrap().clone();
         let world = self.mob_entity.living_entity.entity.world.load();
         if let Some(listener) = vibration_listener {
-            world.register_game_event_listener(listener).await;
+            world.register_game_event_listener(listener);
         }
         if let Some(listener) = jukebox_listener {
-            world.register_game_event_listener(listener).await;
+            world.register_game_event_listener(listener);
         }
     }
 }
@@ -588,56 +587,52 @@ fn on_item_thrown(mob: &dyn Mob, _item: &ItemStack, _target_pos: BlockPos, game_
 impl NBTStorage for AllayEntity {
     /// `Allay.addAdditionalSaveData` (`Allay.java:427-433`). The base entity data is written by
     /// the world's save path.
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            // `InventoryCarrier.writeInventoryToTag` stores the non-empty stacks as a list.
-            let stack = self.inventory.lock().unwrap().clone();
-            if !stack.is_empty() {
-                let mut item_nbt = NbtCompound::new();
-                stack.write_item_stack(&mut item_nbt);
-                nbt.put("Inventory", NbtTag::List(vec![NbtTag::Compound(item_nbt)]));
-            }
-            nbt.put_compound("listener", self.vibration_data.lock().unwrap().to_nbt());
-            nbt.put_long(
-                "DuplicationCooldown",
-                self.duplication_cooldown.load(Ordering::Relaxed),
-            );
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        // `InventoryCarrier.writeInventoryToTag` stores the non-empty stacks as a list.
+        let stack = self.inventory.lock().unwrap().clone();
+        if !stack.is_empty() {
+            let mut item_nbt = NbtCompound::new();
+            stack.write_item_stack(&mut item_nbt);
+            nbt.put("Inventory", NbtTag::List(vec![NbtTag::Compound(item_nbt)]));
+        }
+        nbt.put_compound("listener", self.vibration_data.lock().unwrap().to_nbt());
+        nbt.put_long(
+            "DuplicationCooldown",
+            self.duplication_cooldown.load(Ordering::Relaxed),
+        );
     }
 
     /// `Allay.readAdditionalSaveData` (`Allay.java:435-441`).
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            // `SimpleContainer.fromItemList`: clear, then `addItem` each stack.
-            if let Some(items) = nbt.get_list("Inventory") {
-                let mut slot = self.inventory.lock().unwrap();
-                *slot = ItemStack::EMPTY.clone();
-                for mut stack in items
-                    .iter()
-                    .filter_map(|tag| tag.extract_compound().and_then(ItemStack::read_item_stack))
-                {
-                    if slot.is_empty() {
-                        *slot = stack;
-                    } else if slot.are_items_and_components_equal(&stack) {
-                        let room = slot.get_max_stack_size().saturating_sub(slot.item_count);
-                        let moved = stack.item_count.min(room);
-                        slot.item_count += moved;
-                        stack.item_count -= moved;
-                    }
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        // `SimpleContainer.fromItemList`: clear, then `addItem` each stack.
+        if let Some(items) = nbt.get_list("Inventory") {
+            let mut slot = self.inventory.lock().unwrap();
+            *slot = ItemStack::EMPTY.clone();
+            for mut stack in items
+                .iter()
+                .filter_map(|tag| tag.extract_compound().and_then(ItemStack::read_item_stack))
+            {
+                if slot.is_empty() {
+                    *slot = stack;
+                } else if slot.are_items_and_components_equal(&stack) {
+                    let room = slot.get_max_stack_size().saturating_sub(slot.item_count);
+                    let moved = stack.item_count.min(room);
+                    slot.item_count += moved;
+                    stack.item_count -= moved;
                 }
             }
-            *self.vibration_data.lock().unwrap() = nbt
-                .get_compound("listener")
-                .and_then(VibrationData::from_nbt)
-                .unwrap_or_default();
-            // `getIntOr`: vanilla writes a long but reads it back as an int.
-            let cooldown = nbt
-                .get_long("DuplicationCooldown")
-                .or_else(|| nbt.get_int("DuplicationCooldown").map(i64::from))
-                .and_then(|value| i32::try_from(value).ok())
-                .unwrap_or(0);
-            self.set_duplication_cooldown(i64::from(cooldown));
-        })
+        }
+        *self.vibration_data.lock().unwrap() = nbt
+            .get_compound("listener")
+            .and_then(VibrationData::from_nbt)
+            .unwrap_or_default();
+        // `getIntOr`: vanilla writes a long but reads it back as an int.
+        let cooldown = nbt
+            .get_long("DuplicationCooldown")
+            .or_else(|| nbt.get_int("DuplicationCooldown").map(i64::from))
+            .and_then(|value| i32::try_from(value).ok())
+            .unwrap_or(0);
+        self.set_duplication_cooldown(i64::from(cooldown));
     }
 }
 
@@ -668,68 +663,64 @@ impl Mob for AllayEntity {
 
     /// `Allay.travel` (`Allay.java:149-152`) is `travelFlying(input, getSpeed())`
     /// (`LivingEntity.java:2443-2457`): no gravity, block friction or fluid physics.
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let living = &self.mob_entity.living_entity;
-            let entity = &living.entity;
-            let in_water = entity.touching_water.load(Ordering::Relaxed);
-            let in_lava = !in_water && entity.touching_lava.load(Ordering::Relaxed);
-            let speed = if in_water || in_lava {
-                f64::from(0.02f32)
-            } else {
-                living.speed.load()
-            };
-            entity.update_velocity_from_input(living.movement_input.load(), speed);
-            entity.move_entity(caller, entity.velocity.load()).await;
-            let drag = if in_water {
-                f64::from(0.8f32)
-            } else if in_lava {
-                0.5
-            } else {
-                f64::from(0.91f32)
-            };
-            entity.velocity.store(entity.velocity.load() * drag);
-            true
-        })
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        let living = &self.mob_entity.living_entity;
+        let entity = &living.entity;
+        let in_water = entity.touching_water.load(Ordering::Relaxed);
+        let in_lava = !in_water && entity.touching_lava.load(Ordering::Relaxed);
+        let speed = if in_water || in_lava {
+            f64::from(0.02f32)
+        } else {
+            living.speed.load()
+        };
+        entity.update_velocity_from_input(living.movement_input.load(), speed);
+        entity.move_entity(caller, entity.velocity.load());
+        let drag = if in_water {
+            f64::from(0.8f32)
+        } else if in_lava {
+            0.5
+        } else {
+            f64::from(0.91f32)
+        };
+        entity.velocity.store(entity.velocity.load() * drag);
+        true
     }
 
     /// `Allay.dropEquipment` (`Allay.java:411-420`): the carried inventory and then the main
     /// hand, unconditionally unless the hand item has `PREVENT_EQUIPMENT_DROP`.
-    fn drop_death_inventory(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let living = &self.mob_entity.living_entity;
-            let world = living.entity.world.load_full();
-            let block_pos = living.entity.block_pos.load();
+    fn drop_death_inventory(&self) {
+        let living = &self.mob_entity.living_entity;
+        let world = living.entity.world.load_full();
+        let block_pos = living.entity.block_pos.load();
 
-            let carried = std::mem::replace(
-                &mut *self.inventory.lock().unwrap(),
-                ItemStack::EMPTY.clone(),
-            );
-            if !carried.is_empty() {
-                world.drop_stack(&block_pos, carried).await;
-            }
+        let carried = std::mem::replace(
+            &mut *self.inventory.lock().unwrap(),
+            ItemStack::EMPTY.clone(),
+        );
+        if !carried.is_empty() {
+            world.drop_stack(&block_pos, carried);
+        }
 
-            let held = living
+        let held = living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .equipment
+            .get(&EquipmentSlot::MAIN_HAND)
+            .cloned();
+        if let Some(held) = held
+            && !held.is_empty()
+            && !LivingEntity::item_prevents_equipment_drop(&held)
+        {
+            living
                 .entity_equipment
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .equipment
-                .get(&EquipmentSlot::MAIN_HAND)
-                .cloned();
-            if let Some(held) = held
-                && !held.is_empty()
-                && !LivingEntity::item_prevents_equipment_drop(&held)
-            {
-                living
-                    .entity_equipment
-                    .lock()
-                    .await
-                    .equipment
-                    .remove(&EquipmentSlot::MAIN_HAND);
-                *self.item_in_hand.lock().unwrap() = ItemStack::EMPTY.clone();
-                world.drop_stack(&block_pos, held).await;
-            }
-        })
+                .remove(&EquipmentSlot::MAIN_HAND);
+            *self.item_in_hand.lock().unwrap() = ItemStack::EMPTY.clone();
+            world.drop_stack(&block_pos, held);
+        }
     }
 
     /// `Allay.canPickUpLoot` (`Allay.java:262-265`).
@@ -754,25 +745,20 @@ impl Mob for AllayEntity {
 
     /// `InventoryCarrier.pickUpItem` (`Allay.java:360-362`): the stack goes into the single
     /// inventory slot, up to that slot's maximum.
-    fn on_item_pickup<'a>(
-        &'a self,
-        stack: &'a ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, u8> {
-        Box::pin(async move {
-            let mut slot = self.inventory.lock().unwrap();
-            if slot.is_empty() {
-                let taken = stack.item_count.min(stack.get_max_stack_size());
-                *slot = stack.copy_with_count(taken);
-                return taken;
-            }
-            if !slot.are_items_and_components_equal(stack) {
-                return 0;
-            }
-            let room = slot.get_max_stack_size().saturating_sub(slot.item_count);
-            let taken = stack.item_count.min(room);
-            slot.item_count += taken;
-            taken
-        })
+    fn on_item_pickup(&self, stack: &ItemStack) -> u8 {
+        let mut slot = self.inventory.lock().unwrap();
+        if slot.is_empty() {
+            let taken = stack.item_count.min(stack.get_max_stack_size());
+            *slot = stack.copy_with_count(taken);
+            return taken;
+        }
+        if !slot.are_items_and_components_equal(stack) {
+            return 0;
+        }
+        let room = slot.get_max_stack_size().saturating_sub(slot.item_count);
+        let taken = stack.item_count.min(room);
+        slot.item_count += taken;
+        taken
     }
 
     fn carried_inventory_is_empty(&self) -> bool {
@@ -783,117 +769,109 @@ impl Mob for AllayEntity {
         self.inventory.lock().unwrap().split(1)
     }
 
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.register_listeners_once().await;
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        self.register_listeners_once();
 
-            // `AllayAi.updateActivity` (`AllayAi.java:92-94`), called from
-            // `Allay.customServerAiStep` right after the brain ticks.
-            self.brain()
-                .set_active_activity_to_first_valid(&[Activity::Idle]);
+        // `AllayAi.updateActivity` (`AllayAi.java:92-94`), called from
+        // `Allay.customServerAiStep` right after the brain ticks.
+        self.brain()
+            .set_active_activity_to_first_valid(&[Activity::Idle]);
 
-            let age = self
-                .mob_entity
-                .living_entity
-                .entity
-                .age
-                .load(Ordering::Relaxed);
+        let age = self
+            .mob_entity
+            .living_entity
+            .entity
+            .age
+            .load(Ordering::Relaxed);
 
-            // `Allay.tick`'s server branch (`Allay.java:254-259`): the vibration ticker, then
-            // stop dancing while panicking.
-            if let Some(pos) = self.tick_vibration().await {
-                self.hear_noteblock(pos);
-            }
-            if self.is_panicking() {
+        // `Allay.tick`'s server branch (`Allay.java:254-259`): the vibration ticker, then
+        // stop dancing while panicking.
+        if let Some(pos) = self.tick_vibration() {
+            self.hear_noteblock(pos);
+        }
+        if self.is_panicking() {
+            self.set_dancing(false);
+        }
+
+        // `Allay.aiStep`: heal 1 HP every 10 ticks while alive.
+        if age % 10 == 0 && self.mob_entity.living_entity.entity.is_alive() {
+            self.mob_entity.living_entity.heal(1.0);
+        }
+
+        // `Allay.aiStep`'s `shouldStopDancing` check runs every 20 ticks.
+        if self.is_dancing() && age % 20 == 0 {
+            let pos = self.mob_entity.living_entity.entity.pos.load();
+            if self.should_stop_dancing(pos) {
                 self.set_dancing(false);
+                *self.jukebox_pos.lock().unwrap() = None;
             }
+        }
 
-            // `Allay.aiStep`: heal 1 HP every 10 ticks while alive.
-            if age % 10 == 0 && self.mob_entity.living_entity.entity.is_alive() {
-                self.mob_entity.living_entity.heal(1.0);
-            }
-
-            // `Allay.aiStep`'s `shouldStopDancing` check runs every 20 ticks.
-            if self.is_dancing() && age % 20 == 0 {
-                let pos = self.mob_entity.living_entity.entity.pos.load();
-                if self.should_stop_dancing(pos) {
-                    self.set_dancing(false);
-                    *self.jukebox_pos.lock().unwrap() = None;
-                }
-            }
-
-            // `Allay.updateDuplicationCooldown`
-            let cooldown = self.duplication_cooldown.load(Ordering::Relaxed);
-            if cooldown > 0 {
-                self.set_duplication_cooldown(cooldown - 1);
-            }
-        })
+        // `Allay.updateDuplicationCooldown`
+        let cooldown = self.duplication_cooldown.load(Ordering::Relaxed);
+        if cooldown > 0 {
+            self.set_duplication_cooldown(cooldown - 1);
+        }
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let world = self.mob_entity.living_entity.entity.world.load_full();
-            let held = self.item_in_hand.lock().unwrap().clone();
-            let my_pos = self.mob_entity.living_entity.entity.pos.load();
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let world = self.mob_entity.living_entity.entity.world.load_full();
+        let held = self.item_in_hand.lock().unwrap().clone();
+        let my_pos = self.mob_entity.living_entity.entity.pos.load();
 
-            // `Allay.mobInteract`, dancing + DUPLICATES_ALLAYS + canDuplicate branch.
-            if self.is_dancing()
-                && item_stack
-                    .item
-                    .has_tag(&tag::Item::MINECRAFT_DUPLICATES_ALLAYS)
-                && !self.is_on_duplication_cooldown()
-            {
-                self.duplicate().await;
-                world.play_sound(
-                    Sound::BlockAmethystBlockChime,
-                    SoundCategory::Neutral,
-                    &my_pos,
-                );
-                item_stack.decrement(1);
-                return true;
-            }
+        // `Allay.mobInteract`, dancing + DUPLICATES_ALLAYS + canDuplicate branch.
+        if self.is_dancing()
+            && item_stack
+                .item
+                .has_tag(&tag::Item::MINECRAFT_DUPLICATES_ALLAYS)
+            && !self.is_on_duplication_cooldown()
+        {
+            self.duplicate();
+            world.play_sound(
+                Sound::BlockAmethystBlockChime,
+                SoundCategory::Neutral,
+                &my_pos,
+            );
+            item_stack.decrement(1);
+            return true;
+        }
 
-            // Empty-handed Allay + player holding an item: give it to the Allay.
-            if held.is_empty() && !item_stack.is_empty() {
-                self.set_item_in_hand(item_stack.copy_with_count(1)).await;
-                item_stack.decrement(1);
-                world.play_sound(Sound::EntityAllayItemGiven, SoundCategory::Neutral, &my_pos);
-                self.brain()
-                    .set::<LikedPlayerMemory>(player.get_entity().entity_uuid);
-                return true;
-            }
+        // Empty-handed Allay + player holding an item: give it to the Allay.
+        if held.is_empty() && !item_stack.is_empty() {
+            self.set_item_in_hand(item_stack.copy_with_count(1));
+            item_stack.decrement(1);
+            world.play_sound(Sound::EntityAllayItemGiven, SoundCategory::Neutral, &my_pos);
+            self.brain()
+                .set::<LikedPlayerMemory>(player.get_entity().entity_uuid);
+            return true;
+        }
 
-            // Allay holding an item + player empty-handed: take it back, and release whatever
-            // the Allay had already collected (`Allay.java:306-308`).
-            if !held.is_empty() && item_stack.is_empty() {
-                self.set_item_in_hand(ItemStack::EMPTY.clone()).await;
-                world.play_sound(Sound::EntityAllayItemTaken, SoundCategory::Neutral, &my_pos);
-                self.brain().erase::<LikedPlayerMemory>();
+        // Allay holding an item + player empty-handed: take it back, and release whatever
+        // the Allay had already collected (`Allay.java:306-308`).
+        if !held.is_empty() && item_stack.is_empty() {
+            self.set_item_in_hand(ItemStack::EMPTY.clone());
+            world.play_sound(Sound::EntityAllayItemTaken, SoundCategory::Neutral, &my_pos);
+            self.brain().erase::<LikedPlayerMemory>();
 
-                let collected = std::mem::replace(
-                    &mut *self.inventory.lock().unwrap(),
-                    ItemStack::EMPTY.clone(),
-                );
-                if !collected.is_empty() {
-                    let mut collected = collected;
-                    if !player.inventory.insert_stack_anywhere(&mut collected).await {
-                        player.drop_item(collected).await;
-                    }
+            let collected = std::mem::replace(
+                &mut *self.inventory.lock().unwrap(),
+                ItemStack::EMPTY.clone(),
+            );
+            if !collected.is_empty() {
+                let mut collected = collected;
+                if !player.inventory.insert_stack_anywhere(&mut collected) {
+                    player.drop_item(collected);
                 }
-
-                let mut taken = held;
-                if !player.inventory.insert_stack_anywhere(&mut taken).await {
-                    player.drop_item(taken).await;
-                }
-                return true;
             }
 
-            false
-        })
+            let mut taken = held;
+            if !player.inventory.insert_stack_anywhere(&mut taken) {
+                player.drop_item(taken);
+            }
+            return true;
+        }
+
+        false
     }
 }
 
@@ -916,61 +894,59 @@ impl GameEventListener for AllayVibrationListener {
     /// `VibrationSystem.Listener.handleGameEvent` (`VibrationSystem.java:209-237`): the event
     /// is only queued as a candidate; `AllayEntity::tick_vibration` delivers it after its
     /// travel time. `isOccluded` already ran in `emit_game_event`.
-    fn handle_game_event<'a>(
-        &'a self,
-        world: &'a Arc<World>,
-        event: &'a GameEvent,
-        context: &'a GameEventContext,
+    fn handle_game_event(
+        &self,
+        world: &Arc<World>,
+        event: &GameEvent,
+        context: &GameEventContext,
         source_position: Vector3<f64>,
-    ) -> GameEventFuture<'a> {
-        Box::pin(async move {
-            let Some(allay) = self.allay.upgrade() else {
-                return false;
-            };
-            if allay
-                .vibration_data
-                .lock()
-                .unwrap()
-                .current_vibration
-                .is_some()
-            {
-                return false;
-            }
-            // GameEventTags.ALLAY_CAN_LISTEN is just `note_block_play`
-            // (pumpkin-data/src/generated/tag.rs, GameEvent::MINECRAFT_ALLAY_CAN_LISTEN).
-            if !matches!(event, GameEvent::NoteBlockPlay) {
-                return false;
-            }
-            // `canTriggerAvoidVibration` is false for the Allay.
-            if !is_valid_vibration(event, context, false).await {
-                return false;
-            }
-            if !allay.can_receive_vibration(BlockPos::floored_v(source_position)) {
-                return false;
-            }
-            // `EntityPositionSource(allay, eyeHeight)`.
-            let entity = &allay.mob_entity.living_entity.entity;
-            let mut destination = entity.pos.load();
-            destination.y += entity.get_eye_height();
-            let vibration = VibrationInfo {
-                frequency: vibration_frequency(event),
-                distance: (destination - source_position).length() as f32,
-                pos: source_position,
-                source_entity: context
-                    .source_entity
-                    .as_ref()
-                    .map(|source| source.get_entity().entity_uuid),
-                projectile_owner: None,
-            };
-            let game_time = u64::try_from(world.get_world_age().await).unwrap_or(0);
-            allay
-                .vibration_data
-                .lock()
-                .unwrap()
-                .selector
-                .add_candidate(vibration, game_time);
-            true
-        })
+    ) -> bool {
+        let Some(allay) = self.allay.upgrade() else {
+            return false;
+        };
+        if allay
+            .vibration_data
+            .lock()
+            .unwrap()
+            .current_vibration
+            .is_some()
+        {
+            return false;
+        }
+        // GameEventTags.ALLAY_CAN_LISTEN is just `note_block_play`
+        // (pumpkin-data/src/generated/tag.rs, GameEvent::MINECRAFT_ALLAY_CAN_LISTEN).
+        if !matches!(event, GameEvent::NoteBlockPlay) {
+            return false;
+        }
+        // `canTriggerAvoidVibration` is false for the Allay.
+        if !is_valid_vibration(event, context, false) {
+            return false;
+        }
+        if !allay.can_receive_vibration(BlockPos::floored_v(source_position)) {
+            return false;
+        }
+        // `EntityPositionSource(allay, eyeHeight)`.
+        let entity = &allay.mob_entity.living_entity.entity;
+        let mut destination = entity.pos.load();
+        destination.y += entity.get_eye_height();
+        let vibration = VibrationInfo {
+            frequency: vibration_frequency(event),
+            distance: (destination - source_position).length() as f32,
+            pos: source_position,
+            source_entity: context
+                .source_entity
+                .as_ref()
+                .map(|source| source.get_entity().entity_uuid),
+            projectile_owner: None,
+        };
+        let game_time = u64::try_from(world.get_world_age()).unwrap_or(0);
+        allay
+            .vibration_data
+            .lock()
+            .unwrap()
+            .selector
+            .add_candidate(vibration, game_time);
+        true
     }
 }
 
@@ -995,34 +971,32 @@ impl GameEventListener for AllayJukeboxListener {
         false
     }
 
-    fn handle_game_event<'a>(
-        &'a self,
-        _world: &'a Arc<World>,
-        event: &'a GameEvent,
-        _context: &'a GameEventContext,
+    fn handle_game_event(
+        &self,
+        _world: &Arc<World>,
+        event: &GameEvent,
+        _context: &GameEventContext,
         source_position: Vector3<f64>,
-    ) -> GameEventFuture<'a> {
-        Box::pin(async move {
-            let Some(allay) = self.allay.upgrade() else {
-                return false;
-            };
-            let pos = BlockPos::new(
-                source_position.x.floor() as i32,
-                source_position.y.floor() as i32,
-                source_position.z.floor() as i32,
-            );
-            match event {
-                GameEvent::JukeboxPlay => {
-                    allay.set_jukebox_playing(pos, true);
-                    true
-                }
-                GameEvent::JukeboxStopPlay => {
-                    allay.set_jukebox_playing(pos, false);
-                    true
-                }
-                _ => false,
+    ) -> bool {
+        let Some(allay) = self.allay.upgrade() else {
+            return false;
+        };
+        let pos = BlockPos::new(
+            source_position.x.floor() as i32,
+            source_position.y.floor() as i32,
+            source_position.z.floor() as i32,
+        );
+        match event {
+            GameEvent::JukeboxPlay => {
+                allay.set_jukebox_playing(pos, true);
+                true
             }
-        })
+            GameEvent::JukeboxStopPlay => {
+                allay.set_jukebox_playing(pos, false);
+                true
+            }
+            _ => false,
+        }
     }
 }
 

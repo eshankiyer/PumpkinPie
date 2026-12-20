@@ -90,8 +90,8 @@ pub fn clamp_to_max_stack_size(amount: u8, items: &[&'static Item]) -> u8 {
 
 /// `ServerPlaceRecipe.testClearGrid` (`ServerPlaceRecipe.java:195-228`): whether every stack in
 /// the input grid could be handed back to the inventory without dropping anything.
-pub async fn test_clear_grid(inventory: &PlayerInventory, grid: &[ItemStack]) -> bool {
-    let free_slots_in_inventory = inventory.free_main_slot_count().await;
+pub fn test_clear_grid(inventory: &PlayerInventory, grid: &[ItemStack]) -> bool {
+    let free_slots_in_inventory = inventory.free_main_slot_count();
     let mut free_slots: Vec<ItemStack> = Vec::new();
 
     for grid_stack in grid {
@@ -99,9 +99,7 @@ pub async fn test_clear_grid(inventory: &PlayerInventory, grid: &[ItemStack]) ->
             continue;
         }
         let mut stack = grid_stack.clone();
-        let slot_id = inventory
-            .get_occupied_slot_with_room_for_stack(&stack)
-            .await;
+        let slot_id = inventory.get_occupied_slot_with_room_for_stack(&stack);
         if slot_id == -1 && free_slots.len() <= free_slots_in_inventory {
             for listed in &mut free_slots {
                 if listed.is_same_item(&stack)
@@ -132,16 +130,19 @@ pub async fn test_clear_grid(inventory: &PlayerInventory, grid: &[ItemStack]) ->
 ///
 /// Moves up to `count` of exactly `item` from the inventory into the grid slot, returning the
 /// amount still missing or `None` when the inventory has no matching stack left.
-pub async fn move_item_to_grid(
+pub fn move_item_to_grid(
     inventory: &PlayerInventory,
     grid: &dyn Inventory,
     grid_index: usize,
     item: &Item,
     count: u8,
 ) -> Option<u8> {
-    let mut in_target = grid.get_stack(grid_index).await;
+    let mut in_target = grid.get_stack(grid_index);
     let taken = {
-        let mut main_inventory = inventory.main_inventory.write().await;
+        let mut main_inventory = inventory
+            .main_inventory
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let slot = PlayerInventory::find_slot_matching_crafting_ingredient_in(
             &*main_inventory,
             item,
@@ -156,10 +157,10 @@ pub async fn move_item_to_grid(
 
     let taken_count = taken.item_count;
     if in_target.is_empty() {
-        grid.set_stack(grid_index, taken).await;
+        grid.set_stack(grid_index, taken);
     } else {
         in_target.increment(taken_count);
-        grid.set_stack(grid_index, in_target).await;
+        grid.set_stack(grid_index, in_target);
     }
     Some(count - taken_count)
 }

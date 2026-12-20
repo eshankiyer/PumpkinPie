@@ -17,7 +17,7 @@ use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::math::wrap_degrees;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         camel_sit::{CamelPanicGoal, CamelSitGoal, RefuseToMoveGate},
         look_around::RandomLookAroundGoal,
@@ -172,9 +172,14 @@ impl CamelEntity {
 
     /// `AbstractHorse.isSaddled`, which Camel inherits (`AbstractHorse.java:961-962` reads the
     /// same slot to decide who controls the mob).
-    async fn is_saddled(&self) -> bool {
+    fn is_saddled(&self) -> bool {
         let saddle = {
-            let equipment = self.mob_entity.living_entity.entity_equipment.lock().await;
+            let equipment = self
+                .mob_entity
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.get(&EquipmentSlot::SADDLE)
         };
         is_valid_saddle_item(&saddle, self.get_entity().entity_type)
@@ -187,22 +192,22 @@ impl CamelEntity {
     }
 
     /// `Camel.getPoseTime` (`Camel.java:630-632`).
-    pub async fn get_pose_time(&self) -> i64 {
+    pub fn get_pose_time(&self) -> i64 {
         let world = self.get_entity().world.load_full();
         pose_time(
-            world.get_world_age().await,
+            world.get_world_age(),
             self.last_pose_change_tick.load(Relaxed),
         )
     }
 
     /// `Camel.isInPoseTransition` (`Camel.java:580-583`).
-    pub async fn is_in_pose_transition(&self) -> bool {
-        is_in_pose_transition_for(self.get_pose_time().await, self.is_camel_sitting())
+    pub fn is_in_pose_transition(&self) -> bool {
+        is_in_pose_transition_for(self.get_pose_time(), self.is_camel_sitting())
     }
 
     /// `Camel.refuseToMove` (`Camel.java:267-269`).
-    pub async fn refuse_to_move(&self) -> bool {
-        self.is_camel_sitting() || self.is_in_pose_transition().await
+    pub fn refuse_to_move(&self) -> bool {
+        self.is_camel_sitting() || self.is_in_pose_transition()
     }
 
     /// `Camel.canCamelChangePose` (`Camel.java:417-419`): the box of the pose it would switch to
@@ -235,7 +240,7 @@ impl CamelEntity {
         );
     }
 
-    async fn emit_entity_action(&self) {
+    fn emit_entity_action(&self) {
         let entity = self.get_entity();
         let world = entity.world.load_full();
         emit_game_event(
@@ -243,12 +248,11 @@ impl CamelEntity {
             GameEvent::EntityAction,
             entity.pos.load(),
             GameEventContext::none(),
-        )
-        .await;
+        );
     }
 
     /// `Camel.sitDown` (`Camel.java:589-596`).
-    pub async fn sit_down(&self) {
+    pub fn sit_down(&self) {
         if self.is_camel_sitting() {
             return;
         }
@@ -263,12 +267,12 @@ impl CamelEntity {
             self.get_sound_pitch(),
         );
         entity.set_pose_ignoring_space(EntityPose::Sitting);
-        self.emit_entity_action().await;
-        self.reset_last_pose_change_tick(-world.get_world_age().await);
+        self.emit_entity_action();
+        self.reset_last_pose_change_tick(-world.get_world_age());
     }
 
     /// `Camel.standUp` (`Camel.java:598-605`).
-    pub async fn stand_up(&self) {
+    pub fn stand_up(&self) {
         if !self.is_camel_sitting() {
             return;
         }
@@ -282,16 +286,16 @@ impl CamelEntity {
             self.get_sound_pitch(),
         );
         entity.set_pose_ignoring_space(EntityPose::Standing);
-        self.emit_entity_action().await;
-        self.reset_last_pose_change_tick(world.get_world_age().await);
+        self.emit_entity_action();
+        self.reset_last_pose_change_tick(world.get_world_age());
     }
 
     /// `Camel.standUpInstantly` (`Camel.java:615-619`): unconditional and silent.
-    pub async fn stand_up_instantly(&self) {
+    pub fn stand_up_instantly(&self) {
         let entity = self.get_entity();
         entity.set_pose_ignoring_space(EntityPose::Standing);
-        self.emit_entity_action().await;
-        let now = entity.world.load_full().get_world_age().await;
+        self.emit_entity_action();
+        let now = entity.world.load_full().get_world_age();
         self.reset_last_pose_change_tick(full_stand_tick(now));
     }
 
@@ -307,24 +311,20 @@ impl CamelEntity {
 
 impl NBTStorage for CamelEntity {
     /// `Camel.addAdditionalSaveData` (`Camel.java:103-107`).
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            nbt.put_long("LastPoseTick", self.last_pose_change_tick.load(Relaxed));
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_long("LastPoseTick", self.last_pose_change_tick.load(Relaxed));
     }
 
     /// `Camel.readAdditionalSaveData` (`Camel.java:109-118`).
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            let pose_tick = nbt.get_long("LastPoseTick").unwrap_or(0);
-            if pose_tick < 0 {
-                self.get_entity()
-                    .set_pose_ignoring_space(EntityPose::Sitting);
-            }
-            self.last_pose_change_tick.store(pose_tick, Relaxed);
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        let pose_tick = nbt.get_long("LastPoseTick").unwrap_or(0);
+        if pose_tick < 0 {
+            self.get_entity()
+                .set_pose_ignoring_space(EntityPose::Sitting);
+        }
+        self.last_pose_change_tick.store(pose_tick, Relaxed);
     }
 }
 
@@ -335,84 +335,86 @@ impl Mob for CamelEntity {
 
     /// `AbstractHorse.getControllingPassenger` (`AbstractHorse.java:961-962`), which Camel
     /// inherits unchanged: a saddled camel is controlled by its first player passenger.
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move {
-            if !self.is_saddled().await {
-                return Mob::has_controlling_passenger(self).await;
-            }
-            let passenger = self.get_entity().passengers.lock().await.first().cloned();
-            if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
-                return true;
-            }
-            Mob::has_controlling_passenger(self).await
-        })
+    fn has_controlling_passenger(&self) -> bool {
+        if !self.is_saddled() {
+            return Mob::has_controlling_passenger(self);
+        }
+        let passenger = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
+            return true;
+        }
+        Mob::has_controlling_passenger(self)
     }
 
     /// `Camel.mobInteract` (`Camel.java:380-401`). Vanilla needs no saddle to mount and seats two
     /// riders. The saddle-equip branch stands in for vanilla's generic
     /// `ItemStack.interactLivingEntity` dispatch, exactly as `abstract_horse_mob_interact` does
     /// (see the equine module header for why that dispatch is inlined here).
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if self
-                .mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed())
-                .await
-            {
-                return true;
-            }
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if self
+            .mob_entity
+            .mob_interact(player, item_stack, self.can_be_leashed())
+        {
+            return true;
+        }
 
-            // `Camel.java:400`: a baby camel never rides and never equips.
-            if self.is_baby() {
-                return false;
-            }
+        // `Camel.java:400`: a baby camel never rides and never equips.
+        if self.is_baby() {
+            return false;
+        }
 
-            if !item_stack.is_empty()
-                && saddle_equip_on_interact(item_stack, self.get_entity().entity_type)
-                && !self.is_saddled().await
-            {
-                equip_saddle_item(&self.mob_entity, player, item_stack).await;
-                return true;
-            }
+        if !item_stack.is_empty()
+            && saddle_equip_on_interact(item_stack, self.get_entity().entity_type)
+            && !self.is_saddled()
+        {
+            equip_saddle_item(&self.mob_entity, player, item_stack);
+            return true;
+        }
 
-            if self.get_entity().passengers.lock().await.len() < MAX_PASSENGERS {
-                mount_player(&self.mob_entity, player).await;
-                return true;
-            }
+        if self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+            < MAX_PASSENGERS
+        {
+            mount_player(&self.mob_entity, player);
+            return true;
+        }
 
-            false
-        })
+        false
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            // Re-sends `BABY_ID` (dropped by overriding `mob_init_data_tracker`), matching the
-            // blanket `Mob` `EntityBase` impl's default behavior (`mob/mod.rs`) -- same reason
-            // `CatEntity` re-sends it manually.
-            if entity.age.load(std::sync::atomic::Ordering::Relaxed) < 0 {
-                entity.send_meta_data(&[Metadata::new(tracked_data::camel::BABY_ID, true)], None);
-            }
-            entity.send_meta_data(&[Metadata::new(tracked_data::camel::DASH, false)], None);
-            entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::camel::LAST_POSE_CHANGE_TICK,
-                    self.last_pose_change_tick.load(Relaxed),
-                )],
-                None,
-            );
-        })
+    fn mob_init_data_tracker(&self) {
+        let entity = self.get_entity();
+        // Re-sends `BABY_ID` (dropped by overriding `mob_init_data_tracker`), matching the
+        // blanket `Mob` `EntityBase` impl's default behavior (`mob/mod.rs`) -- same reason
+        // `CatEntity` re-sends it manually.
+        if entity.age.load(std::sync::atomic::Ordering::Relaxed) < 0 {
+            entity.send_meta_data(&[Metadata::new(tracked_data::camel::BABY_ID, true)], None);
+        }
+        entity.send_meta_data(&[Metadata::new(tracked_data::camel::DASH, false)], None);
+        entity.send_meta_data(
+            &[Metadata::new(
+                tracked_data::camel::LAST_POSE_CHANGE_TICK,
+                self.last_pose_change_tick.load(Relaxed),
+            )],
+            None,
+        );
     }
 
     /// `Camel.canJump` (`Camel.java:287-290`): `!refuseToMove() && AbstractHorse.canJump`
     /// (`isSaddled`). The player-command handler calls it for `START_RIDING_JUMP`
     /// (`ServerGamePacketListenerImpl.java:1721-1727`).
-    fn can_jump(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move { !self.refuse_to_move().await && self.is_saddled().await })
+    fn can_jump(&self) -> bool {
+        !self.refuse_to_move() && self.is_saddled()
     }
 
     /// `Camel.handleStartJump` (`Camel.java:327-332`). `onPlayerJump` stays the inert default:
@@ -428,16 +430,12 @@ impl Mob for CamelEntity {
             1.0,
             self.get_sound_pitch(),
         );
-        // `handleStartJump` is a synchronous hook; the game event needs the async listener scan.
-        tokio::spawn(async move {
-            emit_game_event(
-                &world,
-                GameEvent::EntityAction,
-                pos,
-                GameEventContext::none(),
-            )
-            .await;
-        });
+        emit_game_event(
+            &world,
+            GameEvent::EntityAction,
+            pos,
+            GameEventContext::none(),
+        );
         self.set_dashing(true);
     }
 
@@ -455,28 +453,22 @@ impl Mob for CamelEntity {
     /// `Camel.travel` (`Camel.java:249-257`): a sitting or transitioning camel on the ground
     /// loses its horizontal velocity and input, and the generic travel still runs the vertical
     /// part.
-    fn custom_travel<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            if entity.on_ground.load(Relaxed) && self.refuse_to_move().await {
-                let velocity = entity.velocity.load();
-                entity.velocity.store(Vector3::new(0.0, velocity.y, 0.0));
-                let living = &self.mob_entity.living_entity;
-                let input = living.movement_input.load();
-                living.movement_input.store(Vector3::new(0.0, input.y, 0.0));
-            }
-            false
-        })
+    fn custom_travel(&self, _caller: &dyn EntityBase) -> bool {
+        let entity = self.get_entity();
+        if entity.on_ground.load(Relaxed) && self.refuse_to_move() {
+            let velocity = entity.velocity.load();
+            entity.velocity.store(Vector3::new(0.0, velocity.y, 0.0));
+            let living = &self.mob_entity.living_entity;
+            let input = living.movement_input.load();
+            living.movement_input.store(Vector3::new(0.0, input.y, 0.0));
+        }
+        false
     }
 
     /// `Camel.actuallyHurt` (`Camel.java:489-493`) stands the camel before the damage is applied;
     /// this hook only runs for accepted damage, which is when vanilla reaches `actuallyHurt`.
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        _source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move { self.stand_up_instantly().await })
+    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        self.stand_up_instantly()
     }
 
     /// `Camel.playStepSound` (`Camel.java:366-373`): sand-like blocks use the sand step, at full
@@ -498,79 +490,85 @@ impl Mob for CamelEntity {
 
     /// `Camel.tick` (`Camel.java:184-209`) and `Camel.CamelMoveControl.tick`
     /// (`Camel.java:700-711`).
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = self.get_entity();
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = self.get_entity();
 
-            if self.is_dashing() && self.dash_cooldown.load(Relaxed) < DASH_CLEAR_THRESHOLD {
-                // `isInLiquid() = isInWater() || isInLava()`; `isPassenger()` is having a vehicle.
-                let grounded = entity.on_ground.load(Relaxed)
-                    || entity.is_in_liquid()
-                    || entity.has_vehicle().await;
-                if grounded {
-                    self.set_dashing(false);
-                }
+        if self.is_dashing() && self.dash_cooldown.load(Relaxed) < DASH_CLEAR_THRESHOLD {
+            // `isInLiquid() = isInWater() || isInLava()`; `isPassenger()` is having a vehicle.
+            let grounded =
+                entity.on_ground.load(Relaxed) || entity.is_in_liquid() || entity.has_vehicle();
+            if grounded {
+                self.set_dashing(false);
             }
+        }
 
-            // Re-read: clearing `DASH` at an idle cooldown re-arms it, and vanilla's decrement
-            // below sees the armed value.
-            let cooldown = self.dash_cooldown.load(Relaxed);
-            if cooldown > 0 {
-                self.dash_cooldown.store(cooldown - 1, Relaxed);
-                if cooldown == 1 {
-                    let block_pos = entity.block_pos.load().0;
-                    entity.world.load().play_sound(
-                        Sound::EntityCamelDashReady,
-                        SoundCategory::Neutral,
-                        &Vector3::new(
-                            f64::from(block_pos.x) + 0.5,
-                            f64::from(block_pos.y) + 0.5,
-                            f64::from(block_pos.z) + 0.5,
-                        ),
-                    );
-                }
+        // Re-read: clearing `DASH` at an idle cooldown re-arms it, and vanilla's decrement
+        // below sees the armed value.
+        let cooldown = self.dash_cooldown.load(Relaxed);
+        if cooldown > 0 {
+            self.dash_cooldown.store(cooldown - 1, Relaxed);
+            if cooldown == 1 {
+                let block_pos = entity.block_pos.load().0;
+                entity.world.load().play_sound(
+                    Sound::EntityCamelDashReady,
+                    SoundCategory::Neutral,
+                    &Vector3::new(
+                        f64::from(block_pos.x) + 0.5,
+                        f64::from(block_pos.y) + 0.5,
+                        f64::from(block_pos.z) + 0.5,
+                    ),
+                );
             }
+        }
 
-            if self.refuse_to_move().await {
-                self.clamp_head_rotation_to_body();
-            }
+        if self.refuse_to_move() {
+            self.clamp_head_rotation_to_body();
+        }
 
-            if self.is_camel_sitting() && entity.touching_water.load(Relaxed) {
-                self.stand_up_instantly().await;
-            }
+        if self.is_camel_sitting() && entity.touching_water.load(Relaxed) {
+            self.stand_up_instantly();
+        }
 
-            // `Camel.tickRidden` (`Camel.java:260-265`): forward input from the controlling
-            // rider stands a sitting camel that has finished its transition.
-            if self.is_camel_sitting() && !self.is_in_pose_transition().await {
-                let rider = entity.passengers.lock().await.first().cloned();
-                if let Some(player) = rider.as_ref().and_then(|rider| rider.get_player())
-                    && self.is_saddled().await
-                    && player.last_input.load(Relaxed)
-                        & pumpkin_protocol::java::server::play::SPlayerInput::FORWARD
-                        != 0
-                {
-                    self.stand_up().await;
-                }
-            }
-
-            // A walk target or an elastic leash pull stands a sitting camel that has finished
-            // its transition and has room (`CamelMoveControl.tick`, `Camel.onElasticLeashPull`).
-            let leash_pulled = self.leash_pulled.swap(false, Relaxed);
-            let leashed = entity.leashed_to.lock().await.is_some();
-            let moving = !self
-                .mob_entity
-                .navigator
+        // `Camel.tickRidden` (`Camel.java:260-265`): forward input from the controlling
+        // rider stands a sitting camel that has finished its transition.
+        if self.is_camel_sitting() && !self.is_in_pose_transition() {
+            let rider = entity
+                .passengers
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_idle();
-            if (leash_pulled || (moving && !leashed))
-                && self.is_camel_sitting()
-                && !self.is_in_pose_transition().await
-                && self.can_camel_change_pose()
+                .first()
+                .cloned();
+            if let Some(player) = rider.as_ref().and_then(|rider| rider.get_player())
+                && self.is_saddled()
+                && player.last_input.load(Relaxed)
+                    & pumpkin_protocol::java::server::play::SPlayerInput::FORWARD
+                    != 0
             {
-                self.stand_up().await;
+                self.stand_up();
             }
-        })
+        }
+
+        // A walk target or an elastic leash pull stands a sitting camel that has finished
+        // its transition and has room (`CamelMoveControl.tick`, `Camel.onElasticLeashPull`).
+        let leash_pulled = self.leash_pulled.swap(false, Relaxed);
+        let leashed = entity
+            .leashed_to
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some();
+        let moving = !self
+            .mob_entity
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_idle();
+        if (leash_pulled || (moving && !leashed))
+            && self.is_camel_sitting()
+            && !self.is_in_pose_transition()
+            && self.can_camel_change_pose()
+        {
+            self.stand_up();
+        }
     }
 }
 

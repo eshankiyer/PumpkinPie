@@ -19,8 +19,6 @@
 
 pub mod vibration;
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use pumpkin_data::tag;
@@ -31,8 +29,6 @@ use pumpkin_util::math::vector3::Vector3;
 
 use crate::entity::EntityBase;
 use crate::world::World;
-
-pub type GameEventFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 
 // GameEvent.Context (GameEvent.java)
 pub struct GameEventContext {
@@ -102,13 +98,13 @@ pub trait GameEventListener: Send + Sync {
         true
     }
 
-    fn handle_game_event<'a>(
-        &'a self,
-        world: &'a Arc<World>,
-        event: &'a GameEvent,
-        context: &'a GameEventContext,
+    fn handle_game_event(
+        &self,
+        world: &Arc<World>,
+        event: &GameEvent,
+        context: &GameEventContext,
         source_position: Vector3<f64>,
-    ) -> GameEventFuture<'a>;
+    ) -> bool;
 }
 
 // GameEvent.java bootstrap: DEFAULT_NOTIFICATION_RADIUS = 16; jukebox_play and
@@ -215,7 +211,7 @@ fn is_occluded(world: &World, from: Vector3<f64>, to: Vector3<f64>) -> bool {
 // notification radius, closest-first (GameEvent.ListenerInfo::compareTo), gated by the
 // occlusion check above for vibration-system listeners. Vanilla's chunk-section iteration is replaced by scanning the
 // flat registry (see module doc comment).
-pub async fn emit_game_event(
+pub fn emit_game_event(
     world: &Arc<World>,
     event: GameEvent,
     position: Vector3<f64>,
@@ -226,7 +222,7 @@ pub async fn emit_game_event(
     // Keep this source-side gate here so every listener observes the same rule.
     if let Some(source) = context.source_entity.clone()
         && let Some(item) = source.get_item_entity()
-        && item.dampens_vibrations().await
+        && item.dampens_vibrations()
     {
         return;
     }
@@ -234,7 +230,11 @@ pub async fn emit_game_event(
     let radius = f64::from(notification_radius(&event));
     let radius_sq = radius * radius;
 
-    let listeners = world.game_event_listeners.lock().await.clone();
+    let listeners = world
+        .game_event_listeners
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let mut in_range: Vec<(f64, Arc<dyn GameEventListener>, Vector3<f64>)> = listeners
         .into_iter()
         .filter_map(|listener| {
@@ -255,8 +255,6 @@ pub async fn emit_game_event(
         if listener.checks_vibration_occlusion() && is_occluded(world, position, listener_pos) {
             continue;
         }
-        listener
-            .handle_game_event(world, &event, &context, position)
-            .await;
+        listener.handle_game_event(world, &event, &context, position);
     }
 }

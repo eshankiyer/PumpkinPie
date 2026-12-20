@@ -5,9 +5,9 @@ use pumpkin_macros::pumpkin_block;
 use crate::block::entities::chiseled_bookshelf::ChiseledBookshelfBlockEntity;
 use crate::{
     block::{
-        BlockBehaviour, BlockFuture, BlockHitResult, GetCloneItemStackArgs,
-        GetComparatorOutputArgs, NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, PlacedArgs,
-        UseWithItemArgs, registry::BlockActionResult,
+        BlockBehaviour, BlockHitResult, GetCloneItemStackArgs, GetComparatorOutputArgs,
+        NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, PlacedArgs, UseWithItemArgs,
+        registry::BlockActionResult,
     },
     entity::{EntityBase, player::Player},
     world::World,
@@ -51,8 +51,13 @@ impl BlockBehaviour for ChiseledBookshelfBlock {
         let bookshelf = block_entity
             .as_any()
             .downcast_ref::<ChiseledBookshelfBlockEntity>()?;
-        let items = futures::executor::block_on(bookshelf.items.read());
-        let items = occupied_items(items.as_slice());
+        let items = occupied_items(
+            bookshelf
+                .items
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_slice(),
+        );
 
         Some(if items.is_empty() {
             ItemStack::new(1, item)
@@ -68,125 +73,103 @@ impl BlockBehaviour for ChiseledBookshelfBlock {
         })
     }
 
-    fn on_place<'a>(&'a self, args: OnPlaceArgs<'a>) -> BlockFuture<'a, BlockStateId> {
-        Box::pin(async move {
-            let mut properties = ChiseledBookshelfLikeProperties::default(args.block);
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        let mut properties = ChiseledBookshelfLikeProperties::default(args.block);
 
-            // Face in the opposite direction the player is facing
-            properties.facing = args.player.get_entity().get_horizontal_facing().opposite();
+        // Face in the opposite direction the player is facing
+        properties.facing = args.player.get_entity().get_horizontal_facing().opposite();
 
-            properties.to_state_id(args.block)
-        })
+        properties.to_state_id(args.block)
     }
 
-    fn normal_use<'a>(&'a self, args: NormalUseArgs<'a>) -> BlockFuture<'a, BlockActionResult> {
-        Box::pin(async move {
-            let state = args.world.get_block_state(args.position);
-            let properties = ChiseledBookshelfLikeProperties::from_state_id(state.id, args.block);
+    fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
+        let state = args.world.get_block_state(args.position);
+        let properties = ChiseledBookshelfLikeProperties::from_state_id(state.id, args.block);
 
-            if let Some(slot) = Self::get_slot_for_hit(args.hit, properties.facing) {
-                if Self::is_slot_used(properties, slot) {
-                    if let Some(block_entity) = args.world.get_block_entity(args.position)
-                        && let Some(block_entity) = block_entity
-                            .as_any()
-                            .downcast_ref::<ChiseledBookshelfBlockEntity>()
-                    {
-                        Self::try_remove_book(
-                            args.world,
-                            args.player,
-                            args.position,
-                            block_entity,
-                            slot,
-                        )
-                        .await;
-                        return BlockActionResult::Success;
-                    }
-                } else {
-                    return BlockActionResult::Consume;
-                }
-            }
-            BlockActionResult::Pass
-        })
-    }
-
-    fn use_with_item<'a>(
-        &'a self,
-        args: UseWithItemArgs<'a>,
-    ) -> BlockFuture<'a, BlockActionResult> {
-        Box::pin(async move {
-            let state = args.world.get_block_state(args.position);
-            let properties = ChiseledBookshelfLikeProperties::from_state_id(state.id, args.block);
-
-            if !args
-                .item_stack
-                .get_item()
-                .has_tag(&tag::Item::MINECRAFT_BOOKSHELF_BOOKS)
-            {
-                return BlockActionResult::PassToDefaultBlockAction;
-            }
-            if let Some(slot) = Self::get_slot_for_hit(args.hit, properties.facing) {
-                if Self::is_slot_used(properties, slot) {
-                    return BlockActionResult::PassToDefaultBlockAction;
-                } else if let Some(block_entity) = args.world.get_block_entity(args.position)
+        if let Some(slot) = Self::get_slot_for_hit(args.hit, properties.facing) {
+            if Self::is_slot_used(properties, slot) {
+                if let Some(block_entity) = args.world.get_block_entity(args.position)
                     && let Some(block_entity) = block_entity
                         .as_any()
                         .downcast_ref::<ChiseledBookshelfBlockEntity>()
                 {
-                    Self::try_add_book(
+                    Self::try_remove_book(
                         args.world,
                         args.player,
                         args.position,
                         block_entity,
                         slot,
-                        args.item_stack,
-                    )
-                    .await;
+                    );
                     return BlockActionResult::Success;
                 }
+            } else {
+                return BlockActionResult::Consume;
             }
-
-            BlockActionResult::Pass
-        })
+        }
+        BlockActionResult::Pass
     }
 
-    fn placed<'a>(&'a self, args: PlacedArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            let block_entity = ChiseledBookshelfBlockEntity::new(*args.position);
-            args.world.add_block_entity(Arc::new(block_entity));
-        })
-    }
+    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+        let state = args.world.get_block_state(args.position);
+        let properties = ChiseledBookshelfLikeProperties::from_state_id(state.id, args.block);
 
-    fn get_comparator_output<'a>(
-        &'a self,
-        args: GetComparatorOutputArgs<'a>,
-    ) -> BlockFuture<'a, Option<u8>> {
-        Box::pin(async move {
-            if let Some(block_entity) = args.world.get_block_entity(args.position)
+        if !args
+            .item_stack
+            .get_item()
+            .has_tag(&tag::Item::MINECRAFT_BOOKSHELF_BOOKS)
+        {
+            return BlockActionResult::PassToDefaultBlockAction;
+        }
+        if let Some(slot) = Self::get_slot_for_hit(args.hit, properties.facing) {
+            if Self::is_slot_used(properties, slot) {
+                return BlockActionResult::PassToDefaultBlockAction;
+            } else if let Some(block_entity) = args.world.get_block_entity(args.position)
                 && let Some(block_entity) = block_entity
                     .as_any()
                     .downcast_ref::<ChiseledBookshelfBlockEntity>()
             {
-                return Some((block_entity.last_interacted_slot.load(Ordering::Relaxed) + 1) as u8);
+                Self::try_add_book(
+                    args.world,
+                    args.player,
+                    args.position,
+                    block_entity,
+                    slot,
+                    args.item_stack,
+                );
+                return BlockActionResult::Success;
             }
-            None
-        })
+        }
+
+        BlockActionResult::Pass
     }
 
-    fn on_state_replaced<'a>(&'a self, args: OnStateReplacedArgs<'a>) -> BlockFuture<'a, ()> {
-        Box::pin(async move {
-            // Vanilla ChiseledBookShelfBlock.affectNeighborsAfterRemoval
-            // (ChiseledBookShelfBlock.java:165-168) notifies comparator outputs with the old block.
-            args.world
-                .update_comparators(args.position, args.block)
-                .await;
-        })
+    fn placed(&self, args: PlacedArgs<'_>) {
+        let block_entity = ChiseledBookshelfBlockEntity::new(*args.position);
+        args.world.add_block_entity(Arc::new(block_entity));
+    }
+
+    fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
+        if let Some(block_entity) = args.world.get_block_entity(args.position)
+            && let Some(block_entity) = block_entity
+                .as_any()
+                .downcast_ref::<ChiseledBookshelfBlockEntity>()
+        {
+            return Some((block_entity.last_interacted_slot.load(Ordering::Relaxed) + 1) as u8);
+        }
+        None
+    }
+
+    fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
+        // Vanilla ChiseledBookShelfBlock.affectNeighborsAfterRemoval
+        // (ChiseledBookShelfBlock.java:165-168) notifies comparator outputs with the old block.
+        args.world.update_comparators(args.position, args.block);
     }
 }
 
 impl ChiseledBookshelfBlock {
     /// Runs the `updateState` vanilla's `removeItem`/`setItem` perform after a hopper changed a
     /// slot through the raw container (`ChiseledBookShelfBlockEntity.java:78-97`).
-    pub(crate) async fn refresh_after_inventory_transfer(world: &Arc<World>, position: &BlockPos) {
+    pub(crate) fn refresh_after_inventory_transfer(world: &Arc<World>, position: &BlockPos) {
         let Some(block_entity) = world.get_block_entity(position) else {
             return;
         };
@@ -194,11 +177,11 @@ impl ChiseledBookshelfBlock {
             .as_any()
             .downcast_ref::<ChiseledBookshelfBlockEntity>()
         {
-            bookshelf.refresh_pending(world).await;
+            bookshelf.refresh_pending(world);
         }
     }
 
-    async fn try_add_book(
+    fn try_add_book(
         world: &Arc<World>,
         player: &Player,
         position: &BlockPos,
@@ -206,38 +189,34 @@ impl ChiseledBookshelfBlock {
         slot: i8,
         item: &mut ItemStack,
     ) {
-        player
-            .increment_stat(
-                pumpkin_data::statistic::StatisticCategory::Used,
-                item.item.id as i32,
-                1,
-            )
-            .await;
+        player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Used,
+            item.item.id as i32,
+            1,
+        );
         let sound = if item.get_item() == &Item::ENCHANTED_BOOK {
             Sound::BlockChiseledBookshelfPickupEnchanted
         } else {
             Sound::BlockChiseledBookshelfPickup
         };
 
-        entity
-            .set_stack(
-                slot as usize,
-                item.split_unless_creative(player.gamemode.load(), 1),
-            )
-            .await;
-        entity.update_state(world, slot as usize).await;
+        entity.set_stack(
+            slot as usize,
+            item.split_unless_creative(player.gamemode.load(), 1),
+        );
+        entity.update_state(world, slot as usize);
 
         world.play_sound(sound, SoundCategory::Blocks, &position.to_centered_f64());
     }
 
-    async fn try_remove_book(
+    fn try_remove_book(
         world: &Arc<World>,
         player: &Player,
         position: &BlockPos,
         entity: &ChiseledBookshelfBlockEntity,
         slot: i8,
     ) {
-        let mut stack = entity.remove_stack_specific(slot as usize, 1).await;
+        let mut stack = entity.remove_stack_specific(slot as usize, 1);
 
         let sound = if stack.get_item() == &Item::ENCHANTED_BOOK {
             Sound::BlockChiseledBookshelfPickupEnchanted
@@ -245,15 +224,11 @@ impl ChiseledBookshelfBlock {
             Sound::BlockChiseledBookshelfPickup
         };
 
-        if !player
-            .get_inventory()
-            .insert_stack_anywhere(&mut stack)
-            .await
-        {
+        if !player.get_inventory().insert_stack_anywhere(&mut stack) {
             // Drop the item on the ground if the player cannot hold it because of a full inventory
-            player.drop_item(stack).await;
+            player.drop_item(stack);
         }
-        entity.update_state(world, slot as usize).await;
+        entity.update_state(world, slot as usize);
 
         world.play_sound(sound, SoundCategory::Blocks, &position.to_centered_f64());
     }

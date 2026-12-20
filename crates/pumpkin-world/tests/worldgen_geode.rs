@@ -66,10 +66,9 @@ const GEODE_BLOCKS: [&str; 5] = [
 
 /// Counts geode marker blocks over an `n` by `n` chunk square starting at `origin`.
 fn count_geode_blocks(seed: u64, origin: (i32, i32), n: i32) -> [u64; 5] {
-    let dimension = Dimension::OVERWORLD;
     let world_gen = get_world_gen(
         Seed(seed),
-        dimension.clone(),
+        Dimension::OVERWORLD,
         false,
         Vec::new(),
         String::new(),
@@ -79,15 +78,8 @@ fn count_geode_blocks(seed: u64, origin: (i32, i32), n: i32) -> [u64; 5] {
 
     for cx in origin.0..origin.0 + n {
         for cz in origin.1..origin.1 + n {
-            let chunk = generate_single_chunk(
-                &dimension,
-                0,
-                &world_gen,
-                &registry,
-                cx,
-                cz,
-                StagedChunkEnum::Features,
-            );
+            let chunk =
+                generate_single_chunk(&world_gen, &registry, cx, cz, StagedChunkEnum::Features);
             let Chunk::Proto(proto) = &chunk else {
                 panic!("expected proto chunk");
             };

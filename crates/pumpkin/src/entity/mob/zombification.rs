@@ -102,9 +102,9 @@ impl ZombificationTimer {
         }
         if self.time_in_overworld.fetch_add(1, Relaxed) + 1 > CONVERSION_TIME_TICKS {
             // Vanilla never needs this: `convertTo` discards the entity inside the same
-            // `customServerAiStep` call. Here the conversion is async, so reset the counter
-            // so a mob that is still ticked while `convert_to` runs cannot fire twice and
-            // spawn two replacements.
+            // `customServerAiStep` call. Resetting the counter here keeps a mob that is
+            // ticked again before its removal is processed from firing twice and spawning
+            // two replacements.
             self.time_in_overworld.store(0, Relaxed);
             return true;
         }
@@ -137,7 +137,7 @@ impl ZombificationTimer {
 /// The copy itself is [`prepare_conversion`] and the spawn/discard is [`complete_conversion`];
 /// callers that need to run `ConversionParams.AfterConversion` work between the two (the zombie
 /// family's `handleAttributes`, for one) use them directly.
-pub async fn convert_to<T>(
+pub fn convert_to<T>(
     old: &MobEntity,
     new_type: &'static EntityType,
     nausea: bool,
@@ -145,23 +145,21 @@ pub async fn convert_to<T>(
 ) where
     T: EntityBase + Send + Sync + 'static,
 {
-    let converted = prepare_conversion(old, new_type, build).await;
+    let converted = prepare_conversion(old, new_type, build);
 
     if nausea && let Some(new_living) = converted.get_living_entity() {
-        new_living
-            .add_effect(Effect {
-                effect_type: &StatusEffect::NAUSEA,
-                duration: NAUSEA_DURATION_TICKS,
-                amplifier: 0,
-                ambient: false,
-                show_particles: true,
-                show_icon: true,
-                blend: false,
-            })
-            .await;
+        new_living.add_effect(Effect {
+            effect_type: &StatusEffect::NAUSEA,
+            duration: NAUSEA_DURATION_TICKS,
+            amplifier: 0,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            blend: false,
+        });
     }
 
-    complete_conversion(old, converted).await;
+    complete_conversion(old, converted);
 }
 
 /// The first half of `Mob.convertTo` (`Mob.java:1229-1255`).
@@ -189,7 +187,7 @@ pub async fn convert_to<T>(
 /// and none of the others is modeled on the mobs that convert. The age is not copied:
 /// vanilla copies it only when both mobs are `AgeableMob` (`ConversionType.java:82-86`), which
 /// none of the converting pairs here is, so the replacement starts at zero.
-pub async fn prepare_conversion<T>(
+pub fn prepare_conversion<T>(
     old: &MobEntity,
     new_type: &'static EntityType,
     build: impl FnOnce(Entity) -> Arc<T>,
@@ -197,12 +195,12 @@ pub async fn prepare_conversion<T>(
 where
     T: EntityBase + Send + Sync + 'static,
 {
-    prepare_conversion_with_equipment(old, new_type, true, build).await
+    prepare_conversion_with_equipment(old, new_type, true, build)
 }
 
 /// [`prepare_conversion`] with `ConversionParams.keepEquipment` (`ConversionType.java:40-47`)
 /// selectable. With `keep_equipment` false the old mob's stacks are not transferred.
-pub async fn prepare_conversion_with_equipment<T>(
+pub fn prepare_conversion_with_equipment<T>(
     old: &MobEntity,
     new_type: &'static EntityType,
     keep_equipment: bool,
@@ -246,9 +244,16 @@ where
         if old_entity.has_no_gravity() {
             new_entity.set_has_no_gravity(true);
         }
-        let tags = old_entity.scoreboard_tags.lock().await.clone();
+        let tags = old_entity
+            .scoreboard_tags
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if !tags.is_empty() {
-            *new_entity.scoreboard_tags.lock().await = tags;
+            *new_entity
+                .scoreboard_tags
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = tags;
         }
     }
 
@@ -266,7 +271,7 @@ where
         .living_entity
         .active_effects
         .lock()
-        .await
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .values()
         .cloned()
         .collect();
@@ -278,13 +283,17 @@ where
             .fall_distance
             .store(old.living_entity.fall_distance.load());
         for effect in effects {
-            new_living.add_effect(effect).await;
+            new_living.add_effect(effect);
         }
 
         // `ConversionType.java:40-47`: every non-empty stack moves across (`copyAndClear`) with
         // its slot's drop chance.
         let kept: Vec<(EquipmentSlot, ItemStack)> = if keep_equipment {
-            let mut equipment = old.living_entity.entity_equipment.lock().await;
+            let mut equipment = old
+                .living_entity
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let kept = equipment
                 .equipment
                 .iter()
@@ -301,10 +310,16 @@ where
                 .living_entity
                 .equipment_drop_chances
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            let mut new_equipment = new_living.entity_equipment.lock().await;
-            let mut new_chances = new_living.equipment_drop_chances.lock().await;
+            let mut new_equipment = new_living
+                .entity_equipment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut new_chances = new_living
+                .equipment_drop_chances
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for (slot, stack) in kept {
                 if let Some(chance) = old_chances.get(&slot) {
                     new_chances.insert(slot.clone(), *chance);
@@ -328,7 +343,7 @@ where
 /// `preserveCanPickUpLoot` (`ConversionType.java:91-93`) is applied after the spawn: the
 /// generic `Mob::init_data_tracker` re-rolls that flag for every mob it initializes, restored or
 /// not, because `CanPickUpLoot` is not persisted yet.
-pub async fn complete_conversion<T>(old: &MobEntity, converted: Arc<T>)
+pub fn complete_conversion<T>(old: &MobEntity, converted: Arc<T>)
 where
     T: EntityBase + Send + Sync + 'static,
 {
@@ -336,15 +351,13 @@ where
     let world = old_entity.world.load().clone();
     let can_pick_up_loot = old.can_pick_up_loot();
 
-    world
-        .spawn_entity(converted.clone() as Arc<dyn EntityBase>)
-        .await;
+    world.spawn_entity(converted.clone() as Arc<dyn EntityBase>);
     if let Some(new_mob) = converted.get_mob() {
         new_mob
             .get_mob_entity()
             .set_can_pick_up_loot(can_pick_up_loot);
     }
-    old_entity.remove().await;
+    old_entity.remove();
 }
 
 /// Plays a mob's conversion sound at its own position.

@@ -1,6 +1,5 @@
 // Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::block::UseWithItemArgs;
@@ -36,56 +35,52 @@ impl ItemMetadata for HoneyCombItem {
 }
 
 impl ItemBehaviour for HoneyCombItem {
-    fn use_on_block<'a>(
-        &'a self,
-        item: &'a mut ItemStack,
-        player: &'a Player,
+    fn use_on_block(
+        &self,
+        item: &mut ItemStack,
+        player: &Player,
         location: BlockPos,
         _face: BlockDirection,
         _cursor_pos: Vector3<f32>,
-        block: &'a Block,
-        _server: &'a Server,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let world = player.world();
-            let old_state_id = world.get_block_state_id(&location);
-            let Some(new_state_id) = try_wax_block(&world, location, block).await else {
-                return;
-            };
-            item.decrement_unless_creative(player.gamemode.load(), 1);
+        block: &Block,
+        _server: &Server,
+    ) {
+        let world = player.world();
+        let old_state_id = world.get_block_state_id(&location);
+        let Some(new_state_id) = try_wax_block(&world, location, block) else {
+            return;
+        };
+        item.decrement_unless_creative(player.gamemode.load(), 1);
 
-            let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) else {
-                return;
-            };
-            // Vanilla `HoneycombItem#useOn`: `gameEvent(BLOCK_CHANGE, pos, Context.of(player,
-            // waxedState))`.
-            emit_game_event(
-                &world,
-                GameEvent::BlockChange,
-                location.to_centered_f64(),
-                GameEventContext::of_entity_with_block_state(player_arc.clone(), new_state_id),
-            )
-            .await;
+        let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) else {
+            return;
+        };
+        // Vanilla `HoneycombItem#useOn`: `gameEvent(BLOCK_CHANGE, pos, Context.of(player,
+        // waxedState))`.
+        emit_game_event(
+            &world,
+            GameEvent::BlockChange,
+            location.to_centered_f64(),
+            GameEventContext::of_entity_with_block_state(player_arc.clone(), new_state_id),
+        );
 
-            // A double chest also notifies the other half (`ChestBlock.getConnectedBlockPos`).
-            if block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS) {
-                let props = ChestLikeProperties::from_state_id(old_state_id, block);
-                if props.r#type != ChestType::Single {
-                    let neighbor_pos = location.offset(connected_direction(props).to_offset());
-                    emit_game_event(
-                        &world,
-                        GameEvent::BlockChange,
-                        neighbor_pos.to_centered_f64(),
-                        GameEventContext::of_entity_with_block_state(
-                            player_arc,
-                            world.get_block_state_id(&neighbor_pos),
-                        ),
-                    )
-                    .await;
-                    world.sync_world_event(WorldEvent::ParticlesAndSoundWaxOn, neighbor_pos, 0);
-                }
+        // A double chest also notifies the other half (`ChestBlock.getConnectedBlockPos`).
+        if block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS) {
+            let props = ChestLikeProperties::from_state_id(old_state_id, block);
+            if props.r#type != ChestType::Single {
+                let neighbor_pos = location.offset(connected_direction(props).to_offset());
+                emit_game_event(
+                    &world,
+                    GameEvent::BlockChange,
+                    neighbor_pos.to_centered_f64(),
+                    GameEventContext::of_entity_with_block_state(
+                        player_arc,
+                        world.get_block_state_id(&neighbor_pos),
+                    ),
+                );
+                world.sync_world_event(WorldEvent::ParticlesAndSoundWaxOn, neighbor_pos, 0);
             }
-        })
+        }
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -95,7 +90,7 @@ impl ItemBehaviour for HoneyCombItem {
 
 /// Waxes the block at `location` if it has a waxed equivalent, emitting the wax
 /// particles and sound on success, returning the new state.
-pub(crate) async fn try_wax_block(
+pub(crate) fn try_wax_block(
     world: &Arc<World>,
     location: BlockPos,
     block: &Block,
@@ -123,9 +118,7 @@ pub(crate) async fn try_wax_block(
         crate::item::items::state_with_properties_of(block, old_state_id, new_block)
     };
 
-    world
-        .set_block_state(&location, new_state_id, BlockFlags::NOTIFY_ALL)
-        .await;
+    world.set_block_state(&location, new_state_id, BlockFlags::NOTIFY_ALL);
     world.sync_world_event(WorldEvent::ParticlesAndSoundWaxOn, location, 0);
     Some(new_state_id)
 }

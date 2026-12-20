@@ -68,11 +68,8 @@ pub struct EntitySelector {
 impl EntitySelector {
     /// Returns an [`Err`] if a [`CommandSource`] does not have permission to use
     /// this entity selector.
-    pub async fn check_permissions(
-        &self,
-        source: &CommandSource,
-    ) -> Result<(), CommandSyntaxError> {
-        if self.uses_selector_variable && !source.has_permission(ENTITY_SELECTOR_PERMISSION).await {
+    pub fn check_permissions(&self, source: &CommandSource) -> Result<(), CommandSyntaxError> {
+        if self.uses_selector_variable && !source.has_permission(ENTITY_SELECTOR_PERMISSION) {
             Err(SELECTORS_NOT_ALLOWED_ERROR_TYPE.create_without_context())
         } else {
             Ok(())
@@ -88,11 +85,11 @@ impl EntitySelector {
     }
 
     /// Tries to find a single entity represented by this selector.
-    pub async fn find_single_entity(
+    pub fn find_single_entity(
         &self,
         source: &CommandSource,
     ) -> Result<Arc<dyn EntityBase>, CommandSyntaxError> {
-        let list = self.find_entities(source).await?;
+        let list = self.find_entities(source)?;
         match list.as_slice() {
             [] => Err(entity::NO_ENTITIES_ERROR_TYPE.create_without_context()),
             [entity] => Ok(entity.clone()),
@@ -101,14 +98,13 @@ impl EntitySelector {
     }
 
     /// Tries to find any entities represented by this selector. If none are found, an empty `Vec` will still be returned.
-    pub async fn find_entities(
+    pub fn find_entities(
         &self,
         source: &CommandSource,
     ) -> Result<Vec<Arc<dyn EntityBase>>, CommandSyntaxError> {
-        self.check_permissions(source).await?;
+        self.check_permissions(source)?;
         if !self.includes_entities {
             self.find_players(source)
-                .await
                 .map(|v| v.into_iter().map(|p| p as Arc<dyn EntityBase>).collect())
         } else if let Some(name) = self.player_name.as_ref() {
             // Try to get the player by name.
@@ -166,11 +162,11 @@ impl EntitySelector {
     }
 
     /// Tries to find a single player represented by this selector.
-    pub async fn find_single_player(
+    pub fn find_single_player(
         &self,
         source: &CommandSource,
     ) -> Result<Arc<Player>, CommandSyntaxError> {
-        let mut list = self.find_players(source).await?;
+        let mut list = self.find_players(source)?;
         if list.len() == 1 {
             list.pop()
                 .ok_or_else(|| entity::NO_PLAYERS_ERROR_TYPE.create_without_context())
@@ -180,11 +176,11 @@ impl EntitySelector {
     }
 
     /// Tries to find any players represented by this selector.
-    pub async fn find_players(
+    pub fn find_players(
         &self,
         source: &CommandSource,
     ) -> Result<Vec<Arc<Player>>, CommandSyntaxError> {
-        self.check_permissions(source).await?;
+        self.check_permissions(source)?;
         if let Some(name) = self.player_name.as_ref() {
             // Try to get the player by name.
             let player = source
@@ -299,12 +295,12 @@ impl EntitySelector {
 /// `ComponentUtils.formatList`, whose `DEFAULT_SEPARATOR` is a plain `", "`
 /// (`ComponentUtils.java:19`) used between every pair of names, including the last -
 /// there is no "and" before the final entry.
-pub async fn join_names(entities: &[Arc<dyn EntityBase>]) -> TextComponent {
+pub fn join_names(entities: &[Arc<dyn EntityBase>]) -> TextComponent {
     if entities.is_empty() {
         return TextComponent::empty();
     }
     if entities.len() == 1 {
-        return entities[0].get_display_name().await;
+        return entities[0].get_display_name();
     }
 
     let mut result = TextComponent::empty();
@@ -312,7 +308,7 @@ pub async fn join_names(entities: &[Arc<dyn EntityBase>]) -> TextComponent {
         if i > 0 {
             result = result.add_child(TextComponent::text(", "));
         }
-        result = result.add_child(entity.get_display_name().await);
+        result = result.add_child(entity.get_display_name());
     }
     result
 }
@@ -583,7 +579,11 @@ impl EntitySelectorPredicate {
                 (actual_name == *expected_name) ^ invert
             }
             Self::Tag(expected_tag, invert) => {
-                let tags = entity.get_entity().scoreboard_tags.blocking_lock();
+                let tags = entity
+                    .get_entity()
+                    .scoreboard_tags
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 // An empty tag matches entities without any tags (`EntitySelectorOptions.java:319-323`).
                 if expected_tag.is_empty() {
                     tags.is_empty() ^ invert
@@ -594,7 +594,10 @@ impl EntitySelectorPredicate {
             Self::Team(expected_team, invert) => {
                 let holder = entity_scoreboard_name(entity);
                 let world = entity.get_entity().world.load();
-                let scoreboard = world.scoreboard.blocking_lock();
+                let scoreboard = world
+                    .scoreboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let actual_team = scoreboard
                     .get_team_for_scoreboard_name(&holder)
                     .map_or("", |team| team.name.as_str());
@@ -603,7 +606,10 @@ impl EntitySelectorPredicate {
             Self::Scores(scores_map) => {
                 let holder = entity_scoreboard_name(entity);
                 let world = entity.get_entity().world.load();
-                let scoreboard = world.scoreboard.blocking_lock();
+                let scoreboard = world
+                    .scoreboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 scores_map.iter().all(|(objective, bounds)| {
                     scoreboard.get_objective(objective).is_some()
                         && scoreboard
@@ -615,7 +621,10 @@ impl EntitySelectorPredicate {
                 let Some(player) = entity.get_player() else {
                     return false;
                 };
-                let adv_mgr = player.advancements.blocking_lock();
+                let adv_mgr = player
+                    .advancements
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 advancements_map.iter().all(|(adv_id, expectation)| {
                     let Some(advancement) =
                         adv_id.is_vanilla_then().and_then(Advancement::from_name)
@@ -638,8 +647,7 @@ impl EntitySelectorPredicate {
             }
             Self::Nbt(expected_nbt, invert) => {
                 let mut actual_nbt = NbtCompound::default();
-                // write_nbt is asynchronous, so we can poll it synchronously because it does not do IO.
-                futures::executor::block_on(entity.write_nbt(&mut actual_nbt));
+                entity.write_nbt(&mut actual_nbt);
                 matches_nbt_compound(expected_nbt, &actual_nbt) ^ invert
             }
             Self::Predicate(_predicate_id, invert) => {

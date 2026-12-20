@@ -59,13 +59,16 @@ impl ItemBasedSteering {
     /// `Pig.tickRidden` / `Strider.tickRidden` (`Pig.java:212-218`, `Strider.java:257-262`): while
     /// a player controls the mob it takes the rider's yaw and half its pitch, then the boost
     /// timer advances. Movement itself stays client-authoritative.
-    pub async fn tick_ridden(&self, mob: &dyn Mob) {
+    pub fn tick_ridden(&self, mob: &dyn Mob) {
         let entity = mob.get_entity();
-        if !entity.is_alive() || !mob.has_controlling_passenger().await {
+        if !entity.is_alive() || !mob.has_controlling_passenger() {
             return;
         }
         let (yaw, pitch) = {
-            let passengers = entity.passengers.lock().await;
+            let passengers = entity
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(controller) = passengers.first().and_then(|p| p.get_player()) else {
                 return;
             };

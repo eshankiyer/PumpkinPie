@@ -1,5 +1,5 @@
 use super::melee_attack::MeleeAttackGoal;
-use super::{Controls, Goal, GoalFuture};
+use super::{Controls, Goal};
 use crate::entity::mob::Mob;
 use crate::entity::passive::polar_bear::PolarBearEntity;
 
@@ -24,66 +24,62 @@ impl PolarBearMeleeAttackGoal {
 }
 
 impl Goal for PolarBearMeleeAttackGoal {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
         self.inner.can_start(mob)
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         self.inner.should_continue(mob)
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn start(&mut self, mob: &dyn Mob) {
         self.inner.start(mob)
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            self.inner.stop(mob).await;
-            if let Some(bear) = mob.cast_any().downcast_ref::<PolarBearEntity>() {
-                bear.set_standing(false);
-            }
-        })
+    fn stop(&mut self, mob: &dyn Mob) {
+        self.inner.stop(mob);
+        if let Some(bear) = mob.cast_any().downcast_ref::<PolarBearEntity>() {
+            bear.set_standing(false);
+        }
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(target) = self.inner.tick_movement(mob).await else {
-                return;
-            };
-            let Some(bear) = mob.cast_any().downcast_ref::<PolarBearEntity>() else {
-                return;
-            };
+    fn tick(&mut self, mob: &dyn Mob) {
+        let Some(target) = self.inner.tick_movement(mob) else {
+            return;
+        };
+        let Some(bear) = mob.cast_any().downcast_ref::<PolarBearEntity>() else {
+            return;
+        };
 
-            // Vanilla `PolarBearMeleeAttackGoal.checkAndPerformAttack` (PolarBear.java:310-329).
-            if self.inner.can_perform_attack(mob, target.as_ref()).await {
-                self.inner.reset_attack_cooldown();
-                mob.try_attack(target.as_ref()).await;
+        // Vanilla `PolarBearMeleeAttackGoal.checkAndPerformAttack` (PolarBear.java:310-329).
+        if self.inner.can_perform_attack(mob, target.as_ref()) {
+            self.inner.reset_attack_cooldown();
+            mob.try_attack(target.as_ref());
+            bear.set_standing(false);
+            return;
+        }
+
+        let target_entity = target.get_entity();
+        let dist_sq = mob
+            .get_entity()
+            .pos
+            .load()
+            .squared_distance_to_vec(&target_entity.pos.load());
+        let near_reach = f64::from(target_entity.entity_dimension.load().width) + 3.0;
+
+        if dist_sq < near_reach * near_reach {
+            if self.inner.is_time_to_attack() {
                 bear.set_standing(false);
-                return;
-            }
-
-            let target_entity = target.get_entity();
-            let dist_sq = mob
-                .get_entity()
-                .pos
-                .load()
-                .squared_distance_to_vec(&target_entity.pos.load());
-            let near_reach = f64::from(target_entity.entity_dimension.load().width) + 3.0;
-
-            if dist_sq < near_reach * near_reach {
-                if self.inner.is_time_to_attack() {
-                    bear.set_standing(false);
-                    self.inner.reset_attack_cooldown();
-                }
-                if self.inner.cooldown <= 10 {
-                    bear.set_standing(true);
-                    bear.play_warning_sound();
-                }
-            } else {
                 self.inner.reset_attack_cooldown();
-                bear.set_standing(false);
             }
-        })
+            if self.inner.cooldown <= 10 {
+                bear.set_standing(true);
+                bear.play_warning_sound();
+            }
+        } else {
+            self.inner.reset_attack_cooldown();
+            bear.set_standing(false);
+        }
     }
 
     fn should_run_every_tick(&self) -> bool {

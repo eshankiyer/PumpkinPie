@@ -10,7 +10,7 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 
-use crate::{entity::EntityBaseFuture, server::Server, world::World};
+use crate::{server::Server, world::World};
 
 use super::{Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player};
 
@@ -79,12 +79,12 @@ impl ExperienceOrbEntity {
         }
     }
 
-    pub async fn spawn(world: &Arc<World>, position: Vector3<f64>, amount: u32) {
-        Self::spawn_with_direction(world, position, Vector3::default(), amount).await;
+    pub fn spawn(world: &Arc<World>, position: Vector3<f64>, amount: u32) {
+        Self::spawn_with_direction(world, position, Vector3::default(), amount);
     }
 
     /// Vanilla `ExperienceOrb.awardWithDirection` (`net/minecraft/world/entity/ExperienceOrb.java:196-203`).
-    pub async fn spawn_with_direction(
+    pub fn spawn_with_direction(
         world: &Arc<World>,
         position: Vector3<f64>,
         rough_direction: Vector3<f64>,
@@ -102,7 +102,7 @@ impl ExperienceOrbEntity {
             }
             let entity = Entity::new(world.clone(), position, &EntityType::EXPERIENCE_ORB);
             let orb = Arc::new(Self::new_with_direction(entity, rough_direction, i));
-            world.spawn_entity(orb).await;
+            world.spawn_entity(orb);
         }
     }
 
@@ -160,7 +160,7 @@ impl ExperienceOrbEntity {
 
     /// Port of vanilla's `scanForMerges`. Merges compatible orbs (same `amount`, entity ID
     /// difference divisible by 40) within `bounding_box.expand_all(0.5)` into `self`.
-    async fn scan_for_merges(&self) {
+    fn scan_for_merges(&self) {
         let bounding_box = self.entity.bounding_box.load().expand_all(0.5);
         let world = self.entity.world.load();
 
@@ -186,47 +186,37 @@ impl ExperienceOrbEntity {
             self.count.fetch_add(other_count, Ordering::Relaxed);
             let other_age = other_orb.orb_age.load(Ordering::Relaxed);
             self.orb_age.fetch_min(other_age, Ordering::Relaxed);
-            other_orb.entity.remove().await;
+            other_orb.entity.remove();
         }
     }
 }
 
 impl NBTStorage for ExperienceOrbEntity {
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut pumpkin_nbt::compound::NbtCompound,
-    ) -> super::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            // Vanilla `ExperienceOrb.addAdditionalSaveData`.
-            nbt.put_short("Health", self.health.load(Ordering::Relaxed) as i16);
-            nbt.put_short("Age", self.orb_age.load(Ordering::Relaxed) as i16);
-            nbt.put_short("Value", self.amount.load(Ordering::Relaxed) as i16);
-            nbt.put_int("Count", self.count.load(Ordering::Relaxed) as i32);
-        })
+    fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
+        // Vanilla `ExperienceOrb.addAdditionalSaveData`.
+        nbt.put_short("Health", self.health.load(Ordering::Relaxed) as i16);
+        nbt.put_short("Age", self.orb_age.load(Ordering::Relaxed) as i16);
+        nbt.put_short("Value", self.amount.load(Ordering::Relaxed) as i16);
+        nbt.put_int("Count", self.count.load(Ordering::Relaxed) as i32);
     }
 
-    fn read_nbt_non_mut<'a>(
-        &'a self,
-        nbt: &'a pumpkin_nbt::compound::NbtCompound,
-    ) -> super::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.health.store(
-                i32::from(nbt.get_short("Health").unwrap_or(5)),
-                Ordering::Relaxed,
-            );
-            self.orb_age.store(
-                nbt.get_short("Age").unwrap_or(0).max(0) as u32,
-                Ordering::Relaxed,
-            );
-            self.amount.store(
-                nbt.get_short("Value").unwrap_or(0).max(0) as u32,
-                Ordering::Relaxed,
-            );
-            self.count.store(
-                nbt.get_int("Count").unwrap_or(1).max(1) as u32,
-                Ordering::Relaxed,
-            );
-        })
+    fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
+        self.health.store(
+            i32::from(nbt.get_short("Health").unwrap_or(5)),
+            Ordering::Relaxed,
+        );
+        self.orb_age.store(
+            nbt.get_short("Age").unwrap_or(0).max(0) as u32,
+            Ordering::Relaxed,
+        );
+        self.amount.store(
+            nbt.get_short("Value").unwrap_or(0).max(0) as u32,
+            Ordering::Relaxed,
+        );
+        self.count.store(
+            nbt.get_int("Count").unwrap_or(1).max(1) as u32,
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -238,161 +228,156 @@ impl EntityBase for ExperienceOrbEntity {
     }
 
     /// Vanilla `ExperienceOrb.hurtServer` (`ExperienceOrb.java:252-266`).
-    fn damage_with_context<'a>(
-        &'a self,
-        _caller: &'a dyn EntityBase,
+    fn damage_with_context(
+        &self,
+        _caller: &dyn EntityBase,
         amount: f32,
         damage_type: DamageType,
         _position: Option<Vector3<f64>>,
-        _source: Option<&'a dyn EntityBase>,
-        _cause: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if self.entity.is_invulnerable_to(&damage_type).await {
-                return false;
-            }
-            self.entity.mark_hurt();
-            // `(int)(this.health - damage)` is float arithmetic truncated toward zero.
-            let previous = self
-                .health
-                .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |health| {
-                    Some((health as f32 - amount) as i32)
-                })
-                .unwrap_or_else(|unchanged| unchanged);
-            let remaining = (previous as f32 - amount) as i32;
-            if remaining <= 0 {
-                self.entity.remove().await;
-            }
-            true
-        })
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+    ) -> bool {
+        if self.entity.is_invulnerable_to(&damage_type) {
+            return false;
+        }
+        self.entity.mark_hurt();
+        // `(int)(this.health - damage)` is float arithmetic truncated toward zero.
+        let previous = self
+            .health
+            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |health| {
+                Some((health as f32 - amount) as i32)
+            })
+            .unwrap_or_else(|unchanged| unchanged);
+        let remaining = (previous as f32 - amount) as i32;
+        if remaining <= 0 {
+            self.entity.remove();
+        }
+        true
     }
 
-    fn tick<'a>(
-        &'a self,
-        caller: &'a Arc<dyn EntityBase>,
-        server: &'a Server,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = &self.entity;
-            entity.tick(caller, server).await;
+    fn tick(&self, caller: &dyn EntityBase, server: &Server) {
+        let entity = &self.entity;
+        entity.tick(caller, server);
 
-            // Vanilla `tickCount` is incremented by `Entity.baseTick`, separate from `age`.
-            let tick_count = self.tick_count.fetch_add(1, Ordering::Relaxed) + 1;
+        // Vanilla `tickCount` is incremented by `Entity.baseTick`, separate from `age`.
+        let tick_count = self.tick_count.fetch_add(1, Ordering::Relaxed) + 1;
 
-            let bounding_box = entity.bounding_box.load();
-            let world = entity.world.load();
-            let mut velo = entity.velocity.load();
+        let bounding_box = entity.bounding_box.load();
+        let world = entity.world.load();
+        let mut velo = entity.velocity.load();
 
-            // `ExperienceOrb.tick` (`ExperienceOrb.java:97-140`): water replaces gravity, gravity
-            // only applies while not inside a collision, and lava kicks the orb around.
-            let colliding = !world.is_space_empty(bounding_box.expand(-1.0e-7, -1.0e-7, -1.0e-7));
-            if entity.is_eye_in_fluid(&world, &tag::Fluid::MINECRAFT_WATER) {
-                // `ExperienceOrb.setUnderwaterMovement` (`ExperienceOrb.java:234-237`).
-                velo = Vector3::new(
-                    velo.x * f64::from(0.99f32),
-                    (velo.y + f64::from(5.0e-4f32)).min(f64::from(0.06f32)),
-                    velo.z * f64::from(0.99f32),
-                );
-            } else if !colliding {
-                velo.y -= self.get_gravity();
-            }
+        // `ExperienceOrb.tick` (`ExperienceOrb.java:97-140`): water replaces gravity, gravity
+        // only applies while not inside a collision, and lava kicks the orb around.
+        let colliding = !world.is_space_empty(bounding_box.expand(-1.0e-7, -1.0e-7, -1.0e-7));
+        if entity.is_eye_in_fluid(&world, &tag::Fluid::MINECRAFT_WATER) {
+            // `ExperienceOrb.setUnderwaterMovement` (`ExperienceOrb.java:234-237`).
+            velo = Vector3::new(
+                velo.x * f64::from(0.99f32),
+                (velo.y + f64::from(5.0e-4f32)).min(f64::from(0.06f32)),
+                velo.z * f64::from(0.99f32),
+            );
+        } else if !colliding {
+            velo.y -= self.get_gravity();
+        }
 
-            if world
-                .get_fluid(&entity.block_pos.load())
-                .has_tag(&tag::Fluid::MINECRAFT_LAVA)
-            {
-                velo = Vector3::new(
-                    f64::from((rand::random::<f32>() - rand::random::<f32>()) * 0.2),
-                    f64::from(0.2f32),
-                    f64::from((rand::random::<f32>() - rand::random::<f32>()) * 0.2),
-                );
+        if world
+            .get_fluid(&entity.block_pos.load())
+            .has_tag(&tag::Fluid::MINECRAFT_LAVA)
+        {
+            velo = Vector3::new(
+                f64::from((rand::random::<f32>() - rand::random::<f32>()) * 0.2),
+                f64::from(0.2f32),
+                f64::from((rand::random::<f32>() - rand::random::<f32>()) * 0.2),
+            );
+        }
+        entity.velocity.store(velo);
+
+        if tick_count % 20 == 1 {
+            self.scan_for_merges();
+        }
+
+        // `followNearbyPlayer`: the nearest living, non-spectator player within 8 blocks.
+        let following = world.get_closest_player_where(entity.pos.load(), 8.0, |player| {
+            !player.is_spectator() && !player.living_entity.is_dead_or_dying()
+        });
+        if let Some(player) = &following {
+            let player_entity = player.get_entity();
+            let target = player_entity.pos.load()
+                + Vector3::new(0.0, player_entity.get_eye_height() / 2.0, 0.0);
+            let delta = target - entity.pos.load();
+            let distance = delta.length();
+            if distance > 1.0e-4 {
+                let power = (1.0 - distance / 8.0).max(0.0);
+                velo += delta.normalize() * (power * power * 0.1);
             }
             entity.velocity.store(velo);
+        } else if colliding
+            && !world.is_space_empty(bounding_box.shift(velo).expand(-1.0e-7, -1.0e-7, -1.0e-7))
+        {
+            // Stuck in a block with nowhere to fall: `Entity.moveTowardsClosestSpace`, then
+            // `needsSync` re-sends the new velocity.
+            let position = entity.pos.load();
+            entity.push_out_of_blocks(Vector3::new(
+                position.x,
+                f64::midpoint(bounding_box.min.y, bounding_box.max.y),
+                position.z,
+            ));
+            entity.velocity_dirty.store(true, Ordering::SeqCst);
+            velo = entity.velocity.load();
+        }
 
-            if tick_count % 20 == 1 {
-                self.scan_for_merges().await;
-            }
+        let fall_speed = velo.y;
+        entity.move_entity(caller, velo);
 
-            // `followNearbyPlayer`: the nearest living, non-spectator player within 8 blocks.
-            let following = world.get_closest_player_where(entity.pos.load(), 8.0, |player| {
-                !player.is_spectator() && !player.living_entity.is_dead_or_dying()
-            });
-            if let Some(player) = &following {
-                let player_entity = player.get_entity();
-                let target = player_entity.pos.load()
-                    + Vector3::new(0.0, player_entity.get_eye_height() / 2.0, 0.0);
-                let delta = target - entity.pos.load();
-                let distance = delta.length();
-                if distance > 1.0e-4 {
-                    let power = (1.0 - distance / 8.0).max(0.0);
-                    velo += delta.normalize() * (power * power * 0.1);
-                }
-                entity.velocity.store(velo);
-            } else if colliding
-                && !world.is_space_empty(bounding_box.shift(velo).expand(-1.0e-7, -1.0e-7, -1.0e-7))
-            {
-                // Stuck in a block with nowhere to fall: `Entity.moveTowardsClosestSpace`, then
-                // `needsSync` re-sends the new velocity.
-                let position = entity.pos.load();
-                entity.push_out_of_blocks(Vector3::new(
-                    position.x,
-                    f64::midpoint(bounding_box.min.y, bounding_box.max.y),
-                    position.z,
-                ));
-                entity.velocity_dirty.store(true, Ordering::SeqCst);
-                velo = entity.velocity.load();
-            }
+        entity.tick_block_collisions(caller);
 
-            let fall_speed = velo.y;
-            entity.move_entity(caller, velo).await;
+        // `ExperienceOrb.tick`: air drag of 0.98 on every axis, multiplied by the slipperiness
+        // of the block below when grounded, then a small bounce off the floor. Without it an
+        // orb kept accelerating and the pull toward a player made it overshoot and oscillate
+        // instead of converging.
+        let on_ground = entity.on_ground.load(Ordering::Relaxed);
+        // `ExperienceOrb.tick` uses the inherited `Entity.getAirDrag` (`Entity.java:1529-1531`).
+        let mut friction = entity.get_air_drag();
+        if on_ground {
+            friction *= f64::from(entity.get_block_with_y_offset(0.999_999).1.slipperiness);
+        }
+        let mut damped = entity.velocity.load() * friction;
+        if on_ground && fall_speed < -self.get_gravity() {
+            damped.y = -fall_speed * 0.4;
+        }
+        entity.velocity.store(damped);
 
-            entity.tick_block_collisions(caller, server).await;
-
-            // `ExperienceOrb.tick`: air drag of 0.98 on every axis, multiplied by the slipperiness
-            // of the block below when grounded, then a small bounce off the floor. Without it an
-            // orb kept accelerating and the pull toward a player made it overshoot and oscillate
-            // instead of converging.
-            let on_ground = entity.on_ground.load(Ordering::Relaxed);
-            // `ExperienceOrb.tick` uses the inherited `Entity.getAirDrag` (`Entity.java:1529-1531`).
-            let mut friction = entity.get_air_drag();
-            if on_ground {
-                friction *= f64::from(entity.get_block_with_y_offset(0.999_999).1.slipperiness);
-            }
-            let mut damped = entity.velocity.load() * friction;
-            if on_ground && fall_speed < -self.get_gravity() {
-                damped.y = -fall_speed * 0.4;
-            }
-            entity.velocity.store(damped);
-
-            if self.orb_age.fetch_add(1, Ordering::Relaxed) + 1 >= 6000 {
-                self.entity.remove().await;
-            }
-        })
+        if self.orb_age.fetch_add(1, Ordering::Relaxed) + 1 >= 6000 {
+            entity.remove();
+        }
     }
 
     fn get_entity(&self) -> &Entity {
         &self.entity
     }
 
-    fn on_player_collision<'a>(&'a self, player: &'a Arc<Player>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if player.living_entity.health.load() > 0.0 {
-                let mut delay = player.experience_pick_up_delay.lock().await;
-                if *delay == 0 {
-                    *delay = 2;
-                    player.living_entity.pickup(&self.entity, 1);
-                    let remaining = player
-                        .apply_mending_from_xp(self.amount.load(Ordering::Relaxed) as i32)
-                        .await;
-                    if remaining > 0 {
-                        player.add_experience_points(remaining).await;
-                    }
-                    if self.count.fetch_sub(1, Ordering::Relaxed) <= 1 {
-                        self.entity.remove().await;
-                    }
+    fn on_player_collision(&self, player: &Arc<Player>) {
+        if player.living_entity.health.load() > 0.0 {
+            let can_pickup = if let Ok(mut delay) = player.experience_pick_up_delay.try_lock()
+                && *delay == 0
+            {
+                *delay = 2;
+                true
+            } else {
+                false
+            };
+            if can_pickup {
+                player.living_entity.pickup(&self.entity, 1);
+                let remaining =
+                    player.apply_mending_from_xp(self.amount.load(Ordering::Relaxed) as i32);
+                if remaining > 0 {
+                    player.add_experience_points(remaining);
+                }
+                if self.count.fetch_sub(1, Ordering::Relaxed) <= 1 {
+                    self.entity.remove();
                 }
             }
-        })
+        }
     }
 
     fn get_living_entity(&self) -> Option<&LivingEntity> {

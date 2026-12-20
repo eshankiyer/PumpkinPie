@@ -20,7 +20,7 @@ use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::control::flying_move_control::FlyingMoveControl,
     ai::goal::{
         escape_danger::EscapeDangerGoal, follow_mob::FollowMobGoal, follow_owner::FollowOwnerGoal,
@@ -352,9 +352,9 @@ impl ParrotEntity {
 
     /// `ShoulderRidingEntity.setEntityOnShoulder` (`ShoulderRidingEntity.java:45-56`): saves
     /// this parrot into the given player's shoulder slot and discards the live entity.
-    pub async fn set_entity_on_shoulder(&self, player: &Player) -> bool {
+    pub fn set_entity_on_shoulder(&self, player: &Player) -> bool {
         let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
-        self.write_nbt(&mut nbt).await;
+        self.write_nbt(&mut nbt);
         nbt.put_string(
             "id",
             format!(
@@ -367,8 +367,8 @@ impl ParrotEntity {
             ),
         );
 
-        if player.set_entity_on_shoulder(nbt).await {
-            self.mob_entity.living_entity.entity.remove().await;
+        if player.set_entity_on_shoulder(nbt) {
+            self.mob_entity.living_entity.entity.remove();
             true
         } else {
             false
@@ -377,7 +377,7 @@ impl ParrotEntity {
 
     /// Feeds the parrot a cookie: it is poisoned and then killed, as in vanilla
     /// `Parrot.mobInteract`.
-    async fn eat_cookie(&self, player: &Arc<Player>, item_stack: &mut ItemStack) {
+    fn eat_cookie(&self, player: &Arc<Player>, item_stack: &mut ItemStack) {
         item_stack.decrement_unless_creative(player.gamemode.load(), 1);
 
         self.mob_entity
@@ -390,8 +390,7 @@ impl ParrotEntity {
                 show_particles: true,
                 show_icon: true,
                 blend: true,
-            })
-            .await;
+            });
 
         // Vanilla guards this call with `player.isCreative() || !this.isInvulnerable()`,
         // but `hurt` re-checks invulnerability itself and `player_attack` doesn't bypass
@@ -403,49 +402,38 @@ impl ParrotEntity {
             None,
             Some(player.as_ref()),
             Some(player.as_ref()),
-        )
-        .await;
+        );
     }
 }
 
 impl NBTStorage for ParrotEntity {
     /// `TamableAnimal.addAdditionalSaveData`: owner UUID plus the ordered-to-sit flag.
     /// Without these a tamed parrot reverted to wild on reload.
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut pumpkin_nbt::compound::NbtCompound,
-    ) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            if let Some(owner) = self.mob_entity.owner.load() {
-                nbt.put_uuid("Owner", owner);
-            }
-            nbt.put_bool("Sitting", self.mob_entity.is_ordered_to_sit());
-            // `Parrot.addAdditionalSaveData` (`Parrot.java:441-445`): `Variant` as a legacy int.
-            nbt.put_int("Variant", self.variant.load(Ordering::Relaxed).max(0));
-        })
+    fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        if let Some(owner) = self.mob_entity.owner.load() {
+            nbt.put_uuid("Owner", owner);
+        }
+        nbt.put_bool("Sitting", self.mob_entity.is_ordered_to_sit());
+        // `Parrot.addAdditionalSaveData` (`Parrot.java:441-445`): `Variant` as a legacy int.
+        nbt.put_int("Variant", self.variant.load(Ordering::Relaxed).max(0));
     }
 
-    fn read_nbt_non_mut<'a>(
-        &'a self,
-        nbt: &'a pumpkin_nbt::compound::NbtCompound,
-    ) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            if let Some(owner) = nbt.get_uuid("Owner") {
-                self.mob_entity.set_owner(owner);
-            }
-            if let Some(sitting) = nbt.get_bool("Sitting") {
-                self.mob_entity.set_ordered_to_sit(sitting);
-            }
-            // `Parrot.readAdditionalSaveData` (`Parrot.java:447-451`): clamped, default `RED_BLUE`.
-            self.variant.store(
-                nbt.get_int("Variant")
-                    .unwrap_or(0)
-                    .clamp(0, VARIANT_COUNT - 1),
-                Ordering::Relaxed,
-            );
-        })
+    fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        if let Some(owner) = nbt.get_uuid("Owner") {
+            self.mob_entity.set_owner(owner);
+        }
+        if let Some(sitting) = nbt.get_bool("Sitting") {
+            self.mob_entity.set_ordered_to_sit(sitting);
+        }
+        // `Parrot.readAdditionalSaveData` (`Parrot.java:447-451`): clamped, default `RED_BLUE`.
+        self.variant.store(
+            nbt.get_int("Variant")
+                .unwrap_or(0)
+                .clamp(0, VARIANT_COUNT - 1),
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -515,21 +503,19 @@ impl Mob for ParrotEntity {
     /// `Parrot.aiStep` (`Parrot.java:189-202`): a 1/400 chance per tick to imitate nearby mobs,
     /// and `calculateFlapping`'s server-visible part (`Parrot.java:225-227`), which slows a
     /// falling airborne parrot's descent to 0.6 of its vertical velocity.
-    fn mob_tick<'a>(&'a self, _caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = &self.mob_entity.living_entity.entity;
-            if self.get_random().random_range(0..400) == 0 {
-                imitate_nearby_mobs(&entity.world.load(), entity, self.get_sound_source());
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = &self.mob_entity.living_entity.entity;
+        if self.get_random().random_range(0..400) == 0 {
+            imitate_nearby_mobs(&entity.world.load(), entity, self.get_sound_source());
+        }
+        if !entity.on_ground.load(Ordering::Relaxed) {
+            let velocity = entity.velocity.load();
+            if velocity.y < 0.0 {
+                entity
+                    .velocity
+                    .store(Vector3::new(velocity.x, velocity.y * 0.6, velocity.z));
             }
-            if !entity.on_ground.load(Ordering::Relaxed) {
-                let velocity = entity.velocity.load();
-                if velocity.y < 0.0 {
-                    entity
-                        .velocity
-                        .store(Vector3::new(velocity.x, velocity.y * 0.6, velocity.z));
-                }
-            }
-        })
+        }
     }
 
     /// `Parrot.applyImplicitComponent` (`Parrot.java:425-433`) for `PARROT_VARIANT`.
@@ -538,85 +524,75 @@ impl Mob for ParrotEntity {
             .store(variant_id_from_name(name), Ordering::Relaxed);
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            // `Parrot.finalizeSpawn` (`Parrot.java:148`): a uniformly random variant, only for
-            // a parrot that was neither read from NBT nor given one by a spawn egg.
-            let _ = self.variant.compare_exchange(
-                VARIANT_UNSET,
-                self.get_random().random_range(0..VARIANT_COUNT),
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            );
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::parrot::DATA_VARIANT_ID,
-                    VarInt(self.variant.load(Ordering::Relaxed)),
-                )],
-                None,
-            );
-            self.sync_tame_flags();
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::parrot::OWNER_UUID,
-                    self.mob_entity.owner.load(),
-                )],
-                None,
-            );
-        })
+    fn mob_init_data_tracker(&self) {
+        // `Parrot.finalizeSpawn` (`Parrot.java:148`): a uniformly random variant, only for
+        // a parrot that was neither read from NBT nor given one by a spawn egg.
+        let _ = self.variant.compare_exchange(
+            VARIANT_UNSET,
+            self.get_random().random_range(0..VARIANT_COUNT),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+        self.mob_entity.living_entity.entity.send_meta_data(
+            &[Metadata::new(
+                pumpkin_data::tracked_data::parrot::DATA_VARIANT_ID,
+                VarInt(self.variant.load(Ordering::Relaxed)),
+            )],
+            None,
+        );
+        self.sync_tame_flags();
+        self.mob_entity.living_entity.entity.send_meta_data(
+            &[Metadata::new(
+                pumpkin_data::tracked_data::parrot::OWNER_UUID,
+                self.mob_entity.owner.load(),
+            )],
+            None,
+        );
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if item_stack
-                .item
-                .has_tag(&tag::Item::MINECRAFT_PARROT_POISONOUS_FOOD)
-            {
-                self.eat_cookie(player, item_stack).await;
-                return true;
-            }
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if item_stack
+            .item
+            .has_tag(&tag::Item::MINECRAFT_PARROT_POISONOUS_FOOD)
+        {
+            self.eat_cookie(player, item_stack);
+            return true;
+        }
 
-            let entity = &self.mob_entity.living_entity.entity;
-            if !self.mob_entity.is_tamed()
-                && item_stack.item.has_tag(&tag::Item::MINECRAFT_PARROT_FOOD)
-            {
-                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+        let entity = &self.mob_entity.living_entity.entity;
+        if !self.mob_entity.is_tamed() && item_stack.item.has_tag(&tag::Item::MINECRAFT_PARROT_FOOD)
+        {
+            item_stack.decrement_unless_creative(player.gamemode.load(), 1);
 
-                let world = entity.world.load();
-                let pos = entity.pos.load() + Vector3::new(0.0, f64::from(entity.height()), 0.0);
+            let world = entity.world.load();
+            let pos = entity.pos.load() + Vector3::new(0.0, f64::from(entity.height()), 0.0);
 
-                if self.get_random().random_range(0..10) == 0 {
-                    self.mob_entity.set_owner(player.gameprofile.id);
-                    self.sync_tame_flags();
-                    world.spawn_particle(pos, Vector3::new(0.5, 0.5, 0.5), 1.0, 7, Particle::Heart);
-                } else {
-                    world.spawn_particle(pos, Vector3::new(0.5, 0.5, 0.5), 1.0, 7, Particle::Smoke);
-                }
-
-                return true;
-            }
-
-            // `Parrot.mobInteract` (`Parrot.java:281-286`): a grounded, tamed parrot owned by
-            // this player toggles its ordered-to-sit flag on an empty-handed/other-item click.
-            // `Parrot.isFlying` (`Parrot.java:453-455`) is `!onGround()`.
-            if entity.on_ground.load(std::sync::atomic::Ordering::Relaxed)
-                && self.mob_entity.is_tamed()
-                && self.mob_entity.owner.load() == Some(player.gameprofile.id)
-            {
-                let sitting = !self.mob_entity.is_ordered_to_sit();
-                self.mob_entity.set_ordered_to_sit(sitting);
+            if self.get_random().random_range(0..10) == 0 {
+                self.mob_entity.set_owner(player.gameprofile.id);
                 self.sync_tame_flags();
-                return true;
+                world.spawn_particle(pos, Vector3::new(0.5, 0.5, 0.5), 1.0, 7, Particle::Heart);
+            } else {
+                world.spawn_particle(pos, Vector3::new(0.5, 0.5, 0.5), 1.0, 7, Particle::Smoke);
             }
 
-            self.mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed())
-                .await
-        })
+            return true;
+        }
+
+        // `Parrot.mobInteract` (`Parrot.java:281-286`): a grounded, tamed parrot owned by
+        // this player toggles its ordered-to-sit flag on an empty-handed/other-item click.
+        // `Parrot.isFlying` (`Parrot.java:453-455`) is `!onGround()`.
+        if entity.on_ground.load(std::sync::atomic::Ordering::Relaxed)
+            && self.mob_entity.is_tamed()
+            && self.mob_entity.owner.load() == Some(player.gameprofile.id)
+        {
+            let sitting = !self.mob_entity.is_ordered_to_sit();
+            self.mob_entity.set_ordered_to_sit(sitting);
+            self.sync_tame_flags();
+            return true;
+        }
+
+        self.mob_entity
+            .mob_interact(player, item_stack, self.can_be_leashed())
     }
 }
 

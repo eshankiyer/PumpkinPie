@@ -1,4 +1,3 @@
-use std::pin::Pin;
 use std::{any::Any, sync::Arc};
 
 use pumpkin_data::data_component::DataComponent;
@@ -76,16 +75,11 @@ pub use pumpkin_world::block::entities::PropertyDelegate;
 
 //TODO: We need a mark_dirty for chests
 pub trait BlockEntity: Any + Send + Sync {
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut NbtCompound,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn write_nbt(&self, nbt: &mut NbtCompound);
     fn from_nbt(nbt: &NbtCompound, position: BlockPos) -> Self
     where
         Self: Sized;
-    fn tick<'a>(&'a self, _world: &'a Arc<World>) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async {})
-    }
+    fn tick(&self, _world: &Arc<World>) {}
     fn resource_location(&self) -> &'static str;
     fn get_position(&self) -> BlockPos;
 
@@ -104,18 +98,13 @@ pub trait BlockEntity: Any + Send + Sync {
         false
     }
 
-    fn write_internal<'a>(
-        &'a self,
-        nbt: &'a mut NbtCompound,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            nbt.put_string("id", self.resource_location().to_string());
-            let position = self.get_position();
-            nbt.put_int("x", position.0.x);
-            nbt.put_int("y", position.0.y);
-            nbt.put_int("z", position.0.z);
-            self.write_nbt(nbt).await;
-        })
+    fn write_internal(&self, nbt: &mut NbtCompound) {
+        nbt.put_string("id", self.resource_location().to_string());
+        let position = self.get_position();
+        nbt.put_int("x", position.0.x);
+        nbt.put_int("y", position.0.y);
+        nbt.put_int("z", position.0.z);
+        self.write_nbt(nbt);
     }
     fn get_id(&self) -> u32 {
         let name = self
@@ -162,35 +151,17 @@ pub trait BlockEntity: Any + Send + Sync {
     /// runs it before the entity is removed, and only while the update flags lack
     /// `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS` (`LevelChunk.java:305-316`), which
     /// `BlockFlags::SKIP_BLOCK_ENTITY_REPLACED_CALLBACK` models.
-    fn pre_remove_side_effects<'a>(
-        self: Arc<Self>,
-        world: Arc<World>,
-        position: BlockPos,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>
-    where
-        Self: 'a,
-    {
-        Box::pin(async move {
-            if let Some(inventory) = self.get_inventory() {
-                world.scatter_inventory(&position, &inventory).await;
-            }
-        })
+    fn pre_remove_side_effects(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        if let Some(inventory) = self.get_inventory() {
+            world.scatter_inventory(position, &inventory);
+        }
     }
 
     /// Runs whenever the block entity is removed from its chunk, whatever the update flags
     /// (`LevelChunk.removeBlockEntity`, `LevelChunk.java:470-481`): the `setRemoved` overrides
     /// (beacon deactivation, jukebox stop event) and game event listener removal. Dropping
     /// contents belongs to [`Self::pre_remove_side_effects`].
-    fn on_block_replaced<'a>(
-        self: Arc<Self>,
-        _world: Arc<World>,
-        _position: BlockPos,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>
-    where
-        Self: 'a,
-    {
-        Box::pin(async {})
-    }
+    fn on_block_replaced(self: Arc<Self>, _world: &Arc<World>, _position: &BlockPos) {}
     fn is_dirty(&self) -> bool {
         false
     }
@@ -675,11 +646,11 @@ pub(crate) fn components_from_nbt(
 
 /// `BlockEntity.collectComponents` (`BlockEntity.java:309-314`): the stored `components` map, then
 /// the implicit components, which replace a stored component of the same type.
-pub(crate) async fn collect_components(
+pub(crate) fn collect_components(
     world: &World,
     entity: &dyn BlockEntity,
 ) -> Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)> {
-    let implicit = collect_components_from_block_entity(entity).await;
+    let implicit = collect_components_from_block_entity(entity);
     let mut components = world
         .get_block_entity_components(&entity.get_position())
         .map(|stored| components_from_nbt(&stored))
@@ -733,12 +704,12 @@ pub(crate) fn custom_name_component(
 /// `RandomizableContainerBlockEntity.collectImplicitComponents`
 /// (`BaseContainerBlockEntity.java:157-165`; `RandomizableContainerBlockEntity.java:107-113`),
 /// read from the entity's saved `Items` and loot table so every container shares one path.
-async fn collect_container_components(
+fn collect_container_components(
     entity: &dyn BlockEntity,
     kind: ContainerKind,
 ) -> Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)> {
     let mut nbt = NbtCompound::new();
-    entity.write_nbt(&mut nbt).await;
+    entity.write_nbt(&mut nbt);
     let items = nbt
         .get_list("Items")
         .unwrap_or_default()
@@ -773,7 +744,7 @@ async fn collect_container_components(
 /// Collects the component used by the beehive creative-break item round trip. This is the live
 /// `collectImplicitComponents` path (`BeehiveBlockEntity.java:317-321`).
 #[expect(clippy::too_many_lines)]
-pub(crate) async fn collect_components_from_block_entity(
+pub(crate) fn collect_components_from_block_entity(
     entity: &dyn BlockEntity,
 ) -> Vec<(
     pumpkin_data::data_component::DataComponent,
@@ -786,7 +757,7 @@ pub(crate) async fn collect_components_from_block_entity(
         // `EnchantingTableBlockEntity.collectImplicitComponents` exports CUSTOM_NAME
         // (`EnchantingTableBlockEntity.java:128-132`); the live caller is the creative
         // include-data pick-item path (`ServerGamePacketListenerImpl.java:715-723`).
-        let Some(name) = enchanting_table.custom_name.lock().await.clone() else {
+        let Some(name) = enchanting_table.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else {
             return Vec::new();
         };
         let name = serde_json::from_str::<pumpkin_util::text::TextComponent>(&name)
@@ -803,7 +774,7 @@ pub(crate) async fn collect_components_from_block_entity(
         // components after `removeComponentsFromTag` removes them from the raw tag
         // (`SkullBlockEntity.java:97-103`).
         let mut components = Vec::new();
-        let profile_value = skull.profile.lock().await.clone();
+        let profile_value = skull.profile.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if let Some(profile) = profile_value {
             components.push((
                 pumpkin_data::data_component::DataComponent::Profile,
@@ -811,14 +782,14 @@ pub(crate) async fn collect_components_from_block_entity(
                     .map(|profile| Box::new(profile).to_dyn()),
             ));
         }
-        let note_block_sound_value = skull.note_block_sound.lock().await.clone();
+        let note_block_sound_value = skull.note_block_sound.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if let Some(sound) = note_block_sound_value {
             components.push((
                 pumpkin_data::data_component::DataComponent::NoteBlockSound,
                 Some(Box::new(NoteBlockSoundImpl { sound }).to_dyn()),
             ));
         }
-        let custom_name_value = skull.custom_name.lock().await.clone();
+        let custom_name_value = skull.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if let Some(name) = custom_name_value {
             let name = serde_json::from_str::<pumpkin_util::text::TextComponent>(&name)
                 .unwrap_or_else(|_| pumpkin_util::text::TextComponent::text(name));
@@ -838,7 +809,7 @@ pub(crate) async fn collect_components_from_block_entity(
         // (`CampfireBlockEntity.java:212-215`) for the creative include-data pick path.
         let mut items = Vec::new();
         for (slot, item) in campfire.items.iter().enumerate() {
-            let item = item.lock().await;
+            let item = item.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if !item.is_empty() {
                 items.push((slot as u8, item.clone()));
             }
@@ -856,14 +827,14 @@ pub(crate) async fn collect_components_from_block_entity(
         // `DecoratedPotBlockEntity.collectImplicitComponents` exports POT_DECORATIONS and
         // CONTAINER (`DecoratedPotBlockEntity.java:112-116`); the live collector is used by
         // the creative include-data pick-item path (`ServerGamePacketListenerImpl.java:699-709`).
-        return pot.collect_implicit_components().await;
+        return pot.collect_implicit_components();
     }
 
     if let Some(shulker) = entity
         .as_any()
         .downcast_ref::<shulker_box::ShulkerBoxBlockEntity>()
     {
-        let items = shulker.items.read().await;
+        let items = shulker.items.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let container = ContainerImpl {
             items: items
                 .iter()
@@ -904,14 +875,14 @@ pub(crate) async fn collect_components_from_block_entity(
         // (`BannerBlockEntity.java:96-100`). `BannerPatternsImpl` has no payload yet, so the
         // layers stay in the raw tag (see `block_entity_data_component`) and only the name is
         // exported.
-        let name = banner.custom_name.lock().await.clone();
+        let name = banner.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         return name.map(custom_name_component).into_iter().collect();
     }
 
     if let Some(beacon) = entity.as_any().downcast_ref::<beacon::BeaconBlockEntity>() {
         // `BeaconBlockEntity.collectImplicitComponents` exports CUSTOM_NAME and a non-default
         // LOCK (`BeaconBlockEntity.java:376-382`); the lock stays in the raw tag.
-        let name = beacon.custom_name.lock().await.clone();
+        let name = beacon.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         return name.map(custom_name_component).into_iter().collect();
     }
 
@@ -944,10 +915,10 @@ pub(crate) async fn collect_components_from_block_entity(
         .is::<chiseled_bookshelf::ChiseledBookshelfBlockEntity>()
         || entity.as_any().is::<shelf::ShelfBlockEntity>()
     {
-        return collect_container_components(entity, ContainerKind::Base).await;
+        return collect_container_components(entity, ContainerKind::Base);
     }
     if let Some(kind) = container_kind(entity.resource_location()) {
-        return collect_container_components(entity, kind).await;
+        return collect_container_components(entity, kind);
     }
 
     let Some(hive) = entity
@@ -958,7 +929,7 @@ pub(crate) async fn collect_components_from_block_entity(
     };
     vec![(
         pumpkin_data::data_component::DataComponent::Bees,
-        Some(Box::new(hive.bees_component().await).to_dyn()),
+        Some(Box::new(hive.bees_component()).to_dyn()),
     )]
 }
 
@@ -966,14 +937,14 @@ pub(crate) async fn collect_components_from_block_entity(
 /// `saveCustomOnly`, removes fields exported as implicit components, and stores the remainder as
 /// block-entity data (`ServerGamePacketListenerImpl.java:715-724`; `BlockEntity.java:141-151,
 /// 302-314`).
-pub(crate) async fn block_entity_data_component(
+pub(crate) fn block_entity_data_component(
     entity: &dyn BlockEntity,
 ) -> Option<(
     pumpkin_data::data_component::DataComponent,
     Option<Box<dyn DataComponentImpl>>,
 )> {
     let mut nbt = NbtCompound::new();
-    entity.write_nbt(&mut nbt).await;
+    entity.write_nbt(&mut nbt);
 
     // These fields are represented by the implicit components collected above. The removals
     // match the concrete vanilla overrides (`BeehiveBlockEntity.java:317-327`;
@@ -1349,16 +1320,14 @@ mod test {
     /// A loaded block entity is serialized back into its chunk with
     /// `write_internal`, so whatever it holds has to survive that round trip or
     /// it is gone the next time the chunk is read.
-    #[tokio::test]
-    async fn furnace_contents_survive_a_chunk_round_trip() {
+    #[test]
+    fn furnace_contents_survive_a_chunk_round_trip() {
         let position = BlockPos::new(0, 100, 0);
         let furnace = Arc::new(FurnaceBlockEntity::new(position));
-        furnace
-            .set_stack(0, ItemStack::new(5, &Item::DIAMOND))
-            .await;
+        furnace.set_stack(0, ItemStack::new(5, &Item::DIAMOND));
 
         let mut nbt = NbtCompound::new();
-        furnace.write_internal(&mut nbt).await;
+        furnace.write_internal(&mut nbt);
 
         let inventory = block_entity_from_nbt(&nbt).and_then(BlockEntity::get_inventory);
         assert!(
@@ -1367,7 +1336,7 @@ mod test {
         );
 
         if let Some(inventory) = inventory {
-            let stack = inventory.get_stack(0).await;
+            let stack = inventory.get_stack(0);
             assert_eq!(stack.get_item().id, Item::DIAMOND.id);
             assert_eq!(stack.item_count, 5);
         }
@@ -1419,8 +1388,8 @@ mod test {
         ));
     }
 
-    #[tokio::test]
-    async fn placed_block_entity_data_component_is_applied() {
+    #[test]
+    fn placed_block_entity_data_component_is_applied() {
         // `BlockItem.updateCustomBlockEntityTag` loads the typed payload into the freshly
         // placed entity before the remaining placement callbacks (`BlockItem.java:76-80,
         // 148-170`).
@@ -1446,19 +1415,19 @@ mod test {
         let inventory = applied
             .get_inventory()
             .expect("chest block entity should expose its inventory");
-        let restored = inventory.get_stack(0).await;
+        let restored = inventory.get_stack(0);
         assert_eq!(restored.item.id, Item::DIAMOND.id);
         assert_eq!(restored.item_count, 5);
     }
 
-    #[tokio::test]
-    async fn creative_pick_preserves_custom_block_entity_data() {
+    #[test]
+    fn creative_pick_preserves_custom_block_entity_data() {
         // `addBlockDataToItem` stores the result of `saveCustomOnly` as block-entity data
         // (`ServerGamePacketListenerImpl.java:715-724`; `BlockEntity.java:141-151`).
         let entity = TestBlockBlockEntity::new(BlockPos::new(3, 64, -2));
-        entity.set_message("keep me".to_string()).await;
+        entity.set_message("keep me".to_string());
 
-        let Some((_, Some(component))) = super::block_entity_data_component(&entity).await else {
+        let Some((_, Some(component))) = super::block_entity_data_component(&entity) else {
             panic!("custom block-entity data should be serialized for pick-block");
         };
         let NbtTag::Compound(data) = component.write_data() else {
@@ -1467,8 +1436,8 @@ mod test {
         assert_eq!(data.get_string("message"), Some("keep me"));
     }
 
-    #[tokio::test]
-    async fn placed_shelf_container_component_is_applied() {
+    #[test]
+    fn placed_shelf_container_component_is_applied() {
         // `ShelfBlockEntity.applyImplicitComponents` copies `DataComponents.CONTAINER` into the
         // shelf slots (`ShelfBlockEntity.java:104-107`).
         let position = BlockPos::new(3, 64, -2);
@@ -1488,22 +1457,22 @@ mod test {
         let inventory = applied
             .get_inventory()
             .expect("shelf should expose its inventory");
-        assert!(inventory.get_stack(0).await.is_empty());
-        let slot = inventory.get_stack(1).await;
+        assert!(inventory.get_stack(0).is_empty());
+        let slot = inventory.get_stack(1);
         assert_eq!(slot.get_item().id, Item::DIAMOND.id);
         assert_eq!(slot.item_count, 3);
-        assert!(inventory.get_stack(2).await.is_empty());
+        assert!(inventory.get_stack(2).is_empty());
     }
 
-    #[tokio::test]
-    async fn campfire_container_component_round_trips_without_raw_items() {
+    #[test]
+    fn campfire_container_component_round_trips_without_raw_items() {
         // `CampfireBlockEntity` collects CONTAINER, applies it to its slots, and removes Items
         // from block-entity data (`CampfireBlockEntity.java:207-220`).
         let position = BlockPos::new(3, 64, -2);
         let campfire = super::campfire::CampfireBlockEntity::new(position);
-        *campfire.items[1].lock().await = ItemStack::new(1, &Item::BEEF);
+        *campfire.items[1].lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemStack::new(1, &Item::BEEF);
 
-        let components = collect_components_from_block_entity(&campfire).await;
+        let components = collect_components_from_block_entity(&campfire);
         let container = components
             .iter()
             .find(|(id, _)| *id == DataComponent::Container)
@@ -1524,10 +1493,10 @@ mod test {
         )
         .expect("campfire container should rebuild the placed entity");
         let placed_inventory = placed.get_inventory().expect("placed campfire inventory");
-        let placed_item = placed_inventory.get_stack(1).await;
+        let placed_item = placed_inventory.get_stack(1);
         assert_eq!(placed_item.get_item().id, Item::BEEF.id);
 
-        let Some((_, Some(block_entity_data))) = block_entity_data_component(&campfire).await
+        let Some((_, Some(block_entity_data))) = block_entity_data_component(&campfire)
         else {
             panic!("campfire cooking data should remain after Items is removed");
         };
@@ -1538,17 +1507,16 @@ mod test {
         assert!(block_entity_data.get_int_array("CookingTimes").is_some());
     }
 
-    #[tokio::test]
-    async fn shulker_container_component_round_trips_without_raw_items() {
+    #[test]
+    fn shulker_container_component_round_trips_without_raw_items() {
         // `BaseContainerBlockEntity.collectImplicitComponents`/`applyImplicitComponents`
         // (`BaseContainerBlockEntity.java:149-165`) carry shulker contents in CONTAINER.
         let position = BlockPos::new(3, 64, -2);
         let shulker = super::shulker_box::ShulkerBoxBlockEntity::new(position);
         shulker
-            .set_stack(3, ItemStack::new(5, &Item::DIAMOND))
-            .await;
+            .set_stack(3, ItemStack::new(5, &Item::DIAMOND));
 
-        let components = collect_components_from_block_entity(&shulker).await;
+        let components = collect_components_from_block_entity(&shulker);
         let container = components
             .iter()
             .find(|(id, _)| *id == DataComponent::Container)
@@ -1573,14 +1541,13 @@ mod test {
         let placed_item = placed
             .get_inventory()
             .expect("placed shulker inventory")
-            .get_stack(3)
-            .await;
+            .get_stack(3);
         assert_eq!(placed_item.get_item().id, Item::DIAMOND.id);
         assert_eq!(placed_item.item_count, 5);
     }
 
-    #[tokio::test]
-    async fn placed_beehive_bees_component_is_applied() {
+    #[test]
+    fn placed_beehive_bees_component_is_applied() {
         // `BeehiveBlockEntity.applyImplicitComponents` reads `DataComponents.BEES`
         // (`BeehiveBlockEntity.java:309-315`).
         let position = BlockPos::new(3, 64, -2);
@@ -1607,21 +1574,21 @@ mod test {
             .as_any()
             .downcast_ref::<BeehiveBlockEntity>()
             .expect("component application should preserve the hive type");
-        assert_eq!(hive.occupant_count().await, 1);
+        assert_eq!(hive.occupant_count(), 1);
     }
 
-    #[tokio::test]
-    async fn skull_implicit_components_are_collected() {
+    #[test]
+    fn skull_implicit_components_are_collected() {
         // `SkullBlockEntity.collectImplicitComponents` exports the three modeled components
         // (`SkullBlockEntity.java:90-95`).
         let entity = SkullBlockEntity::new(BlockPos::new(3, 64, -2));
         let mut profile = NbtCompound::new();
         profile.put_string("name", "Steve".to_string());
-        *entity.profile.lock().await = Some(profile);
-        *entity.note_block_sound.lock().await = Some("minecraft:block.note_block.harp".to_string());
-        *entity.custom_name.lock().await = Some("Skull".to_string());
+        *entity.profile.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(profile);
+        *entity.note_block_sound.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("minecraft:block.note_block.harp".to_string());
+        *entity.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Skull".to_string());
 
-        let components = collect_components_from_block_entity(&entity).await;
+        let components = collect_components_from_block_entity(&entity);
 
         assert_eq!(components.len(), 3);
         assert!(
@@ -1641,20 +1608,20 @@ mod test {
         );
     }
 
-    #[tokio::test]
-    async fn decorated_pot_implicit_components_are_collected() {
+    #[test]
+    fn decorated_pot_implicit_components_are_collected() {
         // `DecoratedPotBlockEntity.collectImplicitComponents` exports the decoration and
         // one-slot container components (`DecoratedPotBlockEntity.java:112-116`).
         let entity = DecoratedPotBlockEntity::new(BlockPos::new(3, 64, -2));
-        *entity.sherds.lock().await = Some(vec![
+        *entity.sherds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vec![
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
         ]);
-        *entity.item.lock().await = Some(ItemStack::new(2, &Item::DIAMOND));
+        *entity.item.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ItemStack::new(2, &Item::DIAMOND));
 
-        let components = collect_components_from_block_entity(&entity).await;
+        let components = collect_components_from_block_entity(&entity);
 
         assert_eq!(components.len(), 2);
         let decorations = components
@@ -1694,21 +1661,20 @@ mod test {
         );
         let placed_item = placed
             .get_item()
-            .await
             .expect("pot item should round-trip through the container component");
         assert_eq!(placed_item.get_item().id, Item::DIAMOND.id);
         assert_eq!(placed_item.item_count, 2);
     }
 
-    #[tokio::test]
-    async fn enchanting_table_custom_name_components_round_trip() {
+    #[test]
+    fn enchanting_table_custom_name_components_round_trip() {
         // EnchantingTableBlockEntity.collectImplicitComponents and applyImplicitComponents carry
         // CUSTOM_NAME (EnchantingTableBlockEntity.java:123-132).
         let position = BlockPos::new(3, 64, -2);
         let entity = super::enchanting_table::EnchantingTableBlockEntity::new(position);
-        *entity.custom_name.lock().await = Some("Arcane".to_string());
+        *entity.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Arcane".to_string());
 
-        let components = collect_components_from_block_entity(&entity).await;
+        let components = collect_components_from_block_entity(&entity);
         assert!(
             components
                 .iter()
@@ -1732,13 +1698,13 @@ mod test {
             .downcast_ref::<super::enchanting_table::EnchantingTableBlockEntity>()
             .expect("component application should preserve the enchanting table type");
         assert_eq!(
-            applied.custom_name.lock().await.as_deref(),
+            applied.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref(),
             Some("{\"text\":\"Placed\"}")
         );
     }
 
-    #[tokio::test]
-    async fn placed_skull_profile_component_is_applied() {
+    #[test]
+    fn placed_skull_profile_component_is_applied() {
         // `SkullBlockEntity.applyImplicitComponents` loads PROFILE into the placed entity
         // (`SkullBlockEntity.java:82-87`).
         let position = BlockPos::new(3, 64, -2);
@@ -1764,7 +1730,7 @@ mod test {
             skull
                 .profile
                 .lock()
-                .await
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .as_ref()
                 .and_then(|profile| profile.get_string("name")),
             Some("Steve")
@@ -1889,16 +1855,16 @@ mod test {
         assert!(stored.has("minecraft:not_a_component"));
     }
 
-    #[tokio::test]
-    async fn chest_container_component_round_trips_without_raw_items() {
+    #[test]
+    fn chest_container_component_round_trips_without_raw_items() {
         // `BaseContainerBlockEntity` carries a chest's contents in CONTAINER and removes
         // `Items` from the custom tag (`BaseContainerBlockEntity.java:149-172`); slots the
         // chest does not have are dropped when the component is applied.
         let position = BlockPos::new(3, 64, -2);
         let chest = ChestBlockEntity::new(position);
-        chest.set_stack(3, ItemStack::new(5, &Item::DIAMOND)).await;
+        chest.set_stack(3, ItemStack::new(5, &Item::DIAMOND));
 
-        let components = collect_components_from_block_entity(&chest).await;
+        let components = collect_components_from_block_entity(&chest);
         let container = components
             .iter()
             .find(|(id, _)| *id == DataComponent::Container)
@@ -1926,19 +1892,19 @@ mod test {
         let placed = apply_components_from_item_stack(&ChestBlockEntity::new(position), &stack)
             .expect("chest container should rebuild the placed entity");
         let inventory = placed.get_inventory().expect("placed chest inventory");
-        let placed_item = inventory.get_stack(3).await;
+        let placed_item = inventory.get_stack(3);
         assert_eq!(placed_item.get_item().id, Item::DIAMOND.id);
         assert_eq!(placed_item.item_count, 5);
 
-        let block_entity_data = block_entity_data_component(&chest).await;
+        let block_entity_data = block_entity_data_component(&chest);
         assert!(
             block_entity_data.is_none(),
             "Items is exported as CONTAINER, so nothing else remains"
         );
     }
 
-    #[tokio::test]
-    async fn pending_loot_table_is_exported_as_container_loot() {
+    #[test]
+    fn pending_loot_table_is_exported_as_container_loot() {
         // `RandomizableContainerBlockEntity.collectImplicitComponents` exports the deferred
         // loot table with its seed (`RandomizableContainerBlockEntity.java:107-113`), and
         // `removeComponentsFromTag` drops both keys from the custom tag.
@@ -1952,7 +1918,7 @@ mod test {
         nbt.put_long("LootTableSeed", 7);
         let chest = block_entity_from_nbt(&nbt).expect("chest from nbt");
 
-        let components = collect_components_from_block_entity(chest.as_ref()).await;
+        let components = collect_components_from_block_entity(chest.as_ref());
         let loot = components
             .iter()
             .find(|(id, _)| *id == DataComponent::ContainerLoot)
@@ -1961,25 +1927,25 @@ mod test {
             .expect("container loot component");
         assert_eq!(loot.loot_table, "minecraft:chests/simple_dungeon");
         assert_eq!(loot.seed, 7);
-        assert!(block_entity_data_component(chest.as_ref()).await.is_none());
+        assert!(block_entity_data_component(chest.as_ref()).is_none());
     }
 
-    #[tokio::test]
-    async fn banner_and_beacon_custom_names_round_trip_out_of_the_raw_tag() {
+    #[test]
+    fn banner_and_beacon_custom_names_round_trip_out_of_the_raw_tag() {
         // `BannerBlockEntity` and `BeaconBlockEntity` carry CUSTOM_NAME as a component and
         // discard `CustomName` from the custom tag (`BannerBlockEntity.java:96-106`;
         // `BeaconBlockEntity.java:376-389`).
         let position = BlockPos::new(3, 64, -2);
         let banner = super::banner::BannerBlockEntity::new(position);
-        *banner.custom_name.lock().await = Some("\"Flag\"".to_string());
+        *banner.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Flag\"".to_string());
         let beacon = super::beacon::BeaconBlockEntity::new(position);
-        *beacon.custom_name.lock().await = Some("\"Light\"".to_string());
+        *beacon.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Light\"".to_string());
 
         for entity in [&banner as &dyn BlockEntity, &beacon] {
-            let components = collect_components_from_block_entity(entity).await;
+            let components = collect_components_from_block_entity(entity);
             assert_eq!(components.len(), 1);
             assert!(components[0].0 == DataComponent::CustomName);
-            let raw = block_entity_data_component(entity).await;
+            let raw = block_entity_data_component(entity);
             let has_name = raw.is_some_and(|(_, data)| {
                 data.is_some_and(|data| match data.write_data() {
                     NbtTag::Compound(nbt) => nbt.has("CustomName"),
@@ -2006,20 +1972,20 @@ mod test {
             .downcast_ref::<super::banner::BannerBlockEntity>()
             .expect("component application should preserve the banner type");
         assert_eq!(
-            placed.custom_name.lock().await.as_deref(),
+            placed.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref(),
             Some("{\"text\":\"Placed\"}")
         );
     }
 
-    #[tokio::test]
-    async fn decorated_pot_components_are_removed_from_the_raw_tag() {
+    #[test]
+    fn decorated_pot_components_are_removed_from_the_raw_tag() {
         // `DecoratedPotBlockEntity.removeComponentsFromTag` discards `sherds` and `item`
         // (`DecoratedPotBlockEntity.java:125-128`), which POT_DECORATIONS and CONTAINER carry.
         let pot = DecoratedPotBlockEntity::new(BlockPos::new(3, 64, -2));
-        *pot.sherds.lock().await = Some(vec![NbtTag::String("minecraft:brick".into()); 4]);
-        *pot.item.lock().await = Some(ItemStack::new(2, &Item::DIAMOND));
+        *pot.sherds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vec![NbtTag::String("minecraft:brick".into()); 4]);
+        *pot.item.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ItemStack::new(2, &Item::DIAMOND));
 
-        assert!(block_entity_data_component(&pot).await.is_none());
+        assert!(block_entity_data_component(&pot).is_none());
     }
 
     #[test]

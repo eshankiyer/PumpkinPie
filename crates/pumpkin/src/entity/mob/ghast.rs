@@ -3,11 +3,17 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
 
+use pumpkin_data::damage::DamageType;
+use pumpkin_data::entity::EntityType;
+use pumpkin_data::tracked_data;
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_protocol::java::client::play::Metadata;
+
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::control::ghast_move_control::GhastMoveControl,
     ai::goal::{
-        Controls, Goal, GoalFuture, ghast_random_float::GhastRandomFloatAroundGoal,
+        Controls, Goal, ghast_random_float::GhastRandomFloatAroundGoal,
         ghast_shoot_fireball::GhastShootFireballGoal, ghast_target::GhastNearestPlayerTargetGoal,
     },
     mob::{Mob, MobEntity},
@@ -20,6 +26,9 @@ pub struct GhastEntity {
 }
 
 impl GhastEntity {
+    /// Vanilla `Ghast.explosionPower` default (`Ghast.java:46`).
+    pub const DEFAULT_EXPLOSION_POWER: u8 = 1;
+
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
         // Vanilla: `Ghast`'s constructor replaces the default `MoveControl` with
@@ -28,7 +37,7 @@ impl GhastEntity {
         let ghast = Self {
             mob_entity,
             is_charging: AtomicBool::new(false),
-            explosion_power: AtomicU8::new(1),
+            explosion_power: AtomicU8::new(Self::DEFAULT_EXPLOSION_POWER),
         };
 
         let mob_arc = Arc::new(ghast);
@@ -62,21 +71,64 @@ impl GhastEntity {
         mob_arc
     }
 
+    /// Vanilla `Ghast.setCharging` (`Ghast.java:68-70`) writes the synched
+    /// `DATA_IS_CHARGING` entry, which is only broadcast when the value changes.
     pub fn set_charging(&self, charging: bool) {
-        // You would also sync this to the client via EntityMetadata here
-        self.is_charging.store(charging, Ordering::Relaxed);
+        if self.is_charging.swap(charging, Ordering::Relaxed) == charging {
+            return;
+        }
+        self.mob_entity.living_entity.entity.send_meta_data(
+            &[Metadata::new(
+                tracked_data::ghast::DATA_IS_CHARGING,
+                charging,
+            )],
+            None,
+        );
     }
 
+    #[must_use]
     pub fn is_charging(&self) -> bool {
         self.is_charging.load(Ordering::Relaxed)
     }
 
+    #[must_use]
     pub fn explosion_power(&self) -> u8 {
         self.explosion_power.load(Ordering::Relaxed)
     }
+
+    #[must_use]
+    pub fn get_explosion_power(&self) -> u8 {
+        self.explosion_power()
+    }
+
+    pub fn set_explosion_power(&self, power: u8) {
+        self.explosion_power.store(power, Ordering::Relaxed);
+    }
 }
 
-impl NBTStorage for GhastEntity {}
+/// Vanilla `Ghast.isReflectedFireball` (`Ghast.java:76-78`): the direct entity is a large
+/// fireball and the causing entity is a player.
+fn is_reflected_fireball(source: Option<&dyn EntityBase>, cause: Option<&dyn EntityBase>) -> bool {
+    source.is_some_and(|source| source.get_entity().entity_type.id == EntityType::FIREBALL.id)
+        && cause.is_some_and(|cause| cause.get_player().is_some())
+}
+
+impl NBTStorage for GhastEntity {
+    /// Vanilla `Ghast.addAdditionalSaveData` (`Ghast.java:161-164`).
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_byte("ExplosionPower", self.explosion_power() as i8);
+    }
+
+    /// Vanilla `Ghast.readAdditionalSaveData` (`Ghast.java:166-170`).
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        let power = nbt
+            .get_byte("ExplosionPower")
+            .unwrap_or(Self::DEFAULT_EXPLOSION_POWER as i8);
+        self.set_explosion_power(power as u8);
+    }
+}
 
 impl Mob for GhastEntity {
     fn get_mob_entity(&self) -> &MobEntity {
@@ -87,25 +139,48 @@ impl Mob for GhastEntity {
         0.0 // Ghasts fly, no gravity applied in standard travel
     }
 
+    fn mob_init_data_tracker(&self) {
+        if self.is_charging() {
+            self.mob_entity.living_entity.entity.send_meta_data(
+                &[Metadata::new(tracked_data::ghast::DATA_IS_CHARGING, true)],
+                None,
+            );
+        }
+    }
+
+    /// Vanilla `Ghast.hurtServer` (`Ghast.java:100-107`): a fireball reflected by a player
+    /// deals 1000 damage.
+    fn modify_incoming_damage_from(
+        &self,
+        amount: f32,
+        damage_type: DamageType,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+    ) -> f32 {
+        if is_reflected_fireball(source, cause) {
+            1000.0
+        } else {
+            self.modify_incoming_damage(amount, damage_type)
+        }
+    }
+
     /// Vanilla `Ghast.travel` (`Ghast.java:93-96`) is `travelFlying(input, 0.02F)`
     /// (`LivingEntity.java:2443-2457`): 0.02 acceleration in every medium, no gravity or block
     /// friction, then 0.8 (water), 0.5 (lava) or 0.91 drag on all axes.
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let living = &self.mob_entity.living_entity;
-            let entity = &living.entity;
-            entity.update_velocity_from_input(living.movement_input.load(), f64::from(0.02f32));
-            entity.move_entity(caller, entity.velocity.load()).await;
-            let drag = if entity.touching_water.load(Ordering::Relaxed) {
-                f64::from(0.8f32)
-            } else if entity.touching_lava.load(Ordering::Relaxed) {
-                0.5
-            } else {
-                f64::from(0.91f32)
-            };
-            entity.velocity.store(entity.velocity.load() * drag);
-            true
-        })
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        let living = &self.mob_entity.living_entity;
+        let entity = &living.entity;
+        entity.update_velocity_from_input(living.movement_input.load(), f64::from(0.02f32));
+        entity.move_entity(caller, entity.velocity.load());
+        let drag = if entity.touching_water.load(Ordering::Relaxed) {
+            f64::from(0.8f32)
+        } else if entity.touching_lava.load(Ordering::Relaxed) {
+            0.5
+        } else {
+            f64::from(0.91f32)
+        };
+        entity.velocity.store(entity.velocity.load() * drag);
+        true
     }
 }
 
@@ -129,10 +204,14 @@ impl GhastLookGoal {
 ///
 /// Instantly turns the body (and yaw) toward the target when it is within 64 blocks, or toward
 /// the movement direction when there is no target. It does not go through `LookControl`.
-pub async fn face_movement_direction(mob: &dyn Mob) {
+pub fn face_movement_direction(mob: &dyn Mob) {
     let mob_entity = mob.get_mob_entity();
     let entity = &mob_entity.living_entity.entity;
-    let target = mob_entity.target.lock().await.clone();
+    let target = mob_entity
+        .target
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let yaw = if let Some(target) = target {
         let pos = entity.pos.load();
         let target_pos = target.get_entity().pos.load();
@@ -150,18 +229,16 @@ pub async fn face_movement_direction(mob: &dyn Mob) {
 }
 
 impl Goal for GhastLookGoal {
-    fn can_start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async { true })
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        true
     }
 
     fn should_run_every_tick(&self) -> bool {
         true
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async {
-            face_movement_direction(mob).await;
-        })
+    fn tick(&mut self, mob: &dyn Mob) {
+        face_movement_direction(mob);
     }
 
     fn controls(&self) -> Controls {

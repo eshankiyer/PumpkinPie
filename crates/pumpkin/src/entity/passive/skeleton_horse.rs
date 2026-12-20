@@ -15,7 +15,7 @@ use pumpkin_nbt::compound::NbtCompound;
 use rand::RngExt;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         ambient_stand::AmbientStandGoal, follow_parent::FollowParentGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
@@ -130,30 +130,26 @@ impl SkeletonHorseEntity {
 }
 
 impl NBTStorage for SkeletonHorseEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_animal_nbt(nbt);
-            self.write_horse_nbt(nbt);
-            nbt.put_bool("SkeletonTrap", self.is_trap.load(Ordering::Relaxed));
-            nbt.put_int("SkeletonTrapTime", self.trap_time.load(Ordering::Relaxed));
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        self.write_horse_nbt(nbt);
+        nbt.put_bool("SkeletonTrap", self.is_trap.load(Ordering::Relaxed));
+        nbt.put_int("SkeletonTrapTime", self.trap_time.load(Ordering::Relaxed));
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_animal_nbt(nbt);
-            self.read_horse_nbt(nbt);
-            self.is_trap.store(
-                nbt.get_bool("SkeletonTrap").unwrap_or(false),
-                Ordering::Relaxed,
-            );
-            self.trap_time.store(
-                nbt.get_int("SkeletonTrapTime").unwrap_or(0),
-                Ordering::Relaxed,
-            );
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_animal_nbt(nbt);
+        self.read_horse_nbt(nbt);
+        self.is_trap.store(
+            nbt.get_bool("SkeletonTrap").unwrap_or(false),
+            Ordering::Relaxed,
+        );
+        self.trap_time.store(
+            nbt.get_int("SkeletonTrapTime").unwrap_or(0),
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -194,7 +190,7 @@ impl Mob for SkeletonHorseEntity {
     }
 
     // `AbstractHorse` rider, breeding, and leash hooks (`AbstractHorse.java:189-205,878-905`).
-    fn can_jump(&self) -> EntityBaseFuture<'_, bool> {
+    fn can_jump(&self) -> bool {
         AbstractHorse::can_jump_now(self)
     }
 
@@ -214,7 +210,7 @@ impl Mob for SkeletonHorseEntity {
         AbstractHorse::on_elastic_leash_pull(self);
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
         AbstractHorse::custom_travel(self, caller)
     }
 
@@ -236,19 +232,13 @@ impl Mob for SkeletonHorseEntity {
         )
     }
 
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
+    fn has_controlling_passenger(&self) -> bool {
         AbstractHorse::has_saddled_player_passenger(self)
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        _source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            AbstractHorse::horse_on_damage(self);
-        })
+    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        AbstractHorse::horse_on_damage(self);
     }
 
     /// `AbstractHorse.isImmobile` (`AbstractHorse.java:504-507`): a grazing or rearing horse
@@ -273,10 +263,8 @@ impl Mob for SkeletonHorseEntity {
         ))
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.send_horse_init_metadata();
-        })
+    fn mob_init_data_tracker(&self) {
+        self.send_horse_init_metadata();
     }
 
     /// `SkeletonHorse.mobInteract` (`SkeletonHorse.java:174-176`): the trap-despawn timer above
@@ -284,38 +272,27 @@ impl Mob for SkeletonHorseEntity {
     /// skeleton horse cannot be fed/ridden/opened at all until tamed by some other mechanism
     /// (this fully replaces `AbstractHorse::abstract_horse_mob_interact`'s feed/makeMad path
     /// when untamed, it doesn't just skip the ride step).
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            if !self.is_tamed() {
-                return false;
-            }
-            self.abstract_horse_mob_interact(player, item_stack).await
-        })
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if !AbstractHorse::is_tamed(self) {
+            return false;
+        }
+        self.abstract_horse_mob_interact(player, item_stack)
     }
 
-    fn mob_tick<'a>(
-        &'a self,
-        _caller: &'a Arc<dyn EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            // Vanilla: `SkeletonHorse.aiStep` (`SkeletonHorse.java:126-132`) -- an untriggered
-            // trap horse despawns once the pre-increment `trapTime` reaches `TRAP_MAX_LIFE`.
-            if !self.is_persistence_required() && self.is_trap.load(Ordering::Relaxed) {
-                let previous = self.trap_time.fetch_add(1, Ordering::Relaxed);
-                if previous >= TRAP_MAX_LIFE {
-                    self.mob_entity.living_entity.entity.remove().await;
-                }
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        // Vanilla: `SkeletonHorse.aiStep` (`SkeletonHorse.java:126-132`) -- an untriggered
+        // trap horse despawns once the pre-increment `trapTime` reaches `TRAP_MAX_LIFE`.
+        if !self.is_persistence_required() && self.is_trap.load(Ordering::Relaxed) {
+            let previous = self.trap_time.fetch_add(1, Ordering::Relaxed);
+            if previous >= TRAP_MAX_LIFE {
+                self.mob_entity.living_entity.entity.remove();
             }
-        })
+        }
     }
 
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
-    fn post_tick(&self) -> crate::entity::EntityBaseFuture<'_, ()> {
+    fn post_tick(&self) {
         AbstractHorse::tick_horse_ai(self)
     }
 }

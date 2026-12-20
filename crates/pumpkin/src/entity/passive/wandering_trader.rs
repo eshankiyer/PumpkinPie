@@ -4,11 +4,19 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Weak};
 
 use crossbeam::atomic::AtomicCell;
+use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_impl::{
+    ConsumableImpl, DataComponentImpl, EquipmentSlot, PotionContentsImpl,
+};
+use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
-use pumpkin_data::sound::Sound;
+use pumpkin_data::item::{Item, JavaToBedrockItemMapping};
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::potion::Potion;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_inventory::merchant::merchant_screen_handler::MerchantScreenHandler;
 use pumpkin_inventory::screen_handler::{
-    BoxFuture, InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
@@ -18,13 +26,12 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::SimpleInventory;
-use tokio::sync::Mutex;
 
 use crate::entity::player::Player;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ai::goal::{
-        Controls, Goal, GoalFuture, avoid_entity::AvoidEntityGoal, escape_danger::EscapeDangerGoal,
+        Controls, Goal, avoid_entity::AvoidEntityGoal, escape_danger::EscapeDangerGoal,
         interact::InteractGoal, look_at_entity::LookAtEntityGoal, look_at_trading_player,
         move_towards_restriction::MoveTowardsRestrictionGoal, swim::SwimGoal,
         trade_with_player::TradeWithPlayerGoal, wander_around::WanderAroundGoal,
@@ -75,12 +82,12 @@ const AVOIDED: &[(&EntityType, f64)] = &[
 /// `VillagerEntity` already has rather than introducing a shared base for a two-user case.
 ///
 /// The two `UseItemGoal`s (`WanderingTrader.java:62-78`, drink invisibility after dark and milk
-/// at dawn) remain deferred because vanilla's generic `UseItemGoal` has no Rust counterpart yet.
+/// at dawn) are ported as [`TraderUseItemGoal`].
 /// `LookAtTradingPlayerGoal` (`WanderingTrader.java:88`) is ported as
 ///   [`crate::entity::ai::goal::look_at_trading_player::LookAtTradingPlayerGoal`].
 pub struct WanderingTraderEntity {
     pub mob_entity: MobEntity,
-    pub offers: Mutex<Vec<pumpkin_protocol::java::client::play::MerchantOffer>>,
+    pub offers: std::sync::Mutex<Vec<pumpkin_protocol::java::client::play::MerchantOffer>>,
     pub merchant_inventory: Arc<SimpleInventory>,
     /// Vanilla `despawnDelay` (`WanderingTrader.java:52-53, 195-201`). Ticks remaining before
     /// natural despawn; decremented in `mob_tick` while not trading.
@@ -99,7 +106,7 @@ impl WanderingTraderEntity {
         let mob_entity = MobEntity::new(entity);
         let trader = Self {
             mob_entity,
-            offers: Mutex::new(Vec::new()),
+            offers: std::sync::Mutex::new(Vec::new()),
             merchant_inventory: Arc::new(SimpleInventory::new(3)),
             despawn_delay: AtomicI32::new(DEFAULT_DESPAWN_DELAY),
             wander_target: AtomicCell::new(None),
@@ -107,7 +114,10 @@ impl WanderingTraderEntity {
             self_weak: std::sync::Mutex::new(None),
         };
         let mob_arc = Arc::new(trader);
-        *mob_arc.self_weak.lock().unwrap() = Some(Arc::downgrade(&mob_arc));
+        *mob_arc
+            .self_weak
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::downgrade(&mob_arc));
         let mob_weak: Weak<dyn Mob> = {
             let mob_arc: Arc<dyn Mob> = mob_arc.clone();
             Arc::downgrade(&mob_arc)
@@ -122,6 +132,25 @@ impl WanderingTraderEntity {
 
             // `WanderingTrader.registerGoals` (`WanderingTrader.java:60-94`).
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
+            // `UseItemGoal(this, PotionContents.createItemStack(Items.POTION,
+            // Potions.INVISIBILITY), WANDERING_TRADER_DISAPPEARED, isDarkOutside && !isInvisible)`
+            // and `UseItemGoal(this, new ItemStack(Items.MILK_BUCKET),
+            // WANDERING_TRADER_REAPPEARED, isBrightOutside && isInvisible)`
+            // (`WanderingTrader.java:62-78`).
+            goal_selector.add_goal(
+                0,
+                Box::new(TraderUseItemGoal::new(
+                    Arc::downgrade(&mob_arc),
+                    TraderDrink::Invisibility,
+                )),
+            );
+            goal_selector.add_goal(
+                0,
+                Box::new(TraderUseItemGoal::new(
+                    Arc::downgrade(&mob_arc),
+                    TraderDrink::Milk,
+                )),
+            );
             goal_selector.add_goal(1, Box::new(TradeWithPlayerGoal::new(0.5)));
             // `WanderingTrader.java:89`: `addGoal(1, new LookAtTradingPlayerGoal(this))`.
             goal_selector.add_goal(
@@ -180,7 +209,7 @@ impl WanderingTraderEntity {
     /// Vanilla `WanderingTrader::updateTrades` (`WanderingTrader.java:129-135`), via the
     /// shared `AbstractVillager.addOffersFromTradeSet` helper: pulls buying, then uncommon,
     /// then common trade sets, in that fixed order.
-    pub async fn update_trades(&self) {
+    pub fn update_trades(&self) {
         use pumpkin_data::villager::{
             WANDERING_TRADER_TRADE_SET_BUYING, WANDERING_TRADER_TRADE_SET_COMMON,
             WANDERING_TRADER_TRADE_SET_UNCOMMON,
@@ -189,7 +218,10 @@ impl WanderingTraderEntity {
         use rand::seq::IndexedRandom;
         use std::borrow::Cow;
 
-        let mut offers = self.offers.lock().await;
+        let mut offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut rng = rand::rng();
 
         for trade_set in [
@@ -230,275 +262,397 @@ impl WanderingTraderEntity {
         }
     }
 
-    pub async fn open_trading_screen(&self, player: &Arc<Player>) {
-        if let Some(sync_id) = player.open_handled_screen(self, None).await {
-            let offers = self.offers.lock().await.clone();
-            player
-                .send_client_packet(&CMerchantOffers::new(
-                    VarInt(sync_id as i32),
-                    offers,
-                    // Vanilla `WanderingTrader.mobInteract` opens `openTradingScreen(player,
-                    // displayName, 1)` -- wandering traders have no level progression, so the
-                    // level is always fixed at 1.
-                    VarInt(1),
-                    VarInt(0),
-                    false,
-                    false,
-                ))
-                .await;
+    pub fn open_trading_screen(&self, player: &Arc<Player>) {
+        if let Some(sync_id) = player.open_handled_screen(self, None) {
+            let offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            self.send_trade_offers(player, sync_id, &offers);
         }
+    }
+
+    fn bedrock_trade_item(stack: &ItemStack, count: u8) -> NbtCompound {
+        let mut item = NbtCompound::new();
+        if stack.is_empty() {
+            return item;
+        }
+        let Some(mapping) = JavaToBedrockItemMapping::from_java_item_id(stack.item.id) else {
+            return item;
+        };
+        item.put_byte("Count", count as i8);
+        item.put_short("Damage", mapping.bedrock_data as i16);
+        item.put_string("Name", mapping.bedrock_item.registry_key.to_owned());
+        item
+    }
+
+    fn bedrock_trade_data(
+        offers: &[pumpkin_protocol::java::client::play::MerchantOffer],
+    ) -> NbtCompound {
+        let mut recipes = Vec::with_capacity(offers.len());
+        for (index, offer) in offers.iter().enumerate() {
+            let base_cost = &offer.base_cost_a.0;
+            let demand_bonus = (i32::from(base_cost.item_count).saturating_mul(offer.demand) as f32
+                * offer.price_multiplier)
+                .floor()
+                .max(0.0) as i32;
+            let adjusted_count = i32::from(base_cost.item_count)
+                .saturating_add(demand_bonus)
+                .saturating_add(offer.special_price)
+                .clamp(1, i32::from(base_cost.get_max_stack_size()))
+                as u8;
+
+            let mut recipe = NbtCompound::new();
+            recipe.put_int("netId", index as i32 + 1);
+            recipe.put_int(
+                "maxUses",
+                if offer.is_out_of_stock() {
+                    0
+                } else {
+                    offer.max_uses
+                },
+            );
+            recipe.put_int("traderExp", offer.xp);
+            recipe.put_float("priceMultiplierA", offer.price_multiplier);
+            recipe.put_float("priceMultiplierB", 0.0);
+            recipe.put_compound(
+                "sell",
+                Self::bedrock_trade_item(&offer.output.0, offer.output.0.item_count),
+            );
+            recipe.put_int("buyCountA", i32::from(base_cost.item_count));
+            recipe.put_int(
+                "buyCountB",
+                offer
+                    .cost_b
+                    .as_ref()
+                    .map_or(0, |cost| i32::from(cost.0.item_count)),
+            );
+            recipe.put_int("demand", offer.demand);
+            recipe.put_int("tier", 0);
+            recipe.put_compound("buyA", Self::bedrock_trade_item(base_cost, adjusted_count));
+            recipe.put_compound(
+                "buyB",
+                offer.cost_b.as_ref().map_or_else(NbtCompound::new, |cost| {
+                    Self::bedrock_trade_item(&cost.0, cost.0.item_count)
+                }),
+            );
+            recipe.put_int("uses", offer.uses);
+            recipe.put_byte("rewardExp", i8::from(offer.reward_exp));
+            recipes.push(NbtTag::Compound(recipe));
+        }
+
+        let mut data = NbtCompound::new();
+        data.put_list("Recipes", recipes);
+        data.put_list(
+            "TierExpRequirements",
+            std::iter::once(0)
+                .enumerate()
+                .map(|(tier, xp)| {
+                    let mut requirement = NbtCompound::new();
+                    requirement.put_int(&tier.to_string(), xp);
+                    NbtTag::Compound(requirement)
+                })
+                .collect(),
+        );
+        data
+    }
+
+    /// Sends the merchant offers to the trading player: `CMerchantOffers` for Java and
+    /// `CUpdateTrade` for Bedrock.
+    fn send_trade_offers(
+        &self,
+        player: &Player,
+        sync_id: u8,
+        offers: &[pumpkin_protocol::java::client::play::MerchantOffer],
+    ) {
+        use pumpkin_protocol::{bedrock::client::CUpdateTrade, codec::var_long::VarLong};
+
+        let java = CMerchantOffers::new(
+            VarInt(i32::from(sync_id)),
+            offers.to_owned(),
+            // Vanilla `WanderingTrader.mobInteract` opens `openTradingScreen(player,
+            // displayName, 1)` -- wandering traders have no level progression, so the
+            // level is always fixed at 1.
+            VarInt(1),
+            VarInt(0),
+            false,
+            false,
+        );
+        let bedrock = CUpdateTrade {
+            container_id: sync_id,
+            r#type: 15,
+            size: VarInt(0),
+            trader_tier: VarInt(0),
+            entity_unique_id: VarLong(i64::from(self.get_entity().entity_id)),
+            last_trading_player: VarLong(i64::from(player.entity_id())),
+            display_name: ScreenHandlerFactory::get_display_name(self).to_pretty_console(),
+            use_new_trade_screen: true,
+            using_economy_trade: true,
+            data: Self::bedrock_trade_data(offers),
+        };
+        player.client.try_enqueue_packet_editioned(&java, &bedrock);
     }
 }
 
 impl ScreenHandlerFactory for WanderingTraderEntity {
     #[expect(clippy::too_many_lines)]
-    fn create_screen_handler<'a>(
-        &'a self,
+    fn create_screen_handler(
+        &self,
         sync_id: u8,
-        player_inventory: &'a Arc<pumpkin_inventory::player::player_inventory::PlayerInventory>,
-        player: &'a dyn InventoryPlayer,
-    ) -> BoxFuture<'a, Option<SharedScreenHandler>> {
-        Box::pin(async move {
-            let offers = self.offers.lock().await;
-            let self_weak = self.self_weak.lock().unwrap().clone().unwrap();
+        player_inventory: &Arc<pumpkin_inventory::player::player_inventory::PlayerInventory>,
+        player: &dyn InventoryPlayer,
+    ) -> Option<SharedScreenHandler> {
+        let offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let self_weak = self
+            .self_weak
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()?;
 
-            let mut handler = MerchantScreenHandler::new(
-                sync_id,
-                player_inventory,
-                self.merchant_inventory.clone(),
-                offers.clone(),
-            )
-            .await;
+        let mut handler = MerchantScreenHandler::new(
+            sync_id,
+            player_inventory,
+            self.merchant_inventory.clone(),
+            offers,
+        );
 
-            // `AbstractVillager.notifyTradeUpdated` (`AbstractVillager.java:152-157)`)
-            // calls the concrete `getTradeUpdatedSound` after the payment slots change,
-            // while suppressing repeats during the ambient-sound cooldown window.
-            let update_sound_weak = self_weak.clone();
-            handler.on_trade_updated = Some(Box::new(move |has_result| {
-                if let Some(trader) = update_sound_weak.upgrade() {
-                    let interval = trader.get_ambient_sound_interval();
-                    let current = trader.mob_entity.ambient_sound_time.load(Ordering::Relaxed);
-                    if current > -interval + 20
-                        && trader
-                            .mob_entity
-                            .ambient_sound_time
-                            .compare_exchange(
-                                current,
-                                -interval,
-                                Ordering::Relaxed,
-                                Ordering::Relaxed,
-                            )
-                            .is_ok()
-                    {
-                        trader.get_entity().play_sound(if has_result {
-                            Sound::EntityWanderingTraderYes
-                        } else {
-                            Sound::EntityWanderingTraderNo
-                        });
-                    }
+        // `AbstractVillager.notifyTradeUpdated` (`AbstractVillager.java:152-157)`)
+        // calls the concrete `getTradeUpdatedSound` after the payment slots change,
+        // while suppressing repeats during the ambient-sound cooldown window.
+        let update_sound_weak = self_weak.clone();
+        handler.on_trade_updated = Some(Box::new(move |has_result| {
+            if let Some(trader) = update_sound_weak.upgrade() {
+                let interval = trader.get_ambient_sound_interval();
+                let current = trader.mob_entity.ambient_sound_time.load(Ordering::Relaxed);
+                if current > -interval + 20
+                    && trader
+                        .mob_entity
+                        .ambient_sound_time
+                        .compare_exchange(current, -interval, Ordering::Relaxed, Ordering::Relaxed)
+                        .is_ok()
+                {
+                    trader.get_entity().play_sound(if has_result {
+                        Sound::EntityWanderingTraderYes
+                    } else {
+                        Sound::EntityWanderingTraderNo
+                    });
                 }
-            }));
+            }
+        }));
 
-            // `AbstractVillager.startTrading` sets `tradingPlayer`; `stopTrading` clears it.
-            // With it set, `isTrading()` suppresses despawn and `TradeWithPlayerGoal` holds
-            // the trader still (`WanderingTrader.java:79, 212`).
-            if let Some(server_player) = player.as_any().downcast_ref::<Player>() {
-                *self
+        // `AbstractVillager.startTrading` sets `tradingPlayer`; `stopTrading` clears it.
+        // With it set, `isTrading()` suppresses despawn and `TradeWithPlayerGoal` holds
+        // the trader still (`WanderingTrader.java:79, 212`).
+        if let Some(server_player) = player.as_any().downcast_ref::<Player>() {
+            *self
+                .trading_player
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(server_player.get_entity().entity_uuid);
+        }
+
+        // Vanilla `MerchantMenu.stillValid` delegates to the merchant and only remains
+        // valid for its current trading player (`MerchantContainer.java:79-81`,
+        // `MerchantMenu.java:62-65`).
+        let validity_weak = self_weak.clone();
+        handler.validity_check = Some(Box::new(move |inventory_player| {
+            let Some(player) = inventory_player.as_any().downcast_ref::<Player>() else {
+                return false;
+            };
+            validity_weak.upgrade().is_some_and(|trader| {
+                let trading_player = *trader
                     .trading_player
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(server_player.get_entity().entity_uuid);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                trading_player_matches(trading_player, player.get_entity().entity_uuid)
+            })
+        }));
+
+        let close_weak = self_weak.clone();
+        handler.on_close = Some(Box::new(move || {
+            if let Some(trader) = close_weak.upgrade() {
+                *trader
+                    .trading_player
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
+        }));
+
+        let trade_weak = self_weak.clone();
+        handler.on_trade = Some(Box::new(move |offer_index| {
+            let Some(trader) = trade_weak.upgrade() else {
+                return;
+            };
+            // `AbstractVillager.notifyTrade` (`AbstractVillager.java:135-142`).
+            let reward_exp = {
+                let mut offers = trader
+                    .offers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if offer_index >= offers.len() {
+                    return;
+                }
+                let offer = &mut offers[offer_index];
+                // Vanilla `MerchantOffer::increaseUses`/`shouldRewardExp`
+                // (`MerchantOffer.java:165-167,209-211`) update the completed trade.
+                offer.increase_uses();
+                offer.should_reward_exp()
+            };
+            trader
+                .mob_entity
+                .ambient_sound_time
+                .store(-trader.get_ambient_sound_interval(), Ordering::Relaxed);
+
+            // `WanderingTrader::rewardTradeXp` (WanderingTrader.java:158-163): unlike
+            // `Villager`, no persisted XP counter or profession leveling, just a flat
+            // orb at `getY() + 0.5`, and only when `MerchantOffer::shouldRewardExp`.
+            if reward_exp {
+                let entity = trader.get_entity();
+                crate::entity::experience_orb::ExperienceOrbEntity::spawn(
+                    &entity.world.load(),
+                    entity.pos.load() + Vector3::new(0.0, 0.5, 0.0),
+                    3 + rand::random_range(0..4u32),
+                );
             }
 
-            // Vanilla `MerchantMenu.stillValid` delegates to the merchant and only remains
-            // valid for its current trading player (`MerchantContainer.java:79-81`,
-            // `MerchantMenu.java:62-65`).
-            let validity_weak = self_weak.clone();
-            handler.validity_check = Some(Box::new(move |inventory_player| {
-                let Some(player) = inventory_player.as_any().downcast_ref::<Player>() else {
-                    return false;
-                };
-                validity_weak.upgrade().is_some_and(|trader| {
-                    let trading_player = *trader
-                        .trading_player
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    trading_player_matches(trading_player, player.get_entity().entity_uuid)
-                })
-            }));
+            // `CriteriaTriggers.TRADE.trigger` for a `ServerPlayer` trading player.
+            if let Some(player) = trader.get_trading_player() {
+                super::villager::trigger_trade_advancement(&player);
+            }
+        }));
 
-            let close_weak = self_weak.clone();
-            handler.on_close = Some(Box::new(move || {
-                let close_weak = close_weak.clone();
-                Box::pin(async move {
-                    if let Some(trader) = close_weak.upgrade() {
-                        *trader
-                            .trading_player
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                    }
-                })
-            }));
+        let sound_weak = self_weak;
+        handler.on_quick_move_trade = Some(Box::new(move || {
+            if let Some(trader) = sound_weak.upgrade() {
+                // `MerchantMenu.playTradeSound`/`WanderingTrader.getNotifyTradeSound`
+                // (`MerchantMenu.java:142-147`, `WanderingTrader.java:191-193`).
+                trader
+                    .get_entity()
+                    .play_sound(pumpkin_data::sound::Sound::EntityWanderingTraderYes);
+            }
+        }));
 
-            handler.on_trade = Some(Box::new(move |offer_index| {
-                let self_weak = self_weak.clone();
-                Box::pin(async move {
-                    if let Some(trader) = self_weak.upgrade() {
-                        let reward_exp = {
-                            let mut offers = trader.offers.lock().await;
-                            if offer_index >= offers.len() {
-                                return;
-                            }
-                            let offer = &mut offers[offer_index];
-                            // Vanilla `MerchantOffer::increaseUses`/`shouldRewardExp`
-                            // (`MerchantOffer.java:165-167,209-211`) update the completed trade.
-                            offer.increase_uses();
-                            offer.should_reward_exp()
-                        };
-
-                        // `WanderingTrader::rewardTradeXp` (WanderingTrader.java:158-163): unlike
-                        // `Villager`, no persisted XP counter or profession leveling, just a flat
-                        // orb, and only when `MerchantOffer::shouldRewardExp`.
-                        if reward_exp {
-                            let entity = trader.get_entity();
-                            crate::entity::experience_orb::ExperienceOrbEntity::spawn(
-                                &entity.world.load(),
-                                entity.pos.load(),
-                                3 + rand::random_range(0..4u32),
-                            )
-                            .await;
-                        }
-                    }
-                })
-            }));
-
-            let sound_weak = self.self_weak.lock().unwrap().clone().unwrap();
-            handler.on_quick_move_trade = Some(Box::new(move || {
-                if let Some(trader) = sound_weak.upgrade() {
-                    // `MerchantMenu.playTradeSound`/`WanderingTrader.getNotifyTradeSound`
-                    // (`MerchantMenu.java:142-147`, `WanderingTrader.java:191-193`).
-                    trader
-                        .get_entity()
-                        .play_sound(pumpkin_data::sound::Sound::EntityWanderingTraderYes);
-                }
-            }));
-
-            Some(Arc::new(Mutex::new(handler)) as SharedScreenHandler)
-        })
+        Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 
     fn get_display_name(&self) -> TextComponent {
-        TextComponent::text("Wandering Trader")
+        TextComponent::translate("entity.minecraft.wandering_trader", [])
     }
 }
 
 impl NBTStorage for WanderingTraderEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            nbt.put_int("DespawnDelay", self.despawn_delay.load(Ordering::Relaxed));
-            if let Some(target) = self.wander_target.load() {
-                nbt.put(
-                    "wander_target",
-                    NbtTag::IntArray(vec![target.0.x, target.0.y, target.0.z]),
-                );
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_int("DespawnDelay", self.despawn_delay.load(Ordering::Relaxed));
+        if let Some(target) = self.wander_target.load() {
+            nbt.put(
+                "wander_target",
+                NbtTag::IntArray(vec![target.0.x, target.0.y, target.0.z]),
+            );
+        }
+
+        let offers = self
+            .offers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut recipes = Vec::new();
+        for offer in offers.iter() {
+            let mut recipe = NbtCompound::new();
+
+            let mut buy = NbtCompound::new();
+            offer.base_cost_a.0.write_item_stack(&mut buy);
+            recipe.put_compound("buy", buy);
+
+            if let Some(cost_b) = &offer.cost_b
+                && !cost_b.0.is_empty()
+            {
+                let mut buy_b = NbtCompound::new();
+                cost_b.0.write_item_stack(&mut buy_b);
+                recipe.put_compound("buyB", buy_b);
             }
 
-            let offers = self.offers.lock().await;
-            let mut recipes = Vec::new();
-            for offer in offers.iter() {
-                let mut recipe = NbtCompound::new();
+            let mut sell_item = NbtCompound::new();
+            offer.output.0.write_item_stack(&mut sell_item);
+            recipe.put_compound("sell", sell_item);
 
-                let mut buy = NbtCompound::new();
-                offer.base_cost_a.0.write_item_stack(&mut buy);
-                recipe.put_compound("buy", buy);
+            recipe.put_int("uses", offer.uses);
+            recipe.put_int("maxUses", offer.max_uses);
+            recipe.put_bool("rewardExp", offer.reward_exp);
+            recipe.put_int("xp", offer.xp);
+            recipe.put_float("priceMultiplier", offer.price_multiplier);
+            recipe.put_int("specialPrice", offer.special_price);
+            recipe.put_int("demand", offer.demand);
 
-                if let Some(cost_b) = &offer.cost_b
-                    && !cost_b.0.is_empty()
-                {
-                    let mut buy_b = NbtCompound::new();
-                    cost_b.0.write_item_stack(&mut buy_b);
-                    recipe.put_compound("buyB", buy_b);
-                }
-
-                let mut sell_item = NbtCompound::new();
-                offer.output.0.write_item_stack(&mut sell_item);
-                recipe.put_compound("sell", sell_item);
-
-                recipe.put_int("uses", offer.uses);
-                recipe.put_int("maxUses", offer.max_uses);
-                recipe.put_bool("rewardExp", offer.reward_exp);
-                recipe.put_int("xp", offer.xp);
-                recipe.put_float("priceMultiplier", offer.price_multiplier);
-                recipe.put_int("specialPrice", offer.special_price);
-                recipe.put_int("demand", offer.demand);
-
-                recipes.push(pumpkin_nbt::tag::NbtTag::Compound(recipe));
-            }
-            let mut offers_compound = NbtCompound::new();
-            offers_compound.put("Recipes", pumpkin_nbt::tag::NbtTag::List(recipes));
-            nbt.put_compound("Offers", offers_compound);
-        })
+            recipes.push(pumpkin_nbt::tag::NbtTag::Compound(recipe));
+        }
+        let mut offers_compound = NbtCompound::new();
+        offers_compound.put("Recipes", pumpkin_nbt::tag::NbtTag::List(recipes));
+        nbt.put_compound("Offers", offers_compound);
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            if let Some(delay) = nbt.get_int("DespawnDelay") {
-                self.despawn_delay.store(delay, Ordering::Relaxed);
-            }
-            self.wander_target
-                .store(nbt.get_int_array("wander_target").and_then(|values| {
-                    let &[x, y, z] = values else {
-                        return None;
-                    };
-                    Some(BlockPos::new(x, y, z))
-                }));
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        if let Some(delay) = nbt.get_int("DespawnDelay") {
+            self.despawn_delay.store(delay, Ordering::Relaxed);
+        }
+        self.wander_target
+            .store(nbt.get_int_array("wander_target").and_then(|values| {
+                let &[x, y, z] = values else {
+                    return None;
+                };
+                Some(BlockPos::new(x, y, z))
+            }));
 
-            if let Some(offers_compound) = nbt.get_compound("Offers")
-                && let Some(recipes) = offers_compound.get_list("Recipes")
-            {
-                let mut offers = self.offers.lock().await;
-                offers.clear();
-                for tag in recipes {
-                    if let Some(recipe) = tag.extract_compound() {
-                        let buy = recipe
-                            .get_compound("buy")
-                            .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
-                        let buy_b = recipe
-                            .get_compound("buyB")
-                            .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
-                        let sell_item = recipe
-                            .get_compound("sell")
-                            .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
+        if let Some(offers_compound) = nbt.get_compound("Offers")
+            && let Some(recipes) = offers_compound.get_list("Recipes")
+        {
+            let mut offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            offers.clear();
+            for tag in recipes {
+                if let Some(recipe) = tag.extract_compound() {
+                    let buy = recipe
+                        .get_compound("buy")
+                        .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
+                    let buy_b = recipe
+                        .get_compound("buyB")
+                        .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
+                    let sell_item = recipe
+                        .get_compound("sell")
+                        .and_then(pumpkin_data::item_stack::ItemStack::read_item_stack);
 
-                        if let (Some(buy), Some(sell_item)) = (buy, sell_item) {
-                            let uses = recipe.get_int("uses").unwrap_or(0);
-                            let max_uses = recipe.get_int("maxUses").unwrap_or(12);
-                            let reward_exp = recipe.get_bool("rewardExp").unwrap_or(true);
-                            let xp = recipe.get_int("xp").unwrap_or(2);
-                            let price_multiplier =
-                                recipe.get_float("priceMultiplier").unwrap_or(0.05);
-                            let special_price = recipe.get_int("specialPrice").unwrap_or(0);
-                            let demand = recipe.get_int("demand").unwrap_or(0);
+                    if let (Some(buy), Some(sell_item)) = (buy, sell_item) {
+                        let uses = recipe.get_int("uses").unwrap_or(0);
+                        let max_uses = recipe.get_int("maxUses").unwrap_or(12);
+                        let reward_exp = recipe.get_bool("rewardExp").unwrap_or(true);
+                        let xp = recipe.get_int("xp").unwrap_or(2);
+                        let price_multiplier = recipe.get_float("priceMultiplier").unwrap_or(0.05);
+                        let special_price = recipe.get_int("specialPrice").unwrap_or(0);
+                        let demand = recipe.get_int("demand").unwrap_or(0);
 
-                            offers.push(pumpkin_protocol::java::client::play::MerchantOffer {
-                                base_cost_a: buy.into(),
-                                output: sell_item.into(),
-                                cost_b: buy_b.map(Into::into),
-                                reward_exp,
-                                uses,
-                                max_uses,
-                                xp,
-                                special_price,
-                                price_multiplier,
-                                demand,
-                            });
-                        }
+                        offers.push(pumpkin_protocol::java::client::play::MerchantOffer {
+                            base_cost_a: buy.into(),
+                            output: sell_item.into(),
+                            cost_b: buy_b.map(Into::into),
+                            reward_exp,
+                            uses,
+                            max_uses,
+                            xp,
+                            special_price,
+                            price_multiplier,
+                            demand,
+                        });
                     }
                 }
             }
-        })
+        }
     }
 }
 
@@ -528,74 +682,201 @@ impl WanderToPositionGoal {
 }
 
 impl Goal for WanderToPositionGoal {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(trader) = mob.cast_any().downcast_ref::<WanderingTraderEntity>() else {
-                return false;
-            };
-            let Some(target) = trader.wander_target.load() else {
-                return false;
-            };
-            if !Self::is_too_far(mob, target, self.stop_distance) {
-                return false;
-            }
-            self.target = Some(target);
-            true
-        })
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(trader) = mob.cast_any().downcast_ref::<WanderingTraderEntity>() else {
+            return false;
+        };
+        let Some(target) = trader.wander_target.load() else {
+            return false;
+        };
+        if !Self::is_too_far(mob, target, self.stop_distance) {
+            return false;
+        }
+        self.target = Some(target);
+        true
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            self.target
-                .is_some_and(|target| Self::is_too_far(mob, target, self.stop_distance))
-        })
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        self.target
+            .is_some_and(|target| Self::is_too_far(mob, target, self.stop_distance))
     }
 
-    fn start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async {})
+    fn start(&mut self, _mob: &dyn Mob) {}
+
+    fn stop(&mut self, mob: &dyn Mob) {
+        if let Some(trader) = mob.cast_any().downcast_ref::<WanderingTraderEntity>() {
+            trader.set_wander_target(None);
+        }
+        mob.get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stop();
+        self.target = None;
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(trader) = mob.cast_any().downcast_ref::<WanderingTraderEntity>() {
-                trader.set_wander_target(None);
-            }
-            mob.get_mob_entity()
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .stop();
-            self.target = None;
-        })
-    }
+    fn tick(&mut self, mob: &dyn Mob) {
+        let Some(target) = self.target else {
+            return;
+        };
+        let mut navigator = mob
+            .get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !navigator.is_idle() {
+            return;
+        }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(target) = self.target else {
-                return;
-            };
-            let mut navigator = mob
-                .get_mob_entity()
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !navigator.is_idle() {
-                return;
-            }
-
-            let current = mob.get_entity().pos.load();
-            let target_center = target.to_f64() + Vector3::new(0.5, 0.5, 0.5);
-            let destination = if Self::is_too_far(mob, target, 10.0) {
-                current + (target_center - current).normalize() * 10.0
-            } else {
-                target_center
-            };
-            navigator.set_progress(NavigatorGoal::new(current, destination, self.speed));
-        })
+        let current = mob.get_entity().pos.load();
+        let target_center = target.to_f64() + Vector3::new(0.5, 0.5, 0.5);
+        let destination = if Self::is_too_far(mob, target, 10.0) {
+            current + (target_center - current).normalize() * 10.0
+        } else {
+            target_center
+        };
+        navigator.set_progress(NavigatorGoal::new(current, destination, self.speed));
     }
 
     fn controls(&self) -> Controls {
         self.goal_control
+    }
+}
+
+/// Which of the two `UseItemGoal`s registered by `WanderingTrader.registerGoals`
+/// (`WanderingTrader.java:62-78`) a [`TraderUseItemGoal`] is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TraderDrink {
+    /// Invisibility potion, drunk while `level.isDarkOutside() && !isInvisible()`.
+    Invisibility,
+    /// Milk bucket, drunk while `level.isBrightOutside() && isInvisible()`.
+    Milk,
+}
+
+impl TraderDrink {
+    /// The item `UseItemGoal.start` copies into the main hand.
+    fn item(self) -> ItemStack {
+        match self {
+            // `PotionContents.createItemStack(Items.POTION, Potions.INVISIBILITY)`.
+            Self::Invisibility => ItemStack::new_with_component(
+                1,
+                &Item::POTION,
+                vec![(
+                    DataComponent::PotionContents,
+                    Some(
+                        PotionContentsImpl {
+                            potion_id: Some(Potion::INVISIBILITY.id as i32),
+                            custom_color: None,
+                            custom_effects: Vec::new(),
+                            custom_name: None,
+                        }
+                        .to_dyn(),
+                    ),
+                )],
+            ),
+            Self::Milk => ItemStack::new(1, &Item::MILK_BUCKET),
+        }
+    }
+
+    /// The goal's `finishUsingSound`.
+    const fn finish_sound(self) -> Sound {
+        match self {
+            Self::Invisibility => Sound::EntityWanderingTraderDisappeared,
+            Self::Milk => Sound::EntityWanderingTraderReappeared,
+        }
+    }
+
+    /// The goal's `canUseSelector`, given `level.isBrightOutside()`, `level.isDarkOutside()`
+    /// and the trader's `isInvisible()`.
+    const fn can_use(self, bright_outside: bool, dark_outside: bool, invisible: bool) -> bool {
+        match self {
+            Self::Invisibility => dark_outside && !invisible,
+            Self::Milk => bright_outside && invisible,
+        }
+    }
+}
+
+/// Vanilla `UseItemGoal` (`UseItemGoal.java`) as used by the wandering trader. The item use
+/// itself (use duration, consume sounds, applying the potion / clearing effects) runs through
+/// the living entity's active-hand state, exactly like `LivingEntity.startUsingItem`.
+struct TraderUseItemGoal {
+    trader: Weak<WanderingTraderEntity>,
+    drink: TraderDrink,
+}
+
+impl TraderUseItemGoal {
+    const fn new(trader: Weak<WanderingTraderEntity>, drink: TraderDrink) -> Self {
+        Self { trader, drink }
+    }
+
+    fn set_main_hand(trader: &WanderingTraderEntity, stack: ItemStack) {
+        let living = &trader.mob_entity.living_entity;
+        living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(&EquipmentSlot::MAIN_HAND, stack.clone());
+        living.send_equipment_changes(&[(EquipmentSlot::MAIN_HAND, stack)]);
+    }
+}
+
+impl Goal for TraderUseItemGoal {
+    /// `UseItemGoal.canUse` -> `canUseSelector.test(mob)`.
+    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
+        let Some(trader) = self.trader.upgrade() else {
+            return false;
+        };
+        let world = trader.get_entity().world.load();
+        // `Level.isBrightOutside` / `Level.isDarkOutside` (`Level.java:385-391`).
+        let bright_outside = crate::entity::ai::goal::fox_behavior::is_bright_outside(&world);
+        let dark_outside = world.dimension.fixed_time.is_none() && !bright_outside;
+        let invisible = trader
+            .mob_entity
+            .living_entity
+            .has_effect(&StatusEffect::INVISIBILITY);
+        self.drink.can_use(bright_outside, dark_outside, invisible)
+    }
+
+    /// `UseItemGoal.canContinueToUse` -> `mob.isUsingItem()`.
+    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
+        self.trader
+            .upgrade()
+            .is_some_and(|trader| trader.mob_entity.living_entity.is_using_item())
+    }
+
+    /// `UseItemGoal.start`: `setItemSlot(MAINHAND, item.copy())` then
+    /// `startUsingItem(MAIN_HAND)`.
+    fn start(&mut self, _mob: &dyn Mob) {
+        let Some(trader) = self.trader.upgrade() else {
+            return;
+        };
+        let stack = self.drink.item();
+        let use_ticks = stack
+            .get_data_component::<ConsumableImpl>()
+            .map_or(32, ConsumableImpl::consume_ticks);
+        Self::set_main_hand(&trader, stack.clone());
+        trader.mob_entity.living_entity.set_active_hand(
+            pumpkin_util::Hand::Right,
+            stack,
+            use_ticks,
+        );
+    }
+
+    /// `UseItemGoal.stop`: clears the main hand and plays `finishUsingSound` at volume 1 with
+    /// pitch `nextFloat() * 0.2 + 0.9`.
+    fn stop(&mut self, _mob: &dyn Mob) {
+        let Some(trader) = self.trader.upgrade() else {
+            return;
+        };
+        Self::set_main_hand(&trader, ItemStack::EMPTY.clone());
+        let entity = trader.get_entity();
+        entity.world.load().play_sound_fine(
+            self.drink.finish_sound(),
+            SoundCategory::Neutral,
+            &entity.pos.load(),
+            1.0,
+            rand::random::<f32>() * 0.2 + 0.9,
+        );
     }
 }
 
@@ -623,74 +904,87 @@ impl Mob for WanderingTraderEntity {
 
     /// Vanilla `WanderingTrader::maybeDespawn` (`WanderingTrader.java:211-215`): decrements
     /// `despawnDelay` each tick while `!isTrading()`; discards the entity at 0.
-    fn mob_tick<'a>(
-        &'a self,
-        _caller: &'a Arc<dyn EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if self
-                .trading_player
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some()
-            {
-                return;
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        if self
+            .trading_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+        {
+            return;
+        }
+        let delay = self.despawn_delay.load(Ordering::Relaxed);
+        if delay > 0 {
+            let new_delay = delay - 1;
+            self.despawn_delay.store(new_delay, Ordering::Relaxed);
+            if new_delay <= 0 {
+                let world = self.get_entity().world.load();
+                world.remove_entity(self);
             }
-            let delay = self.despawn_delay.load(Ordering::Relaxed);
-            if delay > 0 {
-                let new_delay = delay - 1;
-                self.despawn_delay.store(new_delay, Ordering::Relaxed);
-                if new_delay <= 0 {
-                    let world = self.get_entity().world.load();
-                    world.remove_entity(self).await;
-                }
-            }
-        })
+        }
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        _item_stack: &'a mut pumpkin_data::item_stack::ItemStack,
-    ) -> crate::entity::EntityBaseFuture<'a, bool> {
-        let player = player.clone();
-        Box::pin(async move {
-            if self.get_entity().age.load(Ordering::Relaxed) < 0 {
-                return true;
-            }
+    /// Vanilla `WanderingTrader.mobInteract` (`WanderingTrader.java:105-126`).
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let is_trading = self
+            .trading_player
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some();
+        if item_stack.item == &Item::VILLAGER_SPAWN_EGG
+            || !self.get_entity().is_alive()
+            || is_trading
+            || self.get_entity().age.load(Ordering::Relaxed) < 0
+        {
+            return self
+                .mob_entity
+                .mob_interact(player, item_stack, self.can_be_leashed());
+        }
 
-            let mut offers = self.offers.lock().await;
+        player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::TalkedToVillager as i32,
+            1,
+        );
+
+        let has_offers = {
+            let mut offers = self
+                .offers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if offers.is_empty() {
                 drop(offers);
-                self.update_trades().await;
-                offers = self.offers.lock().await;
+                self.update_trades();
+                offers = self
+                    .offers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
+            !offers.is_empty()
+        };
 
-            // Vanilla: `getOffers().isEmpty()` returns `CONSUME` (acknowledge, no menu).
-            if offers.is_empty() {
-                return true;
-            }
-            drop(offers);
+        // Vanilla: `getOffers().isEmpty()` returns `CONSUME` (acknowledge, no menu).
+        if !has_offers {
+            return true;
+        }
 
-            player
-                .increment_stat(
-                    pumpkin_data::statistic::StatisticCategory::Custom,
-                    pumpkin_data::statistic::CustomStatistic::TalkedToVillager as i32,
-                    1,
-                )
-                .await;
+        self.open_trading_screen(player);
 
-            self.open_trading_screen(&player).await;
-
-            true
-        })
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AVOIDED, trading_player_matches};
+    use super::{AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, trading_player_matches};
     use pumpkin_data::entity::EntityType;
+
+    /// `WanderingTrader.despawnDelay` is initialised to 0 and stays there until the
+    /// spawner calls `setDespawnDelay` (`WanderingTrader.java:53`).
+    #[test]
+    fn default_wandering_trader_despawn_delay_is_zero() {
+        assert_eq!(DEFAULT_DESPAWN_DELAY, 0);
+    }
 
     /// `WanderingTrader.registerGoals` (`WanderingTrader.java:80-86`) registers exactly seven
     /// `AvoidEntityGoal`s, and the flee radii are not uniform -- pillagers are feared from
@@ -733,5 +1027,22 @@ mod tests {
         assert!(trading_player_matches(Some(current), current));
         assert!(!trading_player_matches(Some(current), other));
         assert!(!trading_player_matches(None, current));
+    }
+
+    // `WanderingTrader.registerGoals` (`WanderingTrader.java:62-78`): the invisibility potion is
+    // drunk when it is dark outside and the trader is visible, the milk when it is bright
+    // outside and the trader is invisible.
+    #[test]
+    fn use_item_goal_selectors_match_vanilla() {
+        assert!(TraderDrink::Invisibility.can_use(false, true, false));
+        assert!(!TraderDrink::Invisibility.can_use(false, true, true));
+        assert!(!TraderDrink::Invisibility.can_use(true, false, false));
+        // Fixed-time dimensions are neither bright nor dark outside.
+        assert!(!TraderDrink::Invisibility.can_use(false, false, false));
+
+        assert!(TraderDrink::Milk.can_use(true, false, true));
+        assert!(!TraderDrink::Milk.can_use(true, false, false));
+        assert!(!TraderDrink::Milk.can_use(false, true, true));
+        assert!(!TraderDrink::Milk.can_use(false, false, true));
     }
 }

@@ -1,6 +1,6 @@
 use std::sync::Weak;
 
-use super::{Controls, Goal, GoalFuture, escape_danger::EscapeDangerGoal};
+use super::{Controls, Goal, escape_danger::EscapeDangerGoal};
 use crate::entity::mob::Mob;
 use crate::entity::passive::camel::CamelEntity;
 use rand::RngExt;
@@ -36,42 +36,42 @@ impl CamelSitGoal {
 
 impl Goal for CamelSitGoal {
     /// `RandomSitting.checkExtraStartConditions` (`CamelAi.java:122-129`).
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(camel) = self.camel.upgrade() else {
-                return false;
-            };
-            let entity = mob.get_entity();
-            if entity.touching_water.load(Relaxed)
-                || !entity.on_ground.load(Relaxed)
-                || entity.leashed_to.lock().await.is_some()
-                || mob.has_controlling_passenger().await
-                || camel.get_pose_time().await < MIN_POSE_TICKS
-                || !camel.can_camel_change_pose()
-            {
-                return false;
-            }
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(camel) = self.camel.upgrade() else {
+            return false;
+        };
+        let entity = mob.get_entity();
+        if entity.touching_water.load(Relaxed)
+            || !entity.on_ground.load(Relaxed)
+            || entity
+                .leashed_to
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+            || mob.has_controlling_passenger()
+            || camel.get_pose_time() < MIN_POSE_TICKS
+            || !camel.can_camel_change_pose()
+        {
+            return false;
+        }
 
-            mob.get_random().random::<f32>() < POSE_CHANGE_CHANCE_PER_TICK
-        })
+        mob.get_random().random::<f32>() < POSE_CHANGE_CHANCE_PER_TICK
     }
 
-    fn should_continue<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async { false })
+    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
+        false
     }
 
     /// `RandomSitting.start` (`CamelAi.java:131-137`).
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(camel) = self.camel.upgrade() else {
-                return;
-            };
-            if camel.is_camel_sitting() {
-                camel.stand_up().await;
-            } else if !mob.is_panicking() {
-                camel.sit_down().await;
-            }
-        })
+    fn start(&mut self, mob: &dyn Mob) {
+        let Some(camel) = self.camel.upgrade() else {
+            return;
+        };
+        if camel.is_camel_sitting() {
+            camel.stand_up();
+        } else if !mob.is_panicking() {
+            camel.sit_down();
+        }
     }
 
     fn should_run_every_tick(&self) -> bool {
@@ -99,31 +99,29 @@ impl RefuseToMoveGate {
 }
 
 impl Goal for RefuseToMoveGate {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(camel) = self.camel.upgrade() else {
-                return false;
-            };
-            if camel.refuse_to_move().await {
-                return false;
-            }
-            self.inner.can_start(mob).await
-        })
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(camel) = self.camel.upgrade() else {
+            return false;
+        };
+        if camel.refuse_to_move() {
+            return false;
+        }
+        self.inner.can_start(mob)
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         self.inner.should_continue(mob)
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn start(&mut self, mob: &dyn Mob) {
         self.inner.start(mob)
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn stop(&mut self, mob: &dyn Mob) {
         self.inner.stop(mob)
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn tick(&mut self, mob: &dyn Mob) {
         self.inner.tick(mob)
     }
 
@@ -168,28 +166,26 @@ impl Goal for CamelPanicGoal {
         true
     }
 
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
         self.inner.can_start(mob)
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         self.inner.should_continue(mob)
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(camel) = self.camel.upgrade() {
-                camel.stand_up_instantly().await;
-            }
-            self.inner.start(mob).await;
-        })
+    fn start(&mut self, mob: &dyn Mob) {
+        if let Some(camel) = self.camel.upgrade() {
+            camel.stand_up_instantly();
+        }
+        self.inner.start(mob);
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn stop(&mut self, mob: &dyn Mob) {
         self.inner.stop(mob)
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
+    fn tick(&mut self, mob: &dyn Mob) {
         self.inner.tick(mob)
     }
 

@@ -130,14 +130,14 @@ impl StagedChunkEnum {
         Self::Lighting,
         Self::Features,
         Self::Carvers,
-        Self::Surface,
+        Self::Biomes,
     ];
-    pub const FULL_RADIUS: i32 = 4;
+    pub const FULL_RADIUS: i32 = 5;
     #[must_use]
     pub const fn get_direct_radius(self) -> i32 {
         // self exclude
         match self {
-            // Surface needs a one-chunk ring at BIOMES so that terrain-gen biome lookups which
+            // Surface reads a one-chunk ring at BIOMES so that terrain-gen biome lookups which
             // spill past the chunk edge resolve against the real neighbour, matching vanilla's
             // `LevelReader.getNoiseBiome` -> `QuartPos.toSection` routing.
             Self::Surface | Self::Features | Self::Lighting | Self::Spawn | Self::Full => 1,
@@ -145,13 +145,19 @@ impl StagedChunkEnum {
         }
     }
     #[must_use]
+    pub const fn get_read_radius(self) -> i32 {
+        match self {
+            Self::Surface => 1,
+            _ => self.get_write_radius(),
+        }
+    }
+    #[must_use]
     pub const fn get_write_radius(self) -> i32 {
         // self exclude
         match self {
-            // Surface only writes the centre chunk, but the scheduler sizes the generation
-            // `Cache` from this, and the surface builder has to be able to read the ring's
-            // biomes. See `get_direct_radius`.
-            Self::Surface | Self::Features | Self::Lighting | Self::Spawn => 1,
+            // Surface only writes the centre chunk; the ring's biomes are snapshotted by the
+            // scheduler (see `get_read_radius` and `SurfaceBiomeNeighborhood`).
+            Self::Features | Self::Lighting | Self::Spawn => 1,
             _ => 0,
         }
     }
@@ -386,5 +392,21 @@ impl Chunk {
         };
 
         *self = Self::Level(Arc::new(chunk));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StagedChunkEnum;
+
+    #[test]
+    fn surface_reads_neighbor_biomes_without_owning_neighbors() {
+        assert_eq!(StagedChunkEnum::Surface.get_direct_radius(), 1);
+        assert_eq!(StagedChunkEnum::Surface.get_read_radius(), 1);
+        assert_eq!(StagedChunkEnum::Surface.get_write_radius(), 0);
+        assert_eq!(
+            StagedChunkEnum::Surface.get_direct_dependencies(),
+            &[StagedChunkEnum::Noise, StagedChunkEnum::Biomes]
+        );
     }
 }

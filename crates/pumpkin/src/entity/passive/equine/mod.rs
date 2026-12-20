@@ -37,16 +37,15 @@ use pumpkin_data::{
 use pumpkin_inventory::generic_container_screen_handler::create_generic_9x3;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
-    BoxFuture, InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::bedrock::server::actor_event::ActorEventType;
+use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
 use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::{Inventory, SimpleInventory};
 use rand::RngExt;
-use tokio::sync::Mutex as TokioMutex;
 
 pub(crate) fn is_valid_saddle_item(stack: &ItemStack, entity_type: &EntityType) -> bool {
     stack
@@ -89,7 +88,7 @@ pub(crate) fn saddle_equip_on_interact(stack: &ItemStack, entity_type: &EntityTy
         })
 }
 
-pub(crate) async fn equip_saddle_item(
+pub(crate) fn equip_saddle_item(
     mob_entity: &MobEntity,
     player: &Arc<Player>,
     item_stack: &mut ItemStack,
@@ -125,14 +124,18 @@ pub(crate) async fn equip_saddle_item(
     };
     let new_stack = item_stack.split_unless_creative(player.gamemode.load(), 1);
     {
-        let mut equipment = mob_entity.living_entity.entity_equipment.lock().await;
+        let mut equipment = mob_entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         equipment.put(&EquipmentSlot::SADDLE, new_stack.clone());
     };
     mob_entity
         .living_entity
         .equipment_drop_chances
         .lock()
-        .await
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         // `Mob.setGuaranteedDrop` stores the preserved `2.0F` marker
         // (`Mob.java:601-603`, `DropChances.java:28-29`).
         .insert(EquipmentSlot::SADDLE, 2.0);
@@ -145,7 +148,7 @@ pub(crate) async fn equip_saddle_item(
     world.play_sound_event(&equip_sound, SoundCategory::Neutral, &entity.pos.load());
 }
 
-pub(crate) async fn equip_body_armor_item(
+pub(crate) fn equip_body_armor_item(
     mob_entity: &MobEntity,
     player: &Arc<Player>,
     item_stack: &mut ItemStack,
@@ -156,14 +159,18 @@ pub(crate) async fn equip_body_armor_item(
             equippable.equip_sound.clone()
         });
     let new_stack = item_stack.split_unless_creative(player.gamemode.load(), 1);
-    let mut equipment = mob_entity.living_entity.entity_equipment.lock().await;
+    let mut equipment = mob_entity
+        .living_entity
+        .entity_equipment
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     equipment.put(&EquipmentSlot::BODY, new_stack.clone());
     drop(equipment);
     mob_entity
         .living_entity
         .equipment_drop_chances
         .lock()
-        .await
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         // `Mob.setGuaranteedDrop` stores the preserved `2.0F` marker
         // (`Mob.java:601-603`, `DropChances.java:28-29`).
         .insert(EquipmentSlot::BODY, 2.0);
@@ -176,8 +183,8 @@ pub(crate) async fn equip_body_armor_item(
     world.play_sound_event(&equip_sound, SoundCategory::Neutral, &entity.pos.load());
 }
 
-pub(crate) async fn mount_player(mob_entity: &MobEntity, player: &Arc<Player>) {
-    if !player.get_entity().can_start_riding().await {
+pub(crate) fn mount_player(mob_entity: &MobEntity, player: &Arc<Player>) {
+    if !player.get_entity().can_start_riding() {
         return;
     }
 
@@ -189,14 +196,12 @@ pub(crate) async fn mount_player(mob_entity: &MobEntity, player: &Arc<Player>) {
     let Some(passenger) = world.get_player_by_id(player.entity_id()) else {
         return;
     };
-    entity
-        .add_passenger(vehicle, passenger as Arc<dyn EntityBase>)
-        .await;
+    entity.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);
 }
 
 use crate::entity::{
-    EntityBase, EntityBaseFuture,
-    ai::goal::{Controls, Goal, GoalFuture, escape_danger::EscapeDangerGoal},
+    EntityBase,
+    ai::goal::{Controls, Goal, escape_danger::EscapeDangerGoal},
     mob::{Mob, MobEntity},
     passive::animal::Animal,
     player::{Player, advancement::trigger::AdvancementTrigger},
@@ -316,32 +321,30 @@ impl<T: AbstractHorse + Mob + ?Sized + Send + Sync + 'static> Goal for MountPani
         true
     }
 
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(horse) = self.horse.upgrade() else {
-                return false;
-            };
-            if !mount_panic_allowed(horse.is_mob_controlled().await) {
-                return false;
-            }
-            self.inner.can_start(mob).await
-        })
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(horse) = self.horse.upgrade() else {
+            return false;
+        };
+        if !mount_panic_allowed(horse.is_mob_controlled()) {
+            return false;
+        }
+        self.inner.can_start(mob)
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move { self.inner.should_continue(mob).await })
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        self.inner.should_continue(mob)
     }
 
-    fn start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move { self.inner.start(mob).await })
+    fn start(&mut self, mob: &dyn Mob) {
+        self.inner.start(mob)
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move { self.inner.stop(mob).await })
+    fn stop(&mut self, mob: &dyn Mob) {
+        self.inner.stop(mob)
     }
 
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move { self.inner.tick(mob).await })
+    fn tick(&mut self, mob: &dyn Mob) {
+        self.inner.tick(mob)
     }
 
     fn controls(&self) -> Controls {
@@ -352,7 +355,7 @@ impl<T: AbstractHorse + Mob + ?Sized + Send + Sync + 'static> Goal for MountPani
 /// Chest-capable species' extra state (`AbstractChestedHorse.java`).
 pub struct ChestedHorseData {
     pub has_chest: std::sync::atomic::AtomicBool,
-    pub inventory: TokioMutex<Arc<SimpleInventory>>,
+    pub inventory: std::sync::Mutex<Arc<SimpleInventory>>,
     /// The `DATA_ID_CHEST` value last published to clients (`AbstractChestedHorse.java:32,49-53`).
     pub synced_chest: AtomicBool,
 }
@@ -361,7 +364,7 @@ impl Default for ChestedHorseData {
     fn default() -> Self {
         Self {
             has_chest: std::sync::atomic::AtomicBool::new(false),
-            inventory: TokioMutex::new(Arc::new(SimpleInventory::new(0))),
+            inventory: std::sync::Mutex::new(Arc::new(SimpleInventory::new(0))),
             synced_chest: AtomicBool::new(false),
         }
     }
@@ -518,16 +521,14 @@ pub const fn gallop_sound(block_volume: f32, block_pitch: f32) -> (Sound, f32, f
 struct HorseChestScreenFactory(Arc<dyn Inventory>);
 
 impl ScreenHandlerFactory for HorseChestScreenFactory {
-    fn create_screen_handler<'a>(
-        &'a self,
+    fn create_screen_handler(
+        &self,
         sync_id: u8,
-        player_inventory: &'a Arc<PlayerInventory>,
-        _player: &'a dyn InventoryPlayer,
-    ) -> BoxFuture<'a, Option<SharedScreenHandler>> {
-        Box::pin(async move {
-            let handler = create_generic_9x3(sync_id, player_inventory, self.0.clone()).await;
-            Some(Arc::new(TokioMutex::new(handler)) as SharedScreenHandler)
-        })
+        player_inventory: &Arc<PlayerInventory>,
+        _player: &dyn InventoryPlayer,
+    ) -> Option<SharedScreenHandler> {
+        let handler = create_generic_9x3(sync_id, player_inventory, self.0.clone());
+        Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 
     fn get_display_name(&self) -> TextComponent {
@@ -567,8 +568,8 @@ pub trait AbstractHorse: Animal {
 
     /// `AbstractHorse.isMobControlled`, default `false`. `ZombieHorseEntity` is the only
     /// current override (a non-player mob riding counts as "in control").
-    fn is_mob_controlled(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
+    fn is_mob_controlled(&self) -> bool {
+        false
     }
 
     fn can_perform_rearing(&self) -> bool {
@@ -586,73 +587,77 @@ pub trait AbstractHorse: Animal {
     /// Species call this from `Mob::post_tick`, not `mob_tick`: neither vanilla method is gated
     /// on `NoAI` (only `Mob.serverAiStep` is), whereas `mob_tick` is skipped for a `NoAI` mob, and
     /// a `NoAI` horse that reared or ate would keep the pose and open mouth forever.
-    fn tick_horse_ai(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let data = self.horse_data();
-            // `AbstractHorse.tick` (`AbstractHorse.java:579-582`).
-            let previous_mouth = data
-                .mouth_counter
-                .fetch_update(Relaxed, Relaxed, |counter| {
-                    Some(next_mouth_counter(counter).0)
-                })
-                .unwrap_or_default();
-            if next_mouth_counter(previous_mouth).1 {
-                self.set_horse_flag(FLAG_OPEN_MOUTH, false);
-            }
-            if data.stand_counter.load(Relaxed) > 0 && data.stand_counter.fetch_sub(1, Relaxed) <= 1
-            {
-                self.clear_standing();
-            }
-            // `AbstractHorse.tick` (`AbstractHorse.java:620-622`): the rider's steering freeze
-            // while rearing is only lifted for the pose a jump started.
-            if !data.get_flag(FLAG_STANDING) {
-                data.allow_stand_sliding.store(false, Relaxed);
-            }
+    fn tick_horse_ai(&self) {
+        let data = self.horse_data();
+        // `AbstractHorse.tick` (`AbstractHorse.java:579-582`).
+        let previous_mouth = data
+            .mouth_counter
+            .fetch_update(Relaxed, Relaxed, |counter| {
+                Some(next_mouth_counter(counter).0)
+            })
+            .unwrap_or_default();
+        if next_mouth_counter(previous_mouth).1 {
+            self.set_horse_flag(FLAG_OPEN_MOUTH, false);
+        }
+        if data.stand_counter.load(Relaxed) > 0 && data.stand_counter.fetch_sub(1, Relaxed) <= 1 {
+            self.clear_standing();
+        }
+        // `AbstractHorse.tick` (`AbstractHorse.java:620-622`): the rider's steering freeze
+        // while rearing is only lifted for the pose a jump started.
+        if !data.get_flag(FLAG_STANDING) {
+            data.allow_stand_sliding.store(false, Relaxed);
+        }
 
-            // The rest of `AbstractHorse.aiStep` only runs for a living horse
-            // (`AbstractHorse.java:538`); `LivingEntity.isAlive` is `!isRemoved() && health > 0`,
-            // so a horse in its death animation neither heals nor grazes.
-            let entity = self.get_entity();
-            if !entity.is_alive() || self.get_mob_entity().living_entity.is_dead_or_dying() {
-                return;
-            }
+        // The rest of `AbstractHorse.aiStep` only runs for a living horse
+        // (`AbstractHorse.java:538`); `LivingEntity.isAlive` is `!isRemoved() && health > 0`,
+        // so a horse in its death animation neither heals nor grazes.
+        let entity = self.get_entity();
+        if !entity.is_alive() || self.get_mob_entity().living_entity.is_dead_or_dying() {
+            return;
+        }
 
-            // Natural regeneration (`AbstractHorse.java:539-541`); `deathTime == 0` holds for
-            // any horse that is still alive. `heal` clamps to full health, so skipping it there
-            // only spares a regain-health event for a no-op.
-            if self.get_random().random_range(0..900) == 0 {
-                let living = &self.get_mob_entity().living_entity;
-                if living.health.load() < living.get_max_health() {
-                    living.heal(1.0);
-                }
+        // Natural regeneration (`AbstractHorse.java:539-541`); `deathTime == 0` holds for
+        // any horse that is still alive. `heal` clamps to full health, so skipping it there
+        // only spares a regain-health event for a no-op.
+        if self.get_random().random_range(0..900) == 0 {
+            let living = &self.get_mob_entity().living_entity;
+            if living.health.load() < living.get_max_health() {
+                living.heal(1.0);
             }
+        }
 
-            let is_vehicle = !entity.passengers.lock().await.is_empty();
-            if self.can_eat_grass()
-                && !data.get_flag(FLAG_EATING)
-                && !is_vehicle
-                && self.get_random().random_range(0..300) == 0
-                && entity
-                    .world
-                    .load()
-                    .get_block(&entity.block_pos.load().down())
-                    .id
-                    == Block::GRASS_BLOCK.id
-            {
-                self.set_horse_flag(FLAG_EATING, true);
-            }
+        let is_vehicle = !entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
+        if self.can_eat_grass()
+            && !data.get_flag(FLAG_EATING)
+            && !is_vehicle
+            && self.get_random().random_range(0..300) == 0
+            && entity
+                .world
+                .load()
+                .get_block(&entity.block_pos.load().down())
+                .id
+                == Block::GRASS_BLOCK.id
+        {
+            self.set_horse_flag(FLAG_EATING, true);
+        }
 
-            if data.get_flag(FLAG_EATING) && data.eating_counter.fetch_add(1, Relaxed) + 1 > 50 {
-                data.eating_counter.store(0, Relaxed);
-                self.set_horse_flag(FLAG_EATING, false);
-            }
-        })
+        if data.get_flag(FLAG_EATING) && data.eating_counter.fetch_add(1, Relaxed) + 1 > 50 {
+            data.eating_counter.store(0, Relaxed);
+            self.set_horse_flag(FLAG_EATING, false);
+        }
     }
 
     /// The synched `DATA_ID_FLAGS` byte (`AbstractHorse.java:96-101`): the stored bred, eating,
     /// standing and open-mouth bits plus `FLAG_TAME`, which is derived from the owner.
     fn horse_flags_byte(&self) -> u8 {
-        synced_flags_byte(self.horse_data().flags.load(Relaxed), self.is_tamed())
+        synced_flags_byte(
+            self.horse_data().flags.load(Relaxed),
+            AbstractHorse::is_tamed(self),
+        )
     }
 
     fn send_horse_flags_byte(&self, byte: u8) {
@@ -765,8 +770,8 @@ pub trait AbstractHorse: Animal {
     ///
     /// `block_sound_type` supplies the `SoundType` volume and pitch; the snow layer above the
     /// supporting block takes over its sound type, as in vanilla. Whether the horse is a
-    /// vehicle is read with `try_lock` (the hook is not async), so a contended lock counts as
-    /// unridden for that one step.
+    /// vehicle is read with `try_lock`, so a contended lock counts as unridden for that one
+    /// step.
     fn horse_step_sounds(
         &self,
         supporting_block: &Block,
@@ -861,63 +866,54 @@ pub trait AbstractHorse: Animal {
     /// `AbstractHorse.tameWithName` (`AbstractHorse.java:709-718`): the tamer becomes the owner,
     /// the synched tame bit goes out, `TAME_ANIMAL` fires, and clients spawn the heart particles
     /// from entity event 7 (`handleEntityEvent`, `AbstractHorse.java:919-921`).
-    fn set_tamed<'a>(&'a self, player: &'a Player) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.get_mob_entity().set_owner(player.gameprofile.id);
-            self.sync_horse_flags();
-            player
-                .trigger_advancement(AdvancementTrigger::TamedAnimal)
-                .await;
-            let entity = self.get_entity();
-            entity.world.load().send_entity_status(
-                entity,
-                EntityStatus::TamingSucceeded,
-                Some(ActorEventType::TamingSucceeded),
-            );
-        })
+    fn set_tamed(&self, player: &Player) {
+        self.get_mob_entity().set_owner(player.gameprofile.id);
+        self.sync_horse_flags();
+        player.trigger_advancement(AdvancementTrigger::TamedAnimal);
+        let entity = self.get_entity();
+        entity.world.load().send_entity_status(
+            entity,
+            EntityStatus::TamingSucceeded,
+            Some(ActorEventID::TamingSucceeded),
+        );
     }
 
     fn can_use_saddle_slot(&self) -> bool {
-        self.get_entity().is_alive() && !self.is_baby() && self.is_tamed()
+        self.get_entity().is_alive() && !self.is_baby() && AbstractHorse::is_tamed(self)
     }
 
-    fn is_saddled(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async move {
-            let equipment = self
-                .get_mob_entity()
-                .living_entity
-                .entity_equipment
-                .lock()
-                .await;
-            let stack = equipment.get(&EquipmentSlot::SADDLE);
-            self.can_use_saddle_slot()
-                && is_valid_saddle_item(&stack, self.get_entity().entity_type)
-        })
+    fn is_saddled(&self) -> bool {
+        let equipment = self
+            .get_mob_entity()
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stack = equipment.get(&EquipmentSlot::SADDLE);
+        self.can_use_saddle_slot() && is_valid_saddle_item(&stack, self.get_entity().entity_type)
     }
 
     /// Vanilla `AbstractHorse.getControllingPassenger`: the first player controls a
     /// saddled horse-family mob, regardless of the player's held item.
-    fn has_saddled_player_passenger(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move {
-            if !AbstractHorse::is_saddled(self).await {
-                return Mob::has_controlling_passenger(self).await;
-            }
-            let passenger = self.get_entity().passengers.lock().await.first().cloned();
-            if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
-                return true;
-            }
-            Mob::has_controlling_passenger(self).await
-        })
+    fn has_saddled_player_passenger(&self) -> bool {
+        if !AbstractHorse::is_saddled(self) {
+            return Mob::has_controlling_passenger(self);
+        }
+        let passenger = self
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
+            return true;
+        }
+        Mob::has_controlling_passenger(self)
     }
 
-    fn equip_saddle<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            equip_saddle_item(self.get_mob_entity(), player, item_stack).await;
-        })
+    fn equip_saddle(&self, player: &Arc<Player>, item_stack: &mut ItemStack) {
+        equip_saddle_item(self.get_mob_entity(), player, item_stack);
     }
 
     /// `AbstractHorse.makeMad`.
@@ -1045,8 +1041,8 @@ pub trait AbstractHorse: Animal {
         self.horse_data().jump_pending_scale.store(pending, Relaxed);
     }
 
-    fn can_jump_now(&self) -> EntityBaseFuture<'_, bool> {
-        Box::pin(async move { AbstractHorse::is_saddled(self).await })
+    fn can_jump_now(&self) -> bool {
+        AbstractHorse::is_saddled(self)
     }
 
     /// `AbstractHorse.handleStartJump` (`AbstractHorse.java:897-901`) starts the rearing
@@ -1064,296 +1060,268 @@ pub trait AbstractHorse: Animal {
     /// `AbstractHorse.executeRidersJump` (`AbstractHorse.java:771-780`). The impulse is
     /// `getJumpPower(amount)` (`LivingEntity.java:2371-2373`): the jump-strength attribute scaled
     /// by the block jump factor, plus the Jump Boost bonus.
-    fn execute_riders_jump(
-        &self,
-        scale_thousandths: i32,
-        input: Vector3<f64>,
-    ) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let amount = f64::from(scale_thousandths) / 1000.0;
-            let impulse = self
-                .get_mob_entity()
-                .living_entity
-                .get_jump_velocity(amount)
-                .await;
-            let entity = self.get_entity();
-            let mut velocity = entity.velocity.load();
-            velocity.y = impulse;
-            if input.z > 0.0 {
-                let yaw = f64::from(entity.yaw.load()).to_radians();
-                velocity.x += -0.4 * yaw.sin() * amount;
-                velocity.z += 0.4 * yaw.cos() * amount;
-            }
-            entity.set_velocity(velocity);
-        })
+    fn execute_riders_jump(&self, scale_thousandths: i32, input: Vector3<f64>) {
+        let amount = f64::from(scale_thousandths) / 1000.0;
+        let impulse = self
+            .get_mob_entity()
+            .living_entity
+            .get_jump_velocity(amount);
+        let entity = self.get_entity();
+        let mut velocity = entity.velocity.load();
+        velocity.y = impulse;
+        if input.z > 0.0 {
+            let yaw = f64::from(entity.yaw.load()).to_radians();
+            velocity.x += -0.4 * yaw.sin() * amount;
+            velocity.z += 0.4 * yaw.cos() * amount;
+        }
+        entity.set_velocity(velocity);
     }
 
     /// `AbstractHorse.tickRidden` (`AbstractHorse.java:720-738`) and the existing
     /// `Mob::custom_travel` hook provide the server-side ridden travel path for all horse types.
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            let first_passenger = {
-                let passengers = entity.passengers.lock().await;
-                passengers.first().cloned()
-            };
-            let Some(passenger) = first_passenger else {
-                return false;
-            };
-            let Some(player) = passenger.get_player() else {
-                return false;
-            };
-            if !AbstractHorse::is_saddled(self).await {
-                return false;
-            }
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        let entity = self.get_entity();
+        let first_passenger = {
+            let passengers = entity
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            passengers.first().cloned()
+        };
+        let Some(passenger) = first_passenger else {
+            return false;
+        };
+        let Some(player) = passenger.get_player() else {
+            return false;
+        };
+        if !AbstractHorse::is_saddled(self) {
+            return false;
+        }
 
-            let (yaw, pitch) = self.get_ridden_rotation(player);
-            entity.set_rotation(yaw, pitch);
-            entity.head_yaw.store(yaw);
-            entity.body_yaw.store(yaw);
+        let (yaw, pitch) = self.get_ridden_rotation(player);
+        entity.set_rotation(yaw, pitch);
+        entity.head_yaw.store(yaw);
+        entity.body_yaw.store(yaw);
 
-            let input_flags = player.last_input.load(Relaxed);
-            let input = self.get_ridden_input(input_flags);
-            // Vanilla `AbstractHorse.tickRidden` (`AbstractHorse.java:726-729`) resets the
-            // gallop counter whenever the rider is not moving forward.
-            if input.z <= 0.0 {
-                self.horse_data().gallop_sound_counter.store(0, Relaxed);
+        let input_flags = player.last_input.load(Relaxed);
+        let input = self.get_ridden_input(input_flags);
+        // Vanilla `AbstractHorse.tickRidden` (`AbstractHorse.java:726-729`) resets the
+        // gallop counter whenever the rider is not moving forward.
+        if input.z <= 0.0 {
+            self.horse_data().gallop_sound_counter.store(0, Relaxed);
+        }
+        // Only a grounded horse consumes the pending jump (`AbstractHorse.java:731-737`);
+        // a jump requested mid-air is kept until the landing tick.
+        if entity.on_ground.load(Relaxed) {
+            let pending = self.horse_data().jump_pending_scale.swap(0, Relaxed);
+            if pending > 0 && !self.get_mob_entity().living_entity.jumping.load(Relaxed) {
+                self.execute_riders_jump(pending, input);
             }
-            // Only a grounded horse consumes the pending jump (`AbstractHorse.java:731-737`);
-            // a jump requested mid-air is kept until the landing tick.
-            if entity.on_ground.load(Relaxed) {
-                let pending = self.horse_data().jump_pending_scale.swap(0, Relaxed);
-                if pending > 0 && !self.get_mob_entity().living_entity.jumping.load(Relaxed) {
-                    self.execute_riders_jump(pending, input).await;
-                }
-            }
+        }
 
-            entity.update_velocity_from_input(input, self.get_ridden_speed());
-            let mut velocity = entity.velocity.load();
-            if !entity.on_ground.load(Relaxed) {
-                velocity.y -= self.get_mob_gravity();
-            }
-            entity.move_entity(caller, velocity).await;
-            let friction = if entity.on_ground.load(Relaxed) {
-                f64::from(entity.get_block_with_y_offset(0.500_001).1.slipperiness) * 0.91
-            } else {
-                0.91
-            };
-            velocity = entity.velocity.load();
-            velocity.x *= friction;
-            velocity.z *= friction;
-            velocity.y *= 0.98;
-            entity.velocity.store(velocity);
-            true
-        })
+        entity.update_velocity_from_input(input, self.get_ridden_speed());
+        let mut velocity = entity.velocity.load();
+        if !entity.on_ground.load(Relaxed) {
+            velocity.y -= self.get_mob_gravity();
+        }
+        entity.move_entity(caller, velocity);
+        let friction = if entity.on_ground.load(Relaxed) {
+            f64::from(entity.get_block_with_y_offset(0.500_001).1.slipperiness) * 0.91
+        } else {
+            0.91
+        };
+        velocity = entity.velocity.load();
+        velocity.x *= friction;
+        velocity.z *= friction;
+        velocity.y *= 0.98;
+        entity.velocity.store(velocity);
+        true
     }
 
     /// `AbstractHorse.doPlayerRide`, using `Entity::add_passenger` the same way
     /// `HappyGhastEntity::try_mount` does (see that file for the established mounting pattern).
-    fn do_player_ride<'a>(&'a self, player: &'a Arc<Player>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            self.horse_data().set_flag(FLAG_EATING, false);
-            self.clear_standing();
+    fn do_player_ride(&self, player: &Arc<Player>) {
+        self.horse_data().set_flag(FLAG_EATING, false);
+        self.clear_standing();
 
-            if !player.get_entity().can_start_riding().await {
-                return;
-            }
+        if !player.get_entity().can_start_riding() {
+            return;
+        }
 
-            let entity = self.get_entity();
-            let world = entity.world.load();
-            let Some(passenger) = world.get_player_by_id(player.entity_id()) else {
-                return;
-            };
-            let Some(vehicle) = world.get_entity_by_id(entity.entity_id) else {
-                return;
-            };
-            entity
-                .add_passenger(vehicle, passenger as Arc<dyn EntityBase>)
-                .await;
-        })
+        let entity = self.get_entity();
+        let world = entity.world.load();
+        let Some(passenger) = world.get_player_by_id(player.entity_id()) else {
+            return;
+        };
+        let Some(vehicle) = world.get_entity_by_id(entity.entity_id) else {
+            return;
+        };
+        entity.add_passenger(vehicle, passenger as Arc<dyn EntityBase>);
     }
 
     /// `AbstractHorse.handleEating`: the default wheat/sugar/hay/apple/mushroom/carrot/golden
     /// carrot/golden apple table (`AbstractHorse.java:423-493`). Species with a different food
     /// table (Llama, out of scope here) override this instead of extending it.
-    fn handle_eating<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let id = item_stack.item.id;
-            let (heal, age_up_seconds, temper): (f32, i32, i32) = if id == Item::WHEAT.id {
-                (2.0, 20, 3)
-            } else if id == Item::SUGAR.id {
-                (1.0, 30, 3)
-            } else if id == Item::HAY_BLOCK.id {
-                (20.0, 180, 0)
-            } else if id == Item::APPLE.id {
-                (3.0, 60, 3)
-            } else if id == Item::RED_MUSHROOM.id {
-                (3.0, 0, 3)
-            } else if id == Item::CARROT.id {
-                (3.0, 60, 3)
-            } else if id == Item::GOLDEN_CARROT.id {
-                (4.0, 60, 5)
-            } else if id == Item::GOLDEN_APPLE.id || id == Item::ENCHANTED_GOLDEN_APPLE.id {
-                (10.0, 240, 10)
-            } else {
-                return false;
-            };
+    fn handle_eating(&self, player: &Arc<Player>, item_stack: &ItemStack) -> bool {
+        let id = item_stack.item.id;
+        let (heal, age_up_seconds, temper): (f32, i32, i32) = if id == Item::WHEAT.id {
+            (2.0, 20, 3)
+        } else if id == Item::SUGAR.id {
+            (1.0, 30, 3)
+        } else if id == Item::HAY_BLOCK.id {
+            (20.0, 180, 0)
+        } else if id == Item::APPLE.id {
+            (3.0, 60, 3)
+        } else if id == Item::RED_MUSHROOM.id {
+            (3.0, 0, 3)
+        } else if id == Item::CARROT.id {
+            (3.0, 60, 3)
+        } else if id == Item::GOLDEN_CARROT.id {
+            (4.0, 60, 5)
+        } else if id == Item::GOLDEN_APPLE.id || id == Item::ENCHANTED_GOLDEN_APPLE.id {
+            (10.0, 240, 10)
+        } else {
+            return false;
+        };
 
-            let mut item_used = false;
-            let is_golden = id == Item::GOLDEN_CARROT.id
-                || id == Item::GOLDEN_APPLE.id
-                || id == Item::ENCHANTED_GOLDEN_APPLE.id;
+        let mut item_used = false;
+        let is_golden = id == Item::GOLDEN_CARROT.id
+            || id == Item::GOLDEN_APPLE.id
+            || id == Item::ENCHANTED_GOLDEN_APPLE.id;
 
-            let mob_entity = self.get_mob_entity();
-            if is_golden
-                && self.can_fall_in_love()
-                && self.is_tamed()
-                && !self.is_baby()
-                && !mob_entity.is_in_love()
-            {
-                item_used = true;
-                mob_entity.set_love_ticks(600, Some(player.gameprofile.id));
-                let entity = &mob_entity.living_entity.entity;
-                entity.world.load().send_entity_status(
-                    entity,
-                    pumpkin_data::entity::EntityStatus::InLoveHearts,
-                    Some(pumpkin_protocol::bedrock::server::actor_event::ActorEventType::InLoveHearts),
-                );
-            }
+        let mob_entity = self.get_mob_entity();
+        if is_golden
+            && self.can_fall_in_love()
+            && AbstractHorse::is_tamed(self)
+            && !self.is_baby()
+            && !mob_entity.is_in_love()
+        {
+            item_used = true;
+            mob_entity.set_love_ticks(600, Some(player.gameprofile.id));
+            let entity = &mob_entity.living_entity.entity;
+            entity.world.load().send_entity_status(
+                entity,
+                pumpkin_data::entity::EntityStatus::InLoveHearts,
+                Some(ActorEventID::InLoveHearts),
+            );
+        }
 
-            let living = &mob_entity.living_entity;
-            if living.health.load() < living.get_max_health() && heal > 0.0 {
-                living.heal(heal);
-                item_used = true;
-            }
+        let living = &mob_entity.living_entity;
+        if living.health.load() < living.get_max_health() && heal > 0.0 {
+            living.heal(heal);
+            item_used = true;
+        }
 
-            if self.is_baby() && age_up_seconds > 0 {
-                let entity = self.get_entity();
-                let world = entity.world.load();
-                let pos = entity.pos.load();
-                world.spawn_particle(
-                    pos + Vector3::new(0.0, f64::from(entity.height()) * 0.5, 0.0),
-                    Vector3::new(0.5, 0.5, 0.5),
-                    1.0,
-                    7,
-                    Particle::HappyVillager,
-                );
-                let new_age = (entity.age.load(Relaxed) + age_up_seconds * 20).min(0);
-                entity.age.store(new_age, Relaxed);
-                item_used = true;
-            }
+        if self.is_baby() && age_up_seconds > 0 {
+            let entity = self.get_entity();
+            let world = entity.world.load();
+            let pos = entity.pos.load();
+            world.spawn_particle(
+                pos + Vector3::new(0.0, f64::from(entity.height()) * 0.5, 0.0),
+                Vector3::new(0.5, 0.5, 0.5),
+                1.0,
+                7,
+                Particle::HappyVillager,
+            );
+            let new_age = (entity.age.load(Relaxed) + age_up_seconds * 20).min(0);
+            entity.age.store(new_age, Relaxed);
+            item_used = true;
+        }
 
-            if temper > 0
-                && (item_used || !self.is_tamed())
-                && self.horse_data().temper.load(Relaxed) < self.max_temper()
-            {
-                let new_temper =
-                    (self.horse_data().temper.load(Relaxed) + temper).clamp(0, self.max_temper());
-                self.horse_data().temper.store(new_temper, Relaxed);
-                item_used = true;
-            }
+        if temper > 0
+            && (item_used || !AbstractHorse::is_tamed(self))
+            && self.horse_data().temper.load(Relaxed) < self.max_temper()
+        {
+            let new_temper =
+                (self.horse_data().temper.load(Relaxed) + temper).clamp(0, self.max_temper());
+            self.horse_data().temper.store(new_temper, Relaxed);
+            item_used = true;
+        }
 
-            // `AbstractHorse.java:486-489`: `eating()` (open mouth + eating sound), then the
-            // `EAT` game event. This is not the grazing pose, so `FLAG_EATING` is untouched.
-            if item_used {
-                self.eating();
-                mob_entity.ate().await;
-            }
+        // `AbstractHorse.java:486-489`: `eating()` (open mouth + eating sound), then the
+        // `EAT` game event. This is not the grazing pose, so `FLAG_EATING` is untouched.
+        if item_used {
+            self.eating();
+            mob_entity.ate();
+        }
 
-            item_used
-        })
+        item_used
     }
 
     /// `AbstractHorse.fedFood`.
-    fn fed_food<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let ate = self.handle_eating(player, item_stack).await;
-            if ate {
-                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-            }
-            ate
-        })
+    fn fed_food(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        let ate = self.handle_eating(player, item_stack);
+        if ate {
+            item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+        }
+        ate
     }
 
     /// Whether this species can currently show an inventory screen. Non-chested horses have
     /// nothing to show (saddle/armor are equipment-slot-only here, see the module doc comment),
     /// so the default is a no-op; `AbstractChestedHorse::chested_mob_interact` overrides this
     /// path with the real chest-inventory screen.
-    fn open_custom_inventory_screen<'a>(
-        &'a self,
-        _player: &'a Arc<Player>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async {})
-    }
+    fn open_custom_inventory_screen(&self, _player: &Arc<Player>) {}
 
     /// `AbstractHorse.mobInteract` (`AbstractHorse.java:644-669`), shared by Horse, `ZombieHorse`
     /// and (post-tame-gate) `SkeletonHorse` -- the species' own `mobInteract` overrides in
     /// vanilla reduce to this exact dispatch once their food/mad early-returns are inlined (see
     /// the per-species files for the trace showing why).
-    fn abstract_horse_mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool>
+    fn abstract_horse_mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool
     where
         Self: Sized,
     {
-        Box::pin(async move {
-            let mob_entity = self.get_mob_entity();
-            let entity = &mob_entity.living_entity.entity;
-            let is_vehicle = !entity.passengers.lock().await.is_empty();
+        let mob_entity = self.get_mob_entity();
+        let entity = &mob_entity.living_entity.entity;
+        let is_vehicle = !entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
 
-            if is_vehicle || self.is_baby() {
-                return mob_entity
-                    .mob_interact(player, item_stack, self.can_be_leashed())
-                    .await;
+        if is_vehicle || self.is_baby() {
+            return mob_entity.mob_interact(player, item_stack, self.can_be_leashed());
+        }
+
+        if AbstractHorse::is_tamed(self) && player.get_entity().is_sneaking() {
+            AbstractHorse::open_custom_inventory_screen(self, player);
+            return true;
+        }
+
+        if !item_stack.is_empty() {
+            if self.is_food(item_stack) {
+                return self.fed_food(player, item_stack);
             }
 
-            if self.is_tamed() && player.get_entity().is_sneaking() {
-                AbstractHorse::open_custom_inventory_screen(self, player).await;
+            if !AbstractHorse::is_tamed(self) {
+                self.make_mad();
                 return true;
             }
 
-            if !item_stack.is_empty() {
-                if self.is_food(item_stack) {
-                    return self.fed_food(player, item_stack).await;
-                }
-
-                if !self.is_tamed() {
-                    self.make_mad();
-                    return true;
-                }
-
-                let body_armor = {
-                    let equipment = mob_entity.living_entity.entity_equipment.lock().await;
-                    equipment.get(&EquipmentSlot::BODY)
-                };
-                if is_valid_body_armor_item(item_stack, entity.entity_type) && body_armor.is_empty()
-                {
-                    equip_body_armor_item(mob_entity, player, item_stack).await;
-                    return true;
-                }
-
-                if saddle_equip_on_interact(item_stack, entity.entity_type)
-                    && !AbstractHorse::is_saddled(self).await
-                    && self.can_use_saddle_slot()
-                {
-                    self.equip_saddle(player, item_stack).await;
-                    return true;
-                }
+            let body_armor = {
+                let equipment = mob_entity
+                    .living_entity
+                    .entity_equipment
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                equipment.get(&EquipmentSlot::BODY)
+            };
+            if is_valid_body_armor_item(item_stack, entity.entity_type) && body_armor.is_empty() {
+                equip_body_armor_item(mob_entity, player, item_stack);
+                return true;
             }
 
-            self.do_player_ride(player).await;
-            true
-        })
+            if saddle_equip_on_interact(item_stack, entity.entity_type)
+                && !AbstractHorse::is_saddled(self)
+                && self.can_use_saddle_slot()
+            {
+                self.equip_saddle(player, item_stack);
+                return true;
+            }
+        }
+
+        self.do_player_ride(player);
+        true
     }
 
     /// `AbstractHorse.addAdditionalSaveData` (`AbstractHorse.java:788-795`) plus the randomized
@@ -1365,7 +1333,7 @@ pub trait AbstractHorse: Animal {
         nbt.put_bool("EatingHaystack", data.get_flag(FLAG_EATING));
         nbt.put_bool("Bred", data.get_flag(FLAG_BRED));
         nbt.put_int("Temper", data.temper.load(Relaxed));
-        nbt.put_bool("Tame", self.is_tamed());
+        nbt.put_bool("Tame", AbstractHorse::is_tamed(self));
         if let Some(owner) = self.get_mob_entity().owner.load() {
             nbt.put_uuid("Owner", owner);
         }
@@ -1560,35 +1528,35 @@ pub trait AbstractChestedHorse: AbstractHorse {
     /// The `createInventory` half of `AbstractChestedHorse.setChest`: replaces the backing
     /// inventory, preserving any existing stacks in the overlapping slot range, without telling
     /// clients. NBT loading uses this directly since `mob_init_data_tracker` publishes the state.
-    fn resize_chest_inventory(&self, value: bool) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.chested_data().has_chest.store(value, Relaxed);
-            let new_size = if value {
-                usize::from(self.get_inventory_columns()) * 3
-            } else {
-                0
-            };
+    fn resize_chest_inventory(&self, value: bool) {
+        self.chested_data().has_chest.store(value, Relaxed);
+        let new_size = if value {
+            usize::from(self.get_inventory_columns()) * 3
+        } else {
+            0
+        };
 
-            let mut slot = self.chested_data().inventory.lock().await;
-            let old = slot.clone();
-            let new_inventory = Arc::new(SimpleInventory::new(new_size));
-            let max = old.size().min(new_inventory.size());
-            for i in 0..max {
-                let stack = old.get_stack(i).await;
-                if !stack.is_empty() {
-                    new_inventory.set_stack(i, stack).await;
-                }
+        let mut slot = self
+            .chested_data()
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let old = slot.clone();
+        let new_inventory = Arc::new(SimpleInventory::new(new_size));
+        let max = old.size().min(new_inventory.size());
+        for i in 0..max {
+            let stack = old.get_stack(i);
+            if !stack.is_empty() {
+                new_inventory.set_stack(i, stack);
             }
-            *slot = new_inventory;
-        })
+        }
+        *slot = new_inventory;
     }
 
     /// `AbstractChestedHorse.setChest` + `createInventory` (`AbstractChestedHorse.java:63-65`).
-    fn set_chest(&self, value: bool) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.resize_chest_inventory(value).await;
-            self.sync_chest();
-        })
+    fn set_chest(&self, value: bool) {
+        self.resize_chest_inventory(value);
+        self.sync_chest();
     }
 
     fn send_chest_flag(&self, has_chest: bool) {
@@ -1622,127 +1590,130 @@ pub trait AbstractChestedHorse: AbstractHorse {
     /// `AbstractHorse.dropEquipment` (`AbstractHorse.java:518-529`) followed by
     /// `AbstractChestedHorse.dropEquipment` (`AbstractChestedHorse.java:73-79`): every stack in
     /// the chest that is not bound by Curse of Vanishing is dropped, then the chest itself.
-    fn drop_chest_contents(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            let world = entity.world.load();
-            let pos = entity.block_pos.load();
-            let inventory = self.chested_data().inventory.lock().await.clone();
-            for slot in 0..inventory.size() {
-                let stack = inventory.get_stack(slot).await;
-                if !stack.is_empty()
-                    && !crate::entity::living::LivingEntity::item_prevents_equipment_drop(&stack)
-                {
-                    world.drop_stack(&pos, stack).await;
-                }
+    fn drop_chest_contents(&self) {
+        let entity = self.get_entity();
+        let world = entity.world.load();
+        let pos = entity.block_pos.load();
+        let inventory = self
+            .chested_data()
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for slot in 0..inventory.size() {
+            let stack = inventory.get_stack(slot);
+            if !stack.is_empty()
+                && !crate::entity::living::LivingEntity::item_prevents_equipment_drop(&stack)
+            {
+                world.drop_stack(&pos, stack);
             }
-            if self.has_chest() {
-                world
-                    .drop_stack(&pos, ItemStack::new(1, &Item::CHEST))
-                    .await;
-                self.set_chest(false).await;
-            }
-        })
+        }
+        if self.has_chest() {
+            world.drop_stack(&pos, ItemStack::new(1, &Item::CHEST));
+            self.set_chest(false);
+        }
     }
 
     /// Opens the chest as a generic 9x3 screen. Without a chest there is nothing to show -- the
     /// screen would be 27 slots over a size-0 inventory that silently discards what is moved into
     /// them -- so, until the real mount menu with its saddle and armor slots exists (see the
     /// module doc comment), a chestless horse opens nothing.
-    fn open_chest_inventory<'a>(&'a self, player: &'a Arc<Player>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if !self.has_chest() {
-                return;
-            }
-            let inventory = self.chested_data().inventory.lock().await.clone();
-            player
-                .open_handled_screen(
-                    &HorseChestScreenFactory(inventory as Arc<dyn Inventory>),
-                    None,
-                )
-                .await;
-        })
+    fn open_chest_inventory(&self, player: &Arc<Player>) {
+        if !self.has_chest() {
+            return;
+        }
+        let inventory = self
+            .chested_data()
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        player.open_handled_screen(
+            &HorseChestScreenFactory(inventory as Arc<dyn Inventory>),
+            None,
+        );
     }
 
     /// `AbstractChestedHorse.mobInteract` (`AbstractChestedHorse.java:143-167`).
-    fn chested_mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool>
+    fn chested_mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool
     where
         Self: Sized,
     {
-        Box::pin(async move {
-            let mob_entity = self.get_mob_entity();
-            let entity = &mob_entity.living_entity.entity;
-            let is_vehicle = !entity.passengers.lock().await.is_empty();
-            let should_open_inventory =
-                !self.is_baby() && self.is_tamed() && player.get_entity().is_sneaking();
-            let baby_with_dandelion =
-                self.is_baby() && item_stack.item.id == Item::GOLDEN_DANDELION.id;
+        let mob_entity = self.get_mob_entity();
+        let entity = &mob_entity.living_entity.entity;
+        let is_vehicle = !entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
+        let should_open_inventory =
+            !self.is_baby() && AbstractHorse::is_tamed(self) && player.get_entity().is_sneaking();
+        let baby_with_dandelion = self.is_baby() && item_stack.item.id == Item::GOLDEN_DANDELION.id;
 
-            if is_vehicle || should_open_inventory || baby_with_dandelion {
-                if should_open_inventory && !is_vehicle {
-                    self.open_chest_inventory(player).await;
-                    return true;
-                }
-                return mob_entity
-                    .mob_interact(player, item_stack, self.can_be_leashed())
-                    .await;
+        if is_vehicle || should_open_inventory || baby_with_dandelion {
+            if should_open_inventory && !is_vehicle {
+                self.open_chest_inventory(player);
+                return true;
+            }
+            return mob_entity.mob_interact(player, item_stack, self.can_be_leashed());
+        }
+
+        if !item_stack.is_empty() {
+            if self.is_food(item_stack) {
+                return self.fed_food(player, item_stack);
             }
 
-            if !item_stack.is_empty() {
-                if self.is_food(item_stack) {
-                    return self.fed_food(player, item_stack).await;
-                }
-
-                if !self.is_tamed() {
-                    self.make_mad();
-                    return true;
-                }
-
-                if !self.has_chest() && item_stack.item.id == Item::CHEST.id {
-                    self.set_chest(true).await;
-                    self.play_chest_equips_sound();
-                    item_stack.decrement_unless_creative(player.gamemode.load(), 1);
-                    return true;
-                }
+            if !AbstractHorse::is_tamed(self) {
+                self.make_mad();
+                return true;
             }
 
-            self.abstract_horse_mob_interact(player, item_stack).await
-        })
+            if !self.has_chest() && item_stack.item.id == Item::CHEST.id {
+                self.set_chest(true);
+                self.play_chest_equips_sound();
+                item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+                return true;
+            }
+        }
+
+        self.abstract_horse_mob_interact(player, item_stack)
     }
 
     /// `AbstractChestedHorse.addAdditionalSaveData` (`AbstractChestedHorse.java:82-95`): the
     /// `ChestedHorse` flag and, with a chest, an `Items` list of `Slot`-tagged stacks.
-    fn write_chested_horse_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            nbt.put_bool("ChestedHorse", self.has_chest());
-            if self.has_chest() {
-                let inventory = self.chested_data().inventory.lock().await.clone();
-                inventory.write_inventory_nbt(nbt, true).await;
-            }
-        })
+    fn write_chested_horse_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_bool("ChestedHorse", self.has_chest());
+        if self.has_chest() {
+            let inventory = self
+                .chested_data()
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            inventory.write_inventory_nbt(nbt, true);
+        }
     }
 
     /// `AbstractChestedHorse.readAdditionalSaveData` (`AbstractChestedHorse.java:98-109`): the
     /// chest is sized first, then every `Items` entry whose slot fits it is put back.
-    fn read_chested_horse_nbt<'a>(&'a self, nbt: &'a NbtCompound) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let has_chest = nbt.get_bool("ChestedHorse").unwrap_or(false);
-            self.resize_chest_inventory(has_chest).await;
-            if has_chest {
-                let inventory = self.chested_data().inventory.lock().await.clone();
-                let mut stacks = vec![ItemStack::EMPTY.clone(); inventory.size()];
-                inventory.read_data(nbt, &mut stacks);
-                for (slot, stack) in stacks.into_iter().enumerate() {
-                    if !stack.is_empty() {
-                        inventory.set_stack(slot, stack).await;
-                    }
+    fn read_chested_horse_nbt(&self, nbt: &NbtCompound) {
+        let has_chest = nbt.get_bool("ChestedHorse").unwrap_or(false);
+        self.resize_chest_inventory(has_chest);
+        if has_chest {
+            let inventory = self
+                .chested_data()
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            let mut stacks = vec![ItemStack::EMPTY.clone(); inventory.size()];
+            inventory.read_data(nbt, &mut stacks);
+            for (slot, stack) in stacks.into_iter().enumerate() {
+                if !stack.is_empty() {
+                    inventory.set_stack(slot, stack);
                 }
             }
-        })
+        }
     }
 }
 

@@ -12,7 +12,7 @@ use pumpkin_data::{Block, BlockState};
 use rand::RngExt;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         ambient_stand::AmbientStandGoal, follow_parent::FollowParentGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
@@ -89,28 +89,18 @@ impl MuleEntity {
 }
 
 impl NBTStorage for MuleEntity {
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_animal_nbt(nbt);
-            self.write_horse_nbt(nbt);
-            self.write_chested_horse_nbt(nbt).await;
-        })
+    fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        self.write_horse_nbt(nbt);
+        self.write_chested_horse_nbt(nbt);
     }
 
-    fn read_nbt_non_mut<'a>(
-        &'a self,
-        nbt: &'a pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_animal_nbt(nbt);
-            self.read_horse_nbt(nbt);
-            self.read_chested_horse_nbt(nbt).await;
-        })
+    fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_animal_nbt(nbt);
+        self.read_horse_nbt(nbt);
+        self.read_chested_horse_nbt(nbt);
     }
 }
 
@@ -193,19 +183,14 @@ impl Mob for MuleEntity {
 
     /// `ServerPlayer.openHorseInventory` receives the chested horse container
     /// (`ServerPlayer.java:1372-1382`) after the ridden-vehicle inventory command.
-    fn open_custom_inventory_screen<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            if self.is_tamed() {
-                AbstractChestedHorse::open_chest_inventory(self, player).await;
-            }
-        })
+    fn open_custom_inventory_screen(&self, player: &Arc<Player>) {
+        if AbstractHorse::is_tamed(self) {
+            AbstractChestedHorse::open_chest_inventory(self, player);
+        }
     }
 
     // `AbstractHorse` rider, breeding, and leash hooks (`AbstractHorse.java:189-205,878-905`).
-    fn can_jump(&self) -> EntityBaseFuture<'_, bool> {
+    fn can_jump(&self) -> bool {
         AbstractHorse::can_jump_now(self)
     }
 
@@ -225,25 +210,19 @@ impl Mob for MuleEntity {
         AbstractHorse::on_elastic_leash_pull(self);
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
         AbstractHorse::custom_travel(self, caller)
     }
 
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
-    fn post_tick(&self) -> EntityBaseFuture<'_, ()> {
+    fn post_tick(&self) {
         AbstractHorse::tick_horse_ai(self)
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        _source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            AbstractHorse::horse_on_damage(self);
-        })
+    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        AbstractHorse::horse_on_damage(self);
     }
 
     /// `AbstractHorse.isImmobile` (`AbstractHorse.java:504-507`): a grazing or rearing mule
@@ -272,26 +251,20 @@ impl Mob for MuleEntity {
         Some(Sound::EntityMuleAmbient)
     }
 
-    fn drop_death_inventory(&self) -> EntityBaseFuture<'_, ()> {
+    fn drop_death_inventory(&self) {
         AbstractChestedHorse::drop_chest_contents(self)
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.send_horse_init_metadata();
-            self.send_initial_chest();
-        })
+    fn mob_init_data_tracker(&self) {
+        self.send_horse_init_metadata();
+        self.send_initial_chest();
     }
 
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
+    fn has_controlling_passenger(&self) -> bool {
         AbstractHorse::has_saddled_player_passenger(self)
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         self.chested_mob_interact(player, item_stack)
     }
 }

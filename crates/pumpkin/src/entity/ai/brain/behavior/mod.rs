@@ -12,10 +12,9 @@
 //!   would collide (E0119) with the direct impls above. Wrapping in a concrete generic struct
 //!   keeps the lifecycle in exactly one place without the coherence fight.
 //!
-//! The trait is deliberately **synchronous**. Everything a behavior in this stage touches --
-//! `Navigator::set_progress`, `LookControl`, atomics on `Entity` -- is sync, so there is no way
-//! to accidentally hold the memory mutex across an `.await`. If a future behavior genuinely
-//! needs async, give it its own trait rather than making this one async.
+//! The trait is **synchronous**, like the rest of the game logic. Everything a behavior touches
+//! -- `Navigator::set_progress`, `LookControl`, atomics on `Entity` -- is sync; behaviors still
+//! must not hold the memory mutex while taking a controller lock.
 
 pub mod animal_panic;
 pub mod count_down_cooldown_ticks;

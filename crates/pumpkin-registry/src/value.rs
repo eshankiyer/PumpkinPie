@@ -1,12 +1,12 @@
 use pumpkin_util::identifier::Identifier;
 use std::{any::Any, ops::Deref};
-use tokio::sync::RwLockReadGuard;
+use std::sync::RwLockReadGuard;
 
 use crate::builder::RegistryBuilder;
 
 pub enum RegistryRef<'a, T: ?Sized> {
     Borrowed(&'a T),
-    Locked(RwLockReadGuard<'a, T>),
+    Locked(MappedReadGuard<'a, T>),
 }
 
 impl<T: ?Sized> Deref for RegistryRef<'_, T> {
@@ -20,6 +20,69 @@ impl<T: ?Sized> Deref for RegistryRef<'_, T> {
     }
 }
 
+/// A read guard that dereferences to a value borrowed from the data protected
+/// by a `std::sync::RwLock`, keeping the lock held for as long as it lives.
+pub struct MappedReadGuard<'a, T: ?Sized> {
+    // Must be dropped before `_guard`.
+    value: &'a T,
+    // Keeps the lock held so `value` cannot be mutated or freed.
+    _guard: Box<dyn Sync + 'a>,
+}
+
+impl<'a, T: ?Sized> MappedReadGuard<'a, T> {
+    pub fn new(guard: RwLockReadGuard<'a, T>) -> Self
+    where
+        T: Sized + Sync,
+    {
+        let value: *const T = &raw const *guard;
+
+        // SAFETY:
+        //
+        // `value` points into the data protected by the RwLock, not into the
+        // guard itself, so moving the guard into the box does not invalidate it.
+        // The guard is stored alongside the reference and outlives it (field
+        // declaration order), so the data stays valid and cannot be mutated
+        // while the reference is reachable.
+        let value = unsafe { &*value };
+
+        Self {
+            value,
+            _guard: Box::new(guard),
+        }
+    }
+
+    pub fn try_map<U: Sync + 'a>(
+        guard: RwLockReadGuard<'a, U>,
+        f: impl FnOnce(&U) -> Option<&T>,
+    ) -> Result<Self, RwLockReadGuard<'a, U>> {
+        let Some(value) = f(&guard).map(std::ptr::from_ref::<T>) else {
+            return Err(guard);
+        };
+
+        // SAFETY:
+        //
+        // `value` was derived from a shared borrow of the data protected by the
+        // RwLock, not of the guard itself, so moving the guard into the box does
+        // not invalidate it. The guard is stored alongside the reference and
+        // outlives it (field declaration order), so the data stays valid and
+        // cannot be mutated while the reference is reachable.
+        let value = unsafe { &*value };
+
+        Ok(Self {
+            value,
+            _guard: Box::new(guard),
+        })
+    }
+}
+
+impl<T: ?Sized> Deref for MappedReadGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        self.value
+    }
+}
+
 impl<T: ?Sized + std::fmt::Debug> std::fmt::Debug for RegistryRef<'_, T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.deref().fmt(formatter)
@@ -27,7 +90,7 @@ impl<T: ?Sized + std::fmt::Debug> std::fmt::Debug for RegistryRef<'_, T> {
 }
 
 pub struct ErasedRegistryRef<'a> {
-    inner: Box<dyn Deref<Target = dyn Any + Send + Sync> + Send + Sync + 'a>,
+    inner: Box<dyn Deref<Target = dyn Any + Send + Sync> + Sync + 'a>,
 }
 
 impl<'a> ErasedRegistryRef<'a> {
@@ -73,14 +136,14 @@ where
     // Must be dropped before `guard`.
     iterator: Box<dyn Iterator<Item = (&'a Identifier, &'a T)> + 'a>,
     // Keeps the underlying registry alive and prevents mutation.
-    _guard: RwLockReadGuard<'a, RegistryBuilder<T>>,
+    _guard: MappedReadGuard<'a, RegistryBuilder<T>>,
 }
 
 impl<'a, T> LockedIterator<'a, T>
 where
     T: Send + Sync + 'static,
 {
-    pub fn new(guard: RwLockReadGuard<'a, RegistryBuilder<T>>) -> Self {
+    pub fn new(guard: MappedReadGuard<'a, RegistryBuilder<T>>) -> Self {
         let iterator = guard.iter();
 
         // SAFETY:

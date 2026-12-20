@@ -736,7 +736,7 @@ impl ToTokens for ItemComponents {
             tokens.extend(quote! { (BannerPatterns, &BannerPatternsImpl), });
         }
         if self.bees.is_some() {
-            tokens.extend(quote! { (Bees, &BeesImpl), });
+            tokens.extend(quote! { (Bees, &BeesImpl { bees: Cow::Borrowed(&[]) }), });
         }
         if let Some(block_state) = &self.block_state {
             let mut entries = TokenStream::new();
@@ -766,7 +766,7 @@ impl ToTokens for ItemComponents {
             tokens.extend(quote! { (BucketEntityData, &BucketEntityDataImpl), });
         }
         if self.bundle_contents.is_some() {
-            tokens.extend(quote! { (BundleContents, &BundleContentsImpl { items: Vec::new() }), });
+            tokens.extend(quote! { (BundleContents, &BundleContentsImpl { items: Vec::new(), selected_item: -1 }), });
         }
         if self.charged_projectiles.is_some() {
             tokens.extend(quote! { (ChargedProjectiles, &ChargedProjectilesImpl { projectiles: Vec::new() }), });

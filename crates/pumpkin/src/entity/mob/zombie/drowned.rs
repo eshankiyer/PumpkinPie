@@ -21,11 +21,12 @@ use crate::entity::ai::goal::drowned_swim_up::DrownedSwimUpGoal;
 use crate::entity::ai::goal::drowned_util::is_bright_outside;
 use crate::entity::ai::goal::non_tame_random_target::baby_turtle_on_land;
 use crate::entity::ai::goal::ranged_trident_attack::DrownedTridentAttackGoal;
+use crate::entity::living::LivingEntity;
 use crate::entity::mob::zombie::{
     ZombieEntityBase, ZombieFamily, ignite_target_on_hit, zombie_killed_entity,
 };
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal, destroy_egg::DestroyEggGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal, revenge::RevengeGoal,
@@ -44,11 +45,8 @@ pub struct DrownedEntity {
 
 /// `Drowned#okTarget` (`Drowned.java:223-225`): a potential player target is only valid while
 /// it's not bright outside, or while the target itself is in water.
-async fn ok_target(
-    target: crate::entity::ai::target_predicate::TargetData,
-    world: Arc<World>,
-) -> bool {
-    !is_bright_outside(&world) || target.touching_water
+fn ok_target(target: &LivingEntity, world: &World) -> bool {
+    !is_bright_outside(world) || target.entity.touching_water.load(Relaxed)
 }
 
 /// `Drowned.NAUTILUS_SHELL_CHANCE` (`Drowned.java:68`): chance that `finalizeSpawn` puts a
@@ -227,14 +225,14 @@ impl ZombieFamily for DrownedEntity {
 impl NBTStorage for DrownedEntity {
     /// `DrownedEntity` stores no extra NBT of its own beyond `Zombie`'s `IsBaby`, which
     /// `ZombieEntityBase` writes.
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        self.entity.write_nbt(nbt)
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.entity.write_nbt(nbt);
     }
 
     /// Records that this drowned came off disk, so `ZombieEntityBase` skips the fresh-spawn
     /// baby and attribute rolls, and restores `IsBaby`.
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        self.entity.read_nbt_non_mut(nbt)
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.entity.read_nbt_non_mut(nbt);
     }
 }
 
@@ -261,13 +259,13 @@ impl Mob for DrownedEntity {
 
     /// The ignite half of `Zombie::doHurtTarget` (`Zombie.java:338-349`); `Drowned` does not
     /// override `doHurtTarget`.
-    fn on_successful_attack<'a>(&'a self, target: &'a dyn EntityBase) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move { ignite_target_on_hit(&self.entity.mob_entity, target).await })
+    fn on_successful_attack(&self, target: &dyn EntityBase) {
+        ignite_target_on_hit(&self.entity.mob_entity, target);
     }
 
     /// `Zombie::killedEntity` (`Zombie.java:421-435`), inherited by `Drowned`.
-    fn killed_entity<'a>(&'a self, victim: &'a dyn EntityBase) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move { zombie_killed_entity(&self.entity, victim).await })
+    fn killed_entity(&self, victim: &dyn EntityBase) -> bool {
+        zombie_killed_entity(&self.entity, victim)
     }
 
     /// Delegates to `ZombieEntityBase`, which carries `Zombie::finalizeSpawn`'s
@@ -280,64 +278,55 @@ impl Mob for DrownedEntity {
     /// from the blanket `Mob::init_data_tracker`) instead of after it as in vanilla. That pass
     /// only ever fills a drowned's main hand, so the empty-offhand guard observes the same slot
     /// state vanilla's post-equipment check does.
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.entity.mob_init_data_tracker().await;
+    fn mob_init_data_tracker(&self) {
+        self.entity.mob_init_data_tracker();
 
-            // Vanilla reaches `finalizeSpawn` only on a genuine spawn; a mob read back out of
-            // chunk NBT keeps the equipment it was saved with (the same gate the blanket
-            // `init_data_tracker` puts around `equip_mob_on_spawn`).
-            if self.is_restored_from_nbt() {
-                return;
-            }
+        // Vanilla reaches `finalizeSpawn` only on a genuine spawn; a mob read back out of
+        // chunk NBT keeps the equipment it was saved with (the same gate the blanket
+        // `init_data_tracker` puts around `equip_mob_on_spawn`).
+        if self.is_restored_from_nbt() {
+            return;
+        }
 
-            let living = &self.entity.mob_entity.living_entity;
-            // `this.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()` (`Drowned.java:111`).
-            if !living
-                .entity_equipment
-                .lock()
-                .await
-                .get(&EquipmentSlot::OFF_HAND)
-                .is_empty()
-            {
-                return;
-            }
+        let living = &self.entity.mob_entity.living_entity;
+        // `this.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()` (`Drowned.java:111`).
+        if !living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&EquipmentSlot::OFF_HAND)
+            .is_empty()
+        {
+            return;
+        }
 
-            // `level.getRandom().nextFloat() < 0.03F` (`Drowned.java:111`).
-            if rand::random::<f32>() >= NAUTILUS_SHELL_CHANCE {
-                return;
-            }
+        // `level.getRandom().nextFloat() < 0.03F` (`Drowned.java:111`).
+        if rand::random::<f32>() >= NAUTILUS_SHELL_CHANCE {
+            return;
+        }
 
-            // `this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.NAUTILUS_SHELL))`
-            // (`Drowned.java:112`).
-            let shell = ItemStack::new(1, &Item::NAUTILUS_SHELL);
-            living
-                .entity_equipment
-                .lock()
-                .await
-                .put(&EquipmentSlot::OFF_HAND, shell.clone());
-            // `this.setGuaranteedDrop(EquipmentSlot.OFFHAND)` (`Drowned.java:113`): a drop
-            // chance of 2.0, the preserved-equipment representation used by
-            // `Mob.setGuaranteedDrop` (`Drowned.java:113`, `DropChances.java:28-29`).
-            living
-                .equipment_drop_chances
-                .lock()
-                .await
-                .insert(EquipmentSlot::OFF_HAND.clone(), 2.0);
-            living.send_equipment_changes(&[(EquipmentSlot::OFF_HAND, shell)]);
-        })
+        // `this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.NAUTILUS_SHELL))`
+        // (`Drowned.java:112`).
+        let shell = ItemStack::new(1, &Item::NAUTILUS_SHELL);
+        living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(&EquipmentSlot::OFF_HAND, shell.clone());
+        // `this.setGuaranteedDrop(EquipmentSlot.OFFHAND)` (`Drowned.java:113`): a drop
+        // chance of 2.0, the preserved-equipment representation used by
+        // `Mob.setGuaranteedDrop` (`Drowned.java:113`, `DropChances.java:28-29`).
+        living
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(EquipmentSlot::OFF_HAND.clone(), 2.0);
+        living.send_equipment_changes(&[(EquipmentSlot::OFF_HAND, shell)]);
     }
 
     /// `Zombie::hurtServer`'s reinforcement half (`Zombie.java:288-340`), inherited by `Drowned`.
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            crate::entity::mob::zombie::try_spawn_reinforcements(&self.entity.mob_entity, source)
-                .await;
-        })
+    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+        crate::entity::mob::zombie::try_spawn_reinforcements(&self.entity.mob_entity, source);
     }
 
     fn wants_to_swim(&self) -> bool {
@@ -374,76 +363,65 @@ impl Mob for DrownedEntity {
         self.searching_for_land.store(searching, Relaxed);
     }
 
-    fn mob_tick<'a>(
-        &'a self,
-        _caller: &'a Arc<dyn crate::entity::EntityBase>,
-    ) -> crate::entity::EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let target = self.entity.mob_entity.get_target().await;
-            let living = &self.entity.mob_entity.living_entity;
-            let entity = &living.entity;
-            let pos = entity.pos.load();
-            self.target_in_water.store(
-                target
-                    .as_ref()
-                    .is_some_and(|target| target.get_entity().touching_water.load(Relaxed)),
-                Relaxed,
-            );
-            self.target_is_above.store(
-                target
-                    .as_ref()
-                    .is_some_and(|target| target.get_entity().pos.load().y > pos.y),
-                Relaxed,
-            );
-        })
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let target = self.entity.mob_entity.get_target();
+        let living = &self.entity.mob_entity.living_entity;
+        let entity = &living.entity;
+        let pos = entity.pos.load();
+        self.target_in_water.store(
+            target
+                .as_ref()
+                .is_some_and(|target| target.get_entity().touching_water.load(Relaxed)),
+            Relaxed,
+        );
+        self.target_is_above.store(
+            target
+                .as_ref()
+                .is_some_and(|target| target.get_entity().pos.load().y > pos.y),
+            Relaxed,
+        );
     }
 
-    fn update_swimming(&self) -> crate::entity::EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            let entity = &self.entity.mob_entity.living_entity.entity;
-            let target = self.entity.mob_entity.get_target().await;
-            let position = entity.pos.load();
-            self.target_in_water.store(
-                target
-                    .as_ref()
-                    .is_some_and(|target| target.get_entity().touching_water.load(Relaxed)),
-                Relaxed,
-            );
-            self.target_is_above.store(
-                target
-                    .as_ref()
-                    .is_some_and(|target| target.get_entity().pos.load().y > position.y),
-                Relaxed,
-            );
+    fn update_swimming(&self) {
+        let entity = &self.entity.mob_entity.living_entity.entity;
+        let target = self.entity.mob_entity.get_target();
+        let position = entity.pos.load();
+        self.target_in_water.store(
+            target
+                .as_ref()
+                .is_some_and(|target| target.get_entity().touching_water.load(Relaxed)),
+            Relaxed,
+        );
+        self.target_is_above.store(
+            target
+                .as_ref()
+                .is_some_and(|target| target.get_entity().pos.load().y > position.y),
+            Relaxed,
+        );
 
-            let underwater =
-                entity.touching_water.load(Relaxed) && entity.was_eye_in_water.load(Relaxed);
-            entity
-                .set_swimming(!entity.no_ai.load(Relaxed) && underwater && self.wants_to_swim())
-                .await;
-        })
+        let underwater =
+            entity.touching_water.load(Relaxed) && entity.was_eye_in_water.load(Relaxed);
+        entity.set_swimming(!entity.no_ai.load(Relaxed) && underwater && self.wants_to_swim());
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let living = &self.entity.mob_entity.living_entity;
-            let entity = &living.entity;
-            if !self.wants_to_swim()
-                || !entity.touching_water.load(Relaxed)
-                || !entity.was_eye_in_water.load(Relaxed)
-            {
-                return false;
-            }
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        let living = &self.entity.mob_entity.living_entity;
+        let entity = &living.entity;
+        if !self.wants_to_swim()
+            || !entity.touching_water.load(Relaxed)
+            || !entity.was_eye_in_water.load(Relaxed)
+        {
+            return false;
+        }
 
-            // `Drowned.travelInWater` (`Drowned.java:243-251`) uses a fixed 0.01
-            // movement speed and 0.9 drag while underwater and swimming. It does not
-            // run the generic gravity/0.8-water-drag path.
-            entity.update_velocity_from_input(living.movement_input.load(), 0.01);
-            let velocity = entity.velocity.load();
-            entity.move_entity(caller, velocity).await;
-            entity.velocity.store(entity.velocity.load() * 0.9);
-            true
-        })
+        // `Drowned.travelInWater` (`Drowned.java:243-251`) uses a fixed 0.01
+        // movement speed and 0.9 drag while underwater and swimming. It does not
+        // run the generic gravity/0.8-water-drag path.
+        entity.update_velocity_from_input(living.movement_input.load(), 0.01);
+        let velocity = entity.velocity.load();
+        entity.move_entity(caller, velocity);
+        entity.velocity.store(entity.velocity.load() * 0.9);
+        true
     }
 }
 

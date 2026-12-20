@@ -152,9 +152,7 @@ impl TimedBehavior for GoAndGiveItemsToTarget {
 /// (`BehaviorUtils.java:94-105`).
 ///
 /// DEVIATION: `itemEntity.setThrower(thrower)` is not ported -- Pumpkin's `ItemEntity` has no
-/// thrower field, so the "you threw this" pickup attribution vanilla records is lost. The
-/// actual world insert is deferred onto the runtime because `World::spawn_entity` is async
-/// while the `Behavior` trait is deliberately synchronous (see `behavior/mod.rs`).
+/// thrower field, so the "you threw this" pickup attribution vanilla records is lost.
 fn throw_item(
     thrower: &dyn Mob,
     item: ItemStack,
@@ -185,7 +183,5 @@ fn throw_item(
         velocity,
         DEFAULT_PICKUP_DELAY,
     ));
-    tokio::spawn(async move {
-        world.spawn_entity(item_entity).await;
-    });
+    world.spawn_entity(item_entity);
 }

@@ -16,7 +16,7 @@ use rand::RngExt;
 use uuid::Uuid;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         ambient_stand::AmbientStandGoal, follow_parent::FollowParentGoal,
         horse_breed::HorseBreedGoal, look_around::RandomLookAroundGoal,
@@ -134,33 +134,23 @@ impl HorseEntity {
 }
 
 impl NBTStorage for HorseEntity {
-    fn write_nbt<'a>(
-        &'a self,
-        nbt: &'a mut pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            self.write_animal_nbt(nbt);
-            self.write_horse_nbt(nbt);
-            nbt.put_int(
-                "Variant",
-                i32::from(self.variant_and_markings.load(Relaxed)),
-            );
-        })
+    fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        self.write_animal_nbt(nbt);
+        self.write_horse_nbt(nbt);
+        nbt.put_int(
+            "Variant",
+            i32::from(self.variant_and_markings.load(Relaxed)),
+        );
     }
 
-    fn read_nbt_non_mut<'a>(
-        &'a self,
-        nbt: &'a pumpkin_nbt::compound::NbtCompound,
-    ) -> crate::entity::NbtFuture<'a, ()> {
-        Box::pin(async {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.read_animal_nbt(nbt);
-            self.read_horse_nbt(nbt);
-            if let Some(packed) = nbt.get_int("Variant") {
-                self.variant_and_markings.store(packed as u16, Relaxed);
-            }
-        })
+    fn read_nbt_non_mut(&self, nbt: &pumpkin_nbt::compound::NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.read_animal_nbt(nbt);
+        self.read_horse_nbt(nbt);
+        if let Some(packed) = nbt.get_int("Variant") {
+            self.variant_and_markings.store(packed as u16, Relaxed);
+        }
     }
 }
 
@@ -234,7 +224,7 @@ impl Mob for HorseEntity {
     }
 
     // `AbstractHorse` rider, breeding, and leash hooks (`AbstractHorse.java:189-205,878-905`).
-    fn can_jump(&self) -> EntityBaseFuture<'_, bool> {
+    fn can_jump(&self) -> bool {
         AbstractHorse::can_jump_now(self)
     }
 
@@ -254,25 +244,19 @@ impl Mob for HorseEntity {
         AbstractHorse::on_elastic_leash_pull(self);
     }
 
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
         AbstractHorse::custom_travel(self, caller)
     }
 
     /// `AbstractHorse.tick`/`aiStep` run for `NoAI` horses too, so this is `post_tick`, which
     /// `Mob::tick` runs every tick, rather than `mob_tick`.
-    fn post_tick(&self) -> EntityBaseFuture<'_, ()> {
+    fn post_tick(&self) {
         AbstractHorse::tick_horse_ai(self)
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
-    fn on_damage<'a>(
-        &'a self,
-        _damage_type: DamageType,
-        _source: Option<&'a dyn EntityBase>,
-    ) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            AbstractHorse::horse_on_damage(self);
-        })
+    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        AbstractHorse::horse_on_damage(self);
     }
 
     /// `AbstractHorse.isImmobile` (`AbstractHorse.java:504-507`): a grazing or rearing horse
@@ -305,15 +289,11 @@ impl Mob for HorseEntity {
         })
     }
 
-    fn has_controlling_passenger(&self) -> EntityBaseFuture<'_, bool> {
+    fn has_controlling_passenger(&self) -> bool {
         AbstractHorse::has_saddled_player_passenger(self)
     }
 
-    fn mob_interact<'a>(
-        &'a self,
-        player: &'a Arc<Player>,
-        item_stack: &'a mut ItemStack,
-    ) -> EntityBaseFuture<'a, bool> {
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         self.abstract_horse_mob_interact(player, item_stack)
     }
 
@@ -325,62 +305,58 @@ impl Mob for HorseEntity {
         }
     }
 
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.sync_type_variant();
-            self.send_horse_init_metadata();
-        })
+    fn mob_init_data_tracker(&self) {
+        self.sync_type_variant();
+        self.send_horse_init_metadata();
     }
 
     /// `Horse.getBreedOffspring`: Horse+Donkey -> Mule is handled generically by
     /// `HorseBreedGoal`/`horse_family_offspring`; Horse+Horse -> Horse with inherited
     /// variant/markings (`Horse.java:199-217`) is genuinely Horse-specific and implemented here.
-    fn create_offspring<'a>(
-        &'a self,
-        mate: &'a dyn EntityBase,
-        world: &'a Arc<crate::world::World>,
-    ) -> EntityBaseFuture<'a, Option<Arc<dyn EntityBase>>> {
-        Box::pin(async move {
-            let entity = self.get_entity();
-            let baby = crate::entity::r#type::from_type(
-                entity.entity_type,
-                entity.pos.load(),
-                world,
-                Uuid::new_v4(),
-            );
+    fn create_offspring(
+        &self,
+        mate: &dyn EntityBase,
+        world: &Arc<crate::world::World>,
+    ) -> Option<Arc<dyn EntityBase>> {
+        let entity = self.get_entity();
+        let baby = crate::entity::r#type::from_type(
+            entity.entity_type,
+            entity.pos.load(),
+            world,
+            Uuid::new_v4(),
+        );
 
-            let mate_horse = mate.cast_any().downcast_ref::<Self>();
-            let baby_horse = baby.cast_any().downcast_ref::<Self>();
+        let mate_horse = mate.cast_any().downcast_ref::<Self>();
+        let baby_horse = baby.cast_any().downcast_ref::<Self>();
 
-            let mut random = rand::rng();
-            if let (Some(mate_horse), Some(baby_horse)) = (mate_horse, baby_horse) {
-                let select_skin = random.random_range(0..9);
-                let variant = if select_skin < 4 {
-                    self.variant()
-                } else if select_skin < 8 {
-                    mate_horse.variant()
-                } else {
-                    random.random_range(0..VARIANT_COUNT)
-                };
+        let mut random = rand::rng();
+        if let (Some(mate_horse), Some(baby_horse)) = (mate_horse, baby_horse) {
+            let select_skin = random.random_range(0..9);
+            let variant = if select_skin < 4 {
+                self.variant()
+            } else if select_skin < 8 {
+                mate_horse.variant()
+            } else {
+                random.random_range(0..VARIANT_COUNT)
+            };
 
-                let select_marking = random.random_range(0..5);
-                let markings = if select_marking < 2 {
-                    self.markings()
-                } else if select_marking < 4 {
-                    mate_horse.markings()
-                } else {
-                    random.random_range(0..MARKINGS_COUNT)
-                };
+            let select_marking = random.random_range(0..5);
+            let markings = if select_marking < 2 {
+                self.markings()
+            } else if select_marking < 4 {
+                mate_horse.markings()
+            } else {
+                random.random_range(0..MARKINGS_COUNT)
+            };
 
-                baby_horse.set_variant_and_markings(variant, markings);
-            }
+            baby_horse.set_variant_and_markings(variant, markings);
+        }
 
-            if let Some(baby_mob) = baby.get_mob() {
-                set_offspring_attributes(self, mate, baby_mob);
-            }
+        if let Some(baby_mob) = baby.get_mob() {
+            set_offspring_attributes(self, mate, baby_mob);
+        }
 
-            Some(baby)
-        })
+        Some(baby)
     }
 }
 

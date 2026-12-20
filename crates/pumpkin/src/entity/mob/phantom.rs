@@ -13,7 +13,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
 use crate::entity::{
-    Entity, EntityBase, EntityBaseFuture, NBTStorage, NbtFuture,
+    Entity, EntityBase, NBTStorage,
     ai::control::phantom_move_control::PhantomMoveControl,
     ai::goal::{
         phantom_attack_player_target::PhantomAttackPlayerTargetGoal,
@@ -193,18 +193,14 @@ impl PhantomEntity {
 }
 
 impl NBTStorage for PhantomEntity {
-    fn write_nbt<'a>(&'a self, nbt: &'a mut NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.write_nbt(nbt).await;
-            nbt.put_int("size", self.size());
-        })
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_int("size", self.size());
     }
 
-    fn read_nbt_non_mut<'a>(&'a self, nbt: &'a NbtCompound) -> NbtFuture<'a, ()> {
-        Box::pin(async move {
-            self.mob_entity.living_entity.read_nbt_non_mut(nbt).await;
-            self.set_size(nbt.get_int("size").unwrap_or(0));
-        })
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.set_size(nbt.get_int("size").unwrap_or(0));
     }
 }
 
@@ -220,66 +216,58 @@ impl Mob for PhantomEntity {
     /// `set_size` runs from NBT load before the entity has viewers, so its broadcast reaches
     /// nobody; publish `ID_SIZE` here. Also replaces the default `Mob` init, whose
     /// `DATA_BABY_ID` send does not apply to a non-ageable mob.
-    fn mob_init_data_tracker(&self) -> EntityBaseFuture<'_, ()> {
-        Box::pin(async move {
-            self.send_size_meta_data(self.size());
-        })
+    fn mob_init_data_tracker(&self) {
+        self.send_size_meta_data(self.size());
     }
 
     /// Vanilla `Phantom.isFlapping` (`Phantom.java:59-62`) drives `Entity.processFlappingMovement`
     /// (`Entity.java:1037-1044`): with air under the feet, a flap fires `GameEvent.FLAP` every
     /// `TICKS_PER_FLAP` ticks, offset per entity id. The flap sound is client-only.
-    fn mob_tick<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, ()> {
-        Box::pin(async move {
-            let entity = &self.mob_entity.living_entity.entity;
-            let unique_offset = entity.entity_id.wrapping_mul(3);
-            if unique_offset.wrapping_add(entity.age.load(Ordering::Relaxed)) % TICKS_PER_FLAP != 0
-                || entity.has_vehicle().await
-            {
-                return;
-            }
-            let world = entity.world.load();
-            let pos = entity.pos.load();
-            // `getOnPos` samples 1.0E-5 below the feet.
-            let on_pos = BlockPos::floored(pos.x, pos.y - 1.0E-5, pos.z);
-            if !world.get_block_state(&on_pos).is_air() {
-                return;
-            }
-            emit_game_event(
-                &world,
-                GameEvent::Flap,
-                pos,
-                GameEventContext::of_entity(caller.clone()),
-            )
-            .await;
-        })
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = &self.mob_entity.living_entity.entity;
+        let unique_offset = entity.entity_id.wrapping_mul(3);
+        if unique_offset.wrapping_add(entity.age.load(Ordering::Relaxed)) % TICKS_PER_FLAP != 0
+            || entity.has_vehicle()
+        {
+            return;
+        }
+        let world = entity.world.load();
+        let pos = entity.pos.load();
+        // `getOnPos` samples 1.0E-5 below the feet.
+        let on_pos = BlockPos::floored(pos.x, pos.y - 1.0E-5, pos.z);
+        if !world.get_block_state(&on_pos).is_air() {
+            return;
+        }
+        // The flapping phantom is the event's source entity.
+        let context = world
+            .get_entity_by_id(entity.entity_id)
+            .map_or_else(GameEventContext::none, GameEventContext::of_entity);
+        emit_game_event(&world, GameEvent::Flap, pos, context);
     }
 
     /// Vanilla `Phantom.travel` (`Phantom.java:148-150`) is `travelFlying(input, 0.2F)`
     /// (`LivingEntity.java:2443-2457`): no gravity, block friction or fluid physics.
-    fn custom_travel<'a>(&'a self, caller: &'a Arc<dyn EntityBase>) -> EntityBaseFuture<'a, bool> {
-        Box::pin(async move {
-            let living = &self.mob_entity.living_entity;
-            let entity = &living.entity;
-            let in_water = entity.touching_water.load(Ordering::Relaxed);
-            let in_lava = !in_water && entity.touching_lava.load(Ordering::Relaxed);
-            let speed = if in_water || in_lava {
-                f64::from(0.02f32)
-            } else {
-                f64::from(0.2f32)
-            };
-            entity.update_velocity_from_input(living.movement_input.load(), speed);
-            entity.move_entity(caller, entity.velocity.load()).await;
-            let drag = if in_water {
-                f64::from(0.8f32)
-            } else if in_lava {
-                0.5
-            } else {
-                f64::from(0.91f32)
-            };
-            entity.velocity.store(entity.velocity.load() * drag);
-            true
-        })
+    fn custom_travel(&self, caller: &dyn EntityBase) -> bool {
+        let living = &self.mob_entity.living_entity;
+        let entity = &living.entity;
+        let in_water = entity.touching_water.load(Ordering::Relaxed);
+        let in_lava = !in_water && entity.touching_lava.load(Ordering::Relaxed);
+        let speed = if in_water || in_lava {
+            f64::from(0.02f32)
+        } else {
+            f64::from(0.2f32)
+        };
+        entity.update_velocity_from_input(living.movement_input.load(), speed);
+        entity.move_entity(caller, entity.velocity.load());
+        let drag = if in_water {
+            f64::from(0.8f32)
+        } else if in_lava {
+            0.5
+        } else {
+            f64::from(0.91f32)
+        };
+        entity.velocity.store(entity.velocity.load() * drag);
+        true
     }
 }
 

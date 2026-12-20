@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use super::{Controls, Goal, GoalFuture};
+use super::{Controls, Goal};
 use crate::entity::EntityBase;
 use crate::entity::passive::cat::CatEntity;
 use crate::entity::passive::ocelot::OcelotEntity;
@@ -243,12 +243,12 @@ impl TemptGoal {
         }
     }
 
-    async fn is_holding_tempt_item(&self, player: &Player) -> bool {
-        let main = player.inventory().held_item().await;
+    fn is_holding_tempt_item(&self, player: &Player) -> bool {
+        let main = player.inventory().held_item();
         if self.is_tempt_item(&main) {
             return true;
         }
-        let off = player.inventory().off_hand_item().await;
+        let off = player.inventory().off_hand_item();
         self.is_tempt_item(&off)
     }
 
@@ -258,7 +258,7 @@ impl TemptGoal {
             .get_attribute_value(&Attributes::TEMPT_RANGE)
     }
 
-    async fn find_tempting_player(&self, mob: &dyn Mob) -> Option<Arc<Player>> {
+    fn find_tempting_player(&self, mob: &dyn Mob) -> Option<Arc<Player>> {
         let mob_entity = mob.get_mob_entity();
         let pos = mob_entity.living_entity.entity.pos.load();
         let world = mob_entity.living_entity.entity.world.load();
@@ -268,7 +268,7 @@ impl TemptGoal {
         // not an arbitrary one in range.
         let mut nearest: Option<(Arc<Player>, f64)> = None;
         for player in world.get_nearby_players(pos, range) {
-            if !self.is_holding_tempt_item(&player).await {
+            if !self.is_holding_tempt_item(&player) {
                 continue;
             }
             let dist = pos.squared_distance_to_vec(&player.get_entity().pos.load());
@@ -281,151 +281,141 @@ impl TemptGoal {
 }
 
 impl Goal for TemptGoal {
-    fn can_start<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            if self.cooldown > 0 {
-                self.cooldown -= 1;
-                return false;
-            }
-            self.target_player = self.find_tempting_player(mob).await;
-            if !self.allowed_to_tempt(mob) {
-                return false;
-            }
-            if let Some(player) = &self.target_player {
-                self.prev_pos = player.get_entity().pos.load();
-                self.is_running = true;
-                true
-            } else {
-                false
-            }
-        })
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return false;
+        }
+        self.target_player = self.find_tempting_player(mob);
+        if !self.allowed_to_tempt(mob) {
+            return false;
+        }
+        if let Some(player) = &self.target_player {
+            self.prev_pos = player.get_entity().pos.load();
+            self.is_running = true;
+            true
+        } else {
+            false
+        }
     }
 
-    fn should_continue<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, bool> {
-        Box::pin(async move {
-            let Some(player) = self.target_player.clone() else {
-                return false;
-            };
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        let Some(player) = self.target_player.clone() else {
+            return false;
+        };
 
-            if self.can_scare(mob, &player) {
-                let mob_entity = mob.get_mob_entity();
-                let mob_pos = mob_entity.living_entity.entity.pos.load();
-                let player_pos = player.get_entity().pos.load();
-                let player_entity = player.get_entity();
-                let player_yaw = player_entity.yaw.load();
-                let player_pitch = player_entity.pitch.load();
-
-                let dist_sq = mob_pos.squared_distance_to_vec(&player_pos);
-                let ok = passes_scare_check(
-                    dist_sq,
-                    player_pos,
-                    self.prev_pos,
-                    player_yaw,
-                    player_pitch,
-                    self.prev_yaw,
-                    self.prev_pitch,
-                );
-
-                if dist_sq >= SCARE_RANGE_SQUARED {
-                    self.prev_pos = player_pos;
-                }
-                self.prev_yaw = player_yaw;
-                self.prev_pitch = player_pitch;
-
-                if !ok {
-                    return false;
-                }
-            }
-
-            self.target_player = self.find_tempting_player(mob).await;
-            self.target_player.is_some() && self.allowed_to_tempt(mob)
-        })
-    }
-
-    fn tick<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            let Some(player) = self.target_player.clone() else {
-                return;
-            };
+        if self.can_scare(mob, &player) {
             let mob_entity = mob.get_mob_entity();
+            let mob_pos = mob_entity.living_entity.entity.pos.load();
             let player_pos = player.get_entity().pos.load();
+            let player_entity = player.get_entity();
+            let player_yaw = player_entity.yaw.load();
+            let player_pitch = player_entity.pitch.load();
 
+            let dist_sq = mob_pos.squared_distance_to_vec(&player_pos);
+            let ok = passes_scare_check(
+                dist_sq,
+                player_pos,
+                self.prev_pos,
+                player_yaw,
+                player_pitch,
+                self.prev_yaw,
+                self.prev_pitch,
+            );
+
+            if dist_sq >= SCARE_RANGE_SQUARED {
+                self.prev_pos = player_pos;
+            }
+            self.prev_yaw = player_yaw;
+            self.prev_pitch = player_pitch;
+
+            if !ok {
+                return false;
+            }
+        }
+
+        self.target_player = self.find_tempting_player(mob);
+        self.target_player.is_some() && self.allowed_to_tempt(mob)
+    }
+
+    fn tick(&mut self, mob: &dyn Mob) {
+        let Some(player) = self.target_player.clone() else {
+            return;
+        };
+        let mob_entity = mob.get_mob_entity();
+        let player_pos = player.get_entity().pos.load();
+
+        mob_entity
+            .look_control
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .look_at(
+                mob,
+                player_pos.x,
+                player.get_entity().get_eye_y(),
+                player_pos.z,
+            );
+
+        let mob_pos = mob_entity.living_entity.entity.pos.load();
+        let stop_distance = self.stop_distance(mob);
+        if mob_pos.squared_distance_to_vec(&player_pos) < stop_distance * stop_distance {
+            self.stop_navigation(mob);
+        } else if self.non_pathfinder {
+            // `ForNonPathfinders.navigateTowards`: a random point on the line from the mob
+            // to the player's eyes.
+            let eye = Vector3::new(player_pos.x, player.get_entity().get_eye_y(), player_pos.z);
+            let t: f64 = mob.get_random().random();
+            let target = (eye - mob_pos) * t + mob_pos;
             mob_entity
-                .look_control
+                .move_control
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .look_at(
-                    mob,
-                    player_pos.x,
-                    player.get_entity().get_eye_y(),
-                    player_pos.z,
-                );
+                .set_wanted_position(target.x, target.y, target.z, self.speed);
+        } else {
+            mob_entity
+                .navigator
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .set_progress(NavigatorGoal::new(mob_pos, player_pos, self.speed));
+        }
 
-            let mob_pos = mob_entity.living_entity.entity.pos.load();
-            let stop_distance = self.stop_distance(mob);
-            if mob_pos.squared_distance_to_vec(&player_pos) < stop_distance * stop_distance {
-                self.stop_navigation(mob);
-            } else if self.non_pathfinder {
-                // `ForNonPathfinders.navigateTowards`: a random point on the line from the mob
-                // to the player's eyes.
-                let eye = Vector3::new(player_pos.x, player.get_entity().get_eye_y(), player_pos.z);
-                let t: f64 = mob.get_random().random();
-                let target = (eye - mob_pos) * t + mob_pos;
-                mob_entity
-                    .move_control
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set_wanted_position(target.x, target.y, target.z, self.speed);
-            } else {
-                mob_entity
-                    .navigator
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set_progress(NavigatorGoal::new(mob_pos, player_pos, self.speed));
-            }
-
-            if matches!(self.variant, TemptVariant::Cat { .. }) {
-                let select = self.get_tick_count(600);
-                let deselect = self.get_tick_count(500);
-                let no_selection = matches!(
-                    self.variant,
-                    TemptVariant::Cat {
-                        selected_player: None
-                    }
-                );
-                // Vanilla short-circuits: the deselect roll only happens when
-                // the select branch was not taken.
-                if no_selection && mob.get_random().random_range(0..select) == 0 {
-                    if let TemptVariant::Cat { selected_player } = &mut self.variant {
-                        *selected_player = Some(player.get_entity().entity_uuid);
-                    }
-                } else if mob.get_random().random_range(0..deselect) == 0
-                    && let TemptVariant::Cat { selected_player } = &mut self.variant
-                {
-                    *selected_player = None;
+        if matches!(self.variant, TemptVariant::Cat { .. }) {
+            let select = self.get_tick_count(600);
+            let deselect = self.get_tick_count(500);
+            let no_selection = matches!(
+                self.variant,
+                TemptVariant::Cat {
+                    selected_player: None
                 }
+            );
+            // Vanilla short-circuits: the deselect roll only happens when
+            // the select branch was not taken.
+            if no_selection && mob.get_random().random_range(0..select) == 0 {
+                if let TemptVariant::Cat { selected_player } = &mut self.variant {
+                    *selected_player = Some(player.get_entity().entity_uuid);
+                }
+            } else if mob.get_random().random_range(0..deselect) == 0
+                && let TemptVariant::Cat { selected_player } = &mut self.variant
+            {
+                *selected_player = None;
             }
-        })
+        }
     }
 
-    fn start<'a>(&'a mut self, _mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(flag) = &self.running_flag {
-                flag.store(true, Ordering::Relaxed);
-            }
-        })
+    fn start(&mut self, _mob: &dyn Mob) {
+        if let Some(flag) = &self.running_flag {
+            flag.store(true, Ordering::Relaxed);
+        }
     }
 
-    fn stop<'a>(&'a mut self, mob: &'a dyn Mob) -> GoalFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(flag) = &self.running_flag {
-                flag.store(false, Ordering::Relaxed);
-            }
-            self.target_player = None;
-            self.stop_navigation(mob);
-            self.cooldown = 100;
-            self.is_running = false;
-        })
+    fn stop(&mut self, mob: &dyn Mob) {
+        if let Some(flag) = &self.running_flag {
+            flag.store(false, Ordering::Relaxed);
+        }
+        self.target_player = None;
+        self.stop_navigation(mob);
+        self.cooldown = 100;
+        self.is_running = false;
     }
 
     fn should_run_every_tick(&self) -> bool {

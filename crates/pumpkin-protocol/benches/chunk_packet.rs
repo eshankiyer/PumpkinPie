@@ -79,15 +79,7 @@ impl WorldPortalExt for BlockRegistry {
 fn generated_chunk() -> Arc<ChunkData> {
     let world_gen = get_world_gen(SEED, Dimension::OVERWORLD, false, Vec::new(), String::new());
     let registry = BlockRegistry;
-    match generate_single_chunk(
-        &Dimension::OVERWORLD,
-        0,
-        &world_gen,
-        &registry,
-        0,
-        0,
-        StagedChunkEnum::Full,
-    ) {
+    match generate_single_chunk(&world_gen, &registry, 0, 0, StagedChunkEnum::Full) {
         Chunk::Level(chunk) => chunk,
         Chunk::Proto(_) => panic!("Full stage must produce a level chunk"),
     }
