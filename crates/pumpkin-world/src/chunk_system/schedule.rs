@@ -425,6 +425,57 @@ impl GenerationSchedule {
         graph.add_edge(ano_task, dependency_task);
     }
 
+    /// Wires `task` (at `pos`, `stage`) to every chunk of its read area whose data is not in
+    /// place, via `ensure_dependency_chain`, and reports whether the task is now blocked in
+    /// the DAG (`in_degree > 0`).
+    ///
+    /// `resort_work` wires a task's direct dependencies only when it creates that task for a
+    /// target stage. Tasks that `ensure_dependency_chain` creates while building a neighbour's
+    /// dependency chain, or that a stale `dependency_stage` made `resort_work` skip, have only
+    /// their same-chunk predecessor edges. For write-radius stages the ring is inside the
+    /// target area anyway, but Surface reads a BIOMES ring (`get_read_radius`), and on the
+    /// outermost Surface ring of the loaded area those neighbours have no target of their own:
+    /// nothing else ever creates or keeps them. Parking such a task in `waiting_for_chunks`
+    /// would strand it for good. `recompute_dependency_stages` already counts these
+    /// neighbours as required, so acquiring them here only supplies the missing edges.
+    fn acquire_missing_read_area(
+        &mut self,
+        task: NodeKey,
+        pos: ChunkPos,
+        stage: StagedChunkEnum,
+    ) -> bool {
+        let radius = stage.get_read_radius();
+        let dependencies = stage.get_direct_dependencies();
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                let new_pos = pos.add_raw(dx, dz);
+                if self
+                    .chunk_map
+                    .get(&new_pos)
+                    .is_some_and(|holder| holder.chunk.is_some())
+                {
+                    continue;
+                }
+                let ring = (dx.abs().max(dz.abs()) as usize).min(dependencies.len() - 1);
+                let holder = self.chunk_map.entry(new_pos).or_default();
+                Self::ensure_dependency_chain(
+                    &mut self.graph,
+                    &mut self.queue,
+                    &self.last_level,
+                    &self.last_high_priority,
+                    task,
+                    new_pos,
+                    holder,
+                    dependencies[ring],
+                );
+            }
+        }
+        self.graph
+            .nodes
+            .get(task)
+            .is_some_and(|node| node.in_degree > 0)
+    }
+
     /// Check if any tasks parked in `waiting_for_chunks` now have all their neighbor
     /// chunk data available, and re-queue them if so.
     /// Must be called after every `receive_chunk` call.
@@ -741,6 +792,12 @@ impl GenerationSchedule {
         }
     }
 
+    /// Whether a holder sitting in `unload_chunks` has been claimed again as a generation
+    /// dependency since it was queued (see `process_unload_queue`).
+    pub(crate) fn reacquired_as_dependency(holder: &ChunkHolder) -> bool {
+        holder.dependency_stage != StagedChunkEnum::None
+    }
+
     fn process_unload_queue(&mut self) {
         if self.unload_chunks.is_empty() {
             return;
@@ -754,6 +811,16 @@ impl GenerationSchedule {
                 continue;
             };
             debug_assert_eq!(holder.target_stage, StagedChunkEnum::None);
+            // Every path that queues an unload clears `dependency_stage` first. If it is set
+            // again, a task scheduled since then (`ensure_dependency_chain`) has re-acquired
+            // this chunk as a dependency - typically a Surface task reading the BIOMES ring
+            // past the loaded area. Unloading it now would strand that task in
+            // `waiting_for_chunks`; `garbage_collect_dependencies` re-queues the unload once
+            // the dependency is released.
+            if Self::reacquired_as_dependency(&holder) {
+                self.chunk_map.insert(pos, holder);
+                continue;
+            }
             if !holder.occupied.is_null() {
                 self.chunk_map.insert(pos, holder);
                 self.unload_chunks.insert(pos);
@@ -919,6 +986,37 @@ impl GenerationSchedule {
         }
     }
 
+    /// Releases a holder that was only loaded as a generation dependency (no target stage)
+    /// once it has reached the stage its dependents asked for *and* none of those dependent
+    /// tasks is still pending.
+    ///
+    /// Reaching the dependency stage only unblocks the dependent's in-degree; the dependent
+    /// still reads this chunk when it is dispatched. Surface is the case that bites: it reads
+    /// the biomes of a one-chunk ring (`get_read_radius`), and the outermost Surface ring of
+    /// the loaded area sits next to chunks whose target is `None`. Unloading those as soon as
+    /// they reach BIOMES parks the Surface task in `waiting_for_chunks` for chunks nothing
+    /// will ever load again, which stalls that ring for good (and trips `debug_check`).
+    /// Holders kept here are released by `garbage_collect_dependencies` once their
+    /// `occupied_by` chain has no live task left, the same rule `resort_work` applies.
+    fn release_satisfied_dependency(&mut self, pos: ChunkPos, holder: &mut ChunkHolder) {
+        if Self::try_release_dependency(&mut self.graph, holder) {
+            self.unload_chunks.insert(pos);
+        }
+    }
+
+    /// Decision half of `release_satisfied_dependency`: clears `dependency_stage` and returns
+    /// `true` (caller queues the unload) only when nothing still needs this holder.
+    pub(crate) fn try_release_dependency(graph: &mut DAG, holder: &mut ChunkHolder) -> bool {
+        if holder.target_stage == StagedChunkEnum::None
+            && holder.current_stage >= holder.dependency_stage
+            && !graph.prune_edge_chain(&mut holder.occupied_by)
+        {
+            holder.dependency_stage = StagedChunkEnum::None;
+            return true;
+        }
+        false
+    }
+
     #[expect(clippy::too_many_lines)]
     /// `dim_sections` is the dimension's full section count (`dimension.height / 16`), which is
     /// what the client reads from the chunk-data packet. Chunks arriving here can be shorter than
@@ -987,12 +1085,7 @@ impl GenerationSchedule {
                 }
                 // If this chunk was only loaded for a dependency or cancelled
                 // and is no longer needed, clear dependency_stage and queue unload.
-                if holder.target_stage == StagedChunkEnum::None
-                    && holder.current_stage >= holder.dependency_stage
-                {
-                    holder.dependency_stage = StagedChunkEnum::None;
-                    self.unload_chunks.insert(pos);
-                }
+                self.release_satisfied_dependency(pos, &mut holder);
 
                 holder.chunk = Some(chunk);
                 self.chunk_map.insert(pos, holder);
@@ -1081,12 +1174,7 @@ impl GenerationSchedule {
 
                             // If this chunk was only loaded for a dependency or cancelled
                             // and is no longer needed, clear dependency_stage and queue unload.
-                            if holder.target_stage == StagedChunkEnum::None
-                                && holder.current_stage >= holder.dependency_stage
-                            {
-                                holder.dependency_stage = StagedChunkEnum::None;
-                                self.unload_chunks.insert(new_pos);
-                            }
+                            self.release_satisfied_dependency(new_pos, &mut holder);
 
                             self.chunk_map.insert(new_pos, holder);
                         }
@@ -1115,12 +1203,7 @@ impl GenerationSchedule {
                             }
 
                             // Clear dependency_stage and queue unload if no longer needed
-                            if holder.target_stage == StagedChunkEnum::None
-                                && holder.current_stage >= holder.dependency_stage
-                            {
-                                holder.dependency_stage = StagedChunkEnum::None;
-                                self.unload_chunks.insert(new_pos);
-                            }
+                            self.release_satisfied_dependency(new_pos, &mut holder);
 
                             holder.occupied = NodeKey::null();
                             holder.chunk = Some(Chunk::Proto(chunk));
@@ -1408,6 +1491,11 @@ impl GenerationSchedule {
                                 if let Some(n) = self.graph.nodes.get_mut(task.1) {
                                     n.in_queue = false;
                                     n.in_flight = false;
+                                }
+                                if self.acquire_missing_read_area(task.1, node.pos, node.stage) {
+                                    // Now blocked on the missing chunks through the DAG;
+                                    // `drop_node` re-queues it once they are in place.
+                                    continue;
                                 }
                                 self.waiting_for_chunks.insert(task.1);
                                 // Close the TOCTOU window: the chunk we're waiting for may

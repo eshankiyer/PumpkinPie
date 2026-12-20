@@ -462,3 +462,100 @@ fn cancelled_out_of_range_task_clears_holder_task_slot() {
         "All task slots must be null when idle"
     );
 }
+
+/// The outermost Surface ring reads the biomes of neighbours whose target is `None`; they are
+/// only loaded as BIOMES dependencies. Such a neighbour must stay loaded until the Surface task
+/// that depends on it has run, not be unloaded the moment it reaches BIOMES - otherwise the
+/// task parks in `waiting_for_chunks` forever (the `nodes count error` crash).
+#[test]
+fn dependency_holder_stays_loaded_while_its_dependent_task_is_pending() {
+    let mut graph = DAG::default();
+    let mut queue = BinaryHeap::new();
+    let last_level: ChunkLevel = HashMapType::default();
+    let last_high_priority: Vec<ChunkPos> = Vec::new();
+
+    let surface_task = graph
+        .nodes
+        .insert(Node::new(ChunkPos::new(0, 0), StagedChunkEnum::Surface));
+    let mut neighbor = ChunkHolder {
+        current_stage: StagedChunkEnum::Biomes,
+        ..Default::default()
+    };
+    GenerationSchedule::ensure_dependency_chain(
+        &mut graph,
+        &mut queue,
+        &last_level,
+        &last_high_priority,
+        surface_task,
+        ChunkPos::new(1, 0),
+        &mut neighbor,
+        StagedChunkEnum::Biomes,
+    );
+    assert_eq!(neighbor.target_stage, StagedChunkEnum::None);
+    assert_eq!(neighbor.dependency_stage, StagedChunkEnum::Biomes);
+
+    // The neighbour has reached the stage the Surface task asked for, but that task has not
+    // been dispatched yet: it still has to read the neighbour's biomes.
+    assert!(!GenerationSchedule::try_release_dependency(
+        &mut graph,
+        &mut neighbor
+    ));
+    assert_eq!(neighbor.dependency_stage, StagedChunkEnum::Biomes);
+
+    // Once the Surface task is done (its node leaves the graph) the holder is released.
+    graph.nodes.remove(surface_task);
+    assert!(GenerationSchedule::try_release_dependency(
+        &mut graph,
+        &mut neighbor
+    ));
+    assert_eq!(neighbor.dependency_stage, StagedChunkEnum::None);
+    assert!(neighbor.occupied_by.is_null());
+}
+
+#[test]
+fn targeted_holder_is_never_released_as_a_dependency() {
+    let mut graph = DAG::default();
+    let mut holder = ChunkHolder {
+        current_stage: StagedChunkEnum::Surface,
+        target_stage: StagedChunkEnum::Surface,
+        dependency_stage: StagedChunkEnum::Biomes,
+        ..Default::default()
+    };
+    assert!(!GenerationSchedule::try_release_dependency(
+        &mut graph,
+        &mut holder
+    ));
+    assert_eq!(holder.dependency_stage, StagedChunkEnum::Biomes);
+}
+
+/// A dependency-only holder queued for unload can be claimed again by a task scheduled before
+/// the (batched) unload runs. `process_unload_queue` must notice and keep it, or the new task
+/// waits forever for a chunk that is gone.
+#[test]
+fn holder_queued_for_unload_then_reacquired_is_kept() {
+    let mut graph = DAG::default();
+    let mut queue = BinaryHeap::new();
+    let last_level: ChunkLevel = HashMapType::default();
+    let last_high_priority: Vec<ChunkPos> = Vec::new();
+
+    // Released dependency, as every unload-queueing path leaves it.
+    let mut neighbor = ChunkHolder::default();
+    assert!(!GenerationSchedule::reacquired_as_dependency(&neighbor));
+
+    // A new Surface task on the adjacent chunk needs this one at BIOMES again.
+    let surface_task = graph
+        .nodes
+        .insert(Node::new(ChunkPos::new(0, 0), StagedChunkEnum::Surface));
+    GenerationSchedule::ensure_dependency_chain(
+        &mut graph,
+        &mut queue,
+        &last_level,
+        &last_high_priority,
+        surface_task,
+        ChunkPos::new(1, 0),
+        &mut neighbor,
+        StagedChunkEnum::Biomes,
+    );
+    assert!(GenerationSchedule::reacquired_as_dependency(&neighbor));
+    assert!(!neighbor.tasks[StagedChunkEnum::Biomes as usize].is_null());
+}
