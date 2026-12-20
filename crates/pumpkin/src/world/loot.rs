@@ -1863,7 +1863,7 @@ mod tests {
         assert_eq!(content.title, "Treasure");
         assert_eq!(content.author, "");
         assert_eq!(content.generation, 2);
-        assert!(content.pages.is_empty());
+        assert_eq!(content.pages.len(), 0);
     }
 
     #[test]
@@ -1887,7 +1887,7 @@ mod tests {
             .expect("set_firework_explosion installs explosion content");
         assert_eq!(explosion.shape, FireworkExplosionShape::Burst);
         assert_eq!(explosion.colors, vec![0x12_3456]);
-        assert!(explosion.fade_colors.is_empty());
+        assert_eq!(explosion.fade_colors.len(), 0);
         assert!(explosion.has_trail);
         assert!(!explosion.has_twinkle);
     }

@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn all_shown_serializes_to_empty_hidden_list() {
-        assert!(hidden_layers_list(ALL_LAYERS).is_empty());
+        assert_eq!(hidden_layers_list(ALL_LAYERS).len(), 0);
         assert_eq!(shown_mask_from_hidden_layers(&[]), ALL_LAYERS);
     }
 

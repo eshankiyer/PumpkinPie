@@ -446,7 +446,7 @@ mod test {
             |pos| pos != origin.offset(Vector3::new(1, 0, 0)),
             |_| &Block::PRISMARINE,
         );
-        assert!(shape.is_empty());
+        assert_eq!(shape.len(), 0);
     }
 
     #[test]
@@ -456,7 +456,7 @@ mod test {
         assert_eq!(shape.len(), 42);
 
         let shape = scan_shape(origin, |_| true, |_| &Block::STONE);
-        assert!(shape.is_empty());
+        assert_eq!(shape.len(), 0);
     }
 
     #[test]

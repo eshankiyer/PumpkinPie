@@ -1,3 +1,7 @@
+// `bindgen!` below expands the v0.1 WIT world into Rust; one WIT type has no cases and
+// becomes an empty enum. It is generated code, so the lint is silenced for this module only.
+#![allow(clippy::empty_enums)]
+
 use crate::plugin::{
     PluginMetadata,
     loader::wasm::wasm_host::{
