@@ -3,9 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::{
     block::blocks::redstone::target_block::TargetBlock,
-    entity::{
-        Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player,
-    },
+    entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player},
     server::Server,
 };
 use crossbeam::atomic::AtomicCell;
@@ -677,8 +675,8 @@ impl EntityBase for TridentEntity {
                     .item_stack
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>(
-                ) {
+                    .get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>()
+                {
                     for (enchantment, level) in enchantments.enchantment.iter() {
                         // Dispatched through the crate::enchantment framework: IMPALING's
                         // `damage` component gates on the target entity type being tagged
@@ -686,10 +684,8 @@ impl EntityBase for TridentEntity {
                         // happens to be touching water.
                         let target_type = target.get_entity().entity_type;
                         for effect in crate::enchantment::effects_for(enchantment) {
-                            if let crate::enchantment::EnchantmentEffect::Damage(
-                                condition,
-                                value,
-                            ) = effect
+                            if let crate::enchantment::EnchantmentEffect::Damage(condition, value) =
+                                effect
                                 && condition.applies(target_type)
                             {
                                 damage += f64::from(value.calculate(*level));

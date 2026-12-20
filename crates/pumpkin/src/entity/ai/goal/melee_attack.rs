@@ -84,7 +84,10 @@ impl Goal for MeleeAttackGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
         let time = {
             let world = mob.get_entity().world.load();
-            let level_time = world.level_time.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let level_time = world
+                .level_time
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             level_time.world_age
         };
 
@@ -94,7 +97,11 @@ impl Goal for MeleeAttackGoal {
         self.last_update_time = time;
 
         let (destination, target) = {
-            let target = mob.get_mob_entity().target.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let target = mob
+                .get_mob_entity()
+                .target
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(target) = target.as_ref() else {
                 return false;
             };
@@ -113,20 +120,18 @@ impl Goal for MeleeAttackGoal {
         let mut navigator = mob_entity.navigator.lock().unwrap().path_probe();
         // `Mob.onPathfindingStart/Done` wrap evaluator preparation and cleanup
         // (`Mob.java:194-198`, `WalkNodeEvaluator.java:39-49`).
-        let path = navigator
-            .compute_path_with_reach_for_mob(mob, destination, 0);
+        let path = navigator.compute_path_with_reach_for_mob(mob, destination, 0);
 
         // `canUse` and `start` are separate vanilla phases. Do not install a path for a
         // target that was replaced while the probe was running.
-        let target_is_current =
-            mob_entity
-                .target
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_ref()
-                .is_some_and(|current| {
-                    current.get_entity().entity_uuid == target.get_entity().entity_uuid
-                });
+        let target_is_current = mob_entity
+            .target
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|current| {
+                current.get_entity().entity_uuid == target.get_entity().entity_uuid
+            });
         if !target_is_current {
             self.path = None;
             self.path_target = None;
@@ -136,8 +141,7 @@ impl Goal for MeleeAttackGoal {
         let path_found = path.is_some();
         self.path = path;
         self.path_target = path_found.then_some(target.get_entity().entity_uuid);
-        let in_attack_range =
-            !path_found && mob_entity.is_in_attack_range(target.as_ref());
+        let in_attack_range = !path_found && mob_entity.is_in_attack_range(target.as_ref());
         should_start_melee_goal(path_found, in_attack_range)
     }
 
@@ -176,10 +180,8 @@ impl Goal for MeleeAttackGoal {
 
         let target = mob.get_mob_entity().get_target();
         if let Some(target) = target {
-            let pathless_in_attack_range = self.path.is_none()
-                && mob
-                    .get_mob_entity()
-                    .is_in_attack_range(target.as_ref());
+            let pathless_in_attack_range =
+                self.path.is_none() && mob.get_mob_entity().is_in_attack_range(target.as_ref());
             let mut navigator = mob.get_mob_entity().navigator.lock().unwrap();
             let target_pos = target.get_entity().pos.load();
             let goal = NavigatorGoal {
@@ -208,10 +210,13 @@ impl Goal for MeleeAttackGoal {
     fn stop(&mut self, mob: &dyn Mob) {
         // Only clear target if they switched to creative/spectator
         let should_clear = {
-            let target = mob.get_mob_entity().target.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let target = mob
+                .get_mob_entity()
+                .target
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entity) = target.as_deref() {
-                !EntityPredicate::ExceptCreativeOrSpectator
-                    .test(entity.get_entity())
+                !EntityPredicate::ExceptCreativeOrSpectator.test(entity.get_entity())
             } else {
                 false
             }
@@ -293,8 +298,7 @@ impl MeleeAttackGoal {
 
             let current_target_pos = target.get_entity().pos.load();
             let should_update_nav = self.update_countdown_ticks <= 0
-                && (self.pause_when_mob_idle
-                    || has_melee_line_of_sight(mob, target.as_ref()))
+                && (self.pause_when_mob_idle || has_melee_line_of_sight(mob, target.as_ref()))
                 && (self.last_target_position.is_none_or(|last_pos| {
                     current_target_pos.squared_distance_to_vec(&last_pos) >= 1.0
                 }) || mob.get_random().random_range(0..20) == 0);
@@ -310,8 +314,7 @@ impl MeleeAttackGoal {
                 let mut path_probe = mob.get_mob_entity().navigator.lock().unwrap().path_probe();
                 // `Mob.onPathfindingStart/Done` also cover this refresh probe
                 // (`Mob.java:194-198`, `WalkNodeEvaluator.java:39-49`).
-                let path = path_probe
-                    .compute_path_with_reach_for_mob(mob, current_target_pos, 0);
+                let path = path_probe.compute_path_with_reach_for_mob(mob, current_target_pos, 0);
                 let path_found = path.is_some();
                 let target_is_current = mob
                     .get_mob_entity()

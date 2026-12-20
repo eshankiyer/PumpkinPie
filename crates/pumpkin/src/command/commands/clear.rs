@@ -128,11 +128,7 @@ fn clear_player(target: &Player, item: &ItemPredicate, max: i32) -> i32 {
 /// Clears or counts matching stacks in an inventory, preserving the
 /// `ContainerHelper.clearOrCountMatchingItems` ordering and amount semantics
 /// (ContainerHelper.java:48-80).
-fn clear_inventory(
-    inventory: &dyn Inventory,
-    item: &ItemPredicate,
-    amount_to_remove: i32,
-) -> i32 {
+fn clear_inventory(inventory: &dyn Inventory, item: &ItemPredicate, amount_to_remove: i32) -> i32 {
     let counting_only = amount_to_remove == 0;
     let mut remaining = amount_to_remove;
     let mut count = 0;

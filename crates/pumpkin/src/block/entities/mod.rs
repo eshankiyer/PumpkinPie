@@ -757,7 +757,12 @@ pub(crate) fn collect_components_from_block_entity(
         // `EnchantingTableBlockEntity.collectImplicitComponents` exports CUSTOM_NAME
         // (`EnchantingTableBlockEntity.java:128-132`); the live caller is the creative
         // include-data pick-item path (`ServerGamePacketListenerImpl.java:715-723`).
-        let Some(name) = enchanting_table.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else {
+        let Some(name) = enchanting_table
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        else {
             return Vec::new();
         };
         let name = serde_json::from_str::<pumpkin_util::text::TextComponent>(&name)
@@ -774,7 +779,11 @@ pub(crate) fn collect_components_from_block_entity(
         // components after `removeComponentsFromTag` removes them from the raw tag
         // (`SkullBlockEntity.java:97-103`).
         let mut components = Vec::new();
-        let profile_value = skull.profile.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let profile_value = skull
+            .profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some(profile) = profile_value {
             components.push((
                 pumpkin_data::data_component::DataComponent::Profile,
@@ -782,14 +791,22 @@ pub(crate) fn collect_components_from_block_entity(
                     .map(|profile| Box::new(profile).to_dyn()),
             ));
         }
-        let note_block_sound_value = skull.note_block_sound.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let note_block_sound_value = skull
+            .note_block_sound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some(sound) = note_block_sound_value {
             components.push((
                 pumpkin_data::data_component::DataComponent::NoteBlockSound,
                 Some(Box::new(NoteBlockSoundImpl { sound }).to_dyn()),
             ));
         }
-        let custom_name_value = skull.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let custom_name_value = skull
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some(name) = custom_name_value {
             let name = serde_json::from_str::<pumpkin_util::text::TextComponent>(&name)
                 .unwrap_or_else(|_| pumpkin_util::text::TextComponent::text(name));
@@ -809,7 +826,9 @@ pub(crate) fn collect_components_from_block_entity(
         // (`CampfireBlockEntity.java:212-215`) for the creative include-data pick path.
         let mut items = Vec::new();
         for (slot, item) in campfire.items.iter().enumerate() {
-            let item = item.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let item = item
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !item.is_empty() {
                 items.push((slot as u8, item.clone()));
             }
@@ -834,7 +853,10 @@ pub(crate) fn collect_components_from_block_entity(
         .as_any()
         .downcast_ref::<shulker_box::ShulkerBoxBlockEntity>()
     {
-        let items = shulker.items.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let items = shulker
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let container = ContainerImpl {
             items: items
                 .iter()
@@ -875,14 +897,22 @@ pub(crate) fn collect_components_from_block_entity(
         // (`BannerBlockEntity.java:96-100`). `BannerPatternsImpl` has no payload yet, so the
         // layers stay in the raw tag (see `block_entity_data_component`) and only the name is
         // exported.
-        let name = banner.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let name = banner
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         return name.map(custom_name_component).into_iter().collect();
     }
 
     if let Some(beacon) = entity.as_any().downcast_ref::<beacon::BeaconBlockEntity>() {
         // `BeaconBlockEntity.collectImplicitComponents` exports CUSTOM_NAME and a non-default
         // LOCK (`BeaconBlockEntity.java:376-382`); the lock stays in the raw tag.
-        let name = beacon.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let name = beacon
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         return name.map(custom_name_component).into_iter().collect();
     }
 
@@ -1470,7 +1500,9 @@ mod test {
         // from block-entity data (`CampfireBlockEntity.java:207-220`).
         let position = BlockPos::new(3, 64, -2);
         let campfire = super::campfire::CampfireBlockEntity::new(position);
-        *campfire.items[1].lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ItemStack::new(1, &Item::BEEF);
+        *campfire.items[1]
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = ItemStack::new(1, &Item::BEEF);
 
         let components = collect_components_from_block_entity(&campfire);
         let container = components
@@ -1496,8 +1528,7 @@ mod test {
         let placed_item = placed_inventory.get_stack(1);
         assert_eq!(placed_item.get_item().id, Item::BEEF.id);
 
-        let Some((_, Some(block_entity_data))) = block_entity_data_component(&campfire)
-        else {
+        let Some((_, Some(block_entity_data))) = block_entity_data_component(&campfire) else {
             panic!("campfire cooking data should remain after Items is removed");
         };
         let NbtTag::Compound(block_entity_data) = block_entity_data.write_data() else {
@@ -1513,8 +1544,7 @@ mod test {
         // (`BaseContainerBlockEntity.java:149-165`) carry shulker contents in CONTAINER.
         let position = BlockPos::new(3, 64, -2);
         let shulker = super::shulker_box::ShulkerBoxBlockEntity::new(position);
-        shulker
-            .set_stack(3, ItemStack::new(5, &Item::DIAMOND));
+        shulker.set_stack(3, ItemStack::new(5, &Item::DIAMOND));
 
         let components = collect_components_from_block_entity(&shulker);
         let container = components
@@ -1584,9 +1614,19 @@ mod test {
         let entity = SkullBlockEntity::new(BlockPos::new(3, 64, -2));
         let mut profile = NbtCompound::new();
         profile.put_string("name", "Steve".to_string());
-        *entity.profile.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(profile);
-        *entity.note_block_sound.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("minecraft:block.note_block.harp".to_string());
-        *entity.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Skull".to_string());
+        *entity
+            .profile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(profile);
+        *entity
+            .note_block_sound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some("minecraft:block.note_block.harp".to_string());
+        *entity
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Skull".to_string());
 
         let components = collect_components_from_block_entity(&entity);
 
@@ -1613,13 +1653,20 @@ mod test {
         // `DecoratedPotBlockEntity.collectImplicitComponents` exports the decoration and
         // one-slot container components (`DecoratedPotBlockEntity.java:112-116`).
         let entity = DecoratedPotBlockEntity::new(BlockPos::new(3, 64, -2));
-        *entity.sherds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vec![
+        *entity
+            .sherds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vec![
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
             NbtTag::String("minecraft:brick".into()),
         ]);
-        *entity.item.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ItemStack::new(2, &Item::DIAMOND));
+        *entity
+            .item
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(ItemStack::new(2, &Item::DIAMOND));
 
         let components = collect_components_from_block_entity(&entity);
 
@@ -1672,7 +1719,10 @@ mod test {
         // CUSTOM_NAME (EnchantingTableBlockEntity.java:123-132).
         let position = BlockPos::new(3, 64, -2);
         let entity = super::enchanting_table::EnchantingTableBlockEntity::new(position);
-        *entity.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Arcane".to_string());
+        *entity
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some("Arcane".to_string());
 
         let components = collect_components_from_block_entity(&entity);
         assert!(
@@ -1698,7 +1748,11 @@ mod test {
             .downcast_ref::<super::enchanting_table::EnchantingTableBlockEntity>()
             .expect("component application should preserve the enchanting table type");
         assert_eq!(
-            applied.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref(),
+            applied
+                .custom_name
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_deref(),
             Some("{\"text\":\"Placed\"}")
         );
     }
@@ -1937,9 +1991,15 @@ mod test {
         // `BeaconBlockEntity.java:376-389`).
         let position = BlockPos::new(3, 64, -2);
         let banner = super::banner::BannerBlockEntity::new(position);
-        *banner.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Flag\"".to_string());
+        *banner
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Flag\"".to_string());
         let beacon = super::beacon::BeaconBlockEntity::new(position);
-        *beacon.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Light\"".to_string());
+        *beacon
+            .custom_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some("\"Light\"".to_string());
 
         for entity in [&banner as &dyn BlockEntity, &beacon] {
             let components = collect_components_from_block_entity(entity);
@@ -1972,7 +2032,11 @@ mod test {
             .downcast_ref::<super::banner::BannerBlockEntity>()
             .expect("component application should preserve the banner type");
         assert_eq!(
-            placed.custom_name.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_deref(),
+            placed
+                .custom_name
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_deref(),
             Some("{\"text\":\"Placed\"}")
         );
     }
@@ -1982,8 +2046,14 @@ mod test {
         // `DecoratedPotBlockEntity.removeComponentsFromTag` discards `sherds` and `item`
         // (`DecoratedPotBlockEntity.java:125-128`), which POT_DECORATIONS and CONTAINER carry.
         let pot = DecoratedPotBlockEntity::new(BlockPos::new(3, 64, -2));
-        *pot.sherds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(vec![NbtTag::String("minecraft:brick".into()); 4]);
-        *pot.item.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ItemStack::new(2, &Item::DIAMOND));
+        *pot.sherds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(vec![NbtTag::String("minecraft:brick".into()); 4]);
+        *pot.item
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(ItemStack::new(2, &Item::DIAMOND));
 
         assert!(block_entity_data_component(&pot).is_none());
     }

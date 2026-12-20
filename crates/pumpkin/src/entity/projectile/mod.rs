@@ -302,11 +302,7 @@ pub fn try_deflect(hit: &ProjectileHit, projectile: &dyn EntityBase) -> bool {
 /// Mirrors `Projectile.checkLeftOwner` and `isOutsideOwnerCollisionRange`
 /// (`Projectile.java:105-127`). The movement loops below call this before their hit scan;
 /// the shared entity flag lets arrows and tridents retain the same state as thrown items.
-pub(crate) fn check_left_owner(
-    entity: &Entity,
-    owner_id: Option<i32>,
-    movement: Vector3<f64>,
-) {
+pub(crate) fn check_left_owner(entity: &Entity, owner_id: Option<i32>, movement: Vector3<f64>) {
     if entity.projectile_left_owner.load(Ordering::Relaxed) {
         return;
     }

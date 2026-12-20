@@ -68,8 +68,7 @@ impl Goal for MoveTowardsTargetGoal {
         }
 
         let target_pos = target.get_entity().pos.load();
-        self.wanted =
-            default_get_pos_towards(mob, 16, 7, target_pos, std::f64::consts::FRAC_PI_2);
+        self.wanted = default_get_pos_towards(mob, 16, 7, target_pos, std::f64::consts::FRAC_PI_2);
         if self.wanted.is_none() {
             self.target = None;
             return false;

@@ -365,7 +365,8 @@ pub struct World {
     /// only reflects ticks still pending in the scheduler.
     block_ticks_this_tick: std::sync::Mutex<FxHashSet<(BlockPos, BlockId)>>,
     /// Vanilla's per-level `RECENT_TOGGLES` map for `RedstoneTorchBlock` burnout tracking.
-    redstone_torch_toggles: std::sync::Mutex<crate::block::blocks::redstone::redstone_torch::RecentToggles>,
+    redstone_torch_toggles:
+        std::sync::Mutex<crate::block::blocks::redstone::redstone_torch::RecentToggles>,
     /// Countdown state for the custom per-tick spawners (`PhantomSpawner`,
     /// `CatSpawner`, `WanderingTraderSpawner`). See `world::custom_spawners`.
     pub phantom_spawn_tick: AtomicI32,
@@ -555,13 +556,11 @@ impl World {
         }
     }
 
-    pub fn register_game_event_listener(
-        &self,
-        listener: Arc<dyn game_event::GameEventListener>,
-    ) {
+    pub fn register_game_event_listener(&self, listener: Arc<dyn game_event::GameEventListener>) {
         self.game_event_listeners
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner).push(listener);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(listener);
     }
 
     pub fn unregister_game_event_listener_at(&self, pos: &BlockPos) {
@@ -6333,13 +6332,8 @@ impl World {
                     clear_mutation_version();
                     return None;
                 }
-                self.block_registry.prepare(
-                    self,
-                    position,
-                    new_block,
-                    block_state_id,
-                    new_flags,
-                );
+                self.block_registry
+                    .prepare(self, position, new_block, block_state_id, new_flags);
                 if !is_current_mutation() {
                     clear_mutation_version();
                     return None;
@@ -6426,11 +6420,7 @@ impl World {
     /// Positions of *occupied* village-tag POIs (`home`/`meeting`/job-site) within a
     /// `radius`-block sphere of `center` - vanilla `Raids.createOrExtendRaid`'s
     /// `getInRange(e -> e.is(PoiTypeTags.VILLAGE), raidPosition, 64, IS_OCCUPIED)`.
-    pub fn village_poi_positions_in_range(
-        &self,
-        center: BlockPos,
-        radius: i32,
-    ) -> Vec<BlockPos> {
+    pub fn village_poi_positions_in_range(&self, center: BlockPos, radius: i32) -> Vec<BlockPos> {
         let mut storage = self
             .portal_poi
             .lock()
@@ -6454,12 +6444,7 @@ impl World {
     /// Vanilla `PoiManager.take`/`AcquirePoi`: finds the closest POI of `poi_type` with a
     /// free ticket (`Occupancy.HAS_SPACE`, not `IS_OCCUPIED` - see `village_poi` module docs)
     /// and atomically claims it. `None` if no unclaimed POI exists in range.
-    pub fn acquire_poi(
-        &self,
-        poi_type: &str,
-        center: BlockPos,
-        radius: i32,
-    ) -> Option<BlockPos> {
+    pub fn acquire_poi(&self, poi_type: &str, center: BlockPos, radius: i32) -> Option<BlockPos> {
         let mut storage = self
             .portal_poi
             .lock()

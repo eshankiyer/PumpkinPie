@@ -7,9 +7,8 @@ use crate::block::blocks::plant::big_dripleaf_stem::{
 };
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::{
-    BlockBehaviour, BonemealArgs, BrokenArgs, CanPlaceAtArgs,
-    GetStateForNeighborUpdateArgs, OnEntityStepArgs, OnNeighborUpdateArgs, OnPlaceArgs,
-    OnScheduledTickArgs, PlacedArgs,
+    BlockBehaviour, BonemealArgs, BrokenArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
+    OnEntityStepArgs, OnNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs, PlacedArgs,
 };
 use crate::entity::EntityBase;
 use crate::entity::ai::pathfinder::node::Coordinate;
@@ -286,12 +285,11 @@ fn place_stem(world: &Arc<World>, pos: &BlockPos, facing: HorizontalFacing) {
     let mut stem_props = BigDripleafStemLikeProperties::default(&Block::BIG_DRIPLEAF_STEM);
     stem_props.facing = facing;
     stem_props.waterlogged = world.get_block(pos) == &Block::WATER;
-    world
-        .set_block_state(
-            pos,
-            stem_props.to_state_id(&Block::BIG_DRIPLEAF_STEM),
-            BlockFlags::NOTIFY_ALL,
-        );
+    world.set_block_state(
+        pos,
+        stem_props.to_state_id(&Block::BIG_DRIPLEAF_STEM),
+        BlockFlags::NOTIFY_ALL,
+    );
 }
 
 /// Vanilla `BigDripleafBlock.place` (`BigDripleafBlock.java:110-113`): places a leaf with
@@ -300,12 +298,11 @@ fn place_leaf(world: &Arc<World>, pos: &BlockPos, facing: HorizontalFacing) {
     let mut dripleaf_props = BigDripleafLikeProperties::default(&Block::BIG_DRIPLEAF);
     dripleaf_props.facing = facing;
     dripleaf_props.waterlogged = world.get_block(pos) == &Block::WATER;
-    world
-        .set_block_state(
-            pos,
-            dripleaf_props.to_state_id(&Block::BIG_DRIPLEAF),
-            BlockFlags::NOTIFY_ALL,
-        );
+    world.set_block_state(
+        pos,
+        dripleaf_props.to_state_id(&Block::BIG_DRIPLEAF),
+        BlockFlags::NOTIFY_ALL,
+    );
 }
 
 /// Vanilla `BigDripleafBlock.placeWithRandomHeight` (`BigDripleafBlock.java:89-108`).

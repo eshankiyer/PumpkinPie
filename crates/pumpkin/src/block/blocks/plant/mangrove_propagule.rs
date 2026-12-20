@@ -14,8 +14,8 @@ use rand::RngExt;
 
 use crate::block::blocks::plant::PlantBlockBase;
 use crate::block::{
-    BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
-    OnPlaceArgs, RandomTickArgs,
+    BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
+    RandomTickArgs,
 };
 use crate::world::World;
 use crate::world::feature_placer::FeatureCache;
@@ -163,12 +163,11 @@ impl BlockBehaviour for MangrovePropaguleBlock {
         if props.hanging {
             if !is_fully_grown(props.age) {
                 props.age += 1;
-                args.world
-                    .set_block_state(
-                        args.position,
-                        props.to_state_id(block),
-                        BlockFlags::NOTIFY_LISTENERS,
-                    );
+                args.world.set_block_state(
+                    args.position,
+                    props.to_state_id(block),
+                    BlockFlags::NOTIFY_LISTENERS,
+                );
             }
         } else if rand::rng().random_range(0..7) == 0 {
             advance_tree(args.world, args.position, false);
@@ -197,12 +196,11 @@ impl BlockBehaviour for MangrovePropaguleBlock {
         let mut props = PropaguleProperties::from_state_id(args.state_id, args.block);
         if props.hanging && !is_fully_grown(props.age) {
             props.age += 1;
-            args.world
-                .set_block_state(
-                    args.position,
-                    props.to_state_id(args.block),
-                    BlockFlags::NOTIFY_LISTENERS,
-                );
+            args.world.set_block_state(
+                args.position,
+                props.to_state_id(args.block),
+                BlockFlags::NOTIFY_LISTENERS,
+            );
         } else {
             advance_tree(args.world, args.position, true);
         }

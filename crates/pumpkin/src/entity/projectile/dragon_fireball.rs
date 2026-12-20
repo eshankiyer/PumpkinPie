@@ -258,16 +258,12 @@ impl EntityBase for DragonFireballEntity {
             i32::from(if entity.is_silent() { -1i8 } else { 1i8 }),
         );
 
-        let cloud_entity =
-            Entity::new(world.clone(), cloud_pos, &EntityType::AREA_EFFECT_CLOUD);
+        let cloud_entity = Entity::new(world.clone(), cloud_pos, &EntityType::AREA_EFFECT_CLOUD);
         // DragonFireball.java:40-45 uses DragonBreath with power 1 and a 0.25 potion
         // duration scale for the spawned area-effect cloud.
         let cloud = AreaEffectCloudEntity::create_with_options(
             cloud_entity,
-            pumpkin_data::item_stack::ItemStack::new(
-                0,
-                &pumpkin_data::item::Item::DRAGON_BREATH,
-            ),
+            pumpkin_data::item_stack::ItemStack::new(0, &pumpkin_data::item::Item::DRAGON_BREATH),
             vec![(
                 &pumpkin_data::effect::StatusEffect::INSTANT_DAMAGE,
                 CLOUD_EFFECT_DURATION,

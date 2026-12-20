@@ -4,8 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use crate::entity::projectile::{ProjectileHit, is_projectile};
 use crate::{
     entity::{
-        Entity, EntityBase, NBTStorage, item::ItemEntity, living::LivingEntity,
-        player::Player,
+        Entity, EntityBase, NBTStorage, item::ItemEntity, living::LivingEntity, player::Player,
     },
     server::Server,
 };

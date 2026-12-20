@@ -11,8 +11,8 @@ use pumpkin_world::world::{BlockAccessor, BlockFlags};
 use rand::RngExt;
 
 use crate::block::{
-    BlockBehaviour, CanPlaceAtArgs, GetCloneItemStackArgs,
-    GetStateForNeighborUpdateArgs, OnNeighborUpdateArgs, blocks::plant::PlantBlockBase,
+    BlockBehaviour, CanPlaceAtArgs, GetCloneItemStackArgs, GetStateForNeighborUpdateArgs,
+    OnNeighborUpdateArgs, blocks::plant::PlantBlockBase,
 };
 
 #[pumpkin_block("minecraft:bamboo_sapling")]

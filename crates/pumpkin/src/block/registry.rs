@@ -611,11 +611,7 @@ impl BlockRegistry {
     /// server's generic block-item placement path. Vanilla writes water back to the upper
     /// position when it was water and otherwise clears the replaceable position to air before
     /// placing the lower half. `TallPlantBlock::placed` then installs the upper half.
-    fn prepare_double_high_block_placement(
-        world: &Arc<World>,
-        block: &Block,
-        position: &BlockPos,
-    ) {
+    fn prepare_double_high_block_placement(world: &Arc<World>, block: &Block, position: &BlockPos) {
         if !TallPlantBlock::ids().contains(&block.id) {
             return;
         }

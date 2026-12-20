@@ -84,18 +84,16 @@ impl BlockBehaviour for KelpBlock {
 
         let mut grown = KelpLikeProperties::from_state_id(head_state_id, &Block::KELP);
         grown.age = grown.age.saturating_add(1).min(25);
-        args.world
-            .set_block_state(
-                &forward_pos,
-                grown.to_state_id(&Block::KELP),
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
-        args.world
-            .set_block_state(
-                &head_pos,
-                Block::KELP_PLANT.default_state.id,
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
+        args.world.set_block_state(
+            &forward_pos,
+            grown.to_state_id(&Block::KELP),
+            BlockFlags::NOTIFY_NEIGHBORS,
+        );
+        args.world.set_block_state(
+            &head_pos,
+            Block::KELP_PLANT.default_state.id,
+            BlockFlags::NOTIFY_NEIGHBORS,
+        );
     }
 
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {

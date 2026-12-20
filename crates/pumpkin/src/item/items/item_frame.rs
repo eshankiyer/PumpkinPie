@@ -97,8 +97,7 @@ impl ItemBehaviour for ItemFrameItem {
             let is_hanging_entity = entity.entity_type == &EntityType::ITEM_FRAME
                 || entity.entity_type == &EntityType::GLOW_ITEM_FRAME
                 || entity.entity_type == &EntityType::PAINTING;
-            is_hanging_entity
-                && entity.data.load(Ordering::Relaxed) == i32::from(face.to_index())
+            is_hanging_entity && entity.data.load(Ordering::Relaxed) == i32::from(face.to_index())
         });
         if blocked_by_hanging_entity {
             return;

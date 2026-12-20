@@ -121,17 +121,16 @@ mod tests {
     fn recipe_ids_include_generated_and_dynamic_recipes() {
         // RecipeManager.java:175-177 requires the query to include both recipe sources.
         let manager = RecipeManager::new();
-        manager
-            .add_recipe(DynamicRecipe::Crafting(OwnedCraftingRecipe::Shapeless {
-                recipe_id: Some("example:custom_recipe".to_owned()),
-                category: RecipeCategoryTypes::Misc,
-                group: None,
-                ingredients: vec![OwnedRecipeIngredient::Simple("minecraft:stone".to_owned())],
-                result: OwnedRecipeResult {
-                    item_id: "minecraft:stone".to_owned(),
-                    count: 1,
-                },
-            }));
+        manager.add_recipe(DynamicRecipe::Crafting(OwnedCraftingRecipe::Shapeless {
+            recipe_id: Some("example:custom_recipe".to_owned()),
+            category: RecipeCategoryTypes::Misc,
+            group: None,
+            ingredients: vec![OwnedRecipeIngredient::Simple("minecraft:stone".to_owned())],
+            result: OwnedRecipeResult {
+                item_id: "minecraft:stone".to_owned(),
+                count: 1,
+            },
+        }));
 
         let ids = manager.get_recipe_ids();
         assert!(ids.iter().any(|id| id == "example:custom_recipe"));

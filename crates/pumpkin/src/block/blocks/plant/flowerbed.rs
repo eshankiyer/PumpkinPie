@@ -42,12 +42,11 @@ impl BlockBehaviour for FlowerbedBlock {
         let mut props = PinkPetalsLikeProperties::from_state_id(args.state_id, args.block);
         if props.flower_amount < 4 {
             props.flower_amount += 1;
-            args.world
-                .set_block_state(
-                    args.position,
-                    props.to_state_id(args.block),
-                    BlockFlags::NOTIFY_LISTENERS,
-                );
+            args.world.set_block_state(
+                args.position,
+                props.to_state_id(args.block),
+                BlockFlags::NOTIFY_LISTENERS,
+            );
         } else if let Some(item) = Item::from_id(args.block.item_id) {
             args.world
                 .drop_stack(args.position, ItemStack::new(1, item));

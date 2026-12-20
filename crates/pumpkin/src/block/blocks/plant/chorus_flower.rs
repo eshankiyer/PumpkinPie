@@ -15,8 +15,8 @@ use pumpkin_world::{
 use rand::RngExt;
 
 use crate::block::{
-    BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
-    OnProjectileHitArgs, OnScheduledTickArgs, RandomTickArgs,
+    BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnProjectileHitArgs,
+    OnScheduledTickArgs, RandomTickArgs,
 };
 use crate::world::World;
 
@@ -132,8 +132,7 @@ impl BlockBehaviour for ChorusFlowerBlock {
             args.server,
             args.world,
             args.position,
-        )
-            || !crate::entity::projectile::projectile_may_break(args.projectile, args.world)
+        ) || !crate::entity::projectile::projectile_may_break(args.projectile, args.world)
         {
             return;
         }
@@ -156,31 +155,28 @@ const fn pillar_allows_growth(height: i32, roll: i32) -> bool {
 fn place_stem(world: &Arc<World>, pos: &BlockPos) {
     let state =
         super::chorus_plant::get_state_with_connections(world.as_ref(), &Block::CHORUS_PLANT, pos);
-    world
-        .set_block_state(pos, state, BlockFlags::NOTIFY_LISTENERS);
+    world.set_block_state(pos, state, BlockFlags::NOTIFY_LISTENERS);
 }
 
 /// `ChorusFlowerBlock.placeGrownFlower` (`ChorusFlowerBlock.java:128-131`).
 fn place_grown_flower(world: &Arc<World>, pos: &BlockPos, age: u8) {
     let props = ChorusFlowerLikeProperties { age };
-    world
-        .set_block_state(
-            pos,
-            props.to_state_id(&Block::CHORUS_FLOWER),
-            BlockFlags::NOTIFY_LISTENERS,
-        );
+    world.set_block_state(
+        pos,
+        props.to_state_id(&Block::CHORUS_FLOWER),
+        BlockFlags::NOTIFY_LISTENERS,
+    );
     world.sync_world_event(WorldEvent::SoundChorusGrow, *pos, 0);
 }
 
 /// `ChorusFlowerBlock.placeDeadFlower` (`ChorusFlowerBlock.java:133-136`).
 fn place_dead_flower(world: &Arc<World>, pos: &BlockPos) {
     let props = ChorusFlowerLikeProperties { age: DEAD_AGE };
-    world
-        .set_block_state(
-            pos,
-            props.to_state_id(&Block::CHORUS_FLOWER),
-            BlockFlags::NOTIFY_LISTENERS,
-        );
+    world.set_block_state(
+        pos,
+        props.to_state_id(&Block::CHORUS_FLOWER),
+        BlockFlags::NOTIFY_LISTENERS,
+    );
     world.sync_world_event(WorldEvent::SoundChorusDeath, *pos, 0);
 }
 

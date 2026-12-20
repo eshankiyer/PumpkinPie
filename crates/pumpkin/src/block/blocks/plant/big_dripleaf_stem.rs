@@ -3,8 +3,7 @@ use std::sync::Arc;
 use crate::block::blocks::plant::PlantBlockBase;
 use crate::block::blocks::plant::big_dripleaf::{can_grow_into, can_plant_dripleaf_on_top};
 use crate::block::{
-    BlockBehaviour, BonemealArgs, BrokenArgs, CanPlaceAtArgs,
-    GetStateForNeighborUpdateArgs,
+    BlockBehaviour, BonemealArgs, BrokenArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
 };
 use crate::world::World;
 use pumpkin_data::BlockStateId;
@@ -59,34 +58,29 @@ impl BlockBehaviour for BigDripleafStemBlock {
             return;
         };
 
-        let stem_props = BigDripleafStemLikeProperties::from_state_id(
-            args.state_id,
-            &Block::BIG_DRIPLEAF_STEM,
-        );
+        let stem_props =
+            BigDripleafStemLikeProperties::from_state_id(args.state_id, &Block::BIG_DRIPLEAF_STEM);
         let head_props =
             BigDripleafLikeProperties::from_state_id(head_state_id, &Block::BIG_DRIPLEAF);
-        let mut new_stem_props =
-            BigDripleafStemLikeProperties::default(&Block::BIG_DRIPLEAF_STEM);
+        let mut new_stem_props = BigDripleafStemLikeProperties::default(&Block::BIG_DRIPLEAF_STEM);
         new_stem_props.facing = stem_props.facing;
         new_stem_props.waterlogged = head_props.waterlogged;
 
-        args.world
-            .set_block_state(
-                &head_pos,
-                new_stem_props.to_state_id(&Block::BIG_DRIPLEAF_STEM),
-                BlockFlags::NOTIFY_ALL,
-            );
+        args.world.set_block_state(
+            &head_pos,
+            new_stem_props.to_state_id(&Block::BIG_DRIPLEAF_STEM),
+            BlockFlags::NOTIFY_ALL,
+        );
 
         let new_leaf_pos = head_pos.up();
         let mut new_leaf_props = BigDripleafLikeProperties::default(&Block::BIG_DRIPLEAF);
         new_leaf_props.facing = stem_props.facing;
         new_leaf_props.waterlogged = args.world.get_block(&new_leaf_pos) == &Block::WATER;
-        args.world
-            .set_block_state(
-                &new_leaf_pos,
-                new_leaf_props.to_state_id(&Block::BIG_DRIPLEAF),
-                BlockFlags::NOTIFY_ALL,
-            );
+        args.world.set_block_state(
+            &new_leaf_pos,
+            new_leaf_props.to_state_id(&Block::BIG_DRIPLEAF),
+            BlockFlags::NOTIFY_ALL,
+        );
     }
 
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {

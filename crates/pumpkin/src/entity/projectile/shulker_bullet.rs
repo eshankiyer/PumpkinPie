@@ -525,28 +525,26 @@ impl EntityBase for ShulkerBulletEntity {
 
             // Deal 4 (MOB_PROJECTILE) damage
             let owner_arc = world.get_entity_by_id(self.owner_id);
-            let damaged = hit_entity
-                .damage_with_context(
-                    hit_entity.as_ref(),
-                    4.0,
-                    DamageType::MOB_PROJECTILE,
-                    None,
-                    owner_arc.as_deref(),
-                    Some(caller),
-                );
+            let damaged = hit_entity.damage_with_context(
+                hit_entity.as_ref(),
+                4.0,
+                DamageType::MOB_PROJECTILE,
+                None,
+                owner_arc.as_deref(),
+                Some(caller),
+            );
 
             if damaged {
                 // Apply levitation for 200 ticks
-                living
-                    .add_effect(Effect {
-                        effect_type: &StatusEffect::LEVITATION,
-                        duration: 200,
-                        amplifier: 0,
-                        ambient: false,
-                        show_particles: true,
-                        show_icon: true,
-                        blend: false,
-                    });
+                living.add_effect(Effect {
+                    effect_type: &StatusEffect::LEVITATION,
+                    duration: 200,
+                    amplifier: 0,
+                    ambient: false,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
             }
 
             let pos = entity.pos.load();

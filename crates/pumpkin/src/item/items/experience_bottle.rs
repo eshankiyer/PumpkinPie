@@ -58,8 +58,7 @@ impl ItemBehaviour for ExperienceBottleItem {
         player.increment_stat(StatisticCategory::Used, item.id as i32, 1);
 
         let mut main_hand = player.inventory.held_item();
-        let consumed = if !main_hand.is_empty() && main_hand.item.id == Item::EXPERIENCE_BOTTLE.id
-        {
+        let consumed = if !main_hand.is_empty() && main_hand.item.id == Item::EXPERIENCE_BOTTLE.id {
             main_hand.decrement_unless_creative(player.gamemode.load(), 1);
             player.inventory.set_held_item(main_hand);
             true

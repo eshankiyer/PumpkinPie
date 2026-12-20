@@ -40,14 +40,9 @@ impl ItemBehaviour for EnderPearlItem {
         let entity = Entity::new(world.clone(), position, &EntityType::ENDER_PEARL);
         let pearl = EnderPearlEntity::new_shot(entity, player.get_entity());
         let (yaw, pitch) = player.rotation();
-        pearl.thrown.set_velocity_from(
-            player.get_entity(),
-            pitch,
-            yaw,
-            ROLL,
-            POWER,
-            DIVERGENCE,
-        );
+        pearl
+            .thrown
+            .set_velocity_from(player.get_entity(), pitch, yaw, ROLL, POWER, DIVERGENCE);
         world.spawn_entity(Arc::new(pearl));
 
         // Consume item

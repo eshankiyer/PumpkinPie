@@ -913,7 +913,10 @@ impl Raid {
                 self.update_players(world);
                 if self.is_victory() {
                     self.set_bossbar_progress(world, 0.0);
-                    self.set_bossbar_name(world, TextComponent::translate(RAID_BAR_VICTORY_KEY, []));
+                    self.set_bossbar_name(
+                        world,
+                        TextComponent::translate(RAID_BAR_VICTORY_KEY, []),
+                    );
                 } else {
                     self.set_bossbar_name(world, TextComponent::translate(RAID_BAR_DEFEAT_KEY, []));
                 }
@@ -1557,9 +1560,10 @@ mod tests {
 
         let id = shared.next_id;
         shared.next_id += 1;
-        shared
-            .raids
-            .insert(id, Raid::new(id, BlockPos::new(500, 64, 0), Difficulty::Normal));
+        shared.raids.insert(
+            id,
+            Raid::new(id, BlockPos::new(500, 64, 0), Difficulty::Normal),
+        );
 
         shared.merge_after_tick(ticked);
         assert_eq!(shared.raids.len(), 2);

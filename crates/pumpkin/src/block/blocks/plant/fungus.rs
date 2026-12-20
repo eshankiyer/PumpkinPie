@@ -1,6 +1,5 @@
 use crate::block::{
-    BlockBehaviour, BlockMetadata, BonemealArgs, CanPlaceAtArgs,
-    GetStateForNeighborUpdateArgs,
+    BlockBehaviour, BlockMetadata, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
 };
 use crate::world::feature_placer::place_configured_feature;
 use pumpkin_data::BlockStateId;

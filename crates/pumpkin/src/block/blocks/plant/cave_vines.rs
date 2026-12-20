@@ -79,12 +79,11 @@ impl BlockBehaviour for CaveVinesBlock {
                 age: bonemeal_age(props.age),
                 berries: props.berries,
             };
-            args.world
-                .set_block_state(
-                    &grow_pos,
-                    new_head.to_state_id(&Block::CAVE_VINES),
-                    BlockFlags::NOTIFY_ALL,
-                );
+            args.world.set_block_state(
+                &grow_pos,
+                new_head.to_state_id(&Block::CAVE_VINES),
+                BlockFlags::NOTIFY_ALL,
+            );
 
             // `GrowingPlantHeadBlock.updateShape` converts the old head to its body
             // (`GrowingPlantHeadBlock.java:86-95`); apply that conversion explicitly because
@@ -92,12 +91,11 @@ impl BlockBehaviour for CaveVinesBlock {
             let new_body = CaveVinesPlantLikeProperties {
                 berries: props.berries,
             };
-            args.world
-                .set_block_state(
-                    args.position,
-                    new_body.to_state_id(&Block::CAVE_VINES_PLANT),
-                    BlockFlags::NOTIFY_ALL,
-                );
+            args.world.set_block_state(
+                args.position,
+                new_body.to_state_id(&Block::CAVE_VINES_PLANT),
+                BlockFlags::NOTIFY_ALL,
+            );
             return;
         }
 
@@ -119,11 +117,10 @@ impl BlockBehaviour for CaveVinesBlock {
 
         // `CaveVines.use` (`CaveVines.java:23-45`) drops the harvest loot, plays the
         // pick-berries sound, clears BERRIES, and emits BLOCK_CHANGE with the new state.
-        args.world
-            .drop_stack(
-                args.position,
-                ItemStack::new(1, &pumpkin_data::item::Item::GLOW_BERRIES),
-            );
+        args.world.drop_stack(
+            args.position,
+            ItemStack::new(1, &pumpkin_data::item::Item::GLOW_BERRIES),
+        );
         let pitch = rand::rng().random_range(0.8f32..1.2f32);
         args.world.play_sound_fine(
             Sound::BlockCaveVinesPickBerries,
@@ -216,23 +213,21 @@ fn grow(world: Arc<World>, pos: &BlockPos) {
         age: new_age,
         berries: new_berries,
     };
-    world
-        .set_block_state(
-            &grow_pos,
-            new_head_props.to_state_id(&Block::CAVE_VINES),
-            BlockFlags::NOTIFY_NEIGHBORS,
-        );
+    world.set_block_state(
+        &grow_pos,
+        new_head_props.to_state_id(&Block::CAVE_VINES),
+        BlockFlags::NOTIFY_NEIGHBORS,
+    );
 
     // Old head converts into the body block, carrying over its own (pre-growth) berries.
     let new_body_props = CaveVinesPlantLikeProperties {
         berries: props.berries,
     };
-    world
-        .set_block_state(
-            pos,
-            new_body_props.to_state_id(&Block::CAVE_VINES_PLANT),
-            BlockFlags::NOTIFY_NEIGHBORS,
-        );
+    world.set_block_state(
+        pos,
+        new_body_props.to_state_id(&Block::CAVE_VINES_PLANT),
+        BlockFlags::NOTIFY_NEIGHBORS,
+    );
 }
 
 /// Pure growth gate mirroring `state.getValue(AGE) < 25 && random.nextDouble() < growPerTickProbability`.

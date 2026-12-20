@@ -347,11 +347,9 @@ impl ItemBehaviour for SpearItem {
 
         // `ProjectileUtil.java:96-102`: the sweep is clipped at the first solid block, and
         // is abandoned entirely when that block is nearer than the sweep's own start.
-        if let Some((hit_pos, _)) = world
-            .raycast(eye, to, |pos, world_inner| {
-                !world_inner.get_block_state(pos).is_air()
-            })
-        {
+        if let Some((hit_pos, _)) = world.raycast(eye, to, |pos, world_inner| {
+            !world_inner.get_block_state(pos).is_air()
+        }) {
             let hit = Vector3::new(
                 f64::from(hit_pos.0.x) + 0.5,
                 f64::from(hit_pos.0.y) + 0.5,
@@ -514,8 +512,7 @@ impl ItemBehaviour for SpearItem {
             // stab reached, whether or not the damage branch landed. Spears carry
             // `Weapon { item_damage_per_attack: 1 }`, so each such target costs one point
             // of durability.
-            if target.get_living_entity().is_some()
-                && player.gamemode.load() != GameMode::Creative
+            if target.get_living_entity().is_some() && player.gamemode.load() != GameMode::Creative
             {
                 player.damage_held_item(1);
             }

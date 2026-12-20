@@ -129,18 +129,16 @@ pub(super) fn bonemeal_grow_plant_head(
 
         let mut grown = KelpLikeProperties::default(head);
         grown.age = next_age;
-        world
-            .set_block_state(
-                &forward_pos,
-                grown.to_state_id(head),
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
-        world
-            .set_block_state(
-                &head_pos,
-                body.default_state.id,
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
+        world.set_block_state(
+            &forward_pos,
+            grown.to_state_id(head),
+            BlockFlags::NOTIFY_NEIGHBORS,
+        );
+        world.set_block_state(
+            &head_pos,
+            body.default_state.id,
+            BlockFlags::NOTIFY_NEIGHBORS,
+        );
         // `forward_pos` now holds the head we just placed; advancing `head_pos` to match
         // is what makes each earlier segment convert to body in turn instead of leaving a
         // stack of head blocks behind when `blocks_to_grow` > 1.
@@ -185,14 +183,12 @@ pub(super) fn grow_plant_head(
     }
 
     let grown = KelpLikeProperties { age: age + 1 };
-    world
-        .set_block_state(
-            &grow_pos,
-            grown.to_state_id(head),
-            BlockFlags::NOTIFY_NEIGHBORS,
-        );
-    world
-        .set_block_state(pos, body.default_state.id, BlockFlags::NOTIFY_NEIGHBORS);
+    world.set_block_state(
+        &grow_pos,
+        grown.to_state_id(head),
+        BlockFlags::NOTIFY_NEIGHBORS,
+    );
+    world.set_block_state(pos, body.default_state.id, BlockFlags::NOTIFY_NEIGHBORS);
 }
 
 #[cfg(test)]

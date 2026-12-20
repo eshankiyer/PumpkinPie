@@ -1,6 +1,6 @@
 use pumpkin_util::identifier::Identifier;
-use std::{any::Any, ops::Deref};
 use std::sync::RwLockReadGuard;
+use std::{any::Any, ops::Deref};
 
 use crate::builder::RegistryBuilder;
 

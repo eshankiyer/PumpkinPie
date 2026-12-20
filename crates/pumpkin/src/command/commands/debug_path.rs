@@ -52,7 +52,9 @@ impl CommandExecutor for DebugPathExecutor {
             return Err(ERROR_NOT_COMPLETE.create_without_context());
         }
 
-        context.source.send_feedback(TextComponent::text("Made path"), true);
+        context
+            .source
+            .send_feedback(TextComponent::text("Made path"), true);
         Ok(1)
     }
 }

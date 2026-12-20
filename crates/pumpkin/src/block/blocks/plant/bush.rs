@@ -39,12 +39,11 @@ impl BlockBehaviour for BushBlock {
         else {
             return;
         };
-        args.world
-            .set_block_state(
-                &position,
-                args.block.default_state.id,
-                BlockFlags::NOTIFY_ALL,
-            );
+        args.world.set_block_state(
+            &position,
+            args.block.default_state.id,
+            BlockFlags::NOTIFY_ALL,
+        );
     }
 
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {

@@ -4,15 +4,13 @@ use crossbeam::atomic::AtomicCell;
 use pumpkin_data::BlockStateId;
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::{Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use crate::block::blocks::redstone::target_block::TargetBlock;
 use crate::entity::projectile::{ProjectileHit, on_target_block_hit};
 use crate::{
-    entity::{
-        Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player,
-    },
+    entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player},
     server::Server,
 };
 use pumpkin_data::damage::DamageType;
@@ -474,9 +472,7 @@ impl EntityBase for ArrowEntity {
             });
 
             let pos = entity.pos.load();
-            if block_changed
-                && world.is_space_empty(BoundingBox::new(pos, pos).expand_all(0.06))
-            {
+            if block_changed && world.is_space_empty(BoundingBox::new(pos, pos).expand_all(0.06)) {
                 self.in_ground.store(false, Ordering::Relaxed);
                 self.in_ground_time.store(0, Ordering::Relaxed);
                 self.life.store(0, Ordering::Relaxed);
@@ -611,11 +607,11 @@ impl EntityBase for ArrowEntity {
             // (`ProjectileUtil.java:109-120`).
             let pick_radius =
                 crate::entity::projectile::projectile_target_pick_radius(cand.as_ref());
-            let ebb = cand.get_entity().bounding_box.load().expand(
-                pick_radius,
-                pick_radius,
-                pick_radius,
-            );
+            let ebb =
+                cand.get_entity()
+                    .bounding_box
+                    .load()
+                    .expand(pick_radius, pick_radius, pick_radius);
             if let Some(t) = calculate_ray_intersection(&start_pos, &velocity, &ebb)
                 && t < closest_t
             {
@@ -769,8 +765,7 @@ impl EntityBase for ArrowEntity {
                 // ignite for endermen and remembers the target's fire ticks so they can be
                 // put back if the damage does not land.
                 let is_enderman = *target.get_entity().entity_type == EntityType::ENDERMAN;
-                let remaining_fire_ticks =
-                    target.get_entity().fire_ticks.load(Ordering::Relaxed);
+                let remaining_fire_ticks = target.get_entity().fire_ticks.load(Ordering::Relaxed);
                 if self.is_flame.load(Ordering::Relaxed) && !is_enderman {
                     target.get_entity().set_on_fire_for_ticks(100);
                 }
@@ -887,9 +882,9 @@ impl EntityBase for ArrowEntity {
                             ambient,
                             show_particles,
                             show_icon,
-                        ) in crate::item::potion::PotionContents::read_potion_effects(
-                            &item_stack,
-                        ) {
+                        ) in
+                            crate::item::potion::PotionContents::read_potion_effects(&item_stack)
+                        {
                             living.add_effect(pumpkin_data::potion::Effect {
                                 effect_type,
                                 duration: Self::scale_arrow_effect_duration(duration, scale),

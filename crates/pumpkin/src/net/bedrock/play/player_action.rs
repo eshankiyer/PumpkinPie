@@ -51,10 +51,7 @@ impl BedrockClient {
                                 .contains_block(location.0.x, location.0.z)))
                 {
                     let runtime_id = pumpkin_data::BlockState::to_be_network_id(state.id);
-                    self.try_enqueue_client_packet(&CUpdateBlock::new(
-                        location,
-                        runtime_id as u32,
-                    ));
+                    self.try_enqueue_client_packet(&CUpdateBlock::new(location, runtime_id as u32));
                     return;
                 }
 
@@ -63,10 +60,7 @@ impl BedrockClient {
                 // ServerPlayerGameMode.destroyBlock.
                 if !player.can_start_block_break(block, state) {
                     let runtime_id = pumpkin_data::BlockState::to_be_network_id(state.id);
-                    self.try_enqueue_client_packet(&CUpdateBlock::new(
-                        location,
-                        runtime_id as u32,
-                    ));
+                    self.try_enqueue_client_packet(&CUpdateBlock::new(location, runtime_id as u32));
                     return;
                 }
 
@@ -170,10 +164,7 @@ impl BedrockClient {
                 // maximum build height, including STOP_DESTROY_BLOCK.
                 if location.0.y > world.get_top_y() {
                     let runtime_id = pumpkin_data::BlockState::to_be_network_id(state.id);
-                    self.try_enqueue_client_packet(&CUpdateBlock::new(
-                        location,
-                        runtime_id as u32,
-                    ));
+                    self.try_enqueue_client_packet(&CUpdateBlock::new(location, runtime_id as u32));
                     return;
                 }
                 if player.gamemode.load() != GameMode::Creative && !state.is_air() {

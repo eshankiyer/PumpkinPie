@@ -418,10 +418,7 @@ mod tests {
         fn accessor(&self) -> &dyn pumpkin_world::world::BlockAccessor {
             panic!("DEFAULT.attemptUseCharge never touches the world")
         }
-        fn place(
-            &self,
-            _spread_pos: crate::block::blocks::multiface_spreader::SpreadPos,
-        ) -> bool {
+        fn place(&self, _spread_pos: crate::block::blocks::multiface_spreader::SpreadPos) -> bool {
             panic!("unexpected call in DEFAULT.attemptUseCharge test")
         }
     }
@@ -446,15 +443,14 @@ mod tests {
         );
         let spreader = SculkSpreaderConfig::level_spreader();
 
-        let new_charge = behaviour
-            .attempt_use_charge(
-                &cursor,
-                &NoWrites,
-                BlockPos::new(0, 0, 0),
-                &mut random,
-                &spreader,
-                false,
-            );
+        let new_charge = behaviour.attempt_use_charge(
+            &cursor,
+            &NoWrites,
+            BlockPos::new(0, 0, 0),
+            &mut random,
+            &spreader,
+            false,
+        );
         assert_eq!(new_charge, 42);
     }
 
@@ -467,15 +463,14 @@ mod tests {
         );
         let spreader = SculkSpreaderConfig::level_spreader();
 
-        let new_charge = behaviour
-            .attempt_use_charge(
-                &cursor,
-                &NoWrites,
-                BlockPos::new(0, 0, 0),
-                &mut random,
-                &spreader,
-                false,
-            );
+        let new_charge = behaviour.attempt_use_charge(
+            &cursor,
+            &NoWrites,
+            BlockPos::new(0, 0, 0),
+            &mut random,
+            &spreader,
+            false,
+        );
         assert_eq!(new_charge, 0);
     }
 

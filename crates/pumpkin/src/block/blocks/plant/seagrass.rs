@@ -36,12 +36,11 @@ impl BlockBehaviour for SeaGrassBlock {
         upper.half = DoubleBlockHalf::Upper;
         args.world
             .set_block_state(args.position, lower, BlockFlags::NOTIFY_NEIGHBORS);
-        args.world
-            .set_block_state(
-                &args.position.up(),
-                upper.to_state_id(&Block::TALL_SEAGRASS),
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
+        args.world.set_block_state(
+            &args.position.up(),
+            upper.to_state_id(&Block::TALL_SEAGRASS),
+            BlockFlags::NOTIFY_NEIGHBORS,
+        );
     }
 
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {

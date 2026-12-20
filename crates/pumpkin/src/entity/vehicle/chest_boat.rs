@@ -160,8 +160,7 @@ impl EntityBase for ChestBoatEntity {
                 world.scatter_inventory(&position, &inventory);
             }
             if !creative && world.level_info.load().game_rules.entity_drops {
-                world
-                    .drop_stack(&position, ItemStack::new(1, self.drop_item()));
+                world.drop_stack(&position, ItemStack::new(1, self.drop_item()));
             }
         }
 
