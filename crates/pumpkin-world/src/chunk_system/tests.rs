@@ -559,3 +559,51 @@ fn holder_queued_for_unload_then_reacquired_is_kept() {
     assert!(GenerationSchedule::reacquired_as_dependency(&neighbor));
     assert!(!neighbor.tasks[StagedChunkEnum::Biomes as usize].is_null());
 }
+
+/// Re-acquiring a holder whose IO load is in flight (its chunk is out, its Empty task has left
+/// the queue) must not queue that Empty task a second time.
+#[test]
+fn ensure_dependency_chain_does_not_requeue_an_in_flight_entry_task() {
+    let mut graph = DAG::default();
+    let mut queue = BinaryHeap::new();
+    let last_level: ChunkLevel = HashMapType::default();
+    let last_high_priority: Vec<ChunkPos> = Vec::new();
+    let pos = ChunkPos::new(1, 0);
+    let mut holder = ChunkHolder::default();
+
+    let first = graph
+        .nodes
+        .insert(Node::new(ChunkPos::new(0, 0), StagedChunkEnum::Surface));
+    GenerationSchedule::ensure_dependency_chain(
+        &mut graph,
+        &mut queue,
+        &last_level,
+        &last_high_priority,
+        first,
+        pos,
+        &mut holder,
+        StagedChunkEnum::Biomes,
+    );
+    let empty = holder.tasks[StagedChunkEnum::Empty as usize];
+    assert_eq!(queue.pop().map(|t| t.node_key()), Some(empty));
+    // Dispatched: popped and running.
+    let node = graph.nodes.get_mut(empty).unwrap();
+    node.in_queue = false;
+    node.in_flight = true;
+
+    let second = graph
+        .nodes
+        .insert(Node::new(ChunkPos::new(2, 0), StagedChunkEnum::Surface));
+    GenerationSchedule::ensure_dependency_chain(
+        &mut graph,
+        &mut queue,
+        &last_level,
+        &last_high_priority,
+        second,
+        pos,
+        &mut holder,
+        StagedChunkEnum::Biomes,
+    );
+    assert!(queue.is_empty(), "in-flight Empty task was queued again");
+    assert_eq!(graph.nodes.get(second).unwrap().in_degree, 1);
+}

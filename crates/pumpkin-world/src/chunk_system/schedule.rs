@@ -385,11 +385,14 @@ impl GenerationSchedule {
             }
 
             // Queue the entry task (lowest unblocked stage)
+            // An in-flight entry task (e.g. the IO load of a holder whose chunk is out) has
+            // `in_queue == false` too; queueing it again would dispatch it twice.
             let entry_task = holder.tasks[start];
             if !entry_task.is_null()
                 && let Some(n) = graph.nodes.get_mut(entry_task)
                 && n.in_degree == 0
                 && !n.in_queue
+                && !n.in_flight
             {
                 n.in_queue = true;
                 queue.push(TaskHeapNode(
@@ -425,8 +428,8 @@ impl GenerationSchedule {
         graph.add_edge(ano_task, dependency_task);
     }
 
-    /// Wires `task` (at `pos`, `stage`) to every chunk of its read area whose data is not in
-    /// place, via `ensure_dependency_chain`, and reports whether the task is now blocked in
+    /// Wires `task` (at `pos`, `stage`) to every chunk of its read area that is missing or not
+    /// yet at the stage `get_direct_dependencies` asks for, via `ensure_dependency_chain`, and reports whether the task is now blocked in
     /// the DAG (`in_degree > 0`).
     ///
     /// `resort_work` wires a task's direct dependencies only when it creates that task for a
@@ -449,14 +452,15 @@ impl GenerationSchedule {
         for dx in -radius..=radius {
             for dz in -radius..=radius {
                 let new_pos = pos.add_raw(dx, dz);
-                if self
-                    .chunk_map
-                    .get(&new_pos)
-                    .is_some_and(|holder| holder.chunk.is_some())
-                {
+                let ring = (dx.abs().max(dz.abs()) as usize).min(dependencies.len() - 1);
+                let required = dependencies[ring];
+                // Present *and* far enough along: an unwired task would otherwise read a
+                // neighbour that is there but not generated up to `required` yet.
+                if self.chunk_map.get(&new_pos).is_some_and(|holder| {
+                    holder.chunk.is_some() && holder.current_stage >= required
+                }) {
                     continue;
                 }
-                let ring = (dx.abs().max(dz.abs()) as usize).min(dependencies.len() - 1);
                 let holder = self.chunk_map.entry(new_pos).or_default();
                 Self::ensure_dependency_chain(
                     &mut self.graph,
@@ -466,7 +470,7 @@ impl GenerationSchedule {
                     task,
                     new_pos,
                     holder,
-                    dependencies[ring],
+                    required,
                 );
             }
         }
@@ -1376,7 +1380,9 @@ impl GenerationSchedule {
 
                 if let Some(node) = self.graph.nodes.get_mut(task.1) {
                     node.in_queue = false;
-                    if node.in_degree != 0 {
+                    // `in_flight` nodes are already running; a heap entry for one is a
+                    // duplicate (e.g. `drop_node` re-queued it), never a second job.
+                    if node.in_degree != 0 || node.in_flight {
                         continue;
                     }
                     node.in_flight = true;
@@ -1469,6 +1475,17 @@ impl GenerationSchedule {
                         let write_radius = node.stage.get_write_radius();
                         let read_radius = node.stage.get_read_radius();
 
+                        // Make sure the read area is actually wired as this task's dependency
+                        // (see `acquire_missing_read_area`). If that blocks the task in the
+                        // DAG, `drop_node` re-queues it once the neighbours are ready.
+                        if self.acquire_missing_read_area(task.1, node.pos, node.stage) {
+                            if let Some(n) = self.graph.nodes.get_mut(task.1) {
+                                n.in_queue = false;
+                                n.in_flight = false;
+                            }
+                            continue;
+                        }
+
                         // Pre-validate that every chunk in the read area has its data present
                         // before we snapshot neighbors or swap the write area out.
                         //
@@ -1491,11 +1508,6 @@ impl GenerationSchedule {
                                 if let Some(n) = self.graph.nodes.get_mut(task.1) {
                                     n.in_queue = false;
                                     n.in_flight = false;
-                                }
-                                if self.acquire_missing_read_area(task.1, node.pos, node.stage) {
-                                    // Now blocked on the missing chunks through the DAG;
-                                    // `drop_node` re-queues it once they are in place.
-                                    continue;
                                 }
                                 self.waiting_for_chunks.insert(task.1);
                                 // Close the TOCTOU window: the chunk we're waiting for may
