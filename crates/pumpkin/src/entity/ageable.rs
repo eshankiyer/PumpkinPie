@@ -344,9 +344,10 @@ mod tests {
 
     #[test]
     fn feeding_speed_up_divides_ticks_as_integer_first() {
-        // `AgeableMob.getSpeedUpSecondsWhenFeeding`: `(int)(ticks / 20 * 0.1F)`.
+        // `AgeableMob.getSpeedUpSecondsWhenFeeding`: `(int)(ticks / 20 * 0.1F)`
+        // (`AgeableMob.java:260-262`). For 200 ticks that is `(int)(10 * 0.1F)` = 1.
         assert_eq!(speed_up_seconds_when_feeding(100), 0);
-        assert_eq!(speed_up_seconds_when_feeding(200), 2);
+        assert_eq!(speed_up_seconds_when_feeding(200), 1);
         assert_eq!(speed_up_seconds_when_feeding(24000), 120);
     }
 
