@@ -1105,11 +1105,11 @@ pub fn is_valid_spawn_position_for_type(
         f64::from(block_pos.0.z) + 0.5,
         &spawn_dimensions(entity_type),
     );
-    !(!world.is_space_empty(spawn_box)
-        || world
+    world.is_space_empty(spawn_box)
+        && !world
             .get_all_at_box(&spawn_box.expand_all(1.0e-7))
             .iter()
-            .any(|entity| !entity.is_spectator() && entity.can_be_collided_with()))
+            .any(|entity| !entity.is_spectator() && entity.can_be_collided_with())
 }
 
 /// Returns the dimensions used by vanilla `EntityType.getSpawnAABB`.

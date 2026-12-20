@@ -115,7 +115,7 @@ impl Goal for StrollAroundPoiGoal {
             // `LandRandomPos.getPos(body, STROLL_MAX_XZ_DIST=8, STROLL_MAX_Y_DIST=6)`
             // (`StrollAroundPoi.java:15-16,31`).
             self.wanted = land_get_pos(mob, 8, 6);
-            !self.wanted.is_none()
+            self.wanted.is_some()
         })
     }
 
