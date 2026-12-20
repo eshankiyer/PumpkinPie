@@ -9,6 +9,7 @@ use pumpkin_util::{
 
 use crate::generation::feature::configured_features::CONFIGURED_FEATURES;
 use crate::generation::feature::java_set::vanilla_hash_set_order;
+use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 use crate::world::WorldPortalExt;
 
@@ -32,6 +33,7 @@ impl PaleMossTreeDecorator {
         random: &mut RandomGenerator,
         log_positions: &[BlockPos],
         foliage_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         if log_positions.is_empty() {
             return;
@@ -53,6 +55,8 @@ impl PaleMossTreeDecorator {
             && let Some(patch) = CONFIGURED_FEATURES
                 .get(&pumpkin_data::configured_feature::ConfiguredFeature::PaleMossPatch)
         {
+            // Vanilla places the moss patch on the level directly, not through the decoration
+            // setter (`PaleMossDecorator.java:54`), so its blocks are not recorded.
             patch.generate(
                 chunk,
                 block_registry,
@@ -71,7 +75,7 @@ impl PaleMossTreeDecorator {
             if random.next_f32() < self.trunk_probability {
                 let down = pos.down();
                 if chunk.is_air(&down.0) {
-                    Self::add_moss_hanger(chunk, random, down);
+                    Self::add_moss_hanger(chunk, decorations, random, down);
                 }
             }
         }
@@ -81,7 +85,7 @@ impl PaleMossTreeDecorator {
             if random.next_f32() < self.leaves_probability {
                 let down = pos.down();
                 if chunk.is_air(&down.0) {
-                    Self::add_moss_hanger(chunk, random, down);
+                    Self::add_moss_hanger(chunk, decorations, random, down);
                 }
             }
         }
@@ -89,6 +93,7 @@ impl PaleMossTreeDecorator {
 
     fn add_moss_hanger<T: GenerationCache>(
         chunk: &mut T,
+        decorations: &mut Vec<BlockPos>,
         random: &mut RandomGenerator,
         start: BlockPos,
     ) {
@@ -96,16 +101,20 @@ impl PaleMossTreeDecorator {
         while chunk.is_air(&pos.down().0) && random.next_f32() >= 0.5 {
             let mut props = PaleHangingMossLikeProperties::default(&Block::PALE_HANGING_MOSS);
             props.tip = false;
-            chunk.set_block_state(
-                &pos.0,
+            TreeDecorator::set_decoration(
+                chunk,
+                decorations,
+                pos,
                 BlockState::from_id(props.to_state_id(&Block::PALE_HANGING_MOSS)),
             );
             pos = pos.down();
         }
         let mut props = PaleHangingMossLikeProperties::default(&Block::PALE_HANGING_MOSS);
         props.tip = true;
-        chunk.set_block_state(
-            &pos.0,
+        TreeDecorator::set_decoration(
+            chunk,
+            decorations,
+            pos,
             BlockState::from_id(props.to_state_id(&Block::PALE_HANGING_MOSS)),
         );
     }

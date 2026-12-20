@@ -4,6 +4,7 @@
 //! Matches vanilla `net.minecraft.world.level.dimension.end.EnderDragonFight` behaviour
 //! and `DragonRespawnStage`.
 
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use tracing::{debug, info};
 use uuid::Uuid;
@@ -35,6 +36,58 @@ pub const GATEWAY_Y: i32 = 75;
 pub const DRAGON_SPAWN_Y: i32 = 128;
 pub const ARENA_RADIUS: f64 = 192.0;
 pub const EVENT_DISPLAY_NAME: &str = "entity.minecraft.ender_dragon";
+
+thread_local! {
+    /// Crystal destructions reported while this thread is inside [`DragonFight::tick`] and
+    /// therefore already holds the fight mutex. The respawn sequence explodes crystals and
+    /// spikes from inside the tick, and those explosions damage end crystals synchronously;
+    /// `std::sync::Mutex` is not re-entrant, so those reports are queued here and replayed
+    /// by the tick before it releases the guard. Keyed by the address of the ticking fight
+    /// mutex so only that fight's reports are deferred; `None` outside the tick.
+    static DEFERRED_CRYSTAL_DESTRUCTIONS: RefCell<Option<(usize, Vec<Uuid>)>> =
+        const { RefCell::new(None) };
+}
+
+/// Marks the current thread as running [`DragonFight::tick`] for as long as it is alive,
+/// clearing the mark even if the tick unwinds.
+struct DeferCrystalDestructions;
+
+impl DeferCrystalDestructions {
+    fn begin(fight_mutex: &Mutex<DragonFight>) -> Self {
+        let key = std::ptr::from_ref(fight_mutex) as usize;
+        DEFERRED_CRYSTAL_DESTRUCTIONS.with(|queue| *queue.borrow_mut() = Some((key, Vec::new())));
+        Self
+    }
+
+    fn take_pending() -> Vec<Uuid> {
+        DEFERRED_CRYSTAL_DESTRUCTIONS
+            .with(|queue| {
+                queue
+                    .borrow_mut()
+                    .as_mut()
+                    .map(|(_, pending)| std::mem::take(pending))
+            })
+            .unwrap_or_default()
+    }
+
+    /// Queues `crystal_uuid` if this thread is ticking `fight_mutex`; returns whether it did.
+    fn try_defer(fight_mutex: &Mutex<DragonFight>, crystal_uuid: Uuid) -> bool {
+        let key = std::ptr::from_ref(fight_mutex) as usize;
+        DEFERRED_CRYSTAL_DESTRUCTIONS.with(|queue| match queue.borrow_mut().as_mut() {
+            Some((ticking, pending)) if *ticking == key => {
+                pending.push(crystal_uuid);
+                true
+            }
+            _ => false,
+        })
+    }
+}
+
+impl Drop for DeferCrystalDestructions {
+    fn drop(&mut self) {
+        DEFERRED_CRYSTAL_DESTRUCTIONS.with(|queue| *queue.borrow_mut() = None);
+    }
+}
 
 // ── End Spike definition ─────────────────────────────────────────────────────
 
@@ -166,50 +219,67 @@ impl DragonFight {
         let mut fight = fight_mutex
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _defer = DeferCrystalDestructions::begin(fight_mutex);
 
+        fight.tick_locked(world);
+
+        // Replay crystal destructions caused by explosions inside this tick, in the order
+        // they happened (vanilla handles each inline via `EndCrystal.hurtServer`).
+        loop {
+            let pending = DeferCrystalDestructions::take_pending();
+            if pending.is_empty() {
+                break;
+            }
+            for crystal_uuid in pending {
+                fight.on_crystal_destroyed(world, crystal_uuid);
+            }
+        }
+    }
+
+    fn tick_locked(&mut self, world: &Arc<World>) {
         // 1. Update boss-bar recipients every 20 ticks
-        fight.ticks_since_last_player_scan += 1;
-        if fight.ticks_since_last_player_scan >= TIME_BETWEEN_PLAYER_SCANS {
-            fight.update_players(world);
-            fight.ticks_since_last_player_scan = 0;
+        self.ticks_since_last_player_scan += 1;
+        if self.ticks_since_last_player_scan >= TIME_BETWEEN_PLAYER_SCANS {
+            self.update_players(world);
+            self.ticks_since_last_player_scan = 0;
         }
 
         // Nothing to do without nearby players
-        if fight.bossbar_players.is_empty() {
+        if self.bossbar_players.is_empty() {
             return;
         }
 
-        if !fight.is_arena_loaded(world) {
+        if !self.is_arena_loaded(world) {
             return;
         }
 
         // 2. One-time state scan on the first populated tick
-        if fight.needs_state_scanning {
-            fight.scan_state(world);
-            fight.needs_state_scanning = false;
+        if self.needs_state_scanning {
+            self.scan_state(world);
+            self.needs_state_scanning = false;
         }
 
         // 3. Respawn sequence
-        if let Some(stage) = fight.respawn_stage {
-            fight.tick_respawn_stage(world, stage);
-            fight.respawn_time += 1;
+        if let Some(stage) = self.respawn_stage {
+            self.tick_respawn_stage(world, stage);
+            self.respawn_time += 1;
             return;
         }
 
         // 4. Normal fight ticking
-        if !fight.dragon_killed {
-            fight.ticks_since_dragon_seen += 1;
-            if fight.dragon_uuid.is_none()
-                || fight.ticks_since_dragon_seen >= MAX_TICKS_BEFORE_DRAGON_RESPAWN
+        if !self.dragon_killed {
+            self.ticks_since_dragon_seen += 1;
+            if self.dragon_uuid.is_none()
+                || self.ticks_since_dragon_seen >= MAX_TICKS_BEFORE_DRAGON_RESPAWN
             {
-                fight.find_or_create_dragon(world);
-                fight.ticks_since_dragon_seen = 0;
+                self.find_or_create_dragon(world);
+                self.ticks_since_dragon_seen = 0;
             }
 
-            fight.ticks_since_crystals_scanned += 1;
-            if fight.ticks_since_crystals_scanned >= TIME_BETWEEN_CRYSTAL_SCANS {
-                fight.update_crystal_count(world);
-                fight.ticks_since_crystals_scanned = 0;
+            self.ticks_since_crystals_scanned += 1;
+            if self.ticks_since_crystals_scanned >= TIME_BETWEEN_CRYSTAL_SCANS {
+                self.update_crystal_count(world);
+                self.ticks_since_crystals_scanned = 0;
             }
         }
     }
@@ -550,6 +620,22 @@ impl DragonFight {
     }
 
     // ── Crystal destruction ───────────────────────────────────────────────────
+
+    /// Entry point for `EndCrystal.onDestroyedBy` (`EndCrystal.java:115-121`). Locks the
+    /// fight unless this thread is already inside [`Self::tick`] holding it, in which case
+    /// the destruction is queued for the tick to replay before releasing the guard.
+    pub fn report_crystal_destroyed(
+        fight_mutex: &Mutex<Self>,
+        world: &Arc<World>,
+        crystal_uuid: Uuid,
+    ) {
+        if !DeferCrystalDestructions::try_defer(fight_mutex, crystal_uuid) {
+            fight_mutex
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .on_crystal_destroyed(world, crystal_uuid);
+        }
+    }
 
     pub fn on_crystal_destroyed(&mut self, world: &Arc<World>, crystal_uuid: Uuid) {
         if self.respawn_stage.is_some() && self.respawn_crystals.contains(&crystal_uuid) {
@@ -1113,5 +1199,32 @@ impl DragonFight {
     #[must_use]
     pub const fn dragon_uuid(&self) -> Option<Uuid> {
         self.dragon_uuid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeferCrystalDestructions, DragonFight};
+    use std::sync::Mutex;
+    use uuid::Uuid;
+
+    #[test]
+    fn crystal_destruction_is_deferred_only_while_that_fight_ticks() {
+        let fight = Mutex::new(DragonFight::new());
+        let other = Mutex::new(DragonFight::new());
+        let crystal = Uuid::from_u128(1);
+
+        assert!(!DeferCrystalDestructions::try_defer(&fight, crystal));
+
+        {
+            let _defer = DeferCrystalDestructions::begin(&fight);
+            assert!(DeferCrystalDestructions::try_defer(&fight, crystal));
+            assert!(!DeferCrystalDestructions::try_defer(&other, crystal));
+            assert_eq!(DeferCrystalDestructions::take_pending(), vec![crystal]);
+            assert!(DeferCrystalDestructions::take_pending().is_empty());
+        }
+
+        assert!(!DeferCrystalDestructions::try_defer(&fight, crystal));
+        assert!(DeferCrystalDestructions::take_pending().is_empty());
     }
 }

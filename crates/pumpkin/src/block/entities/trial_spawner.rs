@@ -1521,17 +1521,13 @@ fn potion_item(
 ) -> pumpkin_data::item_stack::ItemStack {
     let mut stack = pumpkin_data::item_stack::ItemStack::new(1, item);
     if let Some(potion) = pumpkin_data::potion::Potion::from_name(potion_name) {
-        stack.patch.push((
-            pumpkin_data::data_component::DataComponent::PotionContents,
-            Some(Box::new(
-                pumpkin_data::data_component_impl::PotionContentsImpl {
-                    potion_id: Some(potion.id as i32),
-                    custom_color: None,
-                    custom_effects: Vec::new(),
-                    custom_name: None,
-                },
-            )),
-        ));
+        // Replace, not append: `ItemStack::new` already installs the default water contents.
+        stack.set_data_component(pumpkin_data::data_component_impl::PotionContentsImpl {
+            potion_id: Some(potion.id as i32),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        });
     }
     stack
 }

@@ -75,12 +75,13 @@ pub fn anger_nearby_piglins(world: &Arc<crate::world::World>, player: &Arc<Playe
         let Some(nearby_mob) = nearby.get_mob() else {
             continue;
         };
-        if nearby_mob
+        let has_target = nearby_mob
             .get_mob_entity()
             .target
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
+            .is_some();
+        if has_target
             || !nearby_mob
                 .get_mob_entity()
                 .has_line_of_sight(player.as_ref())

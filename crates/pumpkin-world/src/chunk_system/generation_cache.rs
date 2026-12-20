@@ -474,6 +474,10 @@ impl GenerationCache for Cache {
         }
     }
 
+    fn level_seed(&self) -> u64 {
+        self.get_center_chunk().level_seed()
+    }
+
     fn get_biome_for_terrain_gen(&self, x: i32, y: i32, z: i32) -> &'static Biome {
         // Apply vanilla's `BiomeManager.getBiome` offset once, then resolve the resulting biome
         // cell in the chunk that owns it. Routing the *pre*-offset position to a chunk and

@@ -79,6 +79,35 @@ pub struct GenerationSchedule {
     generation_pool: Arc<rayon::ThreadPool>,
 }
 
+/// The one chunk-generation pool every dimension's scheduler shares.
+///
+/// Bounded and process-wide on purpose. A pool per dimension multiplies the CPU-bound worldgen
+/// threads by the number of loaded dimensions, and those threads compete with the tokio
+/// runtime's workers. Generation does not have to be the throughput bottleneck to hurt - it
+/// only has to starve the runtime that `Player::tick` and `send_chunks` run on, which is what a
+/// player outrunning chunk loading actually experiences.
+///
+/// Measured: full chunk generation is ~35 ms and scales near-linearly, so sprint creative
+/// flight's ~47 chunk/s frontier costs under 2 CPU-seconds per wall-second - well inside a
+/// reservation of 2 cores for the runtime.
+fn shared_generation_pool() -> Arc<rayon::ThreadPool> {
+    static POOL: std::sync::OnceLock<Arc<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let gen_threads = thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .saturating_sub(2)
+            .max(1);
+        Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(gen_threads)
+                .thread_name(|i| format!("ChunkGen-{i}"))
+                .build()
+                .expect("Failed to build Chunk Generation ThreadPool"),
+        )
+    })
+    .clone()
+}
+
 impl GenerationSchedule {
     pub fn create(
         io_read_thread_count: usize,
@@ -114,16 +143,8 @@ impl GenerationSchedule {
             io_lock.clone(),
         ));
 
-        let cpus = thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        let gen_threads = (cpus / 2).clamp(2, 16);
-        let generation_pool = Arc::new(
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(gen_threads)
-                .thread_name(|i| format!("ChunkGen-{i}"))
-                .build()
-                .expect("Failed to build Chunk Generation ThreadPool"),
-        );
-        let max_in_flight = (gen_threads * 2) as u16;
+        let generation_pool = shared_generation_pool();
+        let max_in_flight = (generation_pool.current_num_threads() * 2) as u16;
 
         let level_sched = level;
         let lighting_config = level_sched.lighting_config;
@@ -765,11 +786,19 @@ impl GenerationSchedule {
                             chunks.push((pos, Chunk::Level(chunk)));
                         }
                     }
-                    Chunk::Proto(_) => {
-                        // ProtoChunks are in-memory intermediate generation stages
-                        // (e.g. temporary border dependencies). Do not convert and save
-                        // incomplete chunks to disk during runtime unloads.
+                    // Vanilla `ChunkMap.save` writes partly generated chunks too, so blocks a
+                    // neighbour's features already spilled into this chunk survive the unload.
+                    // Only chunks with nothing generated yet are skipped, as in
+                    // `save_all_chunk`.
+                    Chunk::Proto(chunk)
+                        if !matches!(
+                            chunk.stage,
+                            StagedChunkEnum::Empty | StagedChunkEnum::None
+                        ) =>
+                    {
+                        chunks.push((pos, Chunk::Proto(chunk)));
                     }
+                    Chunk::Proto(_) => {}
                 }
             }
         }

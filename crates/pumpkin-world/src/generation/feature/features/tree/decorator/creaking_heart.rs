@@ -9,6 +9,7 @@ use pumpkin_util::{
 };
 
 use crate::generation::feature::java_set::vanilla_hash_set_order;
+use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 
 /// Vanilla `CreakingHeartDecorator` (`CreakingHeartDecorator.java:33-60`).
@@ -22,6 +23,7 @@ impl CreakingHeartTreeDecorator {
         chunk: &mut T,
         random: &mut RandomGenerator,
         log_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         if log_positions.is_empty() || random.next_f32() >= self.probability {
             return;
@@ -46,8 +48,10 @@ impl CreakingHeartTreeDecorator {
         let mut props = CreakingHeartLikeProperties::default(&Block::CREAKING_HEART);
         props.creaking_heart_state = CreakingHeartState::Dormant;
         props.natural = true;
-        chunk.set_block_state(
-            &target.0,
+        TreeDecorator::set_decoration(
+            chunk,
+            decorations,
+            target,
             BlockState::from_id(props.to_state_id(&Block::CREAKING_HEART)),
         );
     }

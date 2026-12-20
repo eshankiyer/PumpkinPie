@@ -2286,10 +2286,27 @@ impl WasmChunkGenerator {
             }
         };
 
+        // Generation phases run on the `ChunkGen-*` rayon pool, which has no tokio runtime
+        // context; skipping the call there would silently leave every plugin-generated chunk
+        // empty (the fork always ran it). Drive it on the server runtime instead. Blocking on
+        // the store lock is allowed here because this thread is outside any runtime, and the
+        // guard is released before `run` locks the store again.
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             tokio::task::block_in_place(|| {
                 handle.block_on(run);
             });
+        } else {
+            let runtime = self
+                .plugin
+                .store
+                .blocking_lock()
+                .data()
+                .server
+                .as_ref()
+                .map(|server| server.runtime.clone());
+            if let Some(runtime) = runtime {
+                runtime.block_on(run);
+            }
         }
     }
 }

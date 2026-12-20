@@ -113,11 +113,10 @@ impl EndSpikeFeature {
         _random: &mut RandomGenerator,
         pos: BlockPos,
     ) -> bool {
-        // Vanilla falls back to `getSpikesForLevel(level)`, keyed by the level seed. Feature
-        // placement has no access to the level seed here, so the seed-0 layout is used, which
-        // keeps every chunk's spikes (and the dragon fight's spike list) consistent.
+        // Vanilla falls back to `getSpikesForLevel(level)`, keyed by the level seed, which is
+        // the same list the dragon fight reads back (`get_spikes_for_seed`).
         let spikes = if self.spikes.is_empty() {
-            Spike::for_level_seed(0)
+            Spike::for_level_seed(chunk.level_seed())
         } else {
             self.spikes.clone()
         };

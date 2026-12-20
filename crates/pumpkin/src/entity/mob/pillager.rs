@@ -239,24 +239,11 @@ impl Mob for PillagerEntity {
     /// `raid/pillager_post_wave_3` (Quick Charge I); below those thresholds no provider
     /// applies and the pillager keeps its current crossbow. Unlike a vindicator's axe, an
     /// unenchanted roll leaves the slot untouched (`Pillager.java:248-253`).
-    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool) {
-        // `this.getCurrentRaid()` / `raid.getEnchantOdds()` (`Pillager.java:238-239`).
-        // Pumpkin keeps only the raid membership cached on the entity, so a missing
-        // membership/raid skips the roll entirely (vanilla can never reach this method
-        // without an active raid).
+    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool, enchant_odds: f32) {
+        // `this.getCurrentRaid()` / `raid.getEnchantOdds()` (`Pillager.java:238-239`):
+        // the spawning raid passes its odds in (see `Mob::apply_raid_buffs`).
         let living = &self.mob_entity.living_entity;
-        let should_enchant = {
-            let world = living.entity.world.load();
-            let raids = world
-                .raids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            living
-                .raid_membership
-                .load()
-                .and_then(|membership| raids.raid(membership.raid_id))
-                .is_some_and(|raid| self.get_random().random::<f32>() <= raid.enchant_odds())
-        };
+        let should_enchant = self.get_random().random::<f32>() <= enchant_odds;
         if !should_enchant {
             return;
         }

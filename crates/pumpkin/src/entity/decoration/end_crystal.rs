@@ -137,10 +137,12 @@ impl EntityBase for EndCrystalEntity {
             world.explode(pos, 6.0, crate::world::ExplosionInteraction::Block);
         }
 
-        if let Some(ref fight_mutex) = world.dragon_fight
-            && let Ok(mut fight) = fight_mutex.lock()
-        {
-            fight.on_crystal_destroyed(&world, self.entity.entity_uuid);
+        if let Some(ref fight_mutex) = world.dragon_fight {
+            crate::world::dragon_fight::DragonFight::report_crystal_destroyed(
+                fight_mutex,
+                &world,
+                self.entity.entity_uuid,
+            );
         }
 
         true

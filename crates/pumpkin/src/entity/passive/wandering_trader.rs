@@ -27,6 +27,7 @@ use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::SimpleInventory;
 
+use crate::entity::passive::villager::build_trade_offer;
 use crate::entity::player::Player;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
@@ -45,6 +46,43 @@ use crate::entity::{
 /// when `despawnDelay > 0`). `WanderingTraderSpawner.spawn` sets it to 48000 for natural
 /// spawns; traders created via spawn egg/command retain the zero default.
 const DEFAULT_DESPAWN_DELAY: i32 = 0;
+
+/// The offers of vanilla `WanderingTrader.updateTrades` (`WanderingTrader.java:130-135`):
+/// `addOffersFromTradeSet` for the buying, uncommon and common trade sets in that order.
+/// Each set uses `AbstractVillager.addOffersFromItemListingsWithoutDuplicates`
+/// (`AbstractVillager.java:275-289`): draw-and-remove a random trade until `amount` offers
+/// were built, so a trade whose `getOffer` fails (e.g. no enchantment rolled for the iron
+/// pickaxe) is replaced by another one. Item modifiers (the long invisibility potion, the
+/// enchanted pickaxe, ...) are applied by the shared villager `build_trade_offer`.
+fn roll_wandering_trader_offers(
+    rng: &mut impl rand::Rng,
+) -> Vec<pumpkin_protocol::java::client::play::MerchantOffer> {
+    use pumpkin_data::villager::{
+        WANDERING_TRADER_TRADE_SET_BUYING, WANDERING_TRADER_TRADE_SET_COMMON,
+        WANDERING_TRADER_TRADE_SET_UNCOMMON,
+    };
+    use rand::RngExt;
+
+    let mut offers = Vec::new();
+    for trade_set in [
+        WANDERING_TRADER_TRADE_SET_BUYING,
+        WANDERING_TRADER_TRADE_SET_UNCOMMON,
+        WANDERING_TRADER_TRADE_SET_COMMON,
+    ] {
+        let mut remaining_trades = trade_set.trades.iter().collect::<Vec<_>>();
+        let mut added = 0;
+        while added < trade_set.amount && !remaining_trades.is_empty() {
+            let trade = remaining_trades.remove(rng.random_range(0..remaining_trades.len()));
+            // No wandering trader trade uses an explorer map (`VillagerTrades.java`), and the
+            // trader has no structure lookup for one, so such a trade yields no offer.
+            if let Some(offer) = build_trade_offer(rng, trade, |_| None) {
+                offers.push(offer);
+                added += 1;
+            }
+        }
+    }
+    offers
+}
 
 // Vanilla `MerchantContainer.stillValid` requires the current trading player
 // (`MerchantContainer.java:79-81`).
@@ -206,60 +244,15 @@ impl WanderingTraderEntity {
             .store(radius, Ordering::Relaxed);
     }
 
-    /// Vanilla `WanderingTrader::updateTrades` (`WanderingTrader.java:129-135`), via the
+    /// Vanilla `WanderingTrader::updateTrades` (`WanderingTrader.java:130-135`), via the
     /// shared `AbstractVillager.addOffersFromTradeSet` helper: pulls buying, then uncommon,
     /// then common trade sets, in that fixed order.
     pub fn update_trades(&self) {
-        use pumpkin_data::villager::{
-            WANDERING_TRADER_TRADE_SET_BUYING, WANDERING_TRADER_TRADE_SET_COMMON,
-            WANDERING_TRADER_TRADE_SET_UNCOMMON,
-        };
-        use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
-        use rand::seq::IndexedRandom;
-        use std::borrow::Cow;
-
         let mut offers = self
             .offers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut rng = rand::rng();
-
-        for trade_set in [
-            WANDERING_TRADER_TRADE_SET_BUYING,
-            WANDERING_TRADER_TRADE_SET_UNCOMMON,
-            WANDERING_TRADER_TRADE_SET_COMMON,
-        ] {
-            let chosen_trades = trade_set.trades.sample(&mut rng, trade_set.amount as usize);
-            for trade in chosen_trades {
-                offers.push(pumpkin_protocol::java::client::play::MerchantOffer {
-                    base_cost_a: ItemStackSerializer(Cow::Owned(
-                        pumpkin_data::item_stack::ItemStack::new(
-                            trade.wants.count as u8,
-                            trade.wants.item,
-                        ),
-                    )),
-                    output: ItemStackSerializer(Cow::Owned(
-                        pumpkin_data::item_stack::ItemStack::new(
-                            trade.gives.count as u8,
-                            trade.gives.item,
-                        ),
-                    )),
-                    cost_b: trade.wants_b.as_ref().map(|b| {
-                        ItemStackSerializer(Cow::Owned(pumpkin_data::item_stack::ItemStack::new(
-                            b.count as u8,
-                            b.item,
-                        )))
-                    }),
-                    reward_exp: true,
-                    uses: 0,
-                    max_uses: trade.max_uses,
-                    xp: trade.xp,
-                    special_price: 0,
-                    price_multiplier: trade.price_multiplier,
-                    demand: 0,
-                });
-            }
-        }
+        offers.extend(roll_wandering_trader_offers(&mut rand::rng()));
     }
 
     pub fn open_trading_screen(&self, player: &Arc<Player>) {
@@ -976,8 +969,96 @@ impl Mob for WanderingTraderEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::{AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, trading_player_matches};
+    use super::{
+        AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, roll_wandering_trader_offers,
+        trading_player_matches,
+    };
+    use crate::entity::passive::villager::build_trade_offer;
+    use pumpkin_data::data_component_impl::{EnchantmentsImpl, PotionContentsImpl};
     use pumpkin_data::entity::EntityType;
+    use pumpkin_data::item::Item;
+    use pumpkin_data::potion::Potion;
+    use pumpkin_data::villager::{
+        TRADES_WANDERING_TRADER_UNCOMMON, VillagerTradeSet, WANDERING_TRADER_TRADE_SET_BUYING,
+        WANDERING_TRADER_TRADE_SET_COMMON, WANDERING_TRADER_TRADE_SET_UNCOMMON,
+    };
+    use pumpkin_protocol::java::client::play::MerchantOffer;
+
+    /// `SetPotionFunction.setPotion(Potions.LONG_INVISIBILITY)` on the wandering trader's
+    /// uncommon potion trade (`VillagerTrades.java:1507-1528`): the sold potion must carry
+    /// `PotionContents`, not be a bare `minecraft:potion`.
+    #[test]
+    fn long_invisibility_trade_sells_a_long_invisibility_potion() {
+        let trade = TRADES_WANDERING_TRADER_UNCOMMON
+            .iter()
+            .find(|trade| trade.gives.item == &Item::POTION)
+            .unwrap();
+        let offer = build_trade_offer(&mut rand::rng(), trade, |_| None).unwrap();
+        let contents = offer
+            .output
+            .0
+            .get_data_component::<PotionContentsImpl>()
+            .unwrap();
+        let expected = Potion::from_name("long_invisibility").unwrap();
+        assert_eq!(contents.potion_id, Some(i32::from(expected.id)));
+    }
+
+    /// `enchantedItem(...)` on the wandering trader's iron pickaxe trade
+    /// (`VillagerTrades.java:1507-1528`): the pickaxe is enchanted and the enchantment
+    /// level is added to the emerald price.
+    #[test]
+    fn iron_pickaxe_trade_sells_an_enchanted_pickaxe() {
+        let trade = TRADES_WANDERING_TRADER_UNCOMMON
+            .iter()
+            .find(|trade| trade.gives.item == &Item::IRON_PICKAXE)
+            .unwrap();
+        for _ in 0..32 {
+            let Some(offer) = build_trade_offer(&mut rand::rng(), trade, |_| None) else {
+                continue;
+            };
+            let enchantments = offer
+                .output
+                .0
+                .get_data_component::<EnchantmentsImpl>()
+                .unwrap();
+            assert!(!enchantments.enchantment.is_empty());
+            assert!(i32::from(offer.base_cost_a.0.item_count) > trade.wants.count);
+        }
+    }
+
+    /// `WanderingTrader.updateTrades` (`WanderingTrader.java:130-135`) fills each trade set
+    /// up to its `amount` (`addOffersFromItemListingsWithoutDuplicates`), in buying,
+    /// uncommon, common order.
+    #[test]
+    fn rolled_offers_fill_every_trade_set_in_order() {
+        for _ in 0..32 {
+            let offers = roll_wandering_trader_offers(&mut rand::rng());
+            let buying = WANDERING_TRADER_TRADE_SET_BUYING.amount as usize;
+            let uncommon = WANDERING_TRADER_TRADE_SET_UNCOMMON.amount as usize;
+            let common = WANDERING_TRADER_TRADE_SET_COMMON.amount as usize;
+            assert_eq!(offers.len(), buying + uncommon + common);
+            let gives_from = |set: &VillagerTradeSet, offer: &MerchantOffer| {
+                set.trades
+                    .iter()
+                    .any(|trade| trade.gives.item == offer.output.0.item)
+            };
+            assert!(
+                offers[..buying]
+                    .iter()
+                    .all(|offer| gives_from(&WANDERING_TRADER_TRADE_SET_BUYING, offer))
+            );
+            assert!(
+                offers[buying..buying + uncommon]
+                    .iter()
+                    .all(|offer| gives_from(&WANDERING_TRADER_TRADE_SET_UNCOMMON, offer))
+            );
+            assert!(
+                offers[buying + uncommon..]
+                    .iter()
+                    .all(|offer| gives_from(&WANDERING_TRADER_TRADE_SET_COMMON, offer))
+            );
+        }
+    }
 
     /// `WanderingTrader.despawnDelay` is initialised to 0 and stays there until the
     /// spawner calls `setDespawnDelay` (`WanderingTrader.java:53`).

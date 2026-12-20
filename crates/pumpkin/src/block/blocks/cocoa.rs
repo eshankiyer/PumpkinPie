@@ -1,6 +1,8 @@
-use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties};
+use pumpkin_data::block_properties::{
+    BlockProperties, CocoaLikeProperties, Facing, HorizontalFacing,
+};
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId, HorizontalFacingExt,
+    Block, BlockDirection, BlockStateId, FacingExt, HorizontalFacingExt,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -12,6 +14,7 @@ use crate::block::{
     BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
     RandomTickArgs,
 };
+use crate::entity::EntityBase;
 
 /// `CocoaBlock` (`net/minecraft/world/level/block/CocoaBlock.java:28`).
 ///
@@ -35,6 +38,20 @@ fn can_survive(world: &dyn BlockAccessor, position: &BlockPos, facing: BlockDire
         .has_tag(&tag::Block::MINECRAFT_SUPPORTS_COCOA)
 }
 
+/// The facing loop of `CocoaBlock#getStateForPlacement` (CocoaBlock.java:72-88): the first
+/// horizontal direction in the placer's nearest-looking order whose block supports cocoa, or
+/// `None` when vanilla returns `null` and the placement fails.
+fn placement_facing(
+    world: &dyn BlockAccessor,
+    position: &BlockPos,
+    looking_order: impl IntoIterator<Item = Facing>,
+) -> Option<HorizontalFacing> {
+    looking_order
+        .into_iter()
+        .filter_map(|facing| facing.to_horizontal_facing())
+        .find(|facing| can_survive(world, position, facing.to_block_direction()))
+}
+
 fn facing_of(state_id: BlockStateId) -> BlockDirection {
     CocoaLikeProperties::from_state_id(state_id, &Block::COCOA)
         .facing
@@ -42,24 +59,27 @@ fn facing_of(state_id: BlockStateId) -> BlockDirection {
 }
 
 impl BlockBehaviour for CocoaBlock {
-    /// `CocoaBlock#getStateForPlacement` (CocoaBlock.java:72-88). Pumpkin hands `on_place` the
-    /// direction from the pod toward the block it was placed against, which is exactly the
-    /// `FACING` vanilla stores.
+    /// `CocoaBlock#getStateForPlacement` (CocoaBlock.java:72-88): `FACING` is the first
+    /// horizontal direction in `context.getNearestLookingDirections()` that can support the pod,
+    /// not the clicked face. `can_place_at` has already rejected placements where none can.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props = CocoaLikeProperties::default(args.block);
-        let Some(facing) = args.direction.to_horizontal_facing() else {
+        let looking_order = args.player.get_entity().get_entity_facing_order();
+        let Some(facing) = placement_facing(args.world, args.position, looking_order) else {
             return BlockStateId::AIR;
         };
+        let mut props = CocoaLikeProperties::default(args.block);
         props.facing = facing;
         props.to_state_id(args.block)
     }
 
+    /// A player placement succeeds exactly when `getStateForPlacement` finds a facing; any other
+    /// caller checks `canSurvive` (CocoaBlock.java:61-65) against the state's own `FACING`.
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
-        let facing = match args.direction {
-            Some(direction) if direction.to_horizontal_facing().is_some() => direction,
-            _ => facing_of(args.state.id),
-        };
-        can_survive(args.block_accessor, args.position, facing)
+        if let Some(player) = args.player {
+            let looking_order = player.get_entity().get_entity_facing_order();
+            return placement_facing(args.block_accessor, args.position, looking_order).is_some();
+        }
+        can_survive(args.block_accessor, args.position, facing_of(args.state.id))
     }
 
     /// `CocoaBlock#randomTick` (CocoaBlock.java:51-59). `isRandomlyTicking` stops at age 2
@@ -122,12 +142,90 @@ impl BlockBehaviour for CocoaBlock {
 
 #[cfg(test)]
 mod test {
-    use super::{MAX_AGE, facing_of};
-    use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties, HorizontalFacing};
+    use super::{MAX_AGE, facing_of, placement_facing};
+    use pumpkin_data::block_properties::{
+        BlockProperties, CocoaLikeProperties, Facing, HorizontalFacing,
+    };
+    use pumpkin_data::fluid::Fluid;
     use pumpkin_data::{
-        Block, BlockDirection,
+        Block, BlockDirection, BlockState, BlockStateId,
         tag::{self, Taggable},
     };
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_world::world::BlockAccessor;
+    use std::collections::HashMap;
+
+    /// Minimal `BlockAccessor` mock. Unlisted positions are air.
+    #[derive(Default)]
+    struct MockAccessor {
+        blocks: HashMap<BlockPos, &'static Block>,
+    }
+
+    impl BlockAccessor for MockAccessor {
+        fn get_block(&self, position: &BlockPos) -> &'static Block {
+            self.blocks.get(position).copied().unwrap_or(&Block::AIR)
+        }
+
+        fn get_block_state(&self, position: &BlockPos) -> &'static BlockState {
+            self.get_block(position).default_state
+        }
+
+        fn get_block_state_id(&self, position: &BlockPos) -> BlockStateId {
+            self.get_block(position).default_state.id
+        }
+
+        fn get_block_and_state(
+            &self,
+            position: &BlockPos,
+        ) -> (&'static Block, &'static BlockState) {
+            (self.get_block(position), self.get_block_state(position))
+        }
+
+        fn get_fluid(&self, _position: &BlockPos) -> Fluid {
+            Fluid::EMPTY
+        }
+    }
+
+    /// `getStateForPlacement` walks the nearest-looking directions, skips vertical ones, and
+    /// takes the first horizontal one with a jungle log (CocoaBlock.java:77-84).
+    #[test]
+    fn placement_takes_first_supported_looking_direction() {
+        let pos = BlockPos::new(0, 64, 0);
+        let mut world = MockAccessor::default();
+        world.blocks.insert(
+            pos.offset(BlockDirection::East.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+        world.blocks.insert(
+            pos.offset(BlockDirection::West.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+        world.blocks.insert(
+            pos.offset(BlockDirection::Down.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+
+        let looking = [
+            Facing::Down,
+            Facing::North,
+            Facing::West,
+            Facing::East,
+            Facing::South,
+            Facing::Up,
+        ];
+        assert_eq!(
+            placement_facing(&world, &pos, looking),
+            Some(HorizontalFacing::West)
+        );
+
+        // Only a log below: vertical directions never count, so placement fails.
+        let mut below_only = MockAccessor::default();
+        below_only.blocks.insert(
+            pos.offset(BlockDirection::Down.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+        assert_eq!(placement_facing(&below_only, &pos, looking), None);
+    }
 
     /// `AGE_2` gives three ages and `FACING` four horizontals: twelve states
     /// (CocoaBlock.java:121-124).

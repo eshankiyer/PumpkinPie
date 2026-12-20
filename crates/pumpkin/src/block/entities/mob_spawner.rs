@@ -8,7 +8,7 @@ use pumpkin_data::{entity::EntityType, world::WorldEvent};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::{boundingbox::BoundingBox, position::BlockPos, vector3::Vector3};
 
-use crate::{block::entities::BlockEntity, entity::EntityBase, world::World};
+use crate::{block::entities::BlockEntity, world::World};
 
 /// The tunable fields of a `BaseSpawner` (BaseSpawner.java:53-59), split from
 /// the mutable delay so both the spawner block entity and the spawner minecart

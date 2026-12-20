@@ -247,8 +247,7 @@ pub(crate) fn apply_random_stew_effect(rng: &mut impl rand::Rng, stack: &mut Ite
 }
 
 pub(crate) fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
-    use pumpkin_data::data_component::DataComponent;
-    use pumpkin_data::data_component_impl::{DataComponentImpl, PotionContentsImpl};
+    use pumpkin_data::data_component_impl::PotionContentsImpl;
 
     let Some(potion) = pumpkin_data::potion::Potion::from_name(
         potion_name
@@ -257,18 +256,82 @@ pub(crate) fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
     ) else {
         return;
     };
-    stack.patch.push((
-        DataComponent::PotionContents,
-        Some(
-            PotionContentsImpl {
-                potion_id: Some(i32::from(potion.id)),
-                custom_color: None,
-                custom_effects: Vec::new(),
-                custom_name: None,
+    // `ItemStack.set` replaces the component: a new potion stack already carries the
+    // `PotionItem.getDefaultInstance` water contents, which must not shadow this one.
+    stack.set_data_component(PotionContentsImpl {
+        potion_id: Some(i32::from(potion.id)),
+        custom_color: None,
+        custom_effects: Vec::new(),
+        custom_name: None,
+    });
+}
+
+/// Vanilla `VillagerTrade.getOffer` (`VillagerTrade.java:162`), shared by villagers and the
+/// wandering trader: builds one `MerchantOffer` from a trade template, applying its item
+/// modifier. Returns `None` where vanilla's `getOffer` returns `null` (e.g. no enchantment
+/// could be rolled, or the explorer map has no destination), so the caller's
+/// `AbstractVillager.addOffersFromItemListingsWithoutDuplicates` loop draws another trade.
+///
+/// `explorer_map` resolves `ExplorationMap` destinations, which need the merchant's world.
+pub(crate) fn build_trade_offer(
+    rng: &mut impl rand::Rng,
+    trade: &pumpkin_data::villager::VillagerTrade,
+    explorer_map: impl FnOnce(&str) -> Option<ItemStack>,
+) -> Option<pumpkin_protocol::java::client::play::MerchantOffer> {
+    use pumpkin_data::villager::VillagerTradeModifier;
+    use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
+    use rand::seq::IndexedRandom;
+    use std::borrow::Cow;
+
+    let mut base_cost_a = ItemStack::new(trade.wants.count as u8, trade.wants.item);
+    let mut output = ItemStack::new(trade.gives.count as u8, trade.gives.item);
+    let mut cost_b = trade
+        .wants_b
+        .as_ref()
+        .map(|b| ItemStack::new(b.count as u8, b.item));
+
+    match trade.modifier {
+        VillagerTradeModifier::None => {}
+        VillagerTradeModifier::EnchantRandomly => {
+            (base_cost_a, output, cost_b) = enchanted_book_offer_items(rng)?;
+        }
+        VillagerTradeModifier::EnchantWithLevels { min, max } => {
+            let (enchanted, additional_cost) = enchant_trade_item(rng, trade.gives.item, min, max)?;
+            output = enchanted;
+            let count = i32::from(base_cost_a.item_count)
+                .saturating_add(additional_cost)
+                .clamp(0, i32::from(base_cost_a.get_max_stack_size()));
+            if count == 0 {
+                return None;
             }
-            .to_dyn(),
-        ),
-    ));
+            base_cost_a.set_count(count as u8);
+        }
+        VillagerTradeModifier::ExplorationMap { destination } => {
+            output = explorer_map(destination)?;
+        }
+        VillagerTradeModifier::RandomDyes => apply_random_dye(rng, &mut output),
+        VillagerTradeModifier::RandomPotion => {
+            let potion_name = pumpkin_data::tag::Potion::MINECRAFT_TRADEABLE
+                .0
+                .choose(rng)?;
+            apply_potion(&mut output, potion_name);
+        }
+        VillagerTradeModifier::SuspiciousStew => apply_random_stew_effect(rng, &mut output),
+        VillagerTradeModifier::Potion(potion) => apply_potion(&mut output, potion),
+    }
+
+    Some(pumpkin_protocol::java::client::play::MerchantOffer {
+        base_cost_a: ItemStackSerializer(Cow::Owned(base_cost_a)),
+        output: ItemStackSerializer(Cow::Owned(output)),
+        cost_b: cost_b.map(|stack| ItemStackSerializer(Cow::Owned(stack))),
+        reward_exp: true,
+        uses: 0,
+        max_uses: trade.max_uses,
+        xp: trade.xp,
+        special_price: 0,
+        price_multiplier: trade.price_multiplier,
+        demand: 0,
+    })
 }
 
 pub struct VillagerEntity {
@@ -736,11 +799,7 @@ impl VillagerEntity {
     }
 
     pub fn add_trades(&self, profession: VillagerProfession, level: i32) {
-        use pumpkin_data::villager::VillagerTradeModifier;
-        use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
-        use rand::seq::IndexedRandom;
         use rand::{RngExt, SeedableRng, rngs::StdRng};
-        use std::borrow::Cow;
 
         let villager_type = self
             .villager_data
@@ -763,69 +822,12 @@ impl VillagerEntity {
                 {
                     continue;
                 }
-                let mut base_cost_a = ItemStack::new(trade.wants.count as u8, trade.wants.item);
-                let mut output = ItemStack::new(trade.gives.count as u8, trade.gives.item);
-                let mut cost_b = trade
-                    .wants_b
-                    .as_ref()
-                    .map(|b| ItemStack::new(b.count as u8, b.item));
-
-                match trade.modifier {
-                    VillagerTradeModifier::None => {}
-                    VillagerTradeModifier::EnchantRandomly => {
-                        let Some(items) = enchanted_book_offer_items(&mut rng) else {
-                            continue;
-                        };
-                        (base_cost_a, output, cost_b) = items;
-                    }
-                    VillagerTradeModifier::EnchantWithLevels { min, max } => {
-                        let Some((enchanted, additional_cost)) =
-                            enchant_trade_item(&mut rng, trade.gives.item, min, max)
-                        else {
-                            continue;
-                        };
-                        output = enchanted;
-                        let count = i32::from(base_cost_a.item_count)
-                            .saturating_add(additional_cost)
-                            .clamp(0, i32::from(base_cost_a.get_max_stack_size()));
-                        if count == 0 {
-                            continue;
-                        }
-                        base_cost_a.set_count(count as u8);
-                    }
-                    VillagerTradeModifier::ExplorationMap { destination } => {
-                        let Some(map) = self.create_explorer_map(destination) else {
-                            continue;
-                        };
-                        output = map;
-                    }
-                    VillagerTradeModifier::RandomDyes => apply_random_dye(&mut rng, &mut output),
-                    VillagerTradeModifier::RandomPotion => {
-                        let Some(potion_name) = pumpkin_data::tag::Potion::MINECRAFT_TRADEABLE
-                            .0
-                            .choose(&mut rng)
-                        else {
-                            continue;
-                        };
-                        apply_potion(&mut output, potion_name);
-                    }
-                    VillagerTradeModifier::SuspiciousStew => {
-                        apply_random_stew_effect(&mut rng, &mut output);
-                    }
-                    VillagerTradeModifier::Potion(potion) => apply_potion(&mut output, potion),
-                }
-                offers.push(pumpkin_protocol::java::client::play::MerchantOffer {
-                    base_cost_a: ItemStackSerializer(Cow::Owned(base_cost_a)),
-                    output: ItemStackSerializer(Cow::Owned(output)),
-                    cost_b: cost_b.map(|stack| ItemStackSerializer(Cow::Owned(stack))),
-                    reward_exp: true,
-                    uses: 0,
-                    max_uses: trade.max_uses,
-                    xp: trade.xp,
-                    special_price: 0,
-                    price_multiplier: trade.price_multiplier,
-                    demand: 0,
-                });
+                let Some(offer) = build_trade_offer(&mut rng, trade, |destination| {
+                    self.create_explorer_map(destination)
+                }) else {
+                    continue;
+                };
+                offers.push(offer);
                 added += 1;
             }
         }

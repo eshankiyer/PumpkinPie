@@ -543,13 +543,17 @@ impl Mob for ZombieNautilusEntity {
 
         // `AbstractNautilus.applyEffects` (AbstractNautilus.java:260-268).
         {
-            let passengers = entity
+            // Cloned out so the passenger list guard is not held across `add_effect`.
+            let first = entity
                 .passengers
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let first = passengers.first();
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .first()
+                .cloned();
             self.mob_controlled.store(
-                first.is_some_and(|p| p.cast_any().downcast_ref::<Player>().is_none()),
+                first
+                    .as_ref()
+                    .is_some_and(|p| p.cast_any().downcast_ref::<Player>().is_none()),
                 Ordering::Relaxed,
             );
             if let Some(passenger) = first

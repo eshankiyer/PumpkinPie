@@ -106,9 +106,9 @@ impl HungerManager {
             player.heal(heal_amount);
         }
         if damage_amount > 0.0 {
-            player
-                .living_entity
-                .damage(player, damage_amount, DamageType::STARVE);
+            // Route through `Player::damage` so the abilities-invulnerability check,
+            // damage exhaustion and player death handling run for starvation too.
+            player.damage(player, damage_amount, DamageType::STARVE);
         }
     }
 

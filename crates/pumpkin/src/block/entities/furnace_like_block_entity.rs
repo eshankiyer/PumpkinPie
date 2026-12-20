@@ -158,9 +158,10 @@ macro_rules! impl_cooking_block_entity_base {
                 max_count: u8,
             ) -> bool {
                 let Some(recipe) = recipe else { return false };
-                let Ok(items) = self.items.try_read() else {
-                    return false;
-                };
+                let items = self
+                    .items
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
 
                 let is_top_items_empty = items[0].is_empty();
                 let side_item_stack = &items[2];
@@ -189,9 +190,10 @@ macro_rules! impl_cooking_block_entity_base {
                     self.can_accept_recipe_output(recipe, self.get_max_count_per_stack());
                 if let Some(recipe) = recipe {
                     if can_accept_output {
-                        let Ok(mut items) = self.items.try_write() else {
-                            return false;
-                        };
+                        let mut items = self
+                            .items
+                            .write()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         let Some(output_item) = pumpkin_data::item::Item::from_registry_key(
                             recipe
                                 .result
@@ -442,10 +444,12 @@ macro_rules! impl_block_entity_for_cooking {
                     self.lit_time_remaining.fetch_sub(1, Ordering::Relaxed);
                 }
 
-                let (top_item, bottom_item) = if let Ok(items_guard) = self.items.try_read() {
+                let (top_item, bottom_item) = {
+                    let items_guard = self
+                        .items
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     (items_guard[0].clone(), items_guard[1].clone())
-                } else {
-                    return;
                 };
 
                 let is_top_items_empty = top_item.is_empty();
@@ -491,19 +495,21 @@ macro_rules! impl_block_entity_for_cooking {
 
                         if self.is_burning() {
                             is_dirty = true;
-                            if let Ok(mut items_guard) = self.items.try_write() {
-                                if !items_guard[1].is_empty() {
-                                    items_guard[1].decrement(1);
-                                    if let Some(remainder_id) =
-                                        pumpkin_data::recipe_remainder::get_recipe_remainder_id(
-                                            items_guard[1].item.id,
-                                        )
-                                        && items_guard[1].is_empty()
-                                        && let Some(remainder_item) =
-                                            pumpkin_data::item::Item::from_id(remainder_id)
-                                    {
-                                        items_guard[1] = ItemStack::new(1, remainder_item);
-                                    }
+                            let mut items_guard = self
+                                .items
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if !items_guard[1].is_empty() {
+                                items_guard[1].decrement(1);
+                                if let Some(remainder_id) =
+                                    pumpkin_data::recipe_remainder::get_recipe_remainder_id(
+                                        items_guard[1].item.id,
+                                    )
+                                    && items_guard[1].is_empty()
+                                    && let Some(remainder_item) =
+                                        pumpkin_data::item::Item::from_id(remainder_id)
+                                {
+                                    items_guard[1] = ItemStack::new(1, remainder_item);
                                 }
                             }
                         }
@@ -697,9 +703,12 @@ macro_rules! impl_block_entity_for_cooking {
                     }
                 }
 
-                if let Ok(guard) = self.items.try_read() {
-                    pumpkin_world::inventory::sync_write_items_to_nbt(&*guard, &mut nbt);
-                }
+                let guard = self
+                    .items
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                pumpkin_world::inventory::sync_write_items_to_nbt(&*guard, &mut nbt);
+                drop(guard);
                 Some(nbt)
             }
 

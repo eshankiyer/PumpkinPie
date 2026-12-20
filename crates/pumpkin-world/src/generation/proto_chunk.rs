@@ -96,6 +96,9 @@ pub trait GenerationCache: HeightLimitView + BlockAccessor {
     fn is_air(&self, local_pos: &Vector3<i32>) -> bool;
     fn get_biome_for_terrain_gen(&self, x: i32, y: i32, z: i32) -> &'static Biome;
 
+    /// Vanilla `WorldGenLevel.getSeed()`: the seed of the level being generated into.
+    fn level_seed(&self) -> u64;
+
     /// Runtime feature placement uses this to select vanilla's planted huge-fungus rules.
     fn is_runtime_bonemeal(&self) -> bool {
         false
@@ -125,80 +128,6 @@ pub trait ProtoChunkCache: GenerationCache {
 }
 
 const AIR_BLOCK: Block = Block::AIR;
-
-/// The 6x6 block of biome cells covering one chunk plus a one-cell border, flattened out of the
-/// surrounding chunks' biome maps.
-///
-/// Vanilla resolves a biome-cell lookup to the chunk that owns it
-/// (`LevelReader.getNoiseBiome` -> `QuartPos.toSection`), so lookups that spill past a chunk edge
-/// -- which `BiomeManager.getBiome`'s -2 block offset makes routine for the first two columns of
-/// every chunk -- read the neighbour, not a wrapped-around cell of the same chunk.
-pub struct BiomeNeighborhood {
-    /// Biome-cell X of the border cell west of the chunk.
-    min_biome_x: i32,
-    /// Biome-cell Z of the border cell north of the chunk.
-    min_biome_z: i32,
-    /// Biome-cell Y of the bottom layer.
-    min_biome_y: i32,
-    y_cells: i32,
-    /// `[(dx * 6 + dz) * y_cells + dy]`, `u8::MAX` where no chunk was available.
-    data: Box<[u8]>,
-}
-
-impl BiomeNeighborhood {
-    pub const SIDE: i32 = 6;
-    const MISSING: u8 = u8::MAX;
-
-    /// Builds the neighbourhood for chunk (`chunk_x`, `chunk_z`). `biome_at` is called with
-    /// absolute biome-cell coordinates and returns `None` when that chunk is unavailable.
-    pub fn build(
-        chunk_x: i32,
-        chunk_z: i32,
-        bottom_y: i8,
-        height: u16,
-        mut biome_at: impl FnMut(i32, i32, i32) -> Option<u8>,
-    ) -> Self {
-        let min_biome_x = biome_coords::from_chunk(chunk_x) - 1;
-        let min_biome_z = biome_coords::from_chunk(chunk_z) - 1;
-        let min_biome_y = biome_coords::from_block(bottom_y as i32);
-        let y_cells = biome_coords::from_block(height as i32);
-
-        let mut data = vec![Self::MISSING; (Self::SIDE * Self::SIDE * y_cells) as usize];
-        for dx in 0..Self::SIDE {
-            for dz in 0..Self::SIDE {
-                for dy in 0..y_cells {
-                    if let Some(id) = biome_at(min_biome_x + dx, min_biome_y + dy, min_biome_z + dz)
-                    {
-                        data[((dx * Self::SIDE + dz) * y_cells + dy) as usize] = id;
-                    }
-                }
-            }
-        }
-
-        Self {
-            min_biome_x,
-            min_biome_z,
-            min_biome_y,
-            y_cells,
-            data: data.into_boxed_slice(),
-        }
-    }
-
-    /// Looks up an absolute biome-cell position. Returns `None` when the position is outside the
-    /// neighbourhood or the owning chunk was unavailable, so the caller can fall back.
-    #[must_use]
-    pub fn get(&self, biome_x: i32, biome_y: i32, biome_z: i32) -> Option<u8> {
-        let dx = biome_x - self.min_biome_x;
-        let dz = biome_z - self.min_biome_z;
-        if !(0..Self::SIDE).contains(&dx) || !(0..Self::SIDE).contains(&dz) {
-            return None;
-        }
-        // Matches vanilla `ChunkAccess.getNoiseBiome`, which clamps the quart Y into the chunk.
-        let dy = (biome_y - self.min_biome_y).clamp(0, self.y_cells - 1);
-        let id = self.data[((dx * Self::SIDE + dz) * self.y_cells + dy) as usize];
-        if id == Self::MISSING { None } else { Some(id) }
-    }
-}
 
 pub struct StandardChunkFluidLevelSampler {
     top_fluid: FluidLevel,
@@ -235,6 +164,7 @@ pub struct ProtoChunk {
     pub z: i32,
     pub default_block: &'static BlockState,
     biome_mixer_seed: i64,
+    level_seed: u64,
     pub(crate) flat_block_map: Box<[BlockStateId]>,
     pub flat_biome_map: Box<[u8]>,
     pub flat_surface_height_map: [i16; CHUNK_AREA],
@@ -579,6 +509,7 @@ impl ProtoChunk {
             z,
             default_block,
             biome_mixer_seed,
+            level_seed: generator.seed(),
             flat_block_map: vec![BlockStateId::AIR; CHUNK_AREA * height as usize]
                 .into_boxed_slice(),
             flat_biome_map: vec![
@@ -1408,40 +1339,24 @@ impl ProtoChunk {
         )
     }
 
+    /// The terrain-gen biome read from this chunk's own biome map. Only correct when the cell
+    /// [`Self::terrain_gen_biome_cell`] selects lies inside this chunk; surface building uses
+    /// [`Self::get_terrain_gen_biome_id_from_neighborhood`] to resolve cells that spill over.
     #[must_use]
     pub fn get_terrain_gen_biome_id(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.get_terrain_gen_biome_id_in(None, x, y, z)
+        let cell = self.terrain_gen_biome_cell(x, y, z);
+        self.get_biome_id(cell.x, cell.y, cell.z)
     }
 
+    /// Resolves the terrain-gen biome against the surface stage's 3x3 biome snapshot.
+    ///
     /// Vanilla's `BiomeManager::getBiome` offsets the block position by -2 and can land on a
     /// biome cell belonging to a *neighbouring* chunk. `LevelReader.getNoiseBiome` then resolves
     /// that quart position to the owning chunk (`QuartPos.toSection`) before that chunk masks
     /// with `& 3`. Reading it out of this chunk's own 4x4 map instead wraps the lookup around to
     /// the opposite edge of the same chunk, which puts a hard, chunk-aligned seam into the
-    /// terrain-gen biome. `neighborhood`, when present, resolves those spilled lookups against
-    /// the real neighbouring chunks.
-    #[must_use]
-    pub fn get_terrain_gen_biome_id_in(
-        &self,
-        neighborhood: Option<&BiomeNeighborhood>,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> u8 {
-        let seed_biome_pos = self.terrain_gen_biome_cell(x, y, z);
-
-        if let Some(neighborhood) = neighborhood
-            && let Some(id) = neighborhood.get(seed_biome_pos.x, seed_biome_pos.y, seed_biome_pos.z)
-        {
-            return id;
-        }
-
-        self.get_biome_id(seed_biome_pos.x, seed_biome_pos.y, seed_biome_pos.z)
-    }
-
-    /// Resolves the terrain-gen biome against the surface stage's 3x3 biome snapshot. Cells
-    /// inside this chunk read its own map; cells spilled into a neighbour (see
-    /// [`Self::get_terrain_gen_biome_id_in`]) read the snapshot of the owning chunk.
+    /// terrain-gen biome. Cells inside this chunk read its own map; spilled cells read the
+    /// snapshot of the owning chunk.
     pub(crate) fn get_terrain_gen_biome_id_from_neighborhood(
         &self,
         surface_biomes: &SurfaceBiomeNeighborhood,
@@ -2178,6 +2093,9 @@ impl GenerationCache for ProtoChunk {
     fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId {
         Self::get_block_state(self, pos)
     }
+    fn level_seed(&self) -> u64 {
+        self.level_seed
+    }
     fn get_fluid_and_fluid_state(&self, pos: &Vector3<i32>) -> (Fluid, FluidState) {
         let block_state_id = self.get_block_state(pos);
         if let Some(fluid) = Fluid::from_state_id(block_state_id) {
@@ -2529,6 +2447,9 @@ pub mod test_cache {
     impl GenerationCache for FlatWorld {
         fn get_block_state(&self, pos: &Vector3<i32>) -> BlockStateId {
             self.raw(pos)
+        }
+        fn level_seed(&self) -> u64 {
+            0
         }
         fn get_fluid_and_fluid_state(&self, _pos: &Vector3<i32>) -> (Fluid, FluidState) {
             let fluid = Fluid::EMPTY;

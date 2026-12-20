@@ -298,20 +298,20 @@ impl EntityBase for MinecartEntity {
                             minecart.activate(&world, &self.vehicle.entity);
                         }
                         MinecartKind::Rideable(_) => {
-                            if let Ok(passengers) = self.vehicle.entity.passengers.try_lock() {
-                                let p_ids: Vec<i32> = passengers
-                                    .iter()
-                                    .map(|p| p.get_entity().entity_id)
-                                    .collect();
-                                if !p_ids.is_empty() {
-                                    let world = self.vehicle.entity.world.load();
-                                    let vid = self.vehicle.entity.entity_id;
-                                    if let Some(v) = world.get_entity_by_id(vid) {
-                                        for pid in p_ids {
-                                            v.get_entity().remove_passenger_sync(pid);
-                                        }
-                                    }
-                                }
+                            // `Minecart.activateMinecart` (Minecart.java:51-53): eject
+                            // passengers. Clone the list so the `passengers` guard is
+                            // dropped before `remove_passenger` locks it again.
+                            let passengers = self
+                                .vehicle
+                                .entity
+                                .passengers
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .clone();
+                            for passenger in passengers {
+                                self.vehicle
+                                    .entity
+                                    .remove_passenger(passenger.get_entity().entity_id);
                             }
                             if self.vehicle.get_hurt_time() == 0 {
                                 self.vehicle.set_hurt_dir(-self.vehicle.get_hurt_dir());
@@ -346,13 +346,20 @@ impl EntityBase for MinecartEntity {
         let mut driver_input = 0;
         let mut driver_yaw = 0.0f32;
 
-        if let Ok(passengers) = self.vehicle.entity.passengers.try_lock()
-            && let Some(passenger) = passengers.first()
-            && let Some(player) = passenger.get_player()
         {
-            driver_input = player.last_input.load(Ordering::Relaxed);
-            driver_yaw = player.get_entity().yaw.load();
-            has_driver = true;
+            let passengers = self
+                .vehicle
+                .entity
+                .passengers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(passenger) = passengers.first()
+                && let Some(player) = passenger.get_player()
+            {
+                driver_input = player.last_input.load(Ordering::Relaxed);
+                driver_yaw = player.get_entity().yaw.load();
+                has_driver = true;
+            }
         }
 
         if has_driver && is_on_rails {
@@ -510,7 +517,13 @@ impl EntityBase for MinecartEntity {
 
             let new_pos = self.vehicle.entity.pos.load();
 
-            if let Ok(passengers) = self.vehicle.entity.passengers.try_lock() {
+            {
+                let passengers = self
+                    .vehicle
+                    .entity
+                    .passengers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for passenger in passengers.iter() {
                     passenger.get_entity().set_pos(new_pos);
                 }
@@ -522,12 +535,13 @@ impl EntityBase for MinecartEntity {
             let mut friction = 0.95; // Vanilla minecart air drag
 
             if is_on_rails {
-                let has_passengers = self
+                let has_passengers = !self
                     .vehicle
                     .entity
                     .passengers
-                    .try_lock()
-                    .is_ok_and(|p| !p.is_empty());
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_empty();
                 friction = if has_passengers { 0.997 } else { 0.96 };
             } else {
                 let below_block_pos = BlockPos(Vector3::new(

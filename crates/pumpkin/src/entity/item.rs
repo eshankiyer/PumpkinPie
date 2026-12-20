@@ -241,9 +241,10 @@ impl ItemEntity {
             return false;
         }
 
-        let Ok(item_stack) = self.item_stack.try_lock() else {
-            return false;
-        };
+        let item_stack = self
+            .item_stack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         item_stack.item_count < item_stack.get_max_stack_size()
     }

@@ -48,11 +48,9 @@ impl BowAttackGoal {
         mob.get_mob_entity()
             .living_entity
             .entity_equipment
-            .try_lock()
-            .map_or_else(
-                |_| ItemStack::EMPTY.clone(),
-                |eq| eq.get(&EquipmentSlot::MAIN_HAND),
-            )
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&EquipmentSlot::MAIN_HAND)
     }
 
     fn is_holding_bow(mob: &dyn Mob) -> bool {
@@ -72,6 +70,19 @@ impl BowAttackGoal {
         let entity = mob.get_entity();
         let world = entity.world.load();
         let world_full = entity.world.load_full();
+
+        if let Some(server) = world_full.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::entity::entity_shoot_bow::EntityShootBowEvent::new(
+                    entity.entity_id,
+                    "minecraft:bow".to_string(),
+                    1.0,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+        }
 
         let arrow_entity = Entity::new(world.clone(), entity.pos.load(), &EntityType::ARROW);
         let projectile = ItemStack::new(1, &Item::ARROW);
@@ -102,19 +113,6 @@ impl BowAttackGoal {
         world.play_sound(Sound::EntityArrowShoot, SoundCategory::Hostile, &mob_pos);
 
         let arrow: Arc<dyn EntityBase> = Arc::new(arrow);
-        let entity_id = entity.entity_id;
-        if let Some(server) = world_full.server.upgrade() {
-            let mut event =
-                crate::plugin::api::events::entity::entity_shoot_bow::EntityShootBowEvent::new(
-                    entity_id,
-                    "minecraft:bow".to_string(),
-                    1.0,
-                );
-            server.plugin_manager.fire_blocking(&server, &mut event);
-            if event.cancelled {
-                return;
-            }
-        }
         world_full.spawn_entity(arrow);
     }
 }

@@ -5,6 +5,7 @@ use pumpkin_util::{
 };
 
 use crate::generation::feature::java_set::vanilla_hash_set_order;
+use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 use crate::{generation::block_state_provider::BlockStateProvider, world::WorldPortalExt};
 
@@ -21,6 +22,7 @@ impl AttachedToLogsTreeDecorator {
         block_registry: &dyn WorldPortalExt,
         random: &mut RandomGenerator,
         log_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         let mut sorted = vanilla_hash_set_order(log_positions);
         sorted.sort_by_key(|pos| pos.0.y);
@@ -40,10 +42,8 @@ impl AttachedToLogsTreeDecorator {
             {
                 continue;
             }
-            chunk.set_block_state(
-                &pos.0,
-                self.block_provider.get(random, pos, chunk, block_registry),
-            );
+            let state = self.block_provider.get(random, pos, chunk, block_registry);
+            TreeDecorator::set_decoration(chunk, decorations, pos, state);
         }
     }
 }

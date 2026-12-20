@@ -251,6 +251,10 @@ impl GenerationCache for FeatureCache<'_> {
         self.runtime_bonemeal
     }
 
+    fn level_seed(&self) -> u64 {
+        self.world.level.seed.0
+    }
+
     fn top_motion_blocking_block_height_exclusive(&self, x: i32, z: i32) -> i32 {
         self.heightmap_exclusive(ChunkHeightmapType::MotionBlocking, x, z)
     }

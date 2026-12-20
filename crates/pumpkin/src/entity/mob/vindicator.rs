@@ -240,27 +240,15 @@ impl Mob for VindicatorEntity {
     /// `<= getNumGroups(Normal)` and `raid/vindicator_post_wave_5` (Sharpness II) after.
     /// The `DifficultyInstance` argument is threaded through by vanilla but unused by
     /// `SingleEnchantment`, so no regional difficulty is consulted here.
-    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool) {
+    fn apply_raid_buffs(&self, wave: i32, _is_captain: bool, enchant_odds: f32) {
         let living = &self.mob_entity.living_entity;
         let mut axe = ItemStack::new(1, &Item::IRON_AXE);
 
         // Vindicator.java:170-171: `shouldEnchant =
         // this.random.nextFloat() <= raid.getEnchantOdds()` against
-        // `getCurrentRaid()`. Pumpkin keeps only the raid membership cached on the
-        // entity, so a missing membership/raid skips the roll entirely (vanilla can
-        // never reach this method without an active raid).
-        let should_enchant = {
-            let world = living.entity.world.load();
-            let raids = world
-                .raids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            living
-                .raid_membership
-                .load()
-                .and_then(|membership| raids.raid(membership.raid_id))
-                .is_some_and(|raid| self.get_random().random::<f32>() <= raid.enchant_odds())
-        };
+        // `getCurrentRaid()`; the spawning raid passes its odds in (see
+        // `Mob::apply_raid_buffs`).
+        let should_enchant = self.get_random().random::<f32>() <= enchant_odds;
 
         // Vindicator.java:173-176: provider selection is
         // `wave > raid.getNumGroups(Difficulty.NORMAL)`.

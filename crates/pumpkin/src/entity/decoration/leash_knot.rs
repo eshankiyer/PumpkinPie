@@ -81,6 +81,16 @@ impl LeashKnotEntity {
         let pos = self.entity.pos.load();
         world.play_sound(Sound::ItemLeadTied, SoundCategory::Neutral, &pos);
     }
+
+    /// Whether `ent` is currently leashed to the entity with `holder_id`. The `leashed_to`
+    /// guard is dropped before returning, so callers may re-leash `ent` afterwards.
+    fn is_leashed_to(ent: &Entity, holder_id: i32) -> bool {
+        ent.leashed_to
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|holder| holder.get_entity().entity_id == holder_id)
+    }
 }
 
 impl NBTStorage for LeashKnotEntity {}
@@ -194,10 +204,7 @@ impl EntityBase for LeashKnotEntity {
 
         for entity_base in &entities {
             let ent = entity_base.get_entity();
-            if let Ok(guard) = ent.leashed_to.try_lock()
-                && let Some(holder) = guard.as_ref()
-                && holder.get_entity().entity_id == player_id
-            {
+            if Self::is_leashed_to(ent, player_id) {
                 player_leashed_mobs.push(ent);
             }
         }
@@ -213,10 +220,9 @@ impl EntityBase for LeashKnotEntity {
         if !attached_mob {
             for entity_base in &entities {
                 let ent = entity_base.get_entity();
-                if let Ok(guard) = ent.leashed_to.try_lock()
-                    && let Some(holder) = guard.as_ref()
-                    && holder.get_entity().entity_id == knot_id
-                {
+                // The holder check must release the `leashed_to` guard before `leash_to`,
+                // which locks the same (non re-entrant) mutex.
+                if Self::is_leashed_to(ent, knot_id) {
                     ent.leash_to(player.clone() as Arc<dyn EntityBase>);
                     any_dropped = true;
                 }

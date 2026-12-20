@@ -786,18 +786,6 @@ fn mob_spawn_equipment_provider_enchant<R: Rng + ?Sized>(
     }
 }
 
-/// Applies the `minecraft:mob_spawn_equipment` enchantment provider to `stack` using the
-/// thread RNG. Entry point for the per-mob `Mob::enchant_spawned_equipment` hook
-/// (`Mob.java:1073-1081`), which has already rolled the enchant chance; the slot takes no
-/// further part because candidate filtering is driven by the stack's own item tags.
-pub fn apply_vanilla_enchantments(
-    stack: &mut ItemStack,
-    _slot: &EquipmentSlot,
-    special_multiplier: f32,
-) {
-    mob_spawn_equipment_provider_enchant(&mut rand::rng(), stack, special_multiplier);
-}
-
 /// Vanilla `EnchantmentHelper.enchantItemFromProvider` with the
 /// `minecraft:mob_spawn_equipment` provider key
 /// (`VanillaEnchantmentProviders.java:24`, `EnchantmentHelper.java:613-624`):

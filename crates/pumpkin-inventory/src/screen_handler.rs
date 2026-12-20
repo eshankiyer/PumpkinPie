@@ -492,14 +492,18 @@ pub trait ScreenHandler: Send + Sync {
     fn default_on_closed(&mut self, player: &dyn InventoryPlayer) {
         let behaviour = self.get_behaviour_mut();
 
-        let mut cursor_stack_lock = behaviour
-            .cursor_stack
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Take the carried stack out first so the cursor guard is not held across the
+        // inventory/world callbacks of `offer_or_drop_stack` (item entity spawn).
+        let carried = std::mem::replace(
+            &mut *behaviour
+                .cursor_stack
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            ItemStack::EMPTY.clone(),
+        );
 
-        if !cursor_stack_lock.is_empty() {
-            offer_or_drop_stack(player, cursor_stack_lock.clone());
-            *cursor_stack_lock = ItemStack::EMPTY.clone();
+        if !carried.is_empty() {
+            offer_or_drop_stack(player, carried);
         }
     }
 

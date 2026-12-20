@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use crate::{generation::proto_chunk::GenerationCache, world::WorldPortalExt};
+use pumpkin_data::BlockState;
 use alter_ground::AlterGroundTreeDecorator;
 use attached_to_leaves::AttachedToLeavesTreeDecorator;
 use attached_to_logs::AttachedToLogsTreeDecorator;
@@ -51,12 +52,15 @@ impl TreeDecorator {
         root_positions: &[BlockPos],
         log_positions: &[BlockPos],
         foliage_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         match self {
             Self::TrunkVine(_decorator) => {
-                TrunkVineTreeDecorator::generate(chunk, random, log_positions);
+                TrunkVineTreeDecorator::generate(chunk, random, log_positions, decorations);
             }
-            Self::LeaveVine(decorator) => decorator.generate(chunk, random, foliage_positions),
+            Self::LeaveVine(decorator) => {
+                decorator.generate(chunk, random, foliage_positions, decorations);
+            }
             Self::PaleMoss(decorator) => decorator.generate(
                 chunk,
                 block_registry,
@@ -66,27 +70,67 @@ impl TreeDecorator {
                 random,
                 log_positions,
                 foliage_positions,
+                decorations,
             ),
             Self::CreakingHeart(decorator) => {
-                decorator.generate(chunk, random, log_positions);
+                decorator.generate(chunk, random, log_positions, decorations);
             }
-            Self::Cocoa(decorator) => decorator.generate(chunk, random, log_positions),
+            Self::Cocoa(decorator) => decorator.generate(chunk, random, log_positions, decorations),
             Self::Beehive(decorator) => {
-                decorator.generate(chunk, random, log_positions, foliage_positions);
+                decorator.generate(
+                    chunk,
+                    random,
+                    log_positions,
+                    foliage_positions,
+                    decorations,
+                );
             }
             Self::AlterGround(decorator) => {
-                decorator.generate(chunk, block_registry, random, root_positions, log_positions);
+                decorator.generate(
+                    chunk,
+                    block_registry,
+                    random,
+                    root_positions,
+                    log_positions,
+                    decorations,
+                );
             }
             Self::PlaceOnGround(decorator) => {
-                decorator.generate(chunk, block_registry, random, root_positions, log_positions);
+                decorator.generate(
+                    chunk,
+                    block_registry,
+                    random,
+                    root_positions,
+                    log_positions,
+                    decorations,
+                );
             }
             Self::AttachedToLeaves(decorator) => {
-                decorator.generate(chunk, block_registry, random, foliage_positions);
+                decorator.generate(
+                    chunk,
+                    block_registry,
+                    random,
+                    foliage_positions,
+                    decorations,
+                );
             }
             Self::AttachedToLogs(decorator) => {
-                decorator.generate(chunk, block_registry, random, log_positions);
+                decorator.generate(chunk, block_registry, random, log_positions, decorations);
             }
         }
+    }
+
+    /// Vanilla `TreeDecorator.Context.setBlock` (`TreeDecorator.java:57-59`): places the block
+    /// through `TreeFeature`'s decoration setter, which records the position so
+    /// `TreeFeature.updateLeaves` can include it in the leaf-distance bounds and shape.
+    pub(super) fn set_decoration<T: GenerationCache>(
+        chunk: &mut T,
+        decorations: &mut Vec<BlockPos>,
+        pos: BlockPos,
+        state: &BlockState,
+    ) {
+        decorations.push(pos);
+        chunk.set_block_state(&pos.0, state);
     }
 
     pub(super) fn get_leaf_litter_positions<'a>(

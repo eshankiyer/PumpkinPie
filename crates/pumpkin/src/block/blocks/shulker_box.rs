@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use crate::entity::EntityBase;
-
 use crate::block::{
     GetComparatorOutputArgs, OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs,
 };

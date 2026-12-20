@@ -7,7 +7,6 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_util::math::vector3::Vector3;
 
-use crate::entity::EntityBase;
 use crate::entity::ai::goal::{Controls, Goal};
 use crate::entity::mob::Mob;
 use crate::entity::mob::phantom::{AttackPhase, PhantomEntity};

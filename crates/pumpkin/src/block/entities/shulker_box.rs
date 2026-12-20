@@ -134,9 +134,11 @@ impl BlockEntity for ShulkerBoxBlockEntity {
         let mut nbt = NbtCompound::new();
         // `ShulkerBoxBlockEntity.saveAdditional` (`ShulkerBoxBlockEntity.java:208-212`)
         // does not expose item contents while a loot table is still pending.
-        if !self.has_pending_loot_table()
-            && let Ok(items) = self.items.try_read()
-        {
+        if !self.has_pending_loot_table() {
+            let items = self
+                .items
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             sync_write_items_to_nbt(items.as_slice(), &mut nbt);
         }
         Some(nbt)

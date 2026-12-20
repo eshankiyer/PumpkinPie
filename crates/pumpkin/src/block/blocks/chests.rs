@@ -568,40 +568,6 @@ impl BlockBehaviour for ChestBlock {
 #[pumpkin_block_from_tag("minecraft:copper_chests")]
 pub struct CopperChestBlock;
 
-impl
-    crate::block::blocks::weathering_copper::ChangeOverTimeBlock<
-        crate::block::blocks::weathering_copper::WeatherState,
-    > for CopperChestBlock
-{
-    fn get_age(
-        &self,
-        block: &Block,
-    ) -> Option<crate::block::blocks::weathering_copper::WeatherState> {
-        crate::block::blocks::weathering_copper::get_weather_state(block)
-    }
-
-    fn get_chance_modifier(
-        &self,
-        age: crate::block::blocks::weathering_copper::WeatherState,
-    ) -> f32 {
-        crate::block::blocks::weathering_copper::get_chance_modifier(age)
-    }
-
-    fn get_next(&self, block: &Block) -> Option<&'static Block> {
-        crate::block::blocks::weathering_copper::get_next(block)
-    }
-
-    fn get_previous(&self, block: &Block) -> Option<&'static Block> {
-        crate::block::blocks::weathering_copper::get_previous(block)
-    }
-
-    fn get_first(&self, block: &Block) -> Option<&'static Block> {
-        crate::block::blocks::weathering_copper::get_first(block)
-    }
-}
-
-impl crate::block::blocks::weathering_copper::WeatheringCopper for CopperChestBlock {}
-
 impl BlockBehaviour for CopperChestBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         on_place_chest_impl(&args, true)
@@ -658,10 +624,18 @@ impl BlockBehaviour for CopperChestBlock {
 
         // `WeatheringCopperChestBlock.randomTick` delegates to
         // `ChangeOverTimeBlock.changeOverTime` (`WeatheringCopperChestBlock.java`).
-        crate::block::blocks::weathering_copper::change_over_time(
+        let oxidation_stages = [
+            &Block::COPPER_CHEST,
+            &Block::EXPOSED_COPPER_CHEST,
+            &Block::WEATHERED_COPPER_CHEST,
+            &Block::OXIDIZED_COPPER_CHEST,
+        ];
+        copper_weathering::try_oxidize_copper(
             args.world,
             args.position,
             args.block,
+            &oxidation_stages,
+            |next_block| chest_props.to_state_id(next_block),
         );
     }
 

@@ -1,6 +1,5 @@
 use uuid::Uuid;
 
-use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::potion::Effect;
@@ -16,11 +15,10 @@ use crate::command::tree::CommandTree;
 use crate::command::tree::builder::{argument, literal};
 use crate::command::{CommandExecutor, CommandResult, CommandSender};
 use crate::entity::EntityBase;
-use crate::entity::mob::raider::create_ominous_banner;
 use crate::entity::player::Player;
 use crate::entity::r#type::from_type;
 use crate::server::Server;
-use crate::world::raid::RaidStatus;
+use crate::world::raid::{RaidStatus, equip_ominous_banner};
 
 const NAMES: [&str; 1] = ["raid"];
 const DESCRIPTION: &str = "Controls or queries village raids.";
@@ -221,19 +219,12 @@ impl CommandExecutor for SpawnLeaderExecutor {
         let raider_uuid = Uuid::new_v4();
         let raider_entity = from_type(&EntityType::PILLAGER, pos, &world, raider_uuid);
 
-        if let Some(mob) = raider_entity.get_mob()
-            && let Some(raider) = mob.as_raider()
-        {
-            raider.set_patrol_leader(true);
-            let banner = create_ominous_banner();
-            let living = &mob.get_mob_entity().living_entity;
-            let mut equipment = living
-                .entity_equipment
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            equipment.put(&EquipmentSlot::HEAD, banner.clone());
-            drop(equipment);
-            living.send_equipment_changes(&[(EquipmentSlot::HEAD, banner)]);
+        // RaidCommand.spawnLeader (RaidCommand.java:97-98): `setPatrolLeader(true)` plus the
+        // ominous banner in the head slot. Outside a raid, Pumpkin marks a patrol captain only
+        // by that head-slot banner (see `world::raid::PatrolSpawner`), the same way the patrol
+        // spawner equips its leader before spawning.
+        if let Some(mob) = raider_entity.get_mob() {
+            equip_ominous_banner(mob.get_mob_entity());
         }
 
         world.spawn_entity(raider_entity);

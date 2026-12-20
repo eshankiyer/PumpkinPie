@@ -4435,9 +4435,11 @@ impl LivingEntity {
         } else if effect_type == &StatusEffect::RAID_OMEN {
             // RaidOmenMobEffect.applyEffectTick: on expiry, trigger/extend the raid at the
             // stored position, then let the effect's own duration reach 0 as normal.
+            // Spectators keep their stored position untouched (RaidOmenMobEffect.java:21).
             let world = self.entity.world.load();
             if let Some(entity) = world.get_entity_by_id(self.entity.entity_id)
                 && let Some(player) = entity.get_player()
+                && !player.is_spectator()
                 && let Some(pos) = player.raid_omen_position.swap(None)
             {
                 let mut raids = world
@@ -6669,6 +6671,11 @@ impl LivingEntity {
             // damages the attacker (DamageType::THORNS, uniform 1.0-5.0) and wears
             // 2 durability off that armor piece.
             if let Some(attacker) = cause {
+                // The thorns hits are dealt after the equipment guard is released: the
+                // attacker's damage path (death drops reading the killer's held item, its own
+                // thorns retaliating against this entity) can lock this entity's equipment, and
+                // std mutexes are not re-entrant.
+                let mut thorns_hits = Vec::new();
                 let mut equipment_lock = self
                     .entity_equipment
                     .lock()
@@ -6714,6 +6721,10 @@ impl LivingEntity {
                     } else {
                         equipment_lock.put(&slot, stack);
                     }
+                    thorns_hits.push(thorns_damage);
+                }
+                drop(equipment_lock);
+                for thorns_damage in thorns_hits {
                     // `DamageEntity.apply`: the thorns hit is dealt BY the wearer, so a
                     // kill is credited to them and the attacker can retaliate.
                     attacker.damage_with_context(

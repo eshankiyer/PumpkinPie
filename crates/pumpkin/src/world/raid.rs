@@ -39,6 +39,8 @@ use uuid::Uuid;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::item::Item;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_util::Difficulty;
@@ -52,7 +54,6 @@ use super::bossbar::{Bossbar, BossbarColor, BossbarDivisions};
 use crate::entity::EntityBase;
 use crate::entity::living::RaidMembership;
 use crate::entity::mob::equipment::RegionalDifficulty;
-use crate::entity::mob::raider::create_ominous_banner;
 use crate::entity::player::Player;
 use crate::world::natural_spawner::{is_spawn_position_ok, is_valid_empty_spawn_block};
 
@@ -515,7 +516,7 @@ impl Raid {
                 }
                 self.join_raid(group_number, uuid, mob.get_mob_entity(), is_leader);
                 // Raid.java:582 passes `false` unconditionally, regardless of leader status.
-                mob.apply_raid_buffs(group_number, false);
+                mob.apply_raid_buffs(group_number, false, self.enchant_odds());
 
                 if raider_type == RaiderType::Ravager {
                     let rider_type =
@@ -544,7 +545,7 @@ impl Raid {
                                 rider_mob.get_mob_entity(),
                                 false,
                             );
-                            rider_mob.apply_raid_buffs(group_number, false);
+                            rider_mob.apply_raid_buffs(group_number, false, self.enchant_odds());
                         }
                         world.spawn_entity(rider.clone());
                         raider.get_entity().add_passenger(raider.clone(), rider);
@@ -925,6 +926,26 @@ impl Raid {
     }
 }
 
+/// `Raid.getOminousBannerInstance` (Raid.java:656): a white banner named
+/// `block.minecraft.ominous_banner`. The pattern layers are not attached (see
+/// [`equip_ominous_banner`]).
+#[must_use]
+pub(crate) fn create_ominous_banner() -> ItemStack {
+    use pumpkin_data::data_component::DataComponent;
+    use pumpkin_data::data_component_impl::{CustomNameImpl, DataComponentImpl};
+    let mut stack = ItemStack::new(1, &Item::WHITE_BANNER);
+    stack.patch.push((
+        DataComponent::CustomName,
+        Some(
+            CustomNameImpl {
+                name: TextComponent::translate("block.minecraft.ominous_banner", []),
+            }
+            .to_dyn(),
+        ),
+    ));
+    stack
+}
+
 /// Equips the ominous-banner head slot used to mark a raid wave leader and a patrol captain.
 ///
 /// `Raid.getOminousBannerInstance` (Raid.java:656) builds a white banner carrying the eight
@@ -933,7 +954,7 @@ impl Raid {
 /// Pumpkin's `BannerPatterns` data component is payload-less, so the pattern layers are not
 /// attached. `setDropChance(HEAD, 2.0F)` (PatrollingMonster.java:77) is likewise not
 /// represented - `EntityEquipment` has no per-slot drop chance.
-fn equip_ominous_banner(mob_entity: &crate::entity::mob::MobEntity) {
+pub(crate) fn equip_ominous_banner(mob_entity: &crate::entity::mob::MobEntity) {
     mob_entity
         .living_entity
         .entity_equipment

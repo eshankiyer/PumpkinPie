@@ -8,6 +8,7 @@ use pumpkin_util::{
 };
 
 use crate::generation::feature::java_set::vanilla_hash_set_order;
+use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 
 /// Vanilla `CocoaDecorator` (`CocoaDecorator.java:26-51`).
@@ -21,6 +22,7 @@ impl CocoaTreeDecorator {
         chunk: &mut T,
         random: &mut RandomGenerator,
         log_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         // The probability roll happens before the empty check, as in vanilla.
         if random.next_f32() >= self.probability || log_positions.is_empty() {
@@ -47,8 +49,10 @@ impl CocoaTreeDecorator {
                 let mut props = CocoaLikeProperties::default(&Block::COCOA);
                 props.age = random.next_bounded_i32(3) as u8;
                 props.facing = direction.to_cardinal_direction();
-                chunk.set_block_state(
-                    &cocoa_pos.0,
+                TreeDecorator::set_decoration(
+                    chunk,
+                    decorations,
+                    cocoa_pos,
                     BlockState::from_id(props.to_state_id(&Block::COCOA)),
                 );
             }

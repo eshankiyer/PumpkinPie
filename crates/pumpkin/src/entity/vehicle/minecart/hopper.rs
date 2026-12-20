@@ -97,38 +97,31 @@ impl HopperMinecart {
             let Some(item) = entity.get_item_entity() else {
                 continue;
             };
-            let (backup, one) = {
-                let mut stack = item
-                    .get_item_stack()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if stack.is_empty() {
-                    continue;
-                }
-                (stack.clone(), stack.split(1))
-            };
+            // Hold the item-stack guard across the split, the insert and the restore so
+            // a concurrent pickup cannot change the stack in between. `add_one_item`
+            // only touches the cart inventory, so this cannot re-enter the guard.
+            let mut stack = item
+                .get_item_stack()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if stack.is_empty() {
+                continue;
+            }
+            let backup = stack.clone();
+            let one = stack.split(1);
             if HopperBlockEntity::add_one_item(
                 inventory.as_ref(),
                 inventory.as_ref(),
                 &one,
                 &HOPPER_MINECART_SLOTS,
             ) {
-                let is_empty = {
-                    let stack = item
-                        .get_item_stack()
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    stack.is_empty()
-                };
+                let is_empty = stack.is_empty();
+                drop(stack);
                 if is_empty {
                     item.get_entity().remove();
                 }
                 return true;
             }
-            let mut stack = item
-                .get_item_stack()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *stack = backup;
         }
         false

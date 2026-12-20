@@ -2848,8 +2848,11 @@ impl World {
             spawn_list,
             is_thundering,
         );
+        // The full spawn path runs `init_data_tracker` (spawn equipment via
+        // `equip_mob_on_spawn`), the plugin spawn event, equipment packets and the
+        // duplicate-UUID guard, all of which natural spawns need.
         for entity in entities {
-            self.spawn_entity_non_save(entity);
+            self.spawn_entity(entity);
         }
     }
 
@@ -4864,25 +4867,33 @@ impl World {
                 respawn.dimension,
             )
         } else {
-            // No valid respawn point - send notification if player had one set
-            if player
-                .respawn_point
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some()
-            {
-                player
-                    .send_client_packet(&CGameEvent::new(GameEvent::NoRespawnBlockAvailable, 0.0))
-                    .await;
+            // `ServerPlayer.findRespawnPositionAndUseSpawnBlock` (`ServerPlayer.java:1009-1027`):
+            // a set respawn point whose level exists but yields no position is
+            // `missingRespawnBlock` -- forced (`/spawnpoint`) points included -- so `PlayerList.respawn`
+            // (`PlayerList.java:396-407`) drops the config and sends `NO_RESPAWN_BLOCK_AVAILABLE`.
+            // A point whose level is missing takes `createDefault` instead and keeps its config.
+            let missing_respawn_block = {
                 let mut guard = player
                     .respawn_point
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let Some(point) = guard.as_ref()
-                    && !point.force
-                {
+                let level_exists = guard.as_ref().is_some_and(|point| {
+                    server.as_ref().is_none_or(|s| {
+                        s.worlds
+                            .load()
+                            .iter()
+                            .any(|w| w.dimension.minecraft_name == point.dimension.minecraft_name)
+                    })
+                });
+                if level_exists {
                     *guard = None;
                 }
+                level_exists
+            };
+            if missing_respawn_block {
+                player
+                    .send_client_packet(&CGameEvent::new(GameEvent::NoRespawnBlockAvailable, 0.0))
+                    .await;
             }
 
             // `ServerPlayer.findRespawnPositionAndUseSpawnBlock`: without a respawn block the

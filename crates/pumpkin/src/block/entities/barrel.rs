@@ -85,9 +85,12 @@ impl BlockEntity for BarrelBlockEntity {
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
         let mut nbt = NbtCompound::new();
-        if let Ok(guard) = self.items.try_read() {
-            sync_write_items_to_nbt(&*guard, &mut nbt);
-        }
+        let guard = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sync_write_items_to_nbt(&*guard, &mut nbt);
+        drop(guard);
         Some(nbt)
     }
 

@@ -13,6 +13,7 @@ use pumpkin_data::BlockStateId;
 use pumpkin_data::FacingExt;
 use pumpkin_data::block_properties::AmethystClusterLikeProperties;
 use pumpkin_data::block_properties::BlockProperties;
+use pumpkin_data::block_properties::Facing;
 use pumpkin_data::block_properties::WaterLikeProperties;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_world::world::BlockFlags;
@@ -36,7 +37,7 @@ impl BlockBehaviour for AmethystBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut props =
             AmethystClusterLikeProperties::from_state_id(args.block.default_state.id, args.block);
-        props.facing = args.direction.to_facing();
+        props.facing = clicked_face_facing(args.direction);
         props.waterlogged = args.replacing.water_source();
         props.to_state_id(args.block)
     }
@@ -65,8 +66,17 @@ impl BlockBehaviour for AmethystBlock {
 impl WallMountedBlock for AmethystBlock {
     fn get_direction(&self, state_id: BlockStateId, block: &Block) -> BlockDirection {
         let props = AmethystClusterLikeProperties::from_state_id(state_id, block);
-        props.facing.to_block_direction().opposite()
+        props.facing.to_block_direction()
     }
+}
+
+/// `AmethystClusterBlock#getStateForPlacement` (`AmethystClusterBlock.java:88`) sets `FACING` to
+/// `context.getClickedFace()`. `OnPlaceArgs::direction` points from the new block toward its
+/// support (the registry passes `face.opposite()`), so the clicked face is its opposite. Buds
+/// therefore face away from their support, the same way `BuddingAmethystBlock` grows them
+/// (`facing = grow_direction`).
+fn clicked_face_facing(direction: BlockDirection) -> Facing {
+    direction.to_facing().opposite()
 }
 
 /// `AmethystBlock#onProjectileHit` (`net/minecraft/world/level/block/AmethystBlock.java:25-31`):
@@ -199,6 +209,117 @@ impl BlockBehaviour for BuddingAmethystBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pumpkin_data::BlockState;
+    use pumpkin_data::fluid::Fluid;
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_world::world::BlockAccessor;
+    use std::collections::HashMap;
+
+    /// Minimal `BlockAccessor` mock for the survival checks. Unlisted positions are air.
+    #[derive(Default)]
+    struct MockAccessor {
+        blocks: HashMap<BlockPos, &'static Block>,
+    }
+
+    impl BlockAccessor for MockAccessor {
+        fn get_block(&self, position: &BlockPos) -> &'static Block {
+            self.blocks.get(position).copied().unwrap_or(&Block::AIR)
+        }
+
+        fn get_block_state(&self, position: &BlockPos) -> &'static BlockState {
+            self.get_block(position).default_state
+        }
+
+        fn get_block_state_id(&self, position: &BlockPos) -> BlockStateId {
+            self.get_block(position).default_state.id
+        }
+
+        fn get_block_and_state(
+            &self,
+            position: &BlockPos,
+        ) -> (&'static Block, &'static BlockState) {
+            (self.get_block(position), self.get_block_state(position))
+        }
+
+        fn get_fluid(&self, _position: &BlockPos) -> Fluid {
+            Fluid::EMPTY
+        }
+    }
+
+    fn bud_facing(direction: BlockDirection) -> BlockStateId {
+        let mut props = AmethystClusterLikeProperties::default(&Block::SMALL_AMETHYST_BUD);
+        props.facing = direction.to_facing();
+        props.to_state_id(&Block::SMALL_AMETHYST_BUD)
+    }
+
+    #[test]
+    fn placed_bud_faces_the_clicked_face() {
+        // Clicking the top of a block: the support is below the new bud, so OnPlaceArgs carries
+        // Down and vanilla's getClickedFace() is Up.
+        assert_eq!(
+            clicked_face_facing(BlockDirection::Down),
+            BlockDirection::Up.to_facing()
+        );
+        assert_eq!(
+            clicked_face_facing(BlockDirection::North),
+            BlockDirection::South.to_facing()
+        );
+    }
+
+    #[test]
+    fn bud_support_is_opposite_its_facing() {
+        // AmethystClusterBlock.canSurvive checks pos.relative(FACING.getOpposite()); the
+        // WallMountedBlock survival check looks toward get_direction().opposite().
+        let state = bud_facing(BlockDirection::Up);
+        let direction = AmethystBlock.get_direction(state, &Block::SMALL_AMETHYST_BUD);
+        assert_eq!(direction, BlockDirection::Up);
+        assert_eq!(direction.opposite(), BlockDirection::Down);
+    }
+
+    #[test]
+    fn bud_survives_only_while_its_support_is_solid() {
+        let pos = BlockPos::new(0, 64, 0);
+        let state = bud_facing(BlockDirection::Up);
+        let support_dir = AmethystBlock
+            .get_direction(state, &Block::SMALL_AMETHYST_BUD)
+            .opposite();
+
+        let mut accessor = MockAccessor::default();
+        accessor
+            .blocks
+            .insert(pos.offset(BlockDirection::Down.to_offset()), &Block::STONE);
+        assert!(WallMountedBlock::can_place_at(
+            &AmethystBlock,
+            &accessor,
+            &pos,
+            support_dir
+        ));
+
+        // A solid block above (in front of the bud) is not its support.
+        let mut only_above = MockAccessor::default();
+        only_above
+            .blocks
+            .insert(pos.offset(BlockDirection::Up.to_offset()), &Block::STONE);
+        assert!(!WallMountedBlock::can_place_at(
+            &AmethystBlock,
+            &only_above,
+            &pos,
+            support_dir
+        ));
+    }
+
+    #[test]
+    fn grown_bud_is_supported_by_its_budding_block() {
+        // BuddingAmethystBlock grows a bud at `budding + grow_direction` with facing
+        // grow_direction, so the bud's support direction points back at the budding block.
+        for grow_direction in BlockDirection::all() {
+            let state = bud_facing(grow_direction);
+            let support_dir = AmethystBlock
+                .get_direction(state, &Block::SMALL_AMETHYST_BUD)
+                .opposite();
+            assert_eq!(support_dir, grow_direction.opposite());
+        }
+    }
 
     #[test]
     fn air_can_grow_small_bud() {

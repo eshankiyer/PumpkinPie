@@ -499,9 +499,12 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
         let mut nbt = NbtCompound::new();
         nbt.put_short("BrewTime", self.brew_time.load(Ordering::Relaxed) as i16);
         nbt.put_byte("Fuel", self.fuel.load(Ordering::Relaxed) as i8);
-        if let Ok(items) = self.items.try_read() {
-            sync_write_items_to_nbt(items.as_slice(), &mut nbt);
-        }
+        let items = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sync_write_items_to_nbt(items.as_slice(), &mut nbt);
+        drop(items);
         Some(nbt)
     }
 
@@ -520,19 +523,23 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
     fn tick(&self, world: &Arc<crate::world::World>) {
         // Refill fuel counter from fuel item if needed
         let fuel_refilled = if self.fuel.load(Ordering::Relaxed) <= 0 {
-            let mut items = self
-                .items
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !items[4].is_empty()
-                && items[4]
-                    .get_item()
-                    .has_tag(&tag::Item::MINECRAFT_BREWING_FUEL)
-            {
+            let has_fuel = {
+                let items = self
+                    .items
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                !items[4].is_empty()
+                    && items[4]
+                        .get_item()
+                        .has_tag(&tag::Item::MINECRAFT_BREWING_FUEL)
+            };
+            if has_fuel {
                 let mut fuel_event = crate::plugin::api::events::inventory::brewing_stand_fuel::BrewingStandFuelEvent::new(
                     self.position,
                     20,
                 );
+                // The items guard is not held here: `fire_blocking` runs plugin handlers on
+                // this thread, and a handler touching this inventory would re-lock `items`.
                 if let Some(server) = world.server.upgrade() {
                     server
                         .plugin_manager
@@ -541,10 +548,24 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
                 if fuel_event.cancelled {
                     false
                 } else {
-                    self.fuel
-                        .store(fuel_event.fuel_power as i32, Ordering::Relaxed);
-                    items[4].decrement(1);
-                    true
+                    let mut items = self
+                        .items
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    // A handler may have emptied the fuel slot; vanilla only consumes fuel that
+                    // is still present (`BrewingStandBlockEntity.java:99-101`).
+                    if !items[4].is_empty()
+                        && items[4]
+                            .get_item()
+                            .has_tag(&tag::Item::MINECRAFT_BREWING_FUEL)
+                    {
+                        self.fuel
+                            .store(fuel_event.fuel_power as i32, Ordering::Relaxed);
+                        items[4].decrement(1);
+                        true
+                    } else {
+                        false
+                    }
                 }
             } else {
                 false

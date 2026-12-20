@@ -1375,6 +1375,22 @@ impl RemovalReason {
 // IMPORTANT: have that 1 and not 0 because fetch_add returns previous value and 0 would be invalid
 static CURRENT_ID: AtomicI32 = AtomicI32::new(1);
 
+/// `last_biome_update_pos` value no entity can occupy, so the next tick's biome refresh in
+/// `Entity::tick` always runs.
+const UNRESOLVED_BIOME_POS: BlockPos = BlockPos(Vector3::new(i32::MIN, i32::MIN, i32::MIN));
+
+/// Seeds the entity's cached biome for `block_pos` in `world`. When the chunk is not loaded
+/// the biome cannot be resolved: fall back to PLAINS but mark the cache unresolved so the next
+/// tick retries instead of keeping the placeholder while the entity stays in this block.
+fn biome_cache_start(world: &World, block_pos: BlockPos) -> (&'static Biome, BlockPos) {
+    world
+        .level
+        .get_rough_biome(&block_pos)
+        .map_or((&Biome::PLAINS, UNRESOLVED_BIOME_POS), |biome| {
+            (biome, block_pos)
+        })
+}
+
 /// Represents a non-living Entity (e.g. Item, Egg, Snowball...)
 /// Vanilla `ServerEntity.sendChanges`: the motion packet goes out only when the velocity moved
 /// more than 1e-7 from the one the client was last given, or when it has just become exactly
@@ -2285,6 +2301,8 @@ impl Entity {
         let floor_x = position.x.floor() as i32;
         let floor_y = position.y.floor() as i32;
         let floor_z = position.z.floor() as i32;
+        let start_block_pos = BlockPos::new(floor_x, floor_y, floor_z);
+        let (start_biome, start_biome_pos) = biome_cache_start(&world, start_block_pos);
 
         let bounding_box_size = EntityDimensions {
             width: entity_type.dimension[0],
@@ -2372,8 +2390,8 @@ impl Entity {
 
             riding_cooldown: AtomicI32::new(0),
             age: AtomicI32::new(0),
-            current_biome: ArcSwap::new(Arc::new(&Biome::PLAINS)),
-            last_biome_update_pos: AtomicCell::new(BlockPos::new(floor_x, floor_y, floor_z)),
+            current_biome: ArcSwap::new(Arc::new(start_biome)),
+            last_biome_update_pos: AtomicCell::new(start_biome_pos),
             portal_cooldown: AtomicU32::new(0),
             portal_manager: Mutex::new(None),
             custom_name: ArcSwap::new(Arc::new(None)),
@@ -2444,6 +2462,9 @@ impl Entity {
     /// Updates the world reference for this entity.
     /// Called when the entity changes dimensions (e.g., through a nether portal).
     pub fn set_world(&self, world: Arc<World>) {
+        let (biome, biome_pos) = biome_cache_start(&world, self.block_pos.load());
+        self.current_biome.store(Arc::new(biome));
+        self.last_biome_update_pos.store(biome_pos);
         self.world.store(world);
     }
 
@@ -4388,9 +4409,10 @@ impl Entity {
         if self.portal_cooldown.load(Ordering::Relaxed) > 0 {
             self.portal_cooldown.fetch_sub(1, Ordering::Relaxed);
         }
-        let Ok(mut manager_guard) = self.portal_manager.try_lock() else {
-            return;
-        };
+        let mut manager_guard = self
+            .portal_manager
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut should_remove = false;
         if let Some(portal_processor) = manager_guard.as_mut() {
             if portal_processor.process_portal_teleportation(

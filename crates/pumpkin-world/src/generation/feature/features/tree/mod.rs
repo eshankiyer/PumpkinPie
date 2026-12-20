@@ -55,6 +55,7 @@ impl TreeFeature {
             return false;
         }
 
+        let mut decorations = Vec::new();
         for decorator in &self.decorators {
             decorator.generate(
                 chunk,
@@ -66,19 +67,30 @@ impl TreeFeature {
                 &root_positions,
                 &log_positions,
                 &foliage_positions,
+                &mut decorations,
             );
         }
 
-        Self::update_leaves(chunk, &log_positions, &root_positions, &foliage_positions);
+        Self::update_leaves(
+            chunk,
+            &log_positions,
+            &root_positions,
+            &foliage_positions,
+            &decorations,
+        );
 
         true
     }
 
+    /// Vanilla `TreeFeature.updateLeaves` (`TreeFeature.java:160,169-226`): the bounds
+    /// encapsulate roots, trunks, foliage and decorations, and the shape starts out filled at the
+    /// decoration and root positions.
     pub fn update_leaves<T: GenerationCache>(
         chunk: &mut T,
         logs: &[BlockPos],
         roots: &[BlockPos],
         foliage: &[BlockPos],
+        decorations: &[BlockPos],
     ) {
         if logs.is_empty() && foliage.is_empty() {
             return;
@@ -91,7 +103,12 @@ impl TreeFeature {
         let mut max_y = i32::MIN;
         let mut max_z = i32::MIN;
 
-        for pos in logs.iter().chain(roots.iter()).chain(foliage.iter()) {
+        for pos in roots
+            .iter()
+            .chain(logs.iter())
+            .chain(foliage.iter())
+            .chain(decorations.iter())
+        {
             min_x = min_x.min(pos.0.x);
             min_y = min_y.min(pos.0.y);
             min_z = min_z.min(pos.0.z);
@@ -118,7 +135,7 @@ impl TreeFeature {
             }
         };
 
-        for pos in roots {
+        for pos in decorations.iter().chain(roots.iter()) {
             if let Some(idx) = get_index(pos.0.x, pos.0.y, pos.0.z) {
                 visited[idx] = true;
             }

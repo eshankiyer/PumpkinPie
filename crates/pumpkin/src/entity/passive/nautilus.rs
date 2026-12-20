@@ -514,10 +514,16 @@ impl Mob for NautilusEntity {
 
         self.check_restriction();
 
-        // `try_lock` as upstream does here: the passenger list may already be held further up
-        // this tick's call stack, and the std mutex is not re-entrant.
-        if let Ok(passengers) = entity.passengers.try_lock()
-            && let Some(passenger) = passengers.first()
+        // Clone the controlling passenger out so the passenger list guard is released before
+        // `add_effect` runs (std mutexes are not re-entrant). A `try_lock` here skipped the
+        // effect refresh whenever the list was contended.
+        let first_passenger = entity
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        if let Some(passenger) = first_passenger
             && let Some(player) = passenger.cast_any().downcast_ref::<Player>()
         {
             let world = entity.world.load();

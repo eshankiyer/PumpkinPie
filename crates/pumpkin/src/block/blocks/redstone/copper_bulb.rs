@@ -1,8 +1,5 @@
+use crate::block::blocks::copper_weathering;
 use crate::block::blocks::redstone::block_receives_redstone_power;
-use crate::block::blocks::weathering_copper::{
-    ChangeOverTimeBlock, WeatherState, WeatheringCopper, change_over_time, get_chance_modifier,
-    get_first, get_next, get_previous, get_weather_state,
-};
 use crate::block::{
     BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, OnNeighborUpdateArgs, OnPlaceArgs,
     PlacedArgs, RandomTickArgs,
@@ -16,30 +13,6 @@ use pumpkin_world::world::BlockFlags;
 type CopperBulbLikeProperties = pumpkin_data::block_properties::CopperBulbLikeProperties;
 
 pub struct CopperBulbBlock;
-
-impl ChangeOverTimeBlock<WeatherState> for CopperBulbBlock {
-    fn get_age(&self, block: &pumpkin_data::Block) -> Option<WeatherState> {
-        get_weather_state(block)
-    }
-
-    fn get_chance_modifier(&self, age: WeatherState) -> f32 {
-        get_chance_modifier(age)
-    }
-
-    fn get_next(&self, block: &pumpkin_data::Block) -> Option<&'static pumpkin_data::Block> {
-        get_next(block)
-    }
-
-    fn get_previous(&self, block: &pumpkin_data::Block) -> Option<&'static pumpkin_data::Block> {
-        get_previous(block)
-    }
-
-    fn get_first(&self, block: &pumpkin_data::Block) -> Option<&'static pumpkin_data::Block> {
-        get_first(block)
-    }
-}
-
-impl WeatheringCopper for CopperBulbBlock {}
 
 impl BlockMetadata for CopperBulbBlock {
     fn ids() -> Box<[BlockId]> {
@@ -90,8 +63,29 @@ impl BlockBehaviour for CopperBulbBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         // `WeatheringCopperBulbBlock.randomTick` -> `ChangeOverTimeBlock.changeOverTime`
-        // (ChangeOverTimeBlock.java:16-21), which keeps LIT/POWERED via `with_properties_of`.
-        change_over_time(args.world, args.position, args.block);
+        // (ChangeOverTimeBlock.java:16-21); the next stage keeps LIT/POWERED.
+        let oxidation_stages = [
+            &pumpkin_data::Block::COPPER_BULB,
+            &pumpkin_data::Block::EXPOSED_COPPER_BULB,
+            &pumpkin_data::Block::WEATHERED_COPPER_BULB,
+            &pumpkin_data::Block::OXIDIZED_COPPER_BULB,
+        ];
+
+        let current_state_id = args.world.get_block_state_id(args.position);
+        let current_props = CopperBulbLikeProperties::from_state_id(current_state_id, args.block);
+
+        copper_weathering::try_oxidize_copper(
+            args.world,
+            args.position,
+            args.block,
+            &oxidation_stages,
+            |next_block| {
+                let mut new_props = CopperBulbLikeProperties::default(next_block);
+                new_props.lit = current_props.lit;
+                new_props.powered = current_props.powered;
+                new_props.to_state_id(next_block)
+            },
+        );
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {

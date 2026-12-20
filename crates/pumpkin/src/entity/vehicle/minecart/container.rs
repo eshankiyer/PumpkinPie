@@ -47,11 +47,16 @@ impl MinecartInventory {
             )
         });
         let has_loot_table = loot_table.is_some();
-        if let Ok(mut guard) = self.loot_table.try_lock() {
-            *guard = loot_table;
-        }
+        *self
+            .loot_table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = loot_table;
 
-        if !has_loot_table && let Ok(mut items) = self.items.try_write() {
+        if !has_loot_table {
+            let mut items = self
+                .items
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             items.fill_with(|| ItemStack::EMPTY.clone());
             self.read_data(nbt, &mut items);
         }
@@ -60,15 +65,19 @@ impl MinecartInventory {
     pub fn write_nbt(&self, nbt: &mut NbtCompound) {
         let loot_table = self
             .loot_table
-            .try_lock()
-            .ok()
-            .and_then(|guard| guard.clone());
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some((loot_table, seed)) = loot_table {
             nbt.put_string("LootTable", loot_table);
             if seed != 0 {
                 nbt.put_long("LootTableSeed", seed);
             }
-        } else if let Ok(items) = self.items.try_read() {
+        } else {
+            let items = self
+                .items
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut list: Vec<pumpkin_nbt::tag::NbtTag> = Vec::new();
             for (slot, stack) in items.iter().enumerate() {
                 if !stack.is_empty() {
@@ -229,13 +238,14 @@ pub fn velocity(
     inventory: &MinecartInventory,
     velocity: Vector3<f64>,
 ) -> Vector3<f64> {
-    let has_loot = inventory
-        .loot_table
-        .try_lock()
-        .is_ok_and(|guard| guard.is_some());
+    let has_loot = inventory.has_loot_table();
     let signal = if has_loot {
         0
-    } else if let Ok(items) = inventory.items.try_read() {
+    } else {
+        let items = inventory
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut total_fill = 0.0;
         let mut has_items = false;
         for stack in items.iter() {
@@ -251,8 +261,6 @@ pub fn velocity(
         } else {
             0
         }
-    } else {
-        0
     };
     let mut friction = if has_loot {
         0.98

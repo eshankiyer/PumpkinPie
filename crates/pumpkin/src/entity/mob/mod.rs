@@ -28,7 +28,6 @@ use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::enchantment::Enchantment;
 use pumpkin_data::entity::entity_from_egg;
 use pumpkin_data::entity::{EntityStatus, EntityType, MobCategory};
-use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::{DamageResult, ItemStack};
 use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -120,14 +119,12 @@ pub mod hoglin;
 pub mod hoglin_gore;
 pub mod illusioner;
 pub mod magma_cube;
-pub mod patrol;
 pub mod phantom;
 pub mod piglin;
 pub mod piglin_ai;
 pub mod piglin_brute;
 pub mod piglin_shared;
 pub mod pillager;
-pub mod raider;
 pub mod ravager;
 pub mod shulker;
 pub mod silverfish;
@@ -365,64 +362,7 @@ impl MobEntity {
     const ATTACKING_FLAG: u8 = 4;
     const CAN_PICK_UP_LOOT_FLAG: u8 = 8;
 
-    pub const MAX_WEARING_ARMOR_CHANCE: f32 = 0.15;
-    pub const WEARING_ARMOR_UPGRADE_MATERIAL_CHANCE: f32 = 0.1087;
-    pub const WEARING_ARMOR_UPGRADE_MATERIAL_ATTEMPTS: f32 = 3.0;
     pub const MAX_PICKUP_LOOT_CHANCE: f32 = 0.55;
-    pub const MAX_ENCHANTED_ARMOR_CHANCE: f32 = 0.5;
-    pub const MAX_ENCHANTED_WEAPON_CHANCE: f32 = 0.25;
-    pub const EQUIPMENT_POPULATION_ORDER: [EquipmentSlot; 4] = [
-        EquipmentSlot::HEAD,
-        EquipmentSlot::CHEST,
-        EquipmentSlot::LEGS,
-        EquipmentSlot::FEET,
-    ];
-
-    #[must_use]
-    pub const fn get_equipment_for_slot(
-        slot: &EquipmentSlot,
-        armor_type: i32,
-    ) -> Option<&'static Item> {
-        match slot {
-            EquipmentSlot::Head(_) => match armor_type {
-                0 => Some(&Item::LEATHER_HELMET),
-                1 => Some(&Item::COPPER_HELMET),
-                2 => Some(&Item::GOLDEN_HELMET),
-                3 => Some(&Item::CHAINMAIL_HELMET),
-                4 => Some(&Item::IRON_HELMET),
-                5 => Some(&Item::DIAMOND_HELMET),
-                _ => None,
-            },
-            EquipmentSlot::Chest(_) => match armor_type {
-                0 => Some(&Item::LEATHER_CHESTPLATE),
-                1 => Some(&Item::COPPER_CHESTPLATE),
-                2 => Some(&Item::GOLDEN_CHESTPLATE),
-                3 => Some(&Item::CHAINMAIL_CHESTPLATE),
-                4 => Some(&Item::IRON_CHESTPLATE),
-                5 => Some(&Item::DIAMOND_CHESTPLATE),
-                _ => None,
-            },
-            EquipmentSlot::Legs(_) => match armor_type {
-                0 => Some(&Item::LEATHER_LEGGINGS),
-                1 => Some(&Item::COPPER_LEGGINGS),
-                2 => Some(&Item::GOLDEN_LEGGINGS),
-                3 => Some(&Item::CHAINMAIL_LEGGINGS),
-                4 => Some(&Item::IRON_LEGGINGS),
-                5 => Some(&Item::DIAMOND_LEGGINGS),
-                _ => None,
-            },
-            EquipmentSlot::Feet(_) => match armor_type {
-                0 => Some(&Item::LEATHER_BOOTS),
-                1 => Some(&Item::COPPER_BOOTS),
-                2 => Some(&Item::GOLDEN_BOOTS),
-                3 => Some(&Item::CHAINMAIL_BOOTS),
-                4 => Some(&Item::IRON_BOOTS),
-                5 => Some(&Item::DIAMOND_BOOTS),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
 
     #[must_use]
     pub fn new(entity: Entity) -> Self {
@@ -2192,7 +2132,12 @@ pub trait Mob: EntityBase + Send + Sync {
     /// `Raider.applyRaidBuffs` default no-op. Raid-participant mobs (Vindicator, Pillager,
     /// Witch, Evoker, Illusioner) override this to enchant gear or grant potion effects;
     /// those overrides are separate work and are not implemented here.
-    fn apply_raid_buffs(&self, _wave: i32, _is_captain: bool) {}
+    ///
+    /// `enchant_odds` is the spawning raid's `Raid.getEnchantOdds()` (`Raid.java:795-806`),
+    /// which vanilla reads through `getCurrentRaid()` inside the override. The caller passes it
+    /// in because the raid being ticked is moved out of `World::raids` for the duration of
+    /// the tick, so a lookup there from inside `Raid::spawn_group` would find nothing.
+    fn apply_raid_buffs(&self, _wave: i32, _is_captain: bool, _enchant_odds: f32) {}
 
     /// Vanilla `Mob.enchantSpawnedWeapon` override seam (`Mob.java:1065-1067`). The generic
     /// spawn-equipment pass (`equipment::equip_mob_on_spawn`) already runs the base roll
@@ -2559,14 +2504,6 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
-    fn as_patrolling_monster(&self) -> Option<&dyn patrol::PatrollingMonster> {
-        None
-    }
-
-    fn as_raider(&self) -> Option<&dyn raider::Raider> {
-        None
-    }
-
     fn as_iron_golem(&self) -> Option<&crate::entity::passive::iron_golem::IronGolemEntity> {
         None
     }
@@ -2575,109 +2512,25 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
-    /// Vanilla `Mob.populateDefaultEquipmentSlots` (`Mob.java:962-989`): the generic random
-    /// armor roll. Concrete mobs override this to add their weapons.
-    fn populate_default_equipment_slots(
-        &self,
-        _world: &Arc<World>,
-        difficulty: &crate::entity::mob::equipment::RegionalDifficulty,
-    ) {
-        if rand::random::<f32>()
-            < MobEntity::MAX_WEARING_ARMOR_CHANCE * difficulty.special_multiplier
-        {
-            let mut armor_type = rand::random_range(0..3);
-            for _ in 1..=3 {
-                if rand::random::<f32>() < MobEntity::WEARING_ARMOR_UPGRADE_MATERIAL_CHANCE {
-                    armor_type += 1;
-                }
-            }
-
-            let partial_chance = if difficulty.base_difficulty == Difficulty::Hard {
-                0.1f32
-            } else {
-                0.25f32
-            };
-
-            let living = &self.get_mob_entity().living_entity;
-            let mut equipment = living
-                .entity_equipment
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut first = true;
-
-            for slot in &MobEntity::EQUIPMENT_POPULATION_ORDER {
-                let current = equipment.get(slot);
-                if !first && rand::random::<f32>() < partial_chance {
-                    break;
-                }
-                first = false;
-                if current.is_empty()
-                    && let Some(item) = MobEntity::get_equipment_for_slot(slot, armor_type)
-                {
-                    equipment.put(slot, ItemStack::new(1, item));
-                }
-            }
-        }
-    }
-
-    /// Vanilla `Mob.populateDefaultEquipmentEnchantments` (`Mob.java:1055-1071`): the weapon
-    /// roll (`enchantSpawnedWeapon`) followed by the armor roll (`enchantSpawnedArmor`) for every
-    /// armor slot. The per-stack weapon hook with the Pillager override stays on
-    /// [`Self::enchant_spawned_weapon`].
-    fn populate_default_equipment_enchantments(
-        &self,
-        difficulty: &crate::entity::mob::equipment::RegionalDifficulty,
-    ) {
-        self.enchant_spawned_equipment(
-            &EquipmentSlot::MAIN_HAND,
-            MobEntity::MAX_ENCHANTED_WEAPON_CHANCE,
-            difficulty,
-        );
-        for slot in &MobEntity::EQUIPMENT_POPULATION_ORDER {
-            self.enchant_spawned_equipment(slot, MobEntity::MAX_ENCHANTED_ARMOR_CHANCE, difficulty);
-        }
-    }
-
-    /// Vanilla `Mob.enchantSpawnedEquipment` (`Mob.java:1073-1081`).
-    fn enchant_spawned_equipment(
-        &self,
-        slot: &EquipmentSlot,
-        chance: f32,
-        difficulty: &crate::entity::mob::equipment::RegionalDifficulty,
-    ) {
-        let living = &self.get_mob_entity().living_entity;
-        let mut equipment = living
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(stack) = equipment.equipment.get_mut(slot)
-            && !stack.is_empty()
-            && rand::random::<f32>() < chance * difficulty.special_multiplier
-        {
-            crate::entity::mob::equipment::apply_vanilla_enchantments(
-                stack,
-                slot,
-                difficulty.special_multiplier,
-            );
-        }
-    }
-
     /// Set or clear the mob's target. Override to add side effects when targeting changes.
     fn set_mob_target(&self, target: Option<Arc<dyn EntityBase>>) {
         let mob = self.get_mob_entity();
         let target_id = target.as_ref().map(|t| t.get_entity().entity_id);
+        let mut event = crate::plugin::api::events::entity::entity_target::EntityTargetEvent::new(
+            mob.living_entity.entity.entity_id,
+            target_id,
+        );
+        let world = mob.living_entity.entity.world.load_full();
+        if let Some(server) = world.server.upgrade() {
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        // `EntityTargetEvent` is cancellable: a cancelled event leaves the current target as is.
+        if event.cancelled {
+            return;
+        }
         *mob.target
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = target;
-        let world = mob.living_entity.entity.world.load_full();
-        let entity_id = mob.living_entity.entity.entity_id;
-        if let Some(server) = world.server.upgrade() {
-            let mut event =
-                crate::plugin::api::events::entity::entity_target::EntityTargetEvent::new(
-                    entity_id, target_id,
-                );
-            server.plugin_manager.fire_blocking(&server, &mut event);
-        }
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {

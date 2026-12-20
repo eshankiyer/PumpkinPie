@@ -73,29 +73,35 @@ impl PlayerInventory {
         }
     }
 
-    /// Fast non-blocking count of an item across all main inventory slots.
+    /// Count of an item across all main inventory slots.
+    ///
+    /// Waits for the inventory lock: a `try_read` here would report 0 whenever another
+    /// thread is writing the inventory, which is a wrong answer rather than a skipped
+    /// optimisation.
     pub fn count_item(&self, item: &'static Item) -> u32 {
-        let mut total = 0u32;
-        if let Ok(inv) = self.main_inventory.try_read() {
-            for stack in inv.iter() {
-                if stack.get_item().id == item.id {
-                    total += u32::from(stack.item_count);
-                }
-            }
-        }
-        total
+        let inv = self
+            .main_inventory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        inv.iter()
+            .filter(|stack| stack.get_item().id == item.id)
+            .map(|stack| u32::from(stack.item_count))
+            .sum()
     }
 
-    /// Fast non-blocking check if the main inventory contains a given item.
+    /// Whether the main inventory contains a given item.
+    ///
+    /// Waits for the inventory lock: callers such as the creative "keep the container,
+    /// add the filled one only if missing" paths (`ItemUtils.createFilledResult`,
+    /// `ItemUtils.java:16-37`) would otherwise hand out a duplicate whenever another thread
+    /// happened to be writing the inventory.
     pub fn contains_item(&self, item: &'static Item) -> bool {
-        if let Ok(inv) = self.main_inventory.try_read() {
-            for stack in inv.iter() {
-                if !stack.is_empty() && stack.get_item().id == item.id {
-                    return true;
-                }
-            }
-        }
-        false
+        let inv = self
+            .main_inventory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        inv.iter()
+            .any(|stack| !stack.is_empty() && stack.get_item().id == item.id)
     }
 
     /// Gets the item in the currently selected hotbar slot.
@@ -167,14 +173,17 @@ impl PlayerInventory {
         let Some(slot) = self.equipment_slots.get(&Self::OFF_HAND_SLOT) else {
             return (ItemStack::EMPTY.clone(), ItemStack::EMPTY.clone());
         };
-        let mut equipment = self
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Lock order: `main_inventory` before `entity_equipment`, matching every other method
+        // here that holds both (e.g. `get_occupied_slot_with_room_for_stack`, `clear`), so two
+        // threads cannot deadlock on the pair.
         let selected = self.get_selected_slot() as usize;
         let mut main_inv = self
             .main_inventory
             .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut equipment = self
+            .entity_equipment
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let main_hand_item = main_inv[selected].clone();
         let new_main = equipment.put(slot, main_hand_item.clone());

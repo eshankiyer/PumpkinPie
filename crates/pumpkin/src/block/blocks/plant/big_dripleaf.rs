@@ -66,6 +66,11 @@ impl BlockBehaviour for BigDripleafBlock {
     }
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
+        // `BigDripleafBlock.tick`: a powered leaf resets its tilt instead of advancing it.
+        if block_receives_redstone_power(args.world, args.position) {
+            reset_tilt(state.id, args.world, args.position);
+            return;
+        }
         let props = BigDripleafLikeProperties::from_state_id(state.id, &Block::BIG_DRIPLEAF);
 
         if props.tilt == Tilt::Unstable {

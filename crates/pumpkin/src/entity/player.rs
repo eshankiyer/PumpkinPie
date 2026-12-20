@@ -343,6 +343,49 @@ fn write_root_vehicle(nbt: &mut NbtCompound, uuid: Uuid) {
     nbt.put("RootVehicle", NbtTag::Compound(root_vehicle));
 }
 
+/// Vanilla `ServerPlayer.RespawnConfig.CODEC` (`ServerPlayer.java:2289-2297`): the
+/// `LevelData.RespawnData` map fields (`GlobalPos` `dimension`/`pos`, then `yaw` in
+/// [-180, 180] and `pitch`, `LevelData.java:33-41`) plus `forced`, which is an
+/// `optionalFieldOf(.., false)` and so only written when true.
+fn respawn_config_to_nbt(respawn: &RespawnPoint) -> NbtCompound {
+    let mut compound = NbtCompound::new();
+    compound.put_string("dimension", respawn.dimension.minecraft_name.to_owned());
+    compound.put(
+        "pos",
+        NbtTag::IntArray(vec![
+            respawn.position.0.x,
+            respawn.position.0.y,
+            respawn.position.0.z,
+        ]),
+    );
+    compound.put_float("yaw", pumpkin_util::math::wrap_degrees(respawn.yaw));
+    compound.put_float("pitch", 0.0);
+    if respawn.force {
+        compound.put_bool("forced", true);
+    }
+    compound
+}
+
+/// Reads the `respawn` compound written by [`respawn_config_to_nbt`] or by vanilla. A
+/// compound without a known dimension or a three-int `pos` is rejected (vanilla's codec
+/// fails on those required fields). Older Pumpkin data stored the yaw as `angle`.
+fn respawn_config_from_nbt(compound: &NbtCompound) -> Option<RespawnPoint> {
+    let dimension = Dimension::from_name(compound.get_string("dimension")?)?.clone();
+    let &[x, y, z] = compound.get_int_array("pos")? else {
+        return None;
+    };
+    let yaw = compound
+        .get_float("yaw")
+        .or_else(|| compound.get_float("angle"))
+        .unwrap_or(0.0);
+    Some(RespawnPoint {
+        dimension,
+        position: BlockPos(Vector3::new(x, y, z)),
+        yaw,
+        force: compound.get_bool("forced").unwrap_or(false),
+    })
+}
+
 fn read_root_vehicle(nbt: &NbtCompound) -> Option<Uuid> {
     let root_vehicle = nbt.get_compound("RootVehicle")?;
     let uuid = if let Some([most, more, less, least]) = root_vehicle.get_int_array("Attach") {
@@ -3110,10 +3153,13 @@ impl Player {
         let sprinting = self.get_entity().is_sprinting();
 
         if !self.get_entity().has_vehicle() {
-            let fly_speed =
-                self.abilities.try_lock().ok().and_then(|abilities| {
-                    abilities.flying.then_some(f64::from(abilities.fly_speed))
-                });
+            let fly_speed = {
+                let abilities = self
+                    .abilities
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                abilities.flying.then_some(f64::from(abilities.fly_speed))
+            };
 
             if let Some(flying) = fly_speed {
                 return if sprinting { flying * 2.0 } else { flying };
@@ -3124,7 +3170,10 @@ impl Player {
     }
 
     pub fn is_flying(&self) -> bool {
-        self.abilities.try_lock().is_ok_and(|a| a.flying)
+        self.abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flying
     }
 
     pub fn set_sprinting(&self, is_sprinting: bool) {
@@ -3290,7 +3339,11 @@ impl Player {
 
     pub fn wake_up(&self) {
         let world = self.world();
-        let respawn_point = self.respawn_point.try_lock().ok().and_then(|r| r.clone());
+        let respawn_point = self
+            .respawn_point
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let Some(respawn_point) = respawn_point.as_ref() else {
             warn!("Player waking up should have it's respawn point set on the bed");
             return;
@@ -3608,27 +3661,36 @@ impl Player {
             }
         }
 
-        if let Ok(current_screen_handler_guard) = self.current_screen_handler.try_lock() {
-            let current_screen_handler = current_screen_handler_guard.clone();
-            drop(current_screen_handler_guard);
-            let is_invalid = current_screen_handler
-                .try_lock()
-                .is_ok_and(|screen_handler| {
-                    screen_handler.as_any().is::<MerchantScreenHandler>()
-                        && !screen_handler.can_use(self)
-                });
-
-            if is_invalid {
-                if let Some(p) = self.world().get_player_by_uuid(self.gameprofile.id) {
-                    p.close_handled_screen();
-                }
-            } else if let Ok(mut screen_handler) = current_screen_handler.try_lock() {
-                screen_handler.send_content_updates();
+        // Blocking locks, as the fork's awaited ones: a contended `try_lock` here skipped the
+        // per-tick content sync and statistic increments outright. Nothing is held on entry.
+        let current_screen_handler = self
+            .current_screen_handler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let is_invalid = {
+            let screen_handler = current_screen_handler
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            screen_handler.as_any().is::<MerchantScreenHandler>() && !screen_handler.can_use(self)
+        };
+        if is_invalid {
+            if let Some(p) = self.world().get_player_by_uuid(self.gameprofile.id) {
+                p.close_handled_screen();
             }
+        } else {
+            current_screen_handler
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .send_content_updates();
         }
 
         // Statistics updates
-        if let Ok(mut stats) = self.stats.try_lock() {
+        {
+            let mut stats = self
+                .stats
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             stats.increment_custom(statistics::CustomStatistic::PlayTime, 1);
             stats.increment_custom(statistics::CustomStatistic::TotalWorldTime, 1);
             stats.increment_custom(statistics::CustomStatistic::TimeSinceDeath, 1);
@@ -3638,10 +3700,14 @@ impl Player {
             }
         }
 
-        if let Ok(mut xp) = self.experience_pick_up_delay.try_lock()
-            && *xp > 0
         {
-            *xp -= 1;
+            let mut xp = self
+                .experience_pick_up_delay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *xp > 0 {
+                *xp -= 1;
+            }
         }
         let (chunk_of_chunks, total_sent_chunks) = self.chunk_manager.try_lock().map_or_else(
             |_| (None, 0),
@@ -3761,9 +3827,10 @@ impl Player {
         if self.tick_counter.load(Ordering::Relaxed) % 20 == 0 {
             self.check_location_advancements();
         }
-        if let Ok(mut adv) = self.advancements.try_lock() {
-            adv.flush_dirty(self, true);
-        }
+        self.advancements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flush_dirty(self, true);
 
         // experience handling
         self.tick_experience();
@@ -6626,9 +6693,10 @@ impl Player {
                 && let Some(map_id_comp) = stack.get_data_component::<MapIdImpl>()
             {
                 let map_id = map_id_comp.id;
-                if let Some(map_data_arc) = server.map_manager.get_map(map_id)
-                    && let Ok(mut map_data) = map_data_arc.try_lock()
-                {
+                if let Some(map_data_arc) = server.map_manager.get_map(map_id) {
+                    let mut map_data = map_data_arc
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     map_data.update(self);
 
                     let tick_count = self.tick_counter.load(Ordering::Relaxed);
@@ -8068,13 +8136,13 @@ impl Player {
         &self,
         advancement: &'static pumpkin_data::advancement::Advancement,
     ) -> bool {
-        self.advancements.try_lock().is_ok_and(|advancements| {
-            advancements
-                .progress
-                .map
-                .get(advancement)
-                .is_some_and(crate::entity::player::advancement::AdvancementProgress::is_done)
-        })
+        self.advancements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .progress
+            .map
+            .get(advancement)
+            .is_some_and(crate::entity::player::advancement::AdvancementProgress::is_done)
     }
 
     pub fn has_item_in_inventory(&self, item: &pumpkin_data::item::Item) -> bool {
@@ -8106,9 +8174,12 @@ impl Player {
         advancement: &'static pumpkin_data::advancement::Advancement,
         criterion: &str,
     ) {
-        if let Ok(mut advancements) = self.advancements.try_lock() {
-            advancements.award(advancement, criterion);
-        }
+        // Blocking, as the fork's awaited lock: a contended `try_lock` silently dropped the
+        // criterion. `PlayerAdvancement::award` never re-enters this mutex.
+        self.advancements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .award(advancement, criterion);
     }
 
     pub fn check_inventory_advancements(&self) {
@@ -8288,6 +8359,7 @@ impl NBTStorage for Player {
                 respawn.dimension.minecraft_name.to_owned(),
             );
             nbt.put_bool("SpawnForced", respawn.force);
+            nbt.put_compound("respawn", respawn_config_to_nbt(respawn));
         }
         nbt.put_int("XpSeed", self.enchantment_seed.load(Ordering::Relaxed));
         let vehicle = self
@@ -8441,8 +8513,17 @@ impl NBTStorage for Player {
             self.living_entity.air_supply.store(air, Ordering::Relaxed);
         }
 
-        // Load any saved spawnpoint data (SpawnX/SpawnY/SpawnZ, SpawnDimension, SpawnForced)
-        if let (Some(x), Some(y), Some(z)) = (
+        // Load any saved spawnpoint data: the vanilla `respawn` compound first
+        // (`ServerPlayer.java:403`), then the legacy SpawnX/SpawnY/SpawnZ keys.
+        if let Some(respawn) = nbt
+            .get_compound("respawn")
+            .and_then(respawn_config_from_nbt)
+        {
+            *self
+                .respawn_point
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(respawn);
+        } else if let (Some(x), Some(y), Some(z)) = (
             nbt.get_int("SpawnX"),
             nbt.get_int("SpawnY"),
             nbt.get_int("SpawnZ"),
@@ -9950,15 +10031,16 @@ pub(crate) const fn restore_creative_interaction_count(stack: &mut ItemStack, or
 #[cfg(test)]
 mod tests {
     use super::{
-        Player, ability_invulnerability_blocks, attack_charge_ready, attack_range_is_in_range,
-        attack_speed_for_item, bedrock_inventory_slot, can_harm_player_teams,
-        can_start_fall_flying, can_use_game_master_blocks_state, damage_dealt_stat_points,
-        experience_level_after_delta, extract_parrot_variant, first_fifth_level_crossed,
-        is_crossbow_held_projectile, is_crossbow_inventory_projectile, is_valid_for_forced_respawn,
-        is_vanishing_cursed, level_up_sound_volume, may_use_item_at_allowed,
-        player_death_experience_reward, player_death_velocity, player_fire_immune_ticks,
-        player_movement_emits_events, player_on_climbable, read_last_death_location,
-        read_root_vehicle, restore_creative_interaction_count, sleeping_long_enough,
+        Player, RespawnPoint, ability_invulnerability_blocks, attack_charge_ready,
+        attack_range_is_in_range, attack_speed_for_item, bedrock_inventory_slot,
+        can_harm_player_teams, can_start_fall_flying, can_use_game_master_blocks_state,
+        damage_dealt_stat_points, experience_level_after_delta, extract_parrot_variant,
+        first_fifth_level_crossed, is_crossbow_held_projectile, is_crossbow_inventory_projectile,
+        is_valid_for_forced_respawn, is_vanishing_cursed, level_up_sound_volume,
+        may_use_item_at_allowed, player_death_experience_reward, player_death_velocity,
+        player_fire_immune_ticks, player_movement_emits_events, player_on_climbable,
+        read_last_death_location, read_root_vehicle, respawn_config_from_nbt,
+        respawn_config_to_nbt, restore_creative_interaction_count, sleeping_long_enough,
         write_last_death_location, write_root_vehicle,
     };
     use pumpkin_data::Block;
@@ -9970,6 +10052,52 @@ mod tests {
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::math::vector3::Vector3;
     use uuid::Uuid;
+
+    /// `ServerPlayer.RespawnConfig.CODEC` (`ServerPlayer.java:2289-2297`) stores the respawn
+    /// point as `dimension`/`pos`/`yaw`/`pitch` with an optional `forced`; the yaw survives a
+    /// round trip, and Pumpkin's older `angle` key is still read.
+    #[test]
+    fn respawn_config_round_trips_vanilla_compound() {
+        let point = RespawnPoint {
+            dimension: pumpkin_data::dimension::Dimension::THE_NETHER.clone(),
+            position: BlockPos(Vector3::new(12, 64, -7)),
+            yaw: 270.0,
+            force: true,
+        };
+        let tag = respawn_config_to_nbt(&point);
+        assert_eq!(tag.get_string("dimension"), Some("minecraft:the_nether"));
+        assert_eq!(tag.get_int_array("pos"), Some(&[12, 64, -7][..]));
+        assert_eq!(tag.get_float("yaw"), Some(-90.0));
+        assert_eq!(tag.get_float("pitch"), Some(0.0));
+        assert_eq!(tag.get_bool("forced"), Some(true));
+
+        let read = respawn_config_from_nbt(&tag).expect("valid respawn compound");
+        assert_eq!(
+            read.dimension,
+            pumpkin_data::dimension::Dimension::THE_NETHER
+        );
+        assert_eq!(read.position, BlockPos(Vector3::new(12, 64, -7)));
+        assert!((read.yaw - -90.0).abs() < f32::EPSILON);
+        assert!(read.force);
+
+        let unforced = respawn_config_to_nbt(&RespawnPoint {
+            force: false,
+            ..point
+        });
+        assert_eq!(unforced.get_bool("forced"), None);
+
+        let mut legacy = NbtCompound::new();
+        legacy.put_string("dimension", "minecraft:overworld".to_owned());
+        legacy.put("pos", NbtTag::IntArray(vec![1, 2, 3]));
+        legacy.put_float("angle", 45.0);
+        let read = respawn_config_from_nbt(&legacy).expect("legacy respawn compound");
+        assert!((read.yaw - 45.0).abs() < f32::EPSILON);
+        assert!(!read.force);
+
+        let mut missing_pos = NbtCompound::new();
+        missing_pos.put_string("dimension", "minecraft:overworld".to_owned());
+        assert!(respawn_config_from_nbt(&missing_pos).is_none());
+    }
 
     /// `Player.extractParrotVariant` accepts namespaced and legacy ids, and `Parrot.byId` clamps
     /// invalid variants to the registered palette (`Player.java:1781-1789`; `Parrot.java:517-546`).

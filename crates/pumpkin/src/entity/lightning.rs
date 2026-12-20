@@ -258,18 +258,24 @@ impl EntityBase for LightningBoltEntity {
                 Vector3::new(pos.x + 3.0, pos.y + 9.0, pos.z + 3.0),
             );
 
-            let entities = world.get_all_at_box(&damage_box);
-            if let Ok(mut hit_guard) = self.hit_entities.lock() {
-                for hit_entity in entities {
-                    if hit_entity.get_entity().entity_id == entity.entity_id {
-                        continue;
-                    }
-                    let hit_id = hit_entity.get_entity().entity_id;
-                    if hit_guard.insert(hit_id) {
-                        hit_entity.on_lightning_strike(hit_entity.as_ref(), self);
-                    }
-                }
+            // Vanilla `LightningBolt.tick` (`LightningBolt.java:142-154`): every living entity
+            // in the box is struck on every tick while `life >= 0` (re-strikes after a flash
+            // included); `hitEntities` only records them and never gates `thunderHit`.
+            let entities: Vec<_> = world
+                .get_all_at_box(&damage_box)
+                .into_iter()
+                .filter(|hit_entity| {
+                    let hit = hit_entity.get_entity();
+                    hit.entity_id != entity.entity_id && hit.is_alive()
+                })
+                .collect();
+            for hit_entity in &entities {
+                hit_entity.on_lightning_strike(hit_entity.as_ref(), self);
             }
+            self.hit_entities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend(entities.iter().map(|hit| hit.get_entity().entity_id));
         }
     }
 

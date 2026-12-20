@@ -11,6 +11,7 @@ use pumpkin_util::{
 
 use crate::generation::feature::features::coral::shuffle;
 use crate::generation::feature::java_set::vanilla_hash_set_order;
+use super::TreeDecorator;
 use crate::generation::proto_chunk::GenerationCache;
 
 pub struct BeehiveTreeDecorator {
@@ -41,6 +42,7 @@ impl BeehiveTreeDecorator {
         random: &mut RandomGenerator,
         log_positions: &[BlockPos],
         foliage_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         // `TreeDecorator.Context` sorts the trunk and foliage sets by Y
         // (`TreeDecorator.java:45-50`); the sort is stable, so ties keep the `HashSet` order.
@@ -85,8 +87,10 @@ impl BeehiveTreeDecorator {
 
         let mut props = BeeNestLikeProperties::default(&Block::BEE_NEST);
         props.facing = WORLDGEN_FACING;
-        chunk.set_block_state(
-            &hive_pos.0,
+        TreeDecorator::set_decoration(
+            chunk,
+            decorations,
+            hive_pos,
             BlockState::from_id(props.to_state_id(&Block::BEE_NEST)),
         );
 

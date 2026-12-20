@@ -665,7 +665,7 @@ mod tests {
     /// into the surface material.
     #[test]
     fn terrain_gen_biome_lookups_resolve_to_the_owning_chunk() {
-        use crate::generation::proto_chunk::BiomeNeighborhood;
+        use crate::chunk_system::generation_cache::SurfaceBiomeNeighborhood;
 
         let dimension = Dimension::OVERWORLD;
         let seed = Seed(42);
@@ -700,10 +700,14 @@ mod tests {
             &ring[(dz * 3 + dx) as usize]
         };
 
-        let neighborhood =
-            BiomeNeighborhood::build(cx, cz, center.bottom_y(), center.height(), |bx, by, bz| {
-                Some(owner(bx, bz).get_biome_id(bx, by, bz))
-            });
+        // The surface stage's 3x3 biome snapshot, the lookup `build_surface` actually uses.
+        let mut neighborhood = SurfaceBiomeNeighborhood::new(cx, cz);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                assert!(neighborhood.push_chunk(&Chunk::Proto(chunk_at(cx + dx, cz + dz))));
+            }
+        }
+        assert!(neighborhood.is_complete());
 
         let mut spilled = 0;
         let mut corrected = 0;
@@ -714,7 +718,9 @@ mod tests {
                 let y = 64;
                 let cell = center.terrain_gen_biome_cell(x, y, z);
                 let in_chunk = (cell.x >> 2) == cx && (cell.z >> 2) == cz;
-                let resolved = center.get_terrain_gen_biome_id_in(Some(&neighborhood), x, y, z);
+                let resolved = center
+                    .get_terrain_gen_biome_id_from_neighborhood(&neighborhood, x, y, z)
+                    .expect("the 3x3 snapshot covers every cell the -2 offset can reach");
 
                 // Whatever the cell is, the answer must be what the chunk owning it stores.
                 assert_eq!(

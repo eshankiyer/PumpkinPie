@@ -22,6 +22,7 @@ impl PlaceOnGroundTreeDecorator {
         random: &mut RandomGenerator,
         root_positions: &[BlockPos],
         log_positions: &[BlockPos],
+        decorations: &mut Vec<BlockPos>,
     ) {
         let list = TreeDecorator::get_leaf_litter_positions(root_positions, log_positions);
 
@@ -54,13 +55,14 @@ impl PlaceOnGroundTreeDecorator {
                 random.next_inbetween_i32(block_box.min.y, block_box.max.y),
                 random.next_inbetween_i32(block_box.min.z, block_box.max.z),
             );
-            self.generate_decoration(chunk, block_registry, pos, random);
+            self.generate_decoration(chunk, decorations, block_registry, pos, random);
         }
     }
 
     fn generate_decoration<T: GenerationCache>(
         &self,
         chunk: &mut T,
+        decorations: &mut Vec<BlockPos>,
         block_registry: &dyn WorldPortalExt,
         pos: BlockPos,
         random: &mut RandomGenerator,
@@ -74,11 +76,10 @@ impl PlaceOnGroundTreeDecorator {
             && !state.to_block_id().has_tag(MINECRAFT_LEAVES)
         // TODO: using heightmap seems not to work
         {
-            chunk.set_block_state(
-                &up_pos.0,
-                self.block_state_provider
-                    .get(random, up_pos, chunk, block_registry),
-            );
+            let state = self
+                .block_state_provider
+                .get(random, up_pos, chunk, block_registry);
+            TreeDecorator::set_decoration(chunk, decorations, up_pos, state);
         }
     }
 }

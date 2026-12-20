@@ -177,6 +177,9 @@ impl FallenTreeFeature {
         logs: &[BlockPos],
         decorators: &[TreeDecorator],
     ) {
+        // Vanilla's fallen-tree decoration setter only sets the block
+        // (`FallenTreeFeature.java:134-136`); nothing reads the recorded positions back.
+        let mut decorations = Vec::new();
         for decorator in decorators {
             decorator.generate(
                 chunk,
@@ -188,6 +191,7 @@ impl FallenTreeFeature {
                 &[],
                 logs,
                 &[],
+                &mut decorations,
             );
         }
     }

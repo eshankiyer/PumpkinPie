@@ -684,8 +684,9 @@ impl EntityBase for ArmorStandEntity {
         {
             if !player
                 .abilities
-                .try_lock()
-                .is_ok_and(|a| a.allow_modify_world)
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .allow_modify_world
             {
                 return false;
             } else if player.is_creative() {

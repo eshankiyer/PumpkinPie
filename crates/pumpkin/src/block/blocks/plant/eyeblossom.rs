@@ -8,6 +8,8 @@ use pumpkin_data::{
     particle::Particle,
     sound::{Sound, SoundCategory},
 };
+use pumpkin_protocol::codec::var_int::VarInt;
+use pumpkin_protocol::ser::NetworkWriteExt;
 use pumpkin_util::{
     Difficulty,
     math::{position::BlockPos, vector3::Vector3},
@@ -25,6 +27,52 @@ use crate::{
 
 const EYEBLOSSOM_XZ_RANGE: i32 = 3;
 const EYEBLOSSOM_Y_RANGE: i32 = 2;
+/// `EyeblossomBlock.Type.OPEN` / `CLOSED` `particleColor` (`EyeblossomBlock.java:119-120`).
+const EYEBLOSSOM_OPEN_COLOR: i32 = 16_545_810;
+const EYEBLOSSOM_CLOSED_COLOR: i32 = 6_250_335;
+
+/// The `minecraft:gameplay/eyeblossom_open` track of `data/minecraft/timeline/day.json`
+/// (period 24000): a step keyframe that turns `true` at tick 12600 and `false` at tick 23401.
+const EYEBLOSSOM_OPEN_START: i64 = 12_600;
+const EYEBLOSSOM_OPEN_END: i64 = 23_401;
+
+/// `EnvironmentAttributes.EYEBLOSSOM_OPEN` sampled from the overworld day timeline at
+/// `time_of_day`.
+fn is_eyeblossom_open_time(time_of_day: i64) -> bool {
+    (EYEBLOSSOM_OPEN_START..EYEBLOSSOM_OPEN_END).contains(&time_of_day.rem_euclid(24_000))
+}
+
+/// Vanilla `EyeblossomBlock.Type.spawnTransformParticle`: a trail particle drifting from
+/// the block's center to a random nearby point, over a random 0.5-1.5s lifetime.
+fn spawn_transform_particle(world: &World, position: &BlockPos, color: i32) {
+    let start = position.to_centered_f64();
+    let mut rng = rand::rng();
+    let lifetime = 0.5 + rng.random::<f64>();
+    let velocity = Vector3::new(
+        rng.random::<f64>() - 0.5,
+        rng.random::<f64>() + 1.0,
+        rng.random::<f64>() - 0.5,
+    );
+    let target = start + velocity * lifetime;
+    let duration = (20.0 * lifetime) as i32;
+
+    // `TrailParticleOption`: Vec3 target, int color, VarInt duration.
+    let mut data = Vec::new();
+    let _ = data.write_f64_be(target.x);
+    let _ = data.write_f64_be(target.y);
+    let _ = data.write_f64_be(target.z);
+    let _ = data.write_i32_be(color);
+    let _ = VarInt(duration).encode(&mut data);
+
+    world.spawn_particle_with_data(
+        start,
+        Vector3::new(0.0, 0.0, 0.0),
+        0.0,
+        1,
+        Particle::Trail,
+        &data,
+    );
+}
 
 pub struct EyeblossomBlock;
 
@@ -120,11 +168,12 @@ pub fn try_changing_state(world: &Arc<World>, current_block: &Block, pos: &Block
     let should_be_open = if world.dimension == Dimension::OVERWORLD
         || world.dimension == Dimension::OVERWORLD_CAVES
     {
-        world
+        let time_of_day = world
             .level_time
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_night()
+            .time_of_day;
+        is_eyeblossom_open_time(time_of_day)
     } else {
         is_open
     };
@@ -133,21 +182,16 @@ pub fn try_changing_state(world: &Arc<World>, current_block: &Block, pos: &Block
         return false;
     }
 
-    let new_block = if is_open {
-        &Block::CLOSED_EYEBLOSSOM
+    let (new_block, new_color) = if is_open {
+        (&Block::CLOSED_EYEBLOSSOM, EYEBLOSSOM_CLOSED_COLOR)
     } else {
-        &Block::OPEN_EYEBLOSSOM
+        (&Block::OPEN_EYEBLOSSOM, EYEBLOSSOM_OPEN_COLOR)
     };
 
     world.set_block_state(pos, new_block.default_state.id, BlockFlags::NOTIFY_ALL);
 
-    world.spawn_particle(
-        pos.to_centered_f64(),
-        Vector3::new(0.0, 0.0, 0.0),
-        0.0,
-        1,
-        Particle::Trail,
-    );
+    // `newType.spawnTransformParticle(level, pos, random)` uses the new type's colour.
+    spawn_transform_particle(world, pos, new_color);
 
     let mut rng = rand::rng();
     for dx in -EYEBLOSSOM_XZ_RANGE..=EYEBLOSSOM_XZ_RANGE {
@@ -180,4 +224,24 @@ pub fn try_changing_state(world: &Arc<World>, current_block: &Block, pos: &Block
     }
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eyeblossom_open_window_follows_day_timeline() {
+        assert!(!is_eyeblossom_open_time(0));
+        assert!(!is_eyeblossom_open_time(12_000));
+        assert!(!is_eyeblossom_open_time(12_599));
+        assert!(is_eyeblossom_open_time(12_600));
+        assert!(is_eyeblossom_open_time(18_000));
+        assert!(is_eyeblossom_open_time(23_400));
+        assert!(!is_eyeblossom_open_time(23_401));
+        assert!(!is_eyeblossom_open_time(23_999));
+        // Later days wrap with the 24000-tick period.
+        assert!(is_eyeblossom_open_time(24_000 * 5 + 13_000));
+        assert!(!is_eyeblossom_open_time(24_000 * 5 + 1_000));
+    }
 }

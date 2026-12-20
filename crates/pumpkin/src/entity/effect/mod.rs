@@ -2,7 +2,6 @@ pub mod hunger;
 pub mod infested;
 pub mod oozing;
 pub mod poison;
-pub mod raid_omen;
 pub mod regeneration;
 pub mod saturation;
 pub mod weaving;
@@ -46,7 +45,6 @@ pub static POISON: poison::PoisonMobEffect = poison::PoisonMobEffect;
 pub static WITHER: wither::WitherMobEffect = wither::WitherMobEffect;
 pub static HUNGER: hunger::HungerMobEffect = hunger::HungerMobEffect;
 pub static SATURATION: saturation::SaturationMobEffect = saturation::SaturationMobEffect;
-pub static RAID_OMEN: raid_omen::RaidOmenMobEffect = raid_omen::RaidOmenMobEffect;
 pub static INFESTED: infested::InfestedMobEffect = infested::InfestedMobEffect;
 pub static OOZING: oozing::OozingMobEffect = oozing::OozingMobEffect;
 pub static WEAVING: weaving::WeavingMobEffect = weaving::WeavingMobEffect;
@@ -64,8 +62,6 @@ pub fn get_mob_effect(effect: &'static StatusEffect) -> Option<&'static dyn MobE
         Some(&HUNGER)
     } else if effect == &StatusEffect::SATURATION {
         Some(&SATURATION)
-    } else if effect == &StatusEffect::RAID_OMEN {
-        Some(&RAID_OMEN)
     } else if effect == &StatusEffect::INFESTED {
         Some(&INFESTED)
     } else if effect == &StatusEffect::OOZING {
