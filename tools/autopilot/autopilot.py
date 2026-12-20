@@ -675,7 +675,7 @@ def doctor() -> int:
         "pumpkinpie-autopilot login")
     chk("decompiled vanilla reference", (ROOT / "vanilla-src" / "decompiled").is_dir(), "tools/decompile-vanilla.sh as the worker")
     chk("vanilla oracle RCON", sh(["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/25576"], check=False).returncode == 0, "systemctl start pumpkinpie-oracle")
-    p = sh(["git", "push", "--dry-run", "origin", f"{INTEG}:{INTEG}"], cwd=REPO, check=False, timeout=60)
+    p = sh(["git", "push", "--dry-run", "origin", "HEAD:refs/heads/autopilot-doctor-probe"], cwd=REPO, check=False, timeout=60)
     chk("push access to origin", p.returncode == 0, "add /etc/pumpkinpie-autopilot/deploy_key.pub as a write deploy key on GitHub")
     if "--live" in sys.argv:
         try:
