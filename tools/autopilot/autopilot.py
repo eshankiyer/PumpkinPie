@@ -41,6 +41,12 @@ DEFAULTS = {
     "AUTH_MODE": "subscription",  # or "api"
     "DAILY_BUDGET_USD": "0",       # required (>0) in api mode; optional ceiling on the estimate otherwise
     "PER_RUN_BUDGET_USD": "0",
+    # Daily cap measured on the plan's own weekly usage meter (subscription only): the autopilot may
+    # raise the weekly meter by at most this many percentage points per local day. 0 = off.
+    "DAILY_CAP_POINTS": "0",
+    "USD_PER_POINT": "20",      # starting guess for API-price dollars per weekly point; learned as it runs
+    "WEEKLY_STOP_AT": "0.95",   # never start a session once the weekly meter is this full
+    "PROBE_MODEL": "claude-haiku-5-5",
     "LIMIT_SLEEP": "1800",
     "FRUITLESS_WAVES": "4",
     "FRUITLESS_SLEEP": "21600",
@@ -73,6 +79,10 @@ class LimitHit(Exception):
 
 
 class NeedsHuman(Exception):
+    pass
+
+
+class BudgetExhausted(Exception):
     pass
 
 
@@ -192,17 +202,105 @@ def budget_left() -> bool:
     return cap <= 0 or spend_today() < cap
 
 
+# ---------------------------------------------------------------- plan usage cap
+
+USAGE_LOCK = threading.Lock()
+
+
+def probe_usage() -> dict | None:
+    """Read the plan's usage windows (fractions 0..1) from one tiny Claude call; None if unavailable."""
+    p = as_worker([str(INSTALL / "usage-probe.sh")], check=False, timeout=180, env={"PROBE_MODEL": C["PROBE_MODEL"]})
+    w: dict = {}
+    for line in p.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except Exception:
+            continue
+        if m.get("type") == "rate_limit_event":
+            info = m.get("rate_limit_info") or {}
+            for k, v in (info.get("unifiedWindows") or {}).items():
+                if isinstance(v, dict) and v.get("utilization") is not None:
+                    w[k] = float(v["utilization"])
+            if info.get("rateLimitType") and info.get("utilization") is not None:
+                w.setdefault(info["rateLimitType"], float(info["utilization"]))
+        elif m.get("type") == "result":
+            add_spend(float(m.get("total_cost_usd") or 0))
+    return w or None
+
+
+def usage_state(refresh: bool = False) -> dict:
+    today = dt.date.today().isoformat()
+    u = jload(STATE / "usage.json", {})
+    if not (refresh or u.get("day") != today or time.time() - float(u.get("probed_at", 0)) > 900):
+        return u
+    w = probe_usage()
+    with USAGE_LOCK:
+        u = jload(STATE / "usage.json", {})
+        if w and "seven_day" in w:
+            cur = w["seven_day"]
+            if u.get("day") != today or cur < float(u.get("start", cur)):  # new day, or the weekly window reset
+                u.update(day=today, start=cur, notified=False)
+            last = float(u.get("last", cur))
+            delta = (cur - last) * 100
+            spent = float(u.get("cost_since_probe", 0.0))
+            if delta >= 1 and spent > 0:  # learn how many API-price dollars one weekly point is
+                old = float(u.get("usd_per_point", C["USD_PER_POINT"]))
+                u["usd_per_point"] = round(0.7 * old + 0.3 * (spent / delta), 2)
+                u["cost_since_probe"] = 0.0
+            elif delta < 0:
+                u["cost_since_probe"] = 0.0
+            u.update(last=cur, windows=w, probed_at=time.time(), probe_failed=False)
+        else:
+            u.update(probed_at=time.time(), probe_failed=True)
+        jdump(STATE / "usage.json", u)
+    return u
+
+
+def cap_left() -> float | None:
+    """Weekly-meter points the autopilot may still use today; None when no cap applies or it cannot be measured."""
+    cap = float(C["DAILY_CAP_POINTS"] or 0)
+    if cap <= 0 or C["AUTH_MODE"] != "subscription":
+        return None
+    u = usage_state()
+    if "last" not in u:
+        return None
+    upp = float(u.get("usd_per_point", C["USD_PER_POINT"]))
+    used = (float(u["last"]) - float(u.get("start", u["last"]))) * 100 + float(u.get("cost_since_probe", 0.0)) / upp
+    left = cap - used
+    if float(u["last"]) >= float(C["WEEKLY_STOP_AT"]):
+        left = min(left, 0.0)
+    return left
+
+
+def note_cost(usd: float) -> None:
+    if float(C["DAILY_CAP_POINTS"] or 0) <= 0:
+        return
+    with USAGE_LOCK:
+        u = jload(STATE / "usage.json", {})
+        u["cost_since_probe"] = round(float(u.get("cost_since_probe", 0.0)) + usd, 4)
+        jdump(STATE / "usage.json", u)
+
+
 # ---------------------------------------------------------------- claude sessions
 
 def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None = None,
-           timeout: str | None = None) -> dict:
+           timeout: str | None = None, budgeted: bool = True) -> dict:
     run.mkdir(parents=True, exist_ok=True)
     os.chmod(run, 0o2775)
     pf, rf = run / f"{name}.prompt.md", run / f"{name}.result.json"
     pf.write_text(prompt)
     args = ["--model", C["MODEL"], "--effort", C["EFFORT"], *(extra or [])]
-    if float(C["PER_RUN_BUDGET_USD"] or 0) > 0:
-        args += ["--max-budget-usd", C["PER_RUN_BUDGET_USD"]]
+    per_run = float(C["PER_RUN_BUDGET_USD"] or 0)
+    left = cap_left() if budgeted else None
+    if left is not None:
+        if left < 0.5:
+            raise BudgetExhausted(f"daily cap of {C['DAILY_CAP_POINTS']} weekly points reached")
+        # Each session may spend its lane's share of what is left today; the plan meter is re-read after it.
+        upp = float(jload(STATE / "usage.json", {}).get("usd_per_point", C["USD_PER_POINT"]))
+        share = max(1.0, left * upp / max(1, int(C["LANES"])))
+        per_run = min(per_run, share) if per_run > 0 else share
+    if per_run > 0:
+        args += ["--max-budget-usd", f"{per_run:.2f}"]
     t0 = time.time()
     p = as_worker([str(INSTALL / "run-claude.sh"), str(cwd), str(rf), str(pf), *args], check=False,
                   env={"WORKER_JOBS": C["WORKER_JOBS"], "SESSION_TIMEOUT": timeout or C["SESSION_TIMEOUT"]})
@@ -213,9 +311,13 @@ def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None
     res["_seconds"] = int(time.time() - t0)
     cost = float(res.get("total_cost_usd") or 0)
     add_spend(cost)
+    note_cost(cost)
     text = str(res.get("result") or "")
+    u = usage_state(refresh=True) if left is not None else {}
     log(f"session {name}: exit={p.returncode} error={bool(res.get('is_error'))} turns={res.get('num_turns')} "
-        f"cost~${cost:.2f} {res['_seconds']}s")
+        f"cost~${cost:.2f} {res['_seconds']}s" + (f" weekly={float(u.get('last', 0)) * 100:.0f}%" if u.get("last") is not None else ""))
+    if "budget" in str(res.get("subtype") or ""):
+        raise BudgetExhausted(f"session {name} stopped at its share of today's cap")
     if res.get("is_error"):
         if LIMIT_RE.search(text):
             raise LimitHit(text[:300])
@@ -419,15 +521,58 @@ def merging(wt: Path) -> bool:
     return wgit(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
 
 
+def pend_load() -> list[dict]:
+    return jload(STATE / "pending.json", [])
+
+
+def pend_set(lane: int, **kw) -> None:
+    with LOCK:
+        p = pend_load()
+        for it in p:
+            if it["lane"] == lane:
+                it.update(kw)
+        jdump(STATE / "pending.json", p)
+
+
+def pend_drop(lane: int) -> None:
+    with LOCK:
+        jdump(STATE / "pending.json", [it for it in pend_load() if it["lane"] != lane])
+
+
+RESUME_REASON = ("Your previous session on this task stopped before it finished (today's usage cap, a usage limit or a "
+                 "restart interrupted it). Continue from the current state of this worktree and branch: do not start over "
+                 "and do not discard anything already committed or staged. Finish the task as it describes.")
+
+
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "task"
 
 
-def work(lane: int, task: dict, head: str, run: Path, out: dict) -> None:
+def work(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | None = None) -> None:
+    if resume and resume.get("branch") and sh(["git", "rev-parse", "-q", "--verify", f"refs/heads/{resume['branch']}"],
+                                              cwd=REPO, check=False).returncode == 0:
+        branch = resume["branch"]
+        out.update(branch=branch, cost=0.0)
+        try:
+            wt = WT / f"lane-{lane}"
+            if wgit(wt, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip() != branch and not merging(wt):
+                wgit(wt, "checkout", "-q", branch)
+            if resume.get("stage") == "integrate":  # the worker had finished; only the gate and review remain
+                return
+            res = claude(wt, run, f"lane{lane}-resume", (INSTALL / "prompts" / "repair.md").read_text().format(
+                branch=branch, task=task_text(task), reason=RESUME_REASON),
+                timeout=C["SYNC_SESSION_TIMEOUT"] if is_sync(task) else None)
+            out["cost"] = float(res.get("total_cost_usd") or 0)
+            out["summary"] = str(res.get("result") or "")[-3000:]
+            pend_set(lane, stage="integrate")
+        except Exception as e:
+            out["error"] = e
+        return
     branch = f"auto/{dt.datetime.now():%Y%m%d-%H%M}-l{lane}-{slug(task['title'])}"
     out.update(branch=branch, cost=0.0)
     try:
         wt = prep_wt(f"lane-{lane}", head, branch)
+        pend_set(lane, branch=branch)
         if C["STUB"] == "1":
             as_worker(["bash", "-c", f"cd {wt} && echo 'stub {branch}' >> docs/autopilot-selftest-{lane}.txt && git add -A && "
                        "git -c user.name=autopilot-selftest -c user.email=selftest@localhost commit -qm 'selftest: stub commit'"])
@@ -440,6 +585,7 @@ def work(lane: int, task: dict, head: str, run: Path, out: dict) -> None:
         res = claude(wt, run, f"lane{lane}-worker", prompt, timeout=C["SYNC_SESSION_TIMEOUT"] if is_sync(task) else None)
         out["cost"] = float(res.get("total_cost_usd") or 0)
         out["summary"] = str(res.get("result") or "")[-3000:]
+        pend_set(lane, stage="integrate")
     except Exception as e:  # surfaced by the caller; a thread must not die silently
         out["error"] = e
 
@@ -550,41 +696,50 @@ def wave() -> int:
     run = STATE / "runs" / stamp
     head = sync()
     base = baseline(head)
-    lanes = int(C["LANES"])
-    st = sync_task(head)
-    q = plan(head, base, run, lanes - (1 if st else 0)) if lanes > (1 if st else 0) else jload(STATE / "queue.json", [])
-    picked, used = ([st], {"upstream-sync"}) if st else ([], set())
-    for t in q:  # one task per subsystem per wave, so lanes do not collide
-        if t.get("subsystem") not in used and len(picked) < lanes:
-            picked.append(t)
-            used.add(t.get("subsystem"))
-    jdump(STATE / "queue.json", [t for t in q if t not in picked and not is_sync(t)])
-    if not picked:
-        log("planner produced no tasks")
-        return 0
-    log(f"wave {stamp} at {head[:10]}: " + " | ".join(t["title"] for t in picked))
+    pend = sorted(pend_load(), key=lambda it: it["lane"])
+    if pend:  # finish what an earlier wave started before planning anything new
+        picked, lane_ids, resumes = [it["task"] for it in pend], [it["lane"] for it in pend], pend
+        log(f"wave {stamp} at {head[:10]} resumes: " + " | ".join(f"lane {it['lane']} ({it['stage']}) {it['task']['title']}" for it in pend))
+    else:
+        lanes = int(C["LANES"])
+        st = sync_task(head)
+        q = plan(head, base, run, lanes - (1 if st else 0)) if lanes > (1 if st else 0) else jload(STATE / "queue.json", [])
+        picked, used = ([st], {"upstream-sync"}) if st else ([], set())
+        for t in q:  # one task per subsystem per wave, so lanes do not collide
+            if t.get("subsystem") not in used and len(picked) < lanes:
+                picked.append(t)
+                used.add(t.get("subsystem"))
+        jdump(STATE / "queue.json", [t for t in q if t not in picked and not is_sync(t)])
+        if not picked:
+            log("planner produced no tasks")
+            return 0
+        lane_ids, resumes = list(range(len(picked))), [None] * len(picked)
+        jdump(STATE / "pending.json", [{"lane": i, "task": t, "branch": None, "stage": "work"} for i, t in enumerate(picked)])
+        log(f"wave {stamp} at {head[:10]}: " + " | ".join(t["title"] for t in picked))
     infos = [dict() for _ in picked]
-    threads = [threading.Thread(target=work, args=(i, t, head, run, infos[i])) for i, t in enumerate(picked)]
+    threads = [threading.Thread(target=work, args=(lane_ids[k], t, head, run, infos[k], resumes[k]))
+               for k, t in enumerate(picked)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     merged, deferred = 0, None
-    for i, t in enumerate(picked):
-        err = infos[i].get("error")
-        if isinstance(err, (LimitHit, NeedsHuman)):
-            deferred = deferred or err  # still integrate whatever the other lanes finished
-            if not is_sync(t):
-                jdump(STATE / "queue.json", [t] + jload(STATE / "queue.json", []))
+    for k, t in enumerate(picked):
+        i = lane_ids[k]
+        err = infos[k].get("error")
+        if isinstance(err, (LimitHit, NeedsHuman, BudgetExhausted)):
+            deferred = deferred or err  # still integrate whatever the other lanes finished; this one stays pending
             continue
         if err:
             ledger(wave=stamp, lane=i, task=t["title"], task_id=t["id"], outcome="error", reason=str(err)[:800])
             log(f"lane {i}: error {err}")
+            pend_drop(i)
             continue
         try:
-            merged += integrate(i, t, infos[i], run)
-        except (LimitHit, NeedsHuman) as e:
+            merged += integrate(i, t, infos[k], run)
+            pend_drop(i)
+        except (LimitHit, NeedsHuman, BudgetExhausted) as e:
             deferred = deferred or e
             ledger(wave=stamp, lane=i, task=t["title"], task_id=t["id"], outcome="deferred", reason=str(e)[:300],
-                   branch=infos[i].get("branch"))
+                   branch=infos[k].get("branch"))
     write_status()
     if deferred:
         raise deferred
@@ -621,6 +776,9 @@ def write_status() -> dict:
          "today": {o: sum(1 for r in today if r.get("outcome") == o) for o in ("merged", "rejected", "nochange", "error", "deferred")},
          "all_time_merged": sum(1 for r in rows if r.get("outcome") == "merged"),
          "spend_today_usd_estimate": spend_today(), "queue": [t["title"] for t in jload(STATE / "queue.json", [])],
+         "plan_usage": {k: jload(STATE / "usage.json", {}).get(k) for k in ("day", "start", "last", "usd_per_point", "windows")},
+         "daily_cap_points": float(C["DAILY_CAP_POINTS"] or 0), "cap_left_points": cap_left(),
+         "pending": [f"lane {it['lane']} ({it['stage']}): {it['task']['title']}" for it in pend_load()],
          "stopped": (STATE / "STOP").exists(), "last": rows[-5:]}
     jdump(STATE / "status.json", s)
     return s
@@ -640,6 +798,18 @@ def loop() -> None:
             log(f"daily budget reached (~${spend_today():.2f}); sleeping until tomorrow")
             time.sleep(900)
             continue
+        left = cap_left()
+        if left is not None and left < 0.5:
+            u = jload(STATE / "usage.json", {})
+            if not u.get("notified"):
+                notify("daily cap reached", f"weekly meter {float(u.get('last', 0)) * 100:.0f}%; paused until tomorrow", 2)
+                with USAGE_LOCK:
+                    u = jload(STATE / "usage.json", {})
+                    u["notified"] = True
+                    jdump(STATE / "usage.json", u)
+            write_status()
+            time.sleep(1800)
+            continue
         try:
             promote()
             merged = wave()
@@ -648,6 +818,9 @@ def loop() -> None:
                 notify("no progress", f"{fruitless} waves in a row merged nothing; pausing {int(C['FRUITLESS_SLEEP']) // 3600} h", 4)
                 fruitless = 0
                 time.sleep(int(C["FRUITLESS_SLEEP"]))
+        except BudgetExhausted as e:
+            log(f"{e}; work in progress is kept and resumes when the cap allows")
+            time.sleep(60)
         except LimitHit as e:
             log(f"usage limit: {e}; sleeping {C['LIMIT_SLEEP']} s")
             time.sleep(int(C["LIMIT_SLEEP"]))
@@ -680,7 +853,7 @@ def doctor() -> int:
     if "--live" in sys.argv:
         try:
             r = claude(prep_wt("plan", git("rev-parse", INTEG) if (REPO / ".git").exists() else "HEAD"), STATE / "runs" / "doctor", "doctor",
-                       "Reply with exactly: ready", ["--max-turns", "2"])
+                       "Reply with exactly: ready", ["--max-turns", "2"], budgeted=False)
             chk(f"live Claude call ({str(r.get('result'))[:60]!r}, model usage: {list((r.get('modelUsage') or {}).keys())})", not r.get("is_error"))
         except Exception as e:
             chk(f"live Claude call: {e}", False)

@@ -453,7 +453,7 @@ mod test {
             |pos| pos != origin.offset(Vector3::new(1, 0, 0)),
             |_| &Block::PRISMARINE,
         );
-        assert_eq!(shape, [] as [pumpkin_util::math::position::BlockPos; 0]);
+        assert_eq!(shape.len(), 0);
     }
 
     #[test]
@@ -463,7 +463,7 @@ mod test {
         assert_eq!(shape.len(), 42);
 
         let shape = scan_shape(origin, |_| true, |_| &Block::STONE);
-        assert_eq!(shape, [] as [pumpkin_util::math::position::BlockPos; 0]);
+        assert_eq!(shape.len(), 0);
     }
 
     #[test]

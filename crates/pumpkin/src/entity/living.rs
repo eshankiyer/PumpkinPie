@@ -9255,10 +9255,7 @@ mod attribute_nbt_tests {
             ),
         );
 
-        assert_eq!(
-            pack_attributes(&saved, &defaults()),
-            [] as [pumpkin_nbt::tag::NbtTag; 0]
-        );
+        assert_eq!(pack_attributes(&saved, &defaults()).len(), 0);
     }
 
     #[test]

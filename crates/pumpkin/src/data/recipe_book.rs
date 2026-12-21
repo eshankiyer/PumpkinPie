@@ -643,7 +643,7 @@ mod tests {
             );
         }
         let iron_ingot = Item::from_registry_key("iron_ingot").expect("iron ingot exists");
-        assert_ne!(registry.producing(iron_ingot.id), [0usize; 0]);
-        assert_ne!(registry.consuming(iron_ingot.id), [0usize; 0]);
+        assert_ne!(registry.producing(iron_ingot.id).len(), 0);
+        assert_ne!(registry.consuming(iron_ingot.id).len(), 0);
     }
 }

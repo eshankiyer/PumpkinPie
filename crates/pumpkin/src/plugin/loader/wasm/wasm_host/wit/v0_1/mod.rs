@@ -1,6 +1,5 @@
-// wasmtime's `bindgen!` (invoked below) emits an uninhabited `enum Foo {}` for a WIT type in the
-// pinned `pumpkin-plugin-wit` submodule. Lint attributes on the macro invocation itself are
-// ignored, so the allowance has to live at module level.
+// `bindgen!` below expands the v0.1 WIT world into Rust; one WIT type has no cases and
+// becomes an empty enum. It is generated code, so the lint is silenced for this module only.
 #![allow(clippy::empty_enums)]
 
 use crate::plugin::{
