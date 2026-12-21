@@ -1,4 +1,4 @@
-use pumpkin_data::block_properties::{BlockProperties, PaleHangingMossLikeProperties};
+use pumpkin_data::block_properties::PaleHangingMossLikeProperties;
 use pumpkin_data::{Block, BlockDirection, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;

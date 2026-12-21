@@ -90,7 +90,7 @@
 
 use pumpkin_data::Block;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BedPart, BlockProperties, WhiteBedLikeProperties};
+use pumpkin_data::block_properties::{BedPart, WhiteBedLikeProperties};
 use pumpkin_data::tag::{Block as BlockTag, Taggable};
 use pumpkin_util::math::position::BlockPos;
 

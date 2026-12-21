@@ -1,6 +1,5 @@
 use pumpkin_data::BlockId;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 
 use crate::block::OnPlaceArgs;
 use crate::block::{BlockBehaviour, BlockMetadata};

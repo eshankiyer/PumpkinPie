@@ -112,7 +112,7 @@ pub(super) fn bonemeal_grow_plant_head(
     body: &'static Block,
     growth_direction: pumpkin_data::BlockDirection,
 ) {
-    use pumpkin_data::block_properties::{BlockProperties, KelpLikeProperties};
+    use pumpkin_data::block_properties::KelpLikeProperties;
     use pumpkin_world::world::BlockFlags;
 
     let state_id = world.get_block_state_id(&head_pos);
@@ -165,7 +165,7 @@ pub(super) fn grow_plant_head(
     grow_per_tick_probability: f64,
     can_grow_into: fn(&'static Block) -> bool,
 ) {
-    use pumpkin_data::block_properties::{BlockProperties, KelpLikeProperties};
+    use pumpkin_data::block_properties::KelpLikeProperties;
     use pumpkin_world::world::BlockFlags;
     use rand::RngExt;
 

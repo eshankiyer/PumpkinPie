@@ -5,7 +5,7 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::world::WorldEvent;
 use pumpkin_data::{
-    Block, BlockState, BlockStateId,
+    Block, BlockStateId,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -13,9 +13,7 @@ use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 use rand::{RngExt, rng};
 
-use crate::block::{
-    BlockBehaviour, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs, PathComputationType, PlacedArgs,
-};
+use crate::block::{BlockBehaviour, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs, PlacedArgs};
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::ageable::AgeableMob;

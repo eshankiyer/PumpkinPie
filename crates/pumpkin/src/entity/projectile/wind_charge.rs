@@ -1,4 +1,3 @@
-use pumpkin_data::damage::DamageType;
 use pumpkin_data::tag;
 use pumpkin_util::math::vector3::Vector3;
 use std::sync::LazyLock;

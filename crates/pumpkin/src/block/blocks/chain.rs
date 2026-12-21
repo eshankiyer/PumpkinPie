@@ -1,8 +1,7 @@
 use crate::block::blocks::copper_weathering;
-use crate::block::{BlockBehaviour, OnPlaceArgs, PathComputationType, RandomTickArgs};
+use crate::block::{BlockBehaviour, OnPlaceArgs, RandomTickArgs};
 use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
-use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::Axis;
 use pumpkin_macros::pumpkin_block_from_tag;

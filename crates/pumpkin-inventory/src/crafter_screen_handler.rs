@@ -402,10 +402,7 @@ impl ScreenHandler for CrafterScreenHandler {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::HashMap,
-        sync::atomic::{AtomicI32, Ordering as AtomicOrdering},
-    };
+    use std::sync::atomic::{AtomicI32, Ordering as AtomicOrdering};
 
     use pumpkin_data::item::Item;
     use pumpkin_world::inventory::SimpleInventory;

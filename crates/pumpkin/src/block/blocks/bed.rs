@@ -9,7 +9,7 @@ use pumpkin_data::dimension::Dimension;
 use pumpkin_data::entity::{EntityPose, EntityType};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::translation;
-use pumpkin_data::{Block, BlockState, BlockStateId};
+use pumpkin_data::{Block, BlockStateId};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
@@ -23,7 +23,7 @@ use crate::block::bounce_entity_after_fall;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BrokenArgs, CanPlaceAtArgs, NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs,
-    PathComputationType, PlacedArgs, PlayerPlacedArgs,
+    PlacedArgs, PlayerPlacedArgs,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;

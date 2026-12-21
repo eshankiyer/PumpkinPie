@@ -10,9 +10,7 @@ use crate::block::{
     BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
     blocks::plant::PlantBlockBase,
 };
-use pumpkin_data::block_properties::{
-    BlockProperties, DoubleBlockHalf, TallSeagrassLikeProperties,
-};
+use pumpkin_data::block_properties::{DoubleBlockHalf, TallSeagrassLikeProperties};
 use pumpkin_world::world::BlockFlags;
 #[pumpkin_block("minecraft:seagrass")]
 pub struct SeaGrassBlock;

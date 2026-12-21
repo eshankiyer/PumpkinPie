@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::{
-    BlockProperties, CopperGolemPose, CopperGolemStatueLikeProperties, EnumVariants,
+    CopperGolemPose, CopperGolemStatueLikeProperties, EnumVariants,
 };
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockStateImpl;

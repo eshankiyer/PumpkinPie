@@ -1,6 +1,6 @@
 use crate::block::entities::conduit::ConduitBlockEntity;
-use crate::block::{BlockBehaviour, OnPlaceArgs, PathComputationType, PlacedArgs};
-use pumpkin_data::{BlockState, BlockStateId};
+use crate::block::{BlockBehaviour, OnPlaceArgs, PlacedArgs};
+use pumpkin_data::BlockStateId;
 use pumpkin_macros::pumpkin_block;
 use std::sync::Arc;
 

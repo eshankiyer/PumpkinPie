@@ -1,7 +1,5 @@
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{
-    Block, BlockState, BlockStateId, block_properties::SnowLikeProperties, item::Item, tag,
-};
+use pumpkin_data::{Block, BlockStateId, block_properties::SnowLikeProperties, item::Item, tag};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::{
@@ -11,7 +9,7 @@ use pumpkin_world::{
 
 use crate::block::{
     BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs,
-    PathComputationType, RandomTickArgs, UseWithItemArgs, registry::BlockActionResult,
+    RandomTickArgs, UseWithItemArgs, registry::BlockActionResult,
 };
 
 #[pumpkin_block("minecraft:snow")]

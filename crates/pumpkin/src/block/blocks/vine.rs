@@ -9,7 +9,7 @@ use crate::{
 };
 use pumpkin_data::{
     Block, BlockDirection, BlockState, BlockStateId, FacingExt, HorizontalFacingExt,
-    block_properties::{BlockProperties, VineLikeProperties},
+    block_properties::VineLikeProperties,
     block_rotation::{Mirror, Rotation},
     item::Item,
 };
@@ -599,8 +599,7 @@ mod tests {
         with_face,
     };
     use pumpkin_data::{
-        Block, BlockDirection, BlockState, BlockStateId,
-        block_properties::{BlockProperties, VineLikeProperties},
+        Block, BlockDirection, BlockState, BlockStateId, block_properties::VineLikeProperties,
         fluid::Fluid,
     };
     use pumpkin_util::math::position::BlockPos;

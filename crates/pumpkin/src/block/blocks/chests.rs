@@ -31,15 +31,14 @@ use crate::block::blocks::copper_weathering;
 use crate::block::{
     BlockBehaviour, BrokenArgs, EmitsRedstonePowerArgs, GetComparatorOutputArgs,
     GetRedstonePowerArgs, GetScreenHandlerFactoryArgs, GetStateForNeighborUpdateArgs,
-    NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PathComputationType,
-    PlacedArgs, PlayerPlacedArgs, RandomTickArgs, registry::BlockActionResult,
+    NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs,
+    PlayerPlacedArgs, RandomTickArgs, registry::BlockActionResult,
 };
 use crate::entity::EntityBase;
 use crate::entity::mob::piglin_shared;
 use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::loot::fill_chest_inventory;
-use pumpkin_data::BlockState;
 
 struct ChestScreenFactory(Arc<dyn Inventory>);
 

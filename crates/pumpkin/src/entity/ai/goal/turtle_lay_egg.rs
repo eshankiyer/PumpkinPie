@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{BlockProperties, TurtleEggLikeProperties};
+use pumpkin_data::block_properties::TurtleEggLikeProperties;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;

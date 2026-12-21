@@ -4,13 +4,13 @@ use std::sync::Mutex;
 use crate::block::entities::ender_chest::EnderChestBlockEntity;
 use crate::block::{
     BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, OnPlaceArgs, OnScheduledTickArgs,
-    OnSyncedBlockEventArgs, PathComputationType, PlacedArgs, registry::BlockActionResult,
+    OnSyncedBlockEventArgs, PlacedArgs, registry::BlockActionResult,
 };
 use crate::entity::mob::piglin_shared;
 use crate::world::World;
 use pumpkin_data::Block;
 use pumpkin_data::block_properties::LadderLikeProperties;
-use pumpkin_data::{BlockState, BlockStateId, translation};
+use pumpkin_data::{BlockStateId, translation};
 use pumpkin_inventory::{
     generic_container_screen_handler::create_generic_9x3,
     player::ender_chest_inventory::EnderChestInventory,

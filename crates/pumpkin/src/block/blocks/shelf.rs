@@ -5,7 +5,7 @@ use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_data::{Block, BlockState, BlockStateId, HorizontalFacingExt};
+use pumpkin_data::{Block, BlockStateId, HorizontalFacingExt};
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_macros::pumpkin_block_from_tag;
@@ -18,8 +18,8 @@ use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::shelf::ShelfBlockEntity;
 use crate::block::{
     BlockBehaviour, BlockHitResult, GetComparatorOutputArgs, GetStateForNeighborUpdateArgs,
-    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PathComputationType, PlacedArgs,
-    UseWithItemArgs, registry::BlockActionResult,
+    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PlacedArgs, UseWithItemArgs,
+    registry::BlockActionResult,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -238,7 +238,7 @@ fn update_neighbors_after_powering_down(
 /// `SideChainPartBlock.isBeingUpdatedByNeighbor` (`SideChainPartBlock.java:89-93`).
 fn is_being_updated_by_neighbor(
     state_id: BlockStateId,
-    block: &Block,
+    _block: &Block,
     old_state_id: BlockStateId,
 ) -> bool {
     let is_getting_connected =

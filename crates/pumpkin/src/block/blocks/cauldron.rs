@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, HandlePrecipitationArgs,
-    OnEntityCollisionArgs, PathComputationType, Precipitation, UseWithItemArgs,
+    OnEntityCollisionArgs, Precipitation, UseWithItemArgs,
 };
 use crate::entity::player::Player;
 use crate::world::World;
@@ -18,7 +18,7 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_data::{Block, BlockId, BlockState};
+use pumpkin_data::{Block, BlockId};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
@@ -383,13 +383,7 @@ fn clean_in_water_cauldron(args: UseWithItemArgs<'_>) -> Option<BlockActionResul
     }
 
     if item.has_tag(&tag::Item::MINECRAFT_CAULDRON_CAN_REMOVE_DYE) {
-        if args
-            .item_stack
-            .get_data_component::<DyedColorImpl>()
-            .is_none()
-        {
-            return None;
-        }
+        args.item_stack.get_data_component::<DyedColorImpl>()?;
         args.item_stack
             .remove_data_component(DataComponent::DyedColor);
         args.player.increment_stat(
@@ -425,7 +419,7 @@ fn should_handle_precipitation(precipitation: Precipitation) -> bool {
     }
 }
 
-fn lower_fill_level(world: &Arc<World>, position: &BlockPos, block: &Block) {
+fn lower_fill_level(world: &Arc<World>, position: &BlockPos, _block: &Block) {
     let state_id = world.get_block_state_id(position);
     let level = WaterCauldronLikeProperties::from_state_id(state_id).level;
 

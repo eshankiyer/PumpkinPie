@@ -1,14 +1,12 @@
 use crate::block::registry::BlockActionResult;
-use crate::block::{
-    BlockBehaviour, GetCloneItemStackArgs, PathComputationType, RandomTickArgs, UseWithItemArgs,
-};
+use crate::block::{BlockBehaviour, GetCloneItemStackArgs, RandomTickArgs, UseWithItemArgs};
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::flower_pot_transformations::get_potted_item;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::{Block, BlockId, BlockState};
+use pumpkin_data::{Block, BlockId};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::GameMode;
 use pumpkin_world::world::BlockFlags;

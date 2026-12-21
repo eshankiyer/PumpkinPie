@@ -7,8 +7,7 @@ use crossbeam::atomic::AtomicCell;
 use pumpkin_data::Block;
 use pumpkin_data::HorizontalFacingExt;
 use pumpkin_data::block_properties::{
-    BlockProperties, ChestLikeProperties, ChestType, CopperGolemPose,
-    CopperGolemStatueLikeProperties,
+    ChestLikeProperties, ChestType, CopperGolemPose, CopperGolemStatueLikeProperties,
 };
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;

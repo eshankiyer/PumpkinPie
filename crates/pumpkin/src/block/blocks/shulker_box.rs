@@ -83,7 +83,7 @@ impl ScreenHandlerFactory for ShulkerBoxScreenFactory {
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        player: &dyn InventoryPlayer,
+        _player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
         // `ShulkerBoxMenu.java:17-32`: a shulker box is MenuType.SHULKER_BOX with
         // `ShulkerBoxSlot`s, not a generic 9x3 chest - the slots refuse items that

@@ -2,7 +2,7 @@ use pumpkin_data::BlockStateId;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{
     Block, BlockDirection, BlockState,
-    block_properties::{BlockProperties, GrassBlockLikeProperties, SnowLikeProperties},
+    block_properties::{GrassBlockLikeProperties, SnowLikeProperties},
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -165,10 +165,7 @@ fn is_covered_by_full_fluid(world: &World, position: &BlockPos) -> bool {
 #[cfg(test)]
 mod test {
     use super::{MIN_SPREAD_BRIGHTNESS, SPREAD_ATTEMPTS, ceiling_kills_mycelium};
-    use pumpkin_data::{
-        Block, BlockState,
-        block_properties::{BlockProperties, SnowLikeProperties},
-    };
+    use pumpkin_data::{Block, BlockState, block_properties::SnowLikeProperties};
 
     #[test]
     fn spread_attempts_and_brightness_threshold_match_vanilla() {

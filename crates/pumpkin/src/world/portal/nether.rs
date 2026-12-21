@@ -1,7 +1,7 @@
 use super::poi;
 use pumpkin_data::{
     Block, BlockDirection, BlockState,
-    block_properties::{BlockProperties, HorizontalAxis, NetherPortalLikeProperties},
+    block_properties::{HorizontalAxis, NetherPortalLikeProperties},
     dimension::Dimension,
     tag,
     tag::Taggable,

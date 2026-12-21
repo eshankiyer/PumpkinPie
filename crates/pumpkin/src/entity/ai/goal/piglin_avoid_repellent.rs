@@ -18,7 +18,7 @@
 //!   cone facing away; the search radius differs.
 
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{BlockProperties, CampfireLikeProperties};
+use pumpkin_data::block_properties::CampfireLikeProperties;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;

@@ -550,7 +550,7 @@ mod tests {
         b.set_damage(150);
 
         let result = GrindstoneScreenHandler::merge_items(&a, &b);
-        assert!(result.item == &Item::IRON_PICKAXE);
+        assert_eq!(result.item, &Item::IRON_PICKAXE);
         // durability = max_damage(250); remaining = (250-100)+(250-150)+250*5/100 = 150+100+12 = 262
         // damage = max(250-262, 0) = 0
         assert_eq!(result.get_damage(), 0);
@@ -568,7 +568,7 @@ mod tests {
         let a = ItemStack::new(1, &Item::BOOK);
         let b = ItemStack::new(1, &Item::BOOK);
         let result = GrindstoneScreenHandler::merge_items(&a, &b);
-        assert!(result.item == &Item::BOOK);
+        assert_eq!(result.item, &Item::BOOK);
         assert_eq!(result.item_count, 2);
     }
 
@@ -627,7 +627,7 @@ mod tests {
         set_enchantments(&mut book, vec![(&Enchantment::EFFICIENCY, 3)]);
 
         let result = GrindstoneScreenHandler::remove_non_curses_from(book);
-        assert!(result.item == &Item::BOOK);
+        assert_eq!(result.item, &Item::BOOK);
     }
 
     /// `EnchantmentHelper.hasAnyEnchantments` looks at both components, so a non-book item
@@ -680,6 +680,6 @@ mod tests {
 
         let result_slot = handler.get_behaviour().slots[2].clone();
         assert!(result_slot.has_stack());
-        assert!(result_slot.get_cloned_stack().item == &Item::IRON_PICKAXE);
+        assert_eq!(result_slot.get_cloned_stack().item, &Item::IRON_PICKAXE);
     }
 }

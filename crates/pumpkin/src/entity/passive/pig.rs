@@ -299,7 +299,7 @@ impl Mob for PigEntity {
 
 impl ItemSteerable for PigEntity {
     fn boost(&self) -> bool {
-        let Some(total) = self.steering.boost() else {
+        let Some(_total) = self.steering.boost() else {
             return false;
         };
         // Vanilla syncs the new length through `DATA_BOOST_TIME`; the riding client reads it

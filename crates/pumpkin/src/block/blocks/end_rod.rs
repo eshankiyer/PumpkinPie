@@ -1,6 +1,6 @@
-use crate::block::{BlockBehaviour, OnPlaceArgs, PathComputationType};
+use crate::block::{BlockBehaviour, OnPlaceArgs};
 use pumpkin_data::block_properties::EndRodLikeProperties;
-use pumpkin_data::{Block, BlockState, BlockStateId};
+use pumpkin_data::{Block, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 
 #[pumpkin_block("minecraft:end_rod")]

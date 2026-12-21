@@ -3,7 +3,7 @@ use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::BlockDirection;
-use pumpkin_data::block_properties::{BlockProperties, CampfireLikeProperties};
+use pumpkin_data::block_properties::CampfireLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};

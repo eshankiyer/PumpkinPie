@@ -1,7 +1,7 @@
 use crate::block::{BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs};
+use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::MangroveRootsLikeProperties as BarrierLikeProperties;
 use pumpkin_data::fluid::Fluid;
-use pumpkin_data::{Block, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_world::tick::TickPriority;
 

@@ -12,7 +12,6 @@ use pumpkin_world::world::BlockFlags;
 use crate::block::BlockBehaviour;
 use crate::block::OnNeighborUpdateArgs;
 use crate::block::OnPlaceArgs;
-use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 use crate::world::World;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     block::{
         BlockBehaviour, GetComparatorOutputArgs, NormalUseArgs, OnScheduledTickArgs,
-        PathComputationType, UseWithItemArgs, registry::BlockActionResult,
+        UseWithItemArgs, registry::BlockActionResult,
     },
     entity::{Entity, EntityBase, item::ItemEntity},
     world::{
@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use pumpkin_data::{
-    Block, BlockDirection, BlockState, BlockStateId,
+    Block, BlockDirection, BlockStateId,
     block_properties::ComposterLikeProperties,
     composter_increase_chance::get_composter_increase_chance_from_item_id,
     entity::EntityType,

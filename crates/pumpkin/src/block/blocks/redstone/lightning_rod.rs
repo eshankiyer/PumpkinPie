@@ -3,11 +3,11 @@ use std::sync::Arc;
 use crate::block::blocks::copper_weathering;
 use crate::block::{
     BlockBehaviour, EmitsRedstonePowerArgs, GetRedstonePowerArgs, OnPlaceArgs, OnScheduledTickArgs,
-    OnStateReplacedArgs, PathComputationType, PlacedArgs, RandomTickArgs,
+    OnStateReplacedArgs, PlacedArgs, RandomTickArgs,
 };
 use crate::world::World;
 use pumpkin_data::block_properties::LightningRodLikeProperties;
-use pumpkin_data::{BlockState, BlockStateId, FacingExt};
+use pumpkin_data::{BlockStateId, FacingExt};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;

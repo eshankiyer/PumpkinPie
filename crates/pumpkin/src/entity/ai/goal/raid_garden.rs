@@ -11,7 +11,7 @@ use crate::entity::passive::rabbit::RabbitEntity;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{BlockProperties, WheatLikeProperties};
+use pumpkin_data::block_properties::WheatLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::world::WorldEvent;

@@ -1,9 +1,8 @@
 use crate::block::GetScreenHandlerFactoryArgs;
-use crate::block::PathComputationType;
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockDirection, BlockState, BlockStateId, HorizontalFacingExt,
+    Block, BlockDirection, BlockStateId, HorizontalFacingExt,
     block_properties::{AttachFace, GrindstoneLikeProperties},
 };
 use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;

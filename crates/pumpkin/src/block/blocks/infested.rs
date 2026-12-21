@@ -5,7 +5,7 @@ use pumpkin_util::GameMode;
 
 use crate::block::{BlockBehaviour, BlockMetadata, BrokenArgs, OnPlaceArgs};
 use crate::entity::r#type::from_type;
-use pumpkin_data::block_properties::{BlockProperties, PaleOakWoodLikeProperties};
+use pumpkin_data::block_properties::PaleOakWoodLikeProperties;
 
 pub struct InfestedBlock;
 

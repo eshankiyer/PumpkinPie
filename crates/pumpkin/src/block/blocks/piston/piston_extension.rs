@@ -1,8 +1,8 @@
-use pumpkin_data::{Block, BlockState, FacingExt};
+use pumpkin_data::{Block, FacingExt};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_world::world::BlockFlags;
 
-use crate::block::{BlockBehaviour, BrokenArgs, PathComputationType};
+use crate::block::{BlockBehaviour, BrokenArgs};
 
 use super::piston::PistonProps;
 

@@ -1,10 +1,8 @@
 use crate::block::registry::BlockActionResult;
-use crate::block::{
-    BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, OnPlaceArgs, PathComputationType,
-};
+use crate::block::{BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, OnPlaceArgs};
 
 use pumpkin_data::block_properties::WallTorchLikeProperties;
-use pumpkin_data::{BlockState, BlockStateId, translation};
+use pumpkin_data::{BlockStateId, translation};
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,

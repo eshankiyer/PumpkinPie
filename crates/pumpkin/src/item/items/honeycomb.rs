@@ -13,7 +13,7 @@ use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::block_properties::{BlockProperties, ChestLikeProperties, ChestType};
+use pumpkin_data::block_properties::{ChestLikeProperties, ChestType};
 use pumpkin_data::block_properties::{OakDoorLikeProperties, OakTrapdoorLikeProperties};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
@@ -211,7 +211,7 @@ const fn get_waxed_equivalent(id: BlockId) -> Option<BlockId> {
     }
 }
 
-fn wax_trapdoor_state(state_id: BlockStateId, source: &Block, target: &Block) -> BlockStateId {
+fn wax_trapdoor_state(state_id: BlockStateId, _source: &Block, target: &Block) -> BlockStateId {
     let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id);
     let mut target_properties = OakTrapdoorLikeProperties::default(target);
     target_properties.facing = source_properties.facing;
@@ -225,7 +225,7 @@ fn wax_trapdoor_state(state_id: BlockStateId, source: &Block, target: &Block) ->
 #[cfg(test)]
 mod tests {
     use super::{get_waxed_equivalent, wax_trapdoor_state};
-    use pumpkin_data::block_properties::{BlockProperties, OakTrapdoorLikeProperties};
+    use pumpkin_data::block_properties::OakTrapdoorLikeProperties;
     use pumpkin_data::{Block, BlockState};
 
     #[test]

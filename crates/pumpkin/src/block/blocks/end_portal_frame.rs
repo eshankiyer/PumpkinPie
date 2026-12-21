@@ -1,7 +1,7 @@
-use pumpkin_data::{BlockState, BlockStateId};
+use pumpkin_data::BlockStateId;
 use pumpkin_macros::pumpkin_block;
 
-use crate::block::{BlockBehaviour, GetComparatorOutputArgs, OnPlaceArgs, PathComputationType};
+use crate::block::{BlockBehaviour, GetComparatorOutputArgs, OnPlaceArgs};
 use crate::entity::EntityBase;
 
 type EndPortalFrameProperties = pumpkin_data::block_properties::EndPortalFrameLikeProperties;

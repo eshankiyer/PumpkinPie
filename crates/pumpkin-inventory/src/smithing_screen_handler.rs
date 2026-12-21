@@ -463,7 +463,7 @@ mod tests {
         handler.update_output();
 
         let output = handler.output_inventory.get_stack(0);
-        assert!(output.item == &Item::NETHERITE_SWORD);
+        assert_eq!(output.item, &Item::NETHERITE_SWORD);
         assert_eq!(output.item_count, 1);
     }
 
@@ -483,7 +483,7 @@ mod tests {
         handler.update_output();
 
         let output = handler.output_inventory.get_stack(0);
-        assert!(output.item == &Item::DIAMOND_CHESTPLATE);
+        assert_eq!(output.item, &Item::DIAMOND_CHESTPLATE);
         let trim = output.get_data_component::<TrimImpl>().unwrap();
         assert_eq!(trim.material, TrimMaterial::Quartz);
         assert_eq!(trim.pattern, TrimPattern::Sentry);
@@ -565,7 +565,7 @@ mod tests {
         handler.update_output();
 
         let output = handler.output_inventory.get_stack(0);
-        assert!(output.item == &Item::NETHERITE_SWORD);
+        assert_eq!(output.item, &Item::NETHERITE_SWORD);
 
         // Simulate SmithingOutputSlot::on_take_item shrinking each input by 1 (all three
         // slots start stacked at 2, so one remains in each after the take).

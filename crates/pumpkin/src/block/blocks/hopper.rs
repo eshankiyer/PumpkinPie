@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::{
     GetComparatorOutputArgs, GetScreenHandlerFactoryArgs, OnEntityCollisionArgs,
-    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PathComputationType, PlacedArgs,
+    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PlacedArgs,
 };
 use crate::block::{
     registry::BlockActionResult,
@@ -14,7 +14,7 @@ use crate::world::World;
 
 use crate::block::entities::hopper::HopperBlockEntity;
 use pumpkin_data::block_properties::FacingHopper;
-use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId, translation};
+use pumpkin_data::{Block, BlockDirection, BlockStateId, translation};
 use pumpkin_inventory::generic_container_screen_handler::create_hopper;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{

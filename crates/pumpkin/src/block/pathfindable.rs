@@ -12,8 +12,8 @@
 use pumpkin_data::{
     Block, BlockId, BlockState,
     block_properties::{
-        BlockProperties, OakDoorLikeProperties, OakFenceGateLikeProperties,
-        OakTrapdoorLikeProperties, SnowLikeProperties,
+        OakDoorLikeProperties, OakFenceGateLikeProperties, OakTrapdoorLikeProperties,
+        SnowLikeProperties,
     },
     fluid::Fluid,
     tag::{self, Taggable},

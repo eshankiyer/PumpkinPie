@@ -30,9 +30,7 @@
 
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{
-    BlockProperties, GlowLichenLikeProperties, WaterLikeProperties,
-};
+use pumpkin_data::block_properties::{GlowLichenLikeProperties, WaterLikeProperties};
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId, FacingExt, tag};
@@ -730,7 +728,7 @@ mod tests {
     fn sculk_vein_uses_glow_lichen_like_properties() {
         // Confirms the block's generated state-property shape matches glow lichen's,
         // per the design doc's Step 2 requirement.
-        assert!(GlowLichenLikeProperties::handles_block_id(
+        assert!(<GlowLichenLikeProperties as pumpkin_data::block_properties::BlockProperties>::handles_block_id(
             Block::SCULK_VEIN.id
         ));
     }

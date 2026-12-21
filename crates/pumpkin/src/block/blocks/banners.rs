@@ -46,7 +46,7 @@ fn is_wall_banner(block: &Block) -> bool {
 
 /// `WallBannerBlock#canSurvive` (WallBannerBlock.java:39-42): the support is the block the banner
 /// faces away from.
-fn wall_support_direction(block: &Block, state_id: BlockStateId) -> BlockDirection {
+fn wall_support_direction(_block: &Block, state_id: BlockStateId) -> BlockDirection {
     WallTorchLikeProperties::from_state_id(state_id)
         .facing
         .to_block_direction()

@@ -8,9 +8,7 @@ use std::sync::{
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::attributes::Attributes;
-use pumpkin_data::block_properties::{
-    BlockProperties, DoubleBlockHalf, TallSeagrassLikeProperties,
-};
+use pumpkin_data::block_properties::{DoubleBlockHalf, TallSeagrassLikeProperties};
 use pumpkin_data::block_state::BlockState;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -1769,9 +1767,7 @@ mod tests {
     #[test]
     fn bee_attracts_bees_matches_vanilla_predicate() {
         use pumpkin_data::Block;
-        use pumpkin_data::block_properties::{
-            BlockProperties, DoubleBlockHalf, TallSeagrassLikeProperties,
-        };
+        use pumpkin_data::block_properties::{DoubleBlockHalf, TallSeagrassLikeProperties};
         use pumpkin_data::block_state::BlockState;
 
         assert!(super::attracts_bees(
@@ -1804,7 +1800,7 @@ mod tests {
     #[test]
     fn bee_grows_a_crop_by_one_age_step_and_stops_when_ripe() {
         use pumpkin_data::Block;
-        use pumpkin_data::block_properties::{BlockProperties, WheatLikeProperties};
+        use pumpkin_data::block_properties::WheatLikeProperties;
 
         let mut props = WheatLikeProperties::default(&Block::WHEAT);
         props.age = 3;

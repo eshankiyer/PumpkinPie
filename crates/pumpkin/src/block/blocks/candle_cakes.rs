@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockState, BlockStateId,
+    Block, BlockStateId,
     block_properties::RedstoneOreLikeProperties,
     game_event::GameEvent,
     item::Item,
@@ -18,8 +18,8 @@ use pumpkin_world::{
 use crate::{
     block::{
         BlockBehaviour, GetCloneItemStackArgs, GetComparatorOutputArgs,
-        GetStateForNeighborUpdateArgs, NormalUseArgs, OnScheduledTickArgs, PathComputationType,
-        UseWithItemArgs, blocks::cake::CakeBlock, registry::BlockActionResult,
+        GetStateForNeighborUpdateArgs, NormalUseArgs, OnScheduledTickArgs, UseWithItemArgs,
+        blocks::cake::CakeBlock, registry::BlockActionResult,
     },
     entity::player::Player,
     world::World,

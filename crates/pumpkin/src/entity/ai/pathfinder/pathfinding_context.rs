@@ -1,6 +1,6 @@
 use pumpkin_data::{
     Block, BlockState,
-    block_properties::{BlockProperties, CampfireLikeProperties},
+    block_properties::CampfireLikeProperties,
     fluid::Fluid,
     tag::{self, Taggable},
 };

@@ -27,7 +27,9 @@ use crate::{
 
 use super::furnace_like_slot::{FurnaceLikeSlot, FurnaceLikeSlotType, FurnaceOutputSlot};
 
-/// Vanilla `AbstractFurnaceMenu.canSmelt` (`AbstractFurnaceMenu.java:134-136`): tests the
+/// Vanilla `AbstractFurnaceMenu.canSmelt` (`AbstractFurnaceMenu.java:134-136`).
+///
+/// Tests the
 /// item against the station's accepted-input `RecipePropertySet`. Those sets are built by
 /// `RecipeManager.RECIPE_PROPERTY_SETS` (`RecipeManager.java:41-56`) as "every input
 /// ingredient of at least one recipe of this station's cooking type"; here that membership

@@ -1,6 +1,5 @@
 use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
-use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::SlabType;
 use pumpkin_data::tag::Taggable;
@@ -10,7 +9,6 @@ use crate::block::BlockBehaviour;
 use crate::block::BlockIsReplacing;
 use crate::block::CanUpdateAtArgs;
 use crate::block::OnPlaceArgs;
-use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 

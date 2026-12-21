@@ -9,9 +9,7 @@
 //! a block random tick. Nothing in this codebase drives that yet, so this block is
 //! inert with respect to the catalyst; the algorithm is unit-tested directly.
 
-use pumpkin_data::block_properties::{
-    BlockProperties, SculkSensorLikeProperties, SculkShriekerLikeProperties,
-};
+use pumpkin_data::block_properties::{SculkSensorLikeProperties, SculkShriekerLikeProperties};
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::{Block, BlockDirection, BlockStateId};

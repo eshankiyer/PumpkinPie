@@ -673,7 +673,7 @@ impl SpearItem {
             return false;
         }
         if let Some(other) = target.get_player() {
-            if !player.can_harm_player(&other) {
+            if !player.can_harm_player(other) {
                 return false;
             }
             let config = &server.advanced_config.pvp;

@@ -74,7 +74,7 @@ fn dowse_fire(
 ) {
     use crate::world::game_event::{GameEventContext, emit_game_event};
     use pumpkin_data::block_properties::{
-        BlockProperties, CampfireLikeProperties, CandleLikeProperties, RedstoneOreLikeProperties,
+        CampfireLikeProperties, CandleLikeProperties, RedstoneOreLikeProperties,
     };
     use pumpkin_data::game_event::GameEvent;
     use pumpkin_data::sound::{Sound, SoundCategory};

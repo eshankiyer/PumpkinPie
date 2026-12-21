@@ -65,8 +65,9 @@ fn is_pattern_item(stack: &ItemStack) -> bool {
             .is_some()
 }
 
-/// The `DataComponents.DYE` value of a dye stack (`LoomMenu.java:275`). Pumpkin's `DyeImpl`
-/// carries no color, so the color is recovered from the `<color>_dye` registry key, which is the
+/// The `DataComponents.DYE` value of a dye stack (`LoomMenu.java:275`).
+///
+/// Pumpkin's `DyeImpl` carries no color, so the color is recovered from the `<color>_dye` registry key, which is the
 /// component value of every vanilla `loom_dyes` item.
 #[must_use]
 pub fn get_dye_color(stack: &ItemStack) -> Option<DyeColor> {
@@ -86,7 +87,9 @@ fn namespaced(pattern: &str) -> String {
     }
 }
 
-/// `LoomMenu.getSelectablePatterns` (LoomMenu.java:136-143): an empty pattern slot offers the
+/// `LoomMenu.getSelectablePatterns` (LoomMenu.java:136-143).
+///
+/// An empty pattern slot offers the
 /// `#minecraft:no_item_required` patterns, otherwise the pattern item's
 /// `DataComponents.PROVIDES_BANNER_PATTERNS` holder set. Every vanilla pattern item provides
 /// `#minecraft:pattern_item/<name>` for `<name>_banner_pattern`.
@@ -600,7 +603,10 @@ mod tests {
     fn pattern_item_provides_its_tagged_patterns() {
         let patterns = get_selectable_patterns(&ItemStack::new(1, &Item::FLOWER_BANNER_PATTERN));
         assert_eq!(patterns, vec!["minecraft:flower".to_string()]);
-        assert!(!get_selectable_patterns(&ItemStack::EMPTY.clone()).is_empty());
+        assert_ne!(
+            get_selectable_patterns(&ItemStack::EMPTY.clone()),
+            [] as [std::string::String; 0]
+        );
     }
 
     /// `LoomMenu.setupResultSlot` (LoomMenu.java:272-281) appends one layer in the dye's color

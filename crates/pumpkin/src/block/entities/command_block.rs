@@ -5,10 +5,8 @@ use std::sync::{
 
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::{
-    Block, FacingExt,
-    block_properties::{BlockProperties, CommandBlockLikeProperties},
-    data_component_impl::CustomNameImpl,
-    item_stack::ItemStack,
+    Block, FacingExt, block_properties::CommandBlockLikeProperties,
+    data_component_impl::CustomNameImpl, item_stack::ItemStack,
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
@@ -68,7 +66,7 @@ impl CommandBlockEntity {
     /// refreshes it for the next tick just as vanilla's `CommandBlock.tick` does.
     pub fn mark_condition_met(&self, world: &World) -> bool {
         let position = self.position.load();
-        let (block, state_id) = world.get_block_and_state_id(&position);
+        let (_block, state_id) = world.get_block_and_state_id(&position);
         let properties = CommandBlockLikeProperties::from_state_id(state_id);
         let condition_met = !properties.conditional || {
             let relative = position.offset(

@@ -1,5 +1,5 @@
 use pumpkin_data::{
-    Block, BlockDirection, BlockState, BlockStateId, Enchantment,
+    Block, BlockDirection, BlockStateId, Enchantment,
     block_properties::CampfireLikeProperties,
     damage::DamageType,
     data_component_impl::EquipmentSlot,
@@ -17,8 +17,7 @@ use crate::block::registry::BlockActionResult;
 use crate::{
     block::{
         BlockBehaviour, BlockIsReplacing, GetStateForNeighborUpdateArgs, NormalUseArgs,
-        OnEntityCollisionArgs, OnPlaceArgs, OnProjectileHitArgs, PathComputationType, PlacedArgs,
-        UseWithItemArgs,
+        OnEntityCollisionArgs, OnPlaceArgs, OnProjectileHitArgs, PlacedArgs, UseWithItemArgs,
     },
     entity::EntityBase,
     world::game_event::{GameEventContext, emit_game_event},

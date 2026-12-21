@@ -1,7 +1,7 @@
 use pumpkin_data::BlockStateId;
 use pumpkin_data::{
     Block,
-    block_properties::{BlockProperties, GrassBlockLikeProperties},
+    block_properties::GrassBlockLikeProperties,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -55,7 +55,7 @@ fn is_snowy_setting(world: &World, position: &BlockPos) -> bool {
 mod test {
     use pumpkin_data::{
         Block,
-        block_properties::{BlockProperties, GrassBlockLikeProperties},
+        block_properties::GrassBlockLikeProperties,
         tag::{self, Taggable},
     };
 

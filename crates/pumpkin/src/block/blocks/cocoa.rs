@@ -1,6 +1,6 @@
-use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties, HorizontalFacing};
+use pumpkin_data::block_properties::{CocoaLikeProperties, HorizontalFacing};
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId, HorizontalFacingExt,
+    BlockDirection, BlockStateId, HorizontalFacingExt,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -164,7 +164,7 @@ impl BlockBehaviour for CocoaBlock {
 mod test {
     use super::{MAX_AGE, facing_of, placement_facing};
     use crate::block::blocks::vine::nearest_looking_directions;
-    use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties, HorizontalFacing};
+    use pumpkin_data::block_properties::{CocoaLikeProperties, HorizontalFacing};
     use pumpkin_data::fluid::Fluid;
     use pumpkin_data::{
         Block, BlockDirection, BlockState, BlockStateId,

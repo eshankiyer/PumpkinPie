@@ -200,7 +200,6 @@ impl ScreenHandler for ShulkerBoxScreenHandler {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use pumpkin_data::item::Item;
     use pumpkin_world::inventory::SimpleInventory;

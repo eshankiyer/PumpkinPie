@@ -67,7 +67,7 @@ impl BlockEntity for CampfireBlockEntity {
     }
 
     fn tick(&self, world: &Arc<crate::world::World>) {
-        let (block, state) = world.get_block_and_state(&self.position);
+        let (_block, state) = world.get_block_and_state(&self.position);
         if !CampfireLikeProperties::from_state_id(state.id).lit {
             for slot in 0..self.items.len() {
                 let total_time = *self.cooking_total_times[slot]

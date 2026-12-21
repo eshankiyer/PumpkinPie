@@ -1420,7 +1420,7 @@ mod recipe_remainder_tests {
         let returned_original = ItemStack::new(1, &Item::WRITTEN_BOOK);
 
         assert!(apply_recipe_remainder(&mut consumed_source, returned_original).is_none());
-        assert!(consumed_source.item == &Item::WRITTEN_BOOK);
+        assert_eq!(consumed_source.item, &Item::WRITTEN_BOOK);
         assert_eq!(consumed_source.item_count, 1);
     }
 }
@@ -1736,7 +1736,7 @@ mod special_recipe_tests {
         assert_eq!(result.remaining_items.len(), 1);
         let (returned_slot, returned_stack) = &result.remaining_items[0];
         assert_eq!(*returned_slot, 0);
-        assert!(returned_stack.item == &Item::WRITTEN_BOOK);
+        assert_eq!(returned_stack.item, &Item::WRITTEN_BOOK);
         assert_eq!(returned_stack.item_count, 1);
         assert_eq!(
             returned_stack
@@ -1806,7 +1806,7 @@ mod match_crafting_recipe_tests {
         let result =
             match_crafting_recipe(&inventory, None).expect("four planks are a crafting table");
         assert_eq!(result.item_id, "minecraft:crafting_table");
-        assert!(result.to_item_stack().item == &Item::CRAFTING_TABLE);
+        assert_eq!(result.to_item_stack().item, &Item::CRAFTING_TABLE);
     }
 
     /// The same four planks offset into the bottom-right corner must still match.

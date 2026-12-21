@@ -1,5 +1,5 @@
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, DriedGhastLikeProperties, HorizontalFacing};
+use pumpkin_data::block_properties::{DriedGhastLikeProperties, HorizontalFacing};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::game_event::GameEvent;

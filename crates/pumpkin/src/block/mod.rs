@@ -1,6 +1,5 @@
-use pumpkin_data::fluid::Fluid;
 use pumpkin_data::sound::Sound;
-use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockId, BlockState};
 
 use pumpkin_data::BlockStateId;

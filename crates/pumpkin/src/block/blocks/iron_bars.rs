@@ -1,10 +1,8 @@
 use crate::block::GetStateForNeighborUpdateArgs;
 use crate::block::OnPlaceArgs;
-use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 use pumpkin_data::BlockDirection;
-use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::HorizontalFacingExt;
 use pumpkin_data::block_properties::HorizontalFacing;

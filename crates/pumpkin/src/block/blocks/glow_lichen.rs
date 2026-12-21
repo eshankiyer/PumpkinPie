@@ -14,9 +14,7 @@
 
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{
-    BlockProperties, GlowLichenLikeProperties, WaterLikeProperties,
-};
+use pumpkin_data::block_properties::{GlowLichenLikeProperties, WaterLikeProperties};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId, FacingExt};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, get_seed, xoroshiro128::Xoroshiro};

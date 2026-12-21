@@ -63,7 +63,7 @@ impl BlockBehaviour for AmethystBlock {
 }
 
 impl WallMountedBlock for AmethystBlock {
-    fn get_direction(&self, state_id: BlockStateId, block: &Block) -> BlockDirection {
+    fn get_direction(&self, state_id: BlockStateId, _block: &Block) -> BlockDirection {
         let props = AmethystClusterLikeProperties::from_state_id(state_id);
         props.facing.to_block_direction()
     }
@@ -160,7 +160,7 @@ fn next_growth_stage(
     relative_state_id: BlockStateId,
     grow_direction: BlockDirection,
 ) -> Option<&'static Block> {
-    let facing_matches = |props_block: &Block| -> bool {
+    let facing_matches = |_props_block: &Block| -> bool {
         AmethystClusterLikeProperties::from_state_id(relative_state_id).facing
             == grow_direction.to_facing()
     };

@@ -1,11 +1,10 @@
 use crate::block::blocks::falling::FallingBlock;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
-    AttackArgs, BlockBehaviour, GetStateForNeighborUpdateArgs, NormalUseArgs, PathComputationType,
-    PlacedArgs,
+    AttackArgs, BlockBehaviour, GetStateForNeighborUpdateArgs, NormalUseArgs, PlacedArgs,
 };
 use crate::world::World;
-use pumpkin_data::{BlockState, BlockStateId};
+use pumpkin_data::BlockStateId;
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;

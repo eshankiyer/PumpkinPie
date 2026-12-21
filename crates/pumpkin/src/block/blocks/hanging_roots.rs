@@ -1,4 +1,4 @@
-use pumpkin_data::block_properties::{BlockProperties, MangroveRootsLikeProperties};
+use pumpkin_data::block_properties::MangroveRootsLikeProperties;
 use pumpkin_data::{BlockDirection, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
@@ -49,7 +49,7 @@ impl BlockBehaviour for HangingRootsBlock {
 
 #[cfg(test)]
 mod test {
-    use pumpkin_data::block_properties::{BlockProperties, MangroveRootsLikeProperties};
+    use pumpkin_data::block_properties::MangroveRootsLikeProperties;
     use pumpkin_data::{Block, BlockDirection};
 
     /// Vanilla's support test is `isFaceSturdy(..., Direction.DOWN)` on the block above, so a full

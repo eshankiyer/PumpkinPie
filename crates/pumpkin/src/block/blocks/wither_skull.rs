@@ -1,6 +1,6 @@
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{
-    Block, BlockDirection, BlockState, BlockStateId,
+    Block, BlockDirection, BlockStateId,
     entity::EntityType,
     item::Item,
     tag::{self, Taggable},
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::{
     block::{
-        BlockBehaviour, OnPlaceArgs, PathComputationType, PlacedArgs,
+        BlockBehaviour, OnPlaceArgs, PlacedArgs,
         blocks::{skull_block::SkullBlock, skull_block::WallSkullBlock},
     },
     entity::{Entity, boss::wither::WitherEntity},

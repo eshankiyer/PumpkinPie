@@ -185,7 +185,7 @@ fn place_growth_if_possible<T: GenerationCache>(
             // face, so only the existing-face and `canAttachTo` checks apply.
             let already_has_face = old_props
                 .as_ref()
-                .is_some_and(|props| has_face(props, placement_direction));
+                .is_some_and(|props| has_face(*props, placement_direction));
             if already_has_face || !can_attach_to(neighbour_state.to_state(), placement_direction) {
                 return false;
             }
@@ -203,7 +203,7 @@ fn place_growth_if_possible<T: GenerationCache>(
     false
 }
 
-const fn has_face(props: &GlowLichenLikeProperties, direction: BlockDirection) -> bool {
+const fn has_face(props: GlowLichenLikeProperties, direction: BlockDirection) -> bool {
     match direction {
         BlockDirection::Down => props.r#down,
         BlockDirection::Up => props.r#up,

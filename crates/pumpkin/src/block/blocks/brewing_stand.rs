@@ -2,8 +2,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use crate::block::{
-    GetComparatorOutputArgs, GetScreenHandlerFactoryArgs, OnStateReplacedArgs, PathComputationType,
-    PlacedArgs,
+    GetComparatorOutputArgs, GetScreenHandlerFactoryArgs, OnStateReplacedArgs, PlacedArgs,
 };
 use crate::block::{
     registry::BlockActionResult,
@@ -11,7 +10,6 @@ use crate::block::{
 };
 
 use crate::block::entities::brewing_stand::BrewingStandBlockEntity;
-use pumpkin_data::BlockState;
 use pumpkin_data::translation;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{

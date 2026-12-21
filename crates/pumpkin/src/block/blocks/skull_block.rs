@@ -1,12 +1,9 @@
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::skull::SkullBlockEntity;
-use crate::block::{
-    BlockBehaviour, BlockMetadata, OnNeighborUpdateArgs, OnPlaceArgs, PathComputationType,
-    PlacedArgs,
-};
+use crate::block::{BlockBehaviour, BlockMetadata, OnNeighborUpdateArgs, OnPlaceArgs, PlacedArgs};
 use crate::entity::EntityBase;
 use pumpkin_data::block_properties::{HorizontalFacing, SkeletonSkullLikeProperties};
-use pumpkin_data::{BlockId, BlockState, BlockStateId};
+use pumpkin_data::{BlockId, BlockStateId};
 use pumpkin_world::world::BlockFlags;
 use std::sync::Arc;
 

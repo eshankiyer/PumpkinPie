@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId,
-    block_properties::{BlockProperties, NetherWartLikeProperties},
+    Block, BlockDirection, BlockStateId, block_properties::NetherWartLikeProperties,
     dimension::Dimension,
 };
 use pumpkin_macros::pumpkin_block;

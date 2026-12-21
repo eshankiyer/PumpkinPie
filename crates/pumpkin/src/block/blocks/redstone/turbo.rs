@@ -3,8 +3,7 @@
 //! <https://bugs.mojang.com/browse/MC-81098>.
 
 use pumpkin_data::{
-    Block, BlockDirection, BlockState,
-    block_properties::{BlockProperties, RedstoneWireLikeProperties},
+    Block, BlockDirection, BlockState, block_properties::RedstoneWireLikeProperties,
 };
 use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 use pumpkin_world::world::BlockFlags;

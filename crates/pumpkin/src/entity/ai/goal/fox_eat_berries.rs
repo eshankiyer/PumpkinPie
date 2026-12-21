@@ -9,8 +9,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::{
-    BlockProperties, CaveVinesLikeProperties, CaveVinesPlantLikeProperties,
-    NetherWartLikeProperties,
+    CaveVinesLikeProperties, CaveVinesPlantLikeProperties, NetherWartLikeProperties,
 };
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;

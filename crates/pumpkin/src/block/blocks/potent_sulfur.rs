@@ -1,6 +1,4 @@
-use pumpkin_data::block_properties::{
-    BlockProperties, PotentSulfurLikeProperties, PotentSulfurState,
-};
+use pumpkin_data::block_properties::{PotentSulfurLikeProperties, PotentSulfurState};
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::tag;
 use pumpkin_data::tag::Taggable;

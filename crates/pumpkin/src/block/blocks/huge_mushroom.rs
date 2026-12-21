@@ -1,5 +1,5 @@
 use crate::block::{BlockBehaviour, BlockMetadata, GetStateForNeighborUpdateArgs, OnPlaceArgs};
-use pumpkin_data::block_properties::{BlockProperties, BrownMushroomBlockLikeProperties};
+use pumpkin_data::block_properties::BrownMushroomBlockLikeProperties;
 use pumpkin_data::{BlockDirection, BlockId, BlockStateId};
 
 /// Shared behaviour for `red_mushroom_block`, `brown_mushroom_block`, and `mushroom_stem`.

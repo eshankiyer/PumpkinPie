@@ -110,8 +110,8 @@ mod tests {
             .write_packet_data(&mut buf_v1_7, &JavaMinecraftVersion::V_1_7_6)
             .unwrap();
 
-        assert!(!buf_modern.is_empty());
-        assert!(!buf_legacy.is_empty());
-        assert!(!buf_v1_7.is_empty());
+        assert_ne!(buf_modern, [] as [u8; 0]);
+        assert_ne!(buf_legacy, [] as [u8; 0]);
+        assert_ne!(buf_v1_7, [] as [u8; 0]);
     }
 }

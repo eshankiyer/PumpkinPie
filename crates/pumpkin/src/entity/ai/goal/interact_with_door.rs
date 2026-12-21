@@ -3,7 +3,7 @@
 use super::{Controls, Goal};
 use crate::entity::mob::Mob;
 use crate::world::World;
-use pumpkin_data::block_properties::{BlockProperties, OakDoorLikeProperties};
+use pumpkin_data::block_properties::OakDoorLikeProperties;
 use pumpkin_util::math::position::BlockPos;
 
 /// Enables mobs to interact with doors (open and close) while navigating.
@@ -52,7 +52,7 @@ impl InteractWithDoorGoal {
 
     /// Checks if the door at the given position is currently open
     pub(crate) fn is_door_open(world: &World, pos: &BlockPos) -> bool {
-        let (block, state_id) = world.get_block_and_state_id(pos);
+        let (_block, state_id) = world.get_block_and_state_id(pos);
         let door_props = OakDoorLikeProperties::from_state_id(state_id);
         door_props.open
     }

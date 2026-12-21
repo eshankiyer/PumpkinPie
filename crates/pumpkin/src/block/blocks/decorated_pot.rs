@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::DecoratedPotLikeProperties;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{DataComponentImpl, PotDecorationsImpl};
@@ -7,7 +8,6 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{BlockState, BlockStateId};
 use pumpkin_data::{Enchantment, tag};
 use pumpkin_macros::pumpkin_block;
 
@@ -15,8 +15,8 @@ use crate::block::entities::decorated_pot::{DecoratedPotBlockEntity, WobbleStyle
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BrokenArgs, GetCloneItemStackArgs, GetComparatorOutputArgs, NormalUseArgs,
-    OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PathComputationType, PlacedArgs,
-    PlayerWillDestroyArgs, UseWithItemArgs,
+    OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs, PlayerWillDestroyArgs,
+    UseWithItemArgs,
 };
 use pumpkin_world::world::BlockFlags;
 

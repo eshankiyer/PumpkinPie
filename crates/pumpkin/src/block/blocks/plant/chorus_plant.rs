@@ -1,5 +1,5 @@
 use pumpkin_data::{
-    Block, BlockDirection, BlockState, BlockStateId,
+    Block, BlockDirection, BlockStateId,
     block_properties::BrownMushroomBlockLikeProperties,
     tag::{self, Taggable},
 };
@@ -11,8 +11,7 @@ use pumpkin_world::{
 };
 
 use crate::block::{
-    BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
-    OnScheduledTickArgs, PathComputationType,
+    BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs,
 };
 
 #[pumpkin_block("minecraft:chorus_plant")]

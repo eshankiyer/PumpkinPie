@@ -1,5 +1,5 @@
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, PinkPetalsLikeProperties};
+use pumpkin_data::block_properties::PinkPetalsLikeProperties;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::Taggable;

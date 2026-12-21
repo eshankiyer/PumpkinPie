@@ -6,7 +6,6 @@ use crate::entity::living::LivingEntity;
 use crate::entity::mob::Mob;
 
 use crate::entity::ai::pathfinder::binary_heap::BinaryHeap;
-use crate::entity::ai::pathfinder::node::Coordinate;
 use crate::entity::ai::pathfinder::node::Node;
 use crate::entity::ai::pathfinder::node::PathType;
 use crate::entity::ai::pathfinder::node_evaluator::{MobData, NodeEvaluator};

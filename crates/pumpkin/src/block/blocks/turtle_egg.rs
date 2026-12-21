@@ -1,4 +1,4 @@
-use pumpkin_data::block_properties::{BlockProperties, TurtleEggLikeProperties};
+use pumpkin_data::block_properties::TurtleEggLikeProperties;
 use pumpkin_data::entity::{EntityPose, EntityType};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -322,7 +322,6 @@ fn can_place_at(block_accessor: &dyn BlockAccessor, position: &BlockPos) -> bool
 mod tests {
     use super::{TurtleEggProperties, decreased_egg_state, hatch_chance};
     use pumpkin_data::Block;
-    use pumpkin_data::block_properties::BlockProperties;
 
     /// `decreaseEggs` keeps a multi-egg state with one fewer egg and removes a single egg
     /// (`TurtleEggBlock.java:82-90`).

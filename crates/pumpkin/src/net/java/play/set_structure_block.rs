@@ -1,9 +1,7 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 use crate::block::entities::structure_block::StructureBlockBlockEntity;
-use pumpkin_data::block_properties::{
-    BlockProperties, StructureBlockLikeProperties, StructureblockMode,
-};
+use pumpkin_data::block_properties::{StructureBlockLikeProperties, StructureblockMode};
 use pumpkin_protocol::java::server::play::SSetStructureBlock;
 
 impl JavaClient {

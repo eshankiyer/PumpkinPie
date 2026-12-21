@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Weak};
 
-use pumpkin_data::block_properties::{BlockProperties, WhiteBedLikeProperties};
+use pumpkin_data::block_properties::WhiteBedLikeProperties;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;

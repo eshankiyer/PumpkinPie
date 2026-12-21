@@ -3,7 +3,6 @@ use crate::block::{BlockBehaviour, BlockMetadata, OnPlaceArgs, RandomTickArgs};
 use pumpkin_data::Block;
 use pumpkin_data::BlockId;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 
 // Copper grate has no vanilla analogue outside the copper family (there is no plain
 // "grate" block), so unlike bars/chains this can't ride an existing tag shared with a

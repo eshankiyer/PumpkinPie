@@ -1,5 +1,3 @@
-use crate::block::PathComputationType;
-use pumpkin_data::BlockState;
 use pumpkin_data::item::Item;
 use pumpkin_data::translation;
 use pumpkin_data::{

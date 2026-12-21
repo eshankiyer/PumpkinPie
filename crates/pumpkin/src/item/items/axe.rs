@@ -179,7 +179,7 @@ impl ItemBehaviour for AxeItem {
 
 fn axe_trapdoor_state(
     state_id: pumpkin_data::BlockStateId,
-    source: &Block,
+    _source: &Block,
     target: &Block,
 ) -> pumpkin_data::BlockStateId {
     let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id);

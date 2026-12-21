@@ -8,7 +8,7 @@
 //! candidate and delivers it from the block-entity tick (`VibrationSystem.java:123-180,278-361`).
 
 use super::BlockEntity;
-use pumpkin_data::block_properties::{BlockProperties, SculkShriekerLikeProperties};
+use pumpkin_data::block_properties::SculkShriekerLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::world::WorldEvent;

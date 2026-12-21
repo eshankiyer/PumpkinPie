@@ -3,9 +3,7 @@
 use std::sync::{Arc, Weak};
 
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{
-    BedPart, BlockProperties, FurnaceLikeProperties, WhiteBedLikeProperties,
-};
+use pumpkin_data::block_properties::{BedPart, FurnaceLikeProperties, WhiteBedLikeProperties};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;
 
