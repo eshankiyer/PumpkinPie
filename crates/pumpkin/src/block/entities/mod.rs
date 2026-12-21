@@ -448,8 +448,10 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
     let custom_name = stack.get_data_component::<CustomNameImpl>();
     // `BaseContainerBlockEntity.applyImplicitComponents` copies CONTAINER into the entity's
     // slots (`BaseContainerBlockEntity.java:149-154`).
-    let container = container_kind(entity.resource_location())
-        .and_then(|_| stack.get_data_component::<ContainerImpl>());
+    let is_container = container_kind(entity.resource_location()).is_some();
+    let container = is_container
+        .then(|| stack.get_data_component::<ContainerImpl>())
+        .flatten();
     if block_entity_data.is_none()
         && container_loot.is_none()
         && custom_name.is_none()
@@ -479,11 +481,16 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
             nbt.put_long("LootTableSeed", data.seed);
         }
     }
-    if let Some(container) = container {
-        // `ItemContainerContents.copyInto` fills the entity's own slots only, so a slot the
-        // entity does not have is dropped when it reads `Items` back.
+    if is_container {
+        // `BaseContainerBlockEntity.applyImplicitComponents` runs after the typed payload is
+        // loaded and does `getOrDefault(CONTAINER, EMPTY).copyInto(getItems())`
+        // (`BaseContainerBlockEntity.java:153`; `BlockItem.java:76-78`), and `copyInto`
+        // overwrites every slot (`ItemContainerContents.java:118-121`). So `Items` from
+        // BLOCK_ENTITY_DATA never survive: they are replaced by CONTAINER, or by nothing when the
+        // stack has CONTAINER removed. `copyInto` fills the entity's own slots only, so a slot
+        // the entity does not have is dropped when it reads `Items` back.
         let items = container
-            .items
+            .map_or(&[][..], |container| container.items.as_slice())
             .iter()
             .map(|(slot, item)| {
                 let mut item_nbt = NbtCompound::new();
@@ -1421,8 +1428,11 @@ mod test {
     #[test]
     fn placed_block_entity_data_component_is_applied() {
         // `BlockItem.updateCustomBlockEntityTag` loads the typed payload into the freshly
-        // placed entity before the remaining placement callbacks (`BlockItem.java:76-80,
-        // 148-170`).
+        // placed entity, then `updateBlockEntityComponents` applies the implicit components
+        // (`BlockItem.java:76-78, 101-106, 148-170`). For a container that second step is
+        // `getOrDefault(CONTAINER, EMPTY).copyInto(getItems())` (`BaseContainerBlockEntity.java:153`)
+        // and CHEST carries a default empty CONTAINER (`Items.java:421`), so the payload's
+        // `LootTable` is kept but its `Items` are overwritten (`ItemContainerContents.java:118-121`).
         let position = BlockPos::new(3, 64, -2);
         let stored = ItemStack::new(5, &Item::DIAMOND);
         let mut item_nbt = NbtCompound::new();
@@ -1431,23 +1441,79 @@ mod test {
 
         let mut entity_nbt = NbtCompound::new();
         entity_nbt.put_list("Items", vec![NbtTag::Compound(item_nbt)]);
-        let stack = ItemStack::new_with_component(
-            1,
-            &Item::CHEST,
-            vec![(
-                pumpkin_data::data_component::DataComponent::BlockEntityData,
-                Some(Box::new(BlockEntityDataImpl { nbt: entity_nbt })),
-            )],
-        );
+        let block_entity_data = |nbt: &NbtCompound| {
+            (
+                DataComponent::BlockEntityData,
+                Some(BlockEntityDataImpl { nbt: nbt.clone() }.to_dyn()),
+            )
+        };
         let entity: Arc<dyn BlockEntity> = Arc::new(ChestBlockEntity::new(position));
+
+        // The rest of the payload is loaded.
+        let mut loot_nbt = NbtCompound::new();
+        loot_nbt.put_string("LootTable", "minecraft:chests/simple_dungeon".to_string());
+        loot_nbt.put_long("LootTableSeed", 7);
+        let stack =
+            ItemStack::new_with_component(1, &Item::CHEST, vec![block_entity_data(&loot_nbt)]);
+        let applied = apply_components_from_item_stack(entity.as_ref(), &stack)
+            .expect("block entity data should rebuild the placed entity");
+        assert_eq!(
+            applied.take_loot_table(),
+            Some(("minecraft:chests/simple_dungeon".to_string(), 7))
+        );
+
+        // Default CONTAINER (empty) from the CHEST item replaces the payload's `Items`.
+        let stack =
+            ItemStack::new_with_component(1, &Item::CHEST, vec![block_entity_data(&entity_nbt)]);
         let applied = apply_components_from_item_stack(entity.as_ref(), &stack)
             .expect("block entity data should rebuild the placed entity");
         let inventory = applied
             .get_inventory()
             .expect("chest block entity should expose its inventory");
-        let restored = inventory.get_stack(0);
-        assert_eq!(restored.item.id, Item::DIAMOND.id);
-        assert_eq!(restored.item_count, 5);
+        assert!(inventory.get_stack(0).is_empty());
+
+        // CONTAINER removed from the stack: `getOrDefault` still copies EMPTY over the slots.
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::CHEST,
+            vec![
+                block_entity_data(&entity_nbt),
+                (DataComponent::Container, None),
+            ],
+        );
+        let applied = apply_components_from_item_stack(entity.as_ref(), &stack)
+            .expect("block entity data should rebuild the placed entity");
+        let inventory = applied
+            .get_inventory()
+            .expect("chest block entity should expose its inventory");
+        assert!(inventory.get_stack(0).is_empty());
+
+        // An explicit CONTAINER wins over the payload's `Items`.
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::CHEST,
+            vec![
+                block_entity_data(&entity_nbt),
+                (
+                    DataComponent::Container,
+                    Some(
+                        ContainerImpl {
+                            items: vec![(1, ItemStack::new(3, &Item::EMERALD))],
+                        }
+                        .to_dyn(),
+                    ),
+                ),
+            ],
+        );
+        let applied = apply_components_from_item_stack(entity.as_ref(), &stack)
+            .expect("block entity data should rebuild the placed entity");
+        let inventory = applied
+            .get_inventory()
+            .expect("chest block entity should expose its inventory");
+        assert!(inventory.get_stack(0).is_empty());
+        let restored = inventory.get_stack(1);
+        assert_eq!(restored.item.id, Item::EMERALD.id);
+        assert_eq!(restored.item_count, 3);
     }
 
     #[test]
