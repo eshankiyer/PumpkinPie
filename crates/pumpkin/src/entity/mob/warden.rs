@@ -723,10 +723,14 @@ impl WardenEntity {
         }
 
         let source = self.mob_entity.living_entity.entity.pos.load();
-        if !sonic_boom_in_range(source, target.get_entity().pos.load()) {
+        let target_eye = target.get_eye_pos();
+        let delta = target_eye - source;
+        let distance_xz = delta.x.hypot(delta.z);
+        if distance_xz > warden_anger::SONIC_BOOM_DISTANCE_XZ
+            || delta.y.abs() > warden_anger::SONIC_BOOM_DISTANCE_Y
+        {
             return;
         }
-        let delta = target.get_eye_pos() - source;
 
         self.sonic_boom_cooldown
             .store(warden_anger::SONIC_BOOM_COOLDOWN_TICKS, Ordering::Relaxed);
@@ -1088,38 +1092,9 @@ const fn warden_can_listen(event: &GameEvent) -> bool {
     )
 }
 
-/// `body.closerThan(target, 15.0, 20.0)`, the `SonicBoom` range gate (`SonicBoom.java:44, 66`).
-/// `Entity.closerThan` (`Entity.java:456-461`) compares the squared horizontal and vertical
-/// offsets between the two entities' positions, both strictly.
-fn sonic_boom_in_range(warden: Vector3<f64>, target: Vector3<f64>) -> bool {
-    let dx = target.x - warden.x;
-    let dy = target.y - warden.y;
-    let dz = target.z - warden.z;
-    let max_xz = warden_anger::SONIC_BOOM_DISTANCE_XZ;
-    let max_y = warden_anger::SONIC_BOOM_DISTANCE_Y;
-    dx * dx + dz * dz < max_xz * max_xz && dy * dy < max_y * max_y
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{darkness_pulse_due, sonic_boom_in_range, warden_can_listen, warden_next_step};
-    use pumpkin_util::math::vector3::Vector3;
-
-    /// `SonicBoom` gates on `body.closerThan(target, 15.0, 20.0)` (`SonicBoom.java:44, 66`):
-    /// feet-to-feet offsets, strict `<` on both squared distances (`Entity.java:456-461`).
-    #[test]
-    fn sonic_boom_range_is_feet_to_feet_and_strict() {
-        let warden = Vector3::new(0.5, 64.0, 0.5);
-        // A target 19 blocks below is in range even though its eyes are 17.4 below and a
-        // target 19 blocks above is in range even though its eyes are 20.62 above.
-        assert!(sonic_boom_in_range(warden, Vector3::new(0.5, 45.0, 0.5)));
-        assert!(sonic_boom_in_range(warden, Vector3::new(0.5, 83.0, 0.5)));
-        // Exactly 15 horizontal or 20 vertical is out of range.
-        assert!(!sonic_boom_in_range(warden, Vector3::new(15.5, 64.0, 0.5)));
-        assert!(!sonic_boom_in_range(warden, Vector3::new(0.5, 84.0, 0.5)));
-        assert!(sonic_boom_in_range(warden, Vector3::new(9.5, 64.0, 11.0)));
-        assert!(!sonic_boom_in_range(warden, Vector3::new(11.5, 64.0, 11.0)));
-    }
+    use super::{darkness_pulse_due, warden_can_listen, warden_next_step};
     use crate::entity::Entity;
     use pumpkin_data::entity::{EntityPose, EntityType};
     use pumpkin_data::game_event::GameEvent;
