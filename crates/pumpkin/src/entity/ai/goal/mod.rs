@@ -139,6 +139,7 @@ pub mod silverfish_merge_with_stone;
 pub mod silverfish_util;
 pub mod silverfish_wake_up_friends;
 pub mod sit;
+pub mod sit_when_ordered_to;
 pub mod skeleton_trap;
 pub mod sniffer_dig;
 pub mod socialize_at_bell;
@@ -162,12 +163,14 @@ pub mod turtle_go_to_water;
 pub mod turtle_lay_egg;
 pub mod turtle_random_stroll;
 pub mod turtle_travel;
+pub mod use_item;
 pub mod vex_charge_attack;
 pub mod vex_copy_owner_target;
 pub mod vex_random_move;
 pub mod villager_panic;
 pub mod villager_schedule;
 pub mod wander_around;
+pub mod water_avoiding_random_flying;
 pub mod witch_attack;
 pub mod work_at_job_site;
 pub mod zombie_attack;
@@ -273,6 +276,11 @@ impl Controls {
     #[must_use]
     pub const fn get(&self, control: Self) -> bool {
         (self.0 & control.0) != 0
+    }
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     #[must_use]

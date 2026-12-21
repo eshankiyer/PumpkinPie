@@ -3,11 +3,11 @@ use std::sync::Arc;
 use crate::block::blocks::copper_weathering;
 use crate::block::{
     BlockBehaviour, EmitsRedstonePowerArgs, GetRedstonePowerArgs, OnPlaceArgs, OnScheduledTickArgs,
-    OnStateReplacedArgs, PlacedArgs, RandomTickArgs,
+    OnStateReplacedArgs, PathComputationType, PlacedArgs, RandomTickArgs,
 };
 use crate::world::World;
-use pumpkin_data::block_properties::{BlockProperties, LightningRodLikeProperties};
-use pumpkin_data::{BlockStateId, FacingExt};
+use pumpkin_data::block_properties::LightningRodLikeProperties;
+use pumpkin_data::{BlockState, BlockStateId, FacingExt};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;
@@ -29,7 +29,7 @@ pub struct LightningRodBlock;
 impl LightningRodBlock {
     pub fn trigger(world: &Arc<World>, pos: &BlockPos) {
         let (block, state_id) = world.get_block_and_state_id(pos);
-        let mut props = LightningRodLikeProperties::from_state_id(state_id, block);
+        let mut props = LightningRodLikeProperties::from_state_id(state_id);
         if !props.powered {
             props.powered = true;
             world.set_block_state(pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
@@ -73,7 +73,7 @@ impl BlockBehaviour for LightningRodBlock {
         if pumpkin_data::Block::from_state_id(args.old_state_id) == args.block {
             return;
         }
-        let props = LightningRodLikeProperties::from_state_id(args.state_id, args.block);
+        let props = LightningRodLikeProperties::from_state_id(args.state_id);
         if props.powered
             && !args
                 .world
@@ -89,12 +89,12 @@ impl BlockBehaviour for LightningRodBlock {
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let props = LightningRodLikeProperties::from_state_id(args.state.id, args.block);
+        let props = LightningRodLikeProperties::from_state_id(args.state.id);
         if props.powered { 15 } else { 0 }
     }
 
     fn get_strong_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let props = LightningRodLikeProperties::from_state_id(args.state.id, args.block);
+        let props = LightningRodLikeProperties::from_state_id(args.state.id);
         // It emits strong power only in its facing direction (the direction pointing outward)
         if props.powered && props.facing.to_block_direction() == args.direction {
             15
@@ -105,7 +105,7 @@ impl BlockBehaviour for LightningRodBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = LightningRodLikeProperties::from_state_id(state.id, args.block);
+        let mut props = LightningRodLikeProperties::from_state_id(state.id);
         if props.powered {
             props.powered = false;
             args.world.set_block_state(
@@ -121,7 +121,7 @@ impl BlockBehaviour for LightningRodBlock {
         // Vanilla `LightningRodBlock.affectNeighborsAfterRemoval`
         // (`LightningRodBlock.java:112-116`) updates the attached block when a powered rod
         // is removed, so it no longer leaves stale redstone power behind.
-        let props = LightningRodLikeProperties::from_state_id(args.old_state_id, args.block);
+        let props = LightningRodLikeProperties::from_state_id(args.old_state_id);
         if props.powered {
             Self::update_attached_neighbor(args.world, args.position, props);
         }
@@ -140,7 +140,7 @@ impl BlockBehaviour for LightningRodBlock {
         ];
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let current_props = LightningRodLikeProperties::from_state_id(current_state_id, args.block);
+        let current_props = LightningRodLikeProperties::from_state_id(current_state_id);
 
         copper_weathering::try_oxidize_copper(
             args.world,
@@ -154,5 +154,9 @@ impl BlockBehaviour for LightningRodBlock {
                 new_props.to_state_id(next_block)
             },
         );
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

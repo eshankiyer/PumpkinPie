@@ -1,3 +1,4 @@
+use crate::block::PathComputationType;
 use crate::entity::EntityBase;
 use crate::entity::passive::polar_bear::PolarBearEntity;
 use crate::entity::passive::tropical_fish::TropicalFishEntity;
@@ -7,6 +8,8 @@ use crate::entity::r#type::{
 };
 use crate::world::World;
 use arc_swap::ArcSwap;
+use crossbeam::atomic::AtomicCell;
+use dashmap::{DashMap, DashSet};
 use pumpkin_data::biome::Spawner;
 use pumpkin_data::chunk::Biome;
 use pumpkin_data::dimension::Dimension;
@@ -31,6 +34,7 @@ use rand::seq::IndexedRandom;
 use rand::{RngExt, rng};
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use uuid::Uuid;
 
 const MAGIC_NUMBER: i32 = 17 * 17;
@@ -99,9 +103,6 @@ fn counts_for_spawn_caps(entity: &dyn EntityBase) -> bool {
 
     !(mob.is_persistence_required() || mob.requires_custom_persistence_cached())
 }
-
-use dashmap::{DashMap, DashSet};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
 pub struct MobCounts([AtomicI32; 8]);
 
@@ -312,8 +313,6 @@ impl PotentialCalculator {
         sum * charge
     }
 }
-
-use crossbeam::atomic::AtomicCell;
 
 pub struct SpawnState {
     spawnable_chunk_count: i32,
@@ -731,14 +730,13 @@ pub fn spawn_mobs_for_chunk_generation(
                     success = true;
                 }
 
-                // Random jitter for the next mob in the group
+                // Vanilla `spawnMobsForChunkGeneration` re-rolls the jitter around the group
+                // origin until the next position lands back inside the chunk.
                 x += rand::random_range(0..5) - rand::random_range(0..5);
                 z += rand::random_range(0..5) - rand::random_range(0..5);
-
-                // Keep group within the chunk bounds
-                if x < xo || x >= xo + 16 || z < zo || z >= zo + 16 {
-                    x = start_x;
-                    z = start_z;
+                while x < xo || x >= xo + 16 || z < zo || z >= zo + 16 {
+                    x = start_x + rand::random_range(0..5) - rand::random_range(0..5);
+                    z = start_z + rand::random_range(0..5) - rand::random_range(0..5);
                 }
             }
         }
@@ -1303,9 +1301,12 @@ pub fn adjust_spawn_position(
         SpawnLocation::OnGround
     ) {
         let below = pos.down();
-        let state = world.get_block_state(&below);
-        // Approximation of isPathfindable(LAND)
-        if !state.is_full_cube() && !state.is_liquid() {
+        // `NaturalSpawner.getTopNonCollidingPos`: `isPathfindable(PathComputationType.LAND)`.
+        let (block, state) = world.get_block_and_state(&below);
+        if world
+            .block_registry
+            .is_pathfindable(block, state, PathComputationType::Land)
+        {
             return below;
         }
     }

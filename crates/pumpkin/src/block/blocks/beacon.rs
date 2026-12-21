@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use crate::block::entities::BlockEntity;
 use pumpkin_data::translation;
 use pumpkin_inventory::beacon_screen_handler::create_beacon_handler;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
@@ -13,7 +12,7 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::Inventory;
 
 use crate::block::registry::BlockActionResult;
-use crate::block::{BlockBehaviour, NormalUseArgs, PlacedArgs};
+use crate::block::{BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, PlacedArgs};
 
 // Create the factory just like ChestScreenFactory
 struct BeaconScreenFactory(
@@ -56,29 +55,36 @@ impl BlockBehaviour for BeaconBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        let block_entity = args.world.get_block_entity(args.position);
+        self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+            server: args.server,
+            world: args.world,
+            block: args.block,
+            position: args.position,
+            player: args.player,
+        })
+        .map_or(BlockActionResult::Fail, |factory| {
+            args.player.increment_interaction_stat(
+                pumpkin_data::statistic::StatisticCategory::Custom,
+                pumpkin_data::statistic::CustomStatistic::InteractWithBeacon as i32,
+                1,
+            );
 
+            // Open the screen using the factory
+            args.player
+                .open_handled_screen(factory.as_ref(), Some(*args.position));
+
+            BlockActionResult::Success
+        })
+    }
+
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
         // Extract the inventory and property delegate from the entity
-        let Some(inventory) = block_entity.clone().and_then(BlockEntity::get_inventory) else {
-            return BlockActionResult::Fail;
-        };
-        let Some(property_delegate) = block_entity.and_then(BlockEntity::to_property_delegate)
-        else {
-            return BlockActionResult::Fail;
-        };
-
-        args.player.increment_interaction_stat(
-            pumpkin_data::statistic::StatisticCategory::Custom,
-            pumpkin_data::statistic::CustomStatistic::InteractWithBeacon as i32,
-            1,
-        );
-
-        // Open the screen using the factory
-        args.player.open_handled_screen(
-            &BeaconScreenFactory(inventory, property_delegate),
-            Some(*args.position),
-        );
-
-        BlockActionResult::Success
+        let block_entity = args.world.get_block_entity(args.position)?;
+        let inventory = block_entity.clone().get_inventory()?;
+        let property_delegate = block_entity.to_property_delegate()?;
+        Some(Box::new(BeaconScreenFactory(inventory, property_delegate)))
     }
 }

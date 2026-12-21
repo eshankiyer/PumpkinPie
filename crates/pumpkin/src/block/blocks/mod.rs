@@ -44,10 +44,13 @@ pub mod barrier;
 pub mod chain;
 pub mod glass_panes;
 pub mod glazed_terracotta;
+pub mod honey;
 pub mod iron_bars;
 pub mod pillar;
 pub mod slabs;
 pub mod stairs;
+pub mod structure_void;
+pub mod tinted_glass;
 pub mod walls;
 
 // Decorative & furnishings
@@ -106,12 +109,14 @@ pub mod infested;
 pub mod moss;
 pub mod mycelium;
 pub mod netherrack;
+pub mod mud;
 pub mod nylium;
 pub mod podzol;
 pub mod potent_sulfur;
 pub mod powder_snow;
 pub mod rooted_dirt;
 pub mod snow;
+pub mod soul_sand;
 pub mod sponge;
 
 // Entities, hazards & misc gameplay blocks

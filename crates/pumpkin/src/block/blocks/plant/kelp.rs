@@ -4,7 +4,7 @@ use crate::block::{
     GetStateForNeighborUpdateArgs, PlacedArgs, RandomTickArgs,
 };
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, KelpLikeProperties, WaterLikeProperties};
+use pumpkin_data::block_properties::{KelpLikeProperties, WaterLikeProperties};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockId, tag};
 use pumpkin_util::math::position::BlockPos;
@@ -82,7 +82,7 @@ impl BlockBehaviour for KelpBlock {
             return;
         }
 
-        let mut grown = KelpLikeProperties::from_state_id(head_state_id, &Block::KELP);
+        let mut grown = KelpLikeProperties::from_state_id(head_state_id);
         grown.age = grown.age.saturating_add(1).min(25);
         args.world.set_block_state(
             &forward_pos,
@@ -155,8 +155,7 @@ impl PlantBlockBase for KelpBlock {
             block_accessor.get_block_and_state(&pos.up());
         let (support_block, support_block_state) = block_accessor.get_block_and_state(support_pos);
         if replacing_block == &Block::WATER {
-            let water_props =
-                WaterLikeProperties::from_state_id(replacing_block_state.id, replacing_block);
+            let water_props = WaterLikeProperties::from_state_id(replacing_block_state.id);
 
             //Only allow placing kelp on either full water or downward flowing water
             if water_props.level != 0 && water_props.level != 8 {

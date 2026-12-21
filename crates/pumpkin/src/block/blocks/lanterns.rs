@@ -1,12 +1,11 @@
 use crate::block::blocks::copper_weathering;
 use crate::block::{
     BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
-    OnScheduledTickArgs, RandomTickArgs,
+    OnScheduledTickArgs, PathComputationType, RandomTickArgs,
 };
 use crate::world::World;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{Block, BlockStateId};
+use pumpkin_data::{Block, BlockState, BlockStateId};
 use pumpkin_data::{BlockDirection, tag};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
@@ -59,10 +58,8 @@ impl BlockBehaviour for LanternBlock {
         // copper lantern family, so this is a no-op for every other lantern type.
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let lantern_props = pumpkin_data::block_properties::LanternLikeProperties::from_state_id(
-            current_state_id,
-            args.block,
-        );
+        let lantern_props =
+            pumpkin_data::block_properties::LanternLikeProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::COPPER_LANTERN,
@@ -84,6 +81,10 @@ impl BlockBehaviour for LanternBlock {
                 new_props.to_state_id(next_block)
             },
         );
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 
@@ -132,7 +133,6 @@ fn floor_supports(world: &World, position: &BlockPos) -> bool {
         let fence_gate_props =
             pumpkin_data::block_properties::OakFenceGateLikeProperties::from_state_id(
                 world.get_block_state_id(&position.down()),
-                world.get_block(&position.down()),
             );
 
         if fence_gate_props.open {
@@ -159,7 +159,6 @@ fn can_place_at(world: &World, position: &BlockPos) -> bool {
         let fence_gate_props =
             pumpkin_data::block_properties::OakFenceGateLikeProperties::from_state_id(
                 world.get_block_state_id(&position.down()),
-                world.get_block(&position.down()),
             );
 
         if fence_gate_props.open {

@@ -1,6 +1,5 @@
 use pumpkin_data::tracked_data;
 use pumpkin_data::{item::Item, item_stack::ItemStack, tag, tag::Taggable};
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::{
     boundingbox::{BoundingBox, EntityDimensions},
     vector3::Vector3,
@@ -226,13 +225,7 @@ pub trait AgeableMob: Mob {
 
         if (old_age < 0 && new_age >= 0) || (old_age >= 0 && new_age < 0) {
             let is_baby = new_age < 0;
-            entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::ageable_mob::DATA_BABY_ID,
-                    is_baby,
-                )],
-                None,
-            );
+            entity.set_synced_data(tracked_data::ageable_mob::DATA_BABY_ID, is_baby);
         }
     }
 

@@ -19,8 +19,8 @@ use crate::world::game_event::{
     vibration_frequency,
 };
 use pumpkin_data::block_properties::{
-    BlockProperties, CalibratedSculkSensorLikeProperties, HorizontalFacing,
-    SculkSensorLikeProperties, SculkSensorPhase,
+    CalibratedSculkSensorLikeProperties, HorizontalFacing, SculkSensorLikeProperties,
+    SculkSensorPhase,
 };
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
@@ -132,9 +132,9 @@ fn can_receive_vibration(
     let (block, state) = world.get_block_and_state(pos);
     let frequency = vibration_frequency(event);
     let phase = if block.id == BlockId::SCULK_SENSOR {
-        SculkSensorLikeProperties::from_state_id(state.id, block).sculk_sensor_phase
+        SculkSensorLikeProperties::from_state_id(state.id).sculk_sensor_phase
     } else if block.id == BlockId::CALIBRATED_SCULK_SENSOR {
-        let props = CalibratedSculkSensorLikeProperties::from_state_id(state.id, block);
+        let props = CalibratedSculkSensorLikeProperties::from_state_id(state.id);
         let back_dir = horizontal_facing_to_dir(props.facing).opposite();
         let back_pos = pos.offset(back_dir.to_offset());
         let back_state = world.get_block_state(&back_pos);
@@ -453,7 +453,7 @@ impl SculkSensorBlock {
     ) {
         if block.id == BlockId::SCULK_SENSOR {
             let state = world.get_block_state(pos);
-            let mut props = SculkSensorLikeProperties::from_state_id(state.id, block);
+            let mut props = SculkSensorLikeProperties::from_state_id(state.id);
             if props.sculk_sensor_phase == SculkSensorPhase::Inactive {
                 if let Some(block_entity) = world.get_block_entity(pos)
                     && let Some(sculk_sensor) = block_entity
@@ -473,7 +473,7 @@ impl SculkSensorBlock {
             }
         } else if block.id == BlockId::CALIBRATED_SCULK_SENSOR {
             let state = world.get_block_state(pos);
-            let mut props = CalibratedSculkSensorLikeProperties::from_state_id(state.id, block);
+            let mut props = CalibratedSculkSensorLikeProperties::from_state_id(state.id);
             if props.sculk_sensor_phase == SculkSensorPhase::Inactive {
                 if let Some(block_entity) = world.get_block_entity(pos)
                     && let Some(calibrated) = block_entity
@@ -554,11 +554,9 @@ impl BlockBehaviour for SculkSensorBlock {
         // (`SculkSensorBlock.java:121-125`): a sensor broken while ACTIVE re-notifies
         // its own and the block below's neighbors so stale redstone power clears.
         let phase = if args.block.id == BlockId::SCULK_SENSOR {
-            SculkSensorLikeProperties::from_state_id(args.old_state_id, args.block)
-                .sculk_sensor_phase
+            SculkSensorLikeProperties::from_state_id(args.old_state_id).sculk_sensor_phase
         } else {
-            CalibratedSculkSensorLikeProperties::from_state_id(args.old_state_id, args.block)
-                .sculk_sensor_phase
+            CalibratedSculkSensorLikeProperties::from_state_id(args.old_state_id).sculk_sensor_phase
         };
         if phase == SculkSensorPhase::Active {
             args.world.update_neighbors(args.position, None);
@@ -608,15 +606,14 @@ impl BlockBehaviour for SculkSensorBlock {
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
         if args.block.id == BlockId::SCULK_SENSOR {
-            let props = SculkSensorLikeProperties::from_state_id(args.state.id, args.block);
+            let props = SculkSensorLikeProperties::from_state_id(args.state.id);
             if props.sculk_sensor_phase == SculkSensorPhase::Active {
                 props.power
             } else {
                 0
             }
         } else if args.block.id == BlockId::CALIBRATED_SCULK_SENSOR {
-            let props =
-                CalibratedSculkSensorLikeProperties::from_state_id(args.state.id, args.block);
+            let props = CalibratedSculkSensorLikeProperties::from_state_id(args.state.id);
             if props.sculk_sensor_phase == SculkSensorPhase::Active
                 && args.direction != props.facing.to_block_direction()
             {
@@ -667,7 +664,7 @@ impl BlockBehaviour for SculkSensorBlock {
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
         if args.block.id == BlockId::SCULK_SENSOR {
-            let mut props = SculkSensorLikeProperties::from_state_id(state.id, args.block);
+            let mut props = SculkSensorLikeProperties::from_state_id(state.id);
             match props.sculk_sensor_phase {
                 SculkSensorPhase::Active => {
                     props.sculk_sensor_phase = SculkSensorPhase::Cooldown;
@@ -701,8 +698,7 @@ impl BlockBehaviour for SculkSensorBlock {
                 SculkSensorPhase::Inactive => {}
             }
         } else if args.block.id == BlockId::CALIBRATED_SCULK_SENSOR {
-            let mut props =
-                CalibratedSculkSensorLikeProperties::from_state_id(state.id, args.block);
+            let mut props = CalibratedSculkSensorLikeProperties::from_state_id(state.id);
             match props.sculk_sensor_phase {
                 SculkSensorPhase::Active => {
                     props.sculk_sensor_phase = SculkSensorPhase::Cooldown;
@@ -736,6 +732,10 @@ impl BlockBehaviour for SculkSensorBlock {
                 SculkSensorPhase::Inactive => {}
             }
         }
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 

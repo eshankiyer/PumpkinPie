@@ -8,6 +8,11 @@ use std::borrow::Cow;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct DyeImpl;
+impl DyeImpl {
+    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
+        Some(Self)
+    }
+}
 impl DataComponentImpl for DyeImpl {
     default_impl!(Dye);
 }
@@ -33,6 +38,11 @@ impl DataComponentImpl for DyedColorImpl {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct MapColorImpl;
+impl MapColorImpl {
+    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
+        Some(Self)
+    }
+}
 impl DataComponentImpl for MapColorImpl {
     default_impl!(MapColor);
 }
@@ -58,6 +68,11 @@ impl DataComponentImpl for MapIdImpl {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct MapDecorationsImpl;
+impl MapDecorationsImpl {
+    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
+        Some(Self)
+    }
+}
 impl DataComponentImpl for MapDecorationsImpl {
     default_impl!(MapDecorations);
 }
@@ -65,72 +80,54 @@ impl DataComponentImpl for MapDecorationsImpl {
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum MapPostProcessing {
     // `MapPostProcessing.java:9-11` defines LOCK as id 0 and SCALE as id 1.
-    Lock,
-    Scale,
+    Lock = 0,
+    Scale = 1,
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Default)]
 pub struct MapPostProcessingImpl {
-    pub processing: MapPostProcessing,
+    pub processing: Option<MapPostProcessing>,
 }
-impl MapPostProcessingImpl {
-    pub fn read_data(data: &NbtTag) -> Option<Self> {
-        let processing = match data.extract_string()? {
-            "lock" => MapPostProcessing::Lock,
-            "scale" => MapPostProcessing::Scale,
-            _ => return None,
-        };
-        Some(Self { processing })
-    }
-}
-impl DataComponentImpl for MapPostProcessingImpl {
-    fn write_data(&self) -> NbtTag {
-        NbtTag::String(
-            match self.processing {
-                MapPostProcessing::Lock => "lock",
-                MapPostProcessing::Scale => "scale",
-            }
-            .into(),
-        )
-    }
 
-    fn get_hash(&self) -> i32 {
-        match self.processing {
-            MapPostProcessing::Lock => 0,
-            MapPostProcessing::Scale => 1,
+impl MapPostProcessingImpl {
+    pub const SCALE: Self = Self {
+        processing: Some(MapPostProcessing::Scale),
+    };
+    pub const LOCK: Self = Self {
+        processing: Some(MapPostProcessing::Lock),
+    };
+
+    #[must_use]
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        if let Some(val) = data.extract_int() {
+            let processing = match val {
+                0 => Some(MapPostProcessing::Lock),
+                1 => Some(MapPostProcessing::Scale),
+                _ => None,
+            };
+            Some(Self { processing })
+        } else if let Some(val) = data.extract_string() {
+            let processing = match val {
+                "lock" => Some(MapPostProcessing::Lock),
+                "scale" => Some(MapPostProcessing::Scale),
+                _ => None,
+            };
+            Some(Self { processing })
+        } else {
+            None
         }
     }
+}
 
-    fn equal(&self, other: &dyn DataComponentImpl) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self == other)
+impl DataComponentImpl for MapPostProcessingImpl {
+    fn write_data(&self) -> NbtTag {
+        match self.processing {
+            Some(MapPostProcessing::Lock) => NbtTag::Int(0),
+            Some(MapPostProcessing::Scale) => NbtTag::Int(1),
+            None => NbtTag::Int(0),
+        }
     }
-
-    fn get_enum() -> DataComponent {
-        DataComponent::MapPostProcessing
-    }
-
-    fn get_self_enum(&self) -> DataComponent {
-        DataComponent::MapPostProcessing
-    }
-
-    fn to_dyn(self) -> Box<dyn DataComponentImpl> {
-        Box::new(self)
-    }
-
-    fn clone_dyn(&self) -> Box<dyn DataComponentImpl> {
-        Box::new(*self)
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_mut_any(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
+    default_impl!(MapPostProcessing);
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -644,6 +641,17 @@ impl DataComponentImpl for ProfileImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct JukeboxPlayableImpl {
     pub song: &'static str,
+}
+impl JukeboxPlayableImpl {
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        let compound = data.extract_compound()?;
+        let song = compound.get_string("song")?;
+        let static_song = crate::jukebox_song::JukeboxSong::from_name(
+            song.strip_prefix("minecraft:").unwrap_or(song),
+        )
+        .map_or("", |s| s.to_name());
+        Some(Self { song: static_song })
+    }
 }
 impl DataComponentImpl for JukeboxPlayableImpl {
     default_impl!(JukeboxPlayable);

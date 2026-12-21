@@ -170,3 +170,5 @@ __pycache__/
 tools/conformance/conformance.json
 tools/conformance/conformance.pumpkin.json
 tools/conformance/conformance.steel.json
+
+minecraft-sources*/

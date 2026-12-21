@@ -17,13 +17,14 @@ use pumpkin_util::GameMode;
 use pumpkin_util::Hand;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicI32;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{
     AtomicBool, AtomicU8, AtomicU32, AtomicU64,
     Ordering::{Relaxed, SeqCst},
 };
-use std::{collections::HashMap, sync::atomic::AtomicI32};
 use tracing::warn;
 
 use super::experience_orb::ExperienceOrbEntity;
@@ -71,7 +72,7 @@ use pumpkin_protocol::java::client::play::{
 };
 use pumpkin_protocol::{
     codec::item_stack_seralizer::ItemStackSerializer,
-    java::client::play::{CDamageEvent, CSetEquipment, Metadata, MetadataSerializer},
+    java::client::play::{CSetEquipment, MetadataSerializer},
     ser::{NetworkWriteExt, WritingError},
 };
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -388,6 +389,9 @@ pub struct LivingEntity {
     /// Vanilla `LivingEntity.autoSpinAttackDmg` and `autoSpinAttackItemStack`.
     pub auto_spin_attack_damage: AtomicCell<f32>,
     pub auto_spin_attack_item_stack: Mutex<Option<ItemStack>>,
+    /// Vanilla `LivingEntity.recentKineticEnemies`: target id -> game time of the last
+    /// spear kinetic stab, consulted by `item/items/spear.rs`.
+    pub recent_kinetic_enemies: Mutex<FxHashMap<i32, i32>>,
     pub death_time: AtomicU8,
     /// Vanilla `Entity.moveDist` (Entity.java:238): the scaled distance walked, accumulated by
     /// `Entity.applyMovementEmissionAndPlaySound` (Entity.java:867-901).
@@ -403,19 +407,19 @@ pub struct LivingEntity {
     /// `currentImpulseImpactPos` (`LivingEntity.java:211, 284`).
     post_impulse_context_reset_grace_time: AtomicI32,
     current_impulse_impact_pos: AtomicCell<Option<Vector3<f64>>>,
-    pub active_effects: Mutex<HashMap<&'static StatusEffect, Effect>>,
+    pub active_effects: Mutex<FxHashMap<&'static StatusEffect, Effect>>,
     /// Vanilla `MobEffectInstance.hiddenEffect`: instances of an active effect that were taken
     /// over by a stronger or longer one and are restored when it runs out. Nearest first.
-    pub hidden_effects: Mutex<HashMap<&'static StatusEffect, Vec<Effect>>>,
+    pub hidden_effects: Mutex<FxHashMap<&'static StatusEffect, Vec<Effect>>>,
     pub entity_equipment: Arc<Mutex<EntityEquipment>>,
-    pub equipment_drop_chances: Arc<Mutex<HashMap<EquipmentSlot, f32>>>,
+    pub equipment_drop_chances: Arc<Mutex<FxHashMap<EquipmentSlot, f32>>>,
     pub movement_input: AtomicCell<Vector3<f64>>,
     /// `LivingEntity.speed` in vanilla: the per-tick movement factor consumed by
     /// `travel`/`getFrictionInfluencedSpeed`. For players this is the raw
     /// `MOVEMENT_SPEED` attribute (`Player.aiStep`), for mobs it is
     /// `speedModifier * MOVEMENT_SPEED` as written by `MoveControl` via `Mob.setSpeed`.
     pub speed: AtomicCell<f64>,
-    pub equipment_slots: Arc<HashMap<usize, EquipmentSlot>>,
+    pub equipment_slots: Arc<FxHashMap<usize, EquipmentSlot>>,
 
     pub jumping: AtomicBool,
 
@@ -456,13 +460,13 @@ pub struct LivingEntity {
     livings_flags: AtomicU8,
 
     /// The attributes of the entity
-    pub attributes: RwLock<HashMap<u8, AttributeInstance>>,
+    pub attributes: RwLock<FxHashMap<u8, AttributeInstance>>,
 
     /// Snapshot of the items this entity had in every equipment slot at the end of the last
     /// tick, i.e. vanilla `LivingEntity.lastEquipmentItems` (`LivingEntity.java:2948`). Used
     /// solely to detect equipment *changes*, which is when enchantment attribute modifiers get
     /// re-evaluated.
-    last_equipment_items: Mutex<HashMap<EquipmentSlot, ItemStack>>,
+    last_equipment_items: Mutex<FxHashMap<EquipmentSlot, ItemStack>>,
     /// Whether Soul Speed's `minecraft:location_changed` attribute modifiers are currently
     /// applied. Vanilla keeps this as the enchantment's "active location-based effect" set and
     /// re-tests it through `enchantment_active_check` (`soul_speed.json`).
@@ -481,11 +485,13 @@ pub struct LivingEntity {
     pub ticks_outside_raid: AtomicI32,
 }
 
+#[derive(Clone)]
 struct EffectParticle {
     particle_id: VarInt,
     color: i32,
 }
 
+#[derive(Clone)]
 struct EffectParticles(Vec<EffectParticle>);
 
 /// Vanilla updates the ambient flag from every active visible effect, including an empty
@@ -650,7 +656,7 @@ impl LivingEntity {
         Self {
             // Populate local attribute instances from the default registry and get initial vars
             attributes: {
-                let mut m = std::collections::HashMap::new();
+                let mut m = FxHashMap::default();
 
                 for (attr, base) in entity.entity_type.attributes {
                     if attr.id == Attributes::MAX_HEALTH.id {
@@ -694,11 +700,12 @@ impl LivingEntity {
             auto_spin_attack_state: Mutex::new(()),
             auto_spin_attack_damage: AtomicCell::new(0.0),
             auto_spin_attack_item_stack: Mutex::new(None),
+            recent_kinetic_enemies: Mutex::new(FxHashMap::default()),
             livings_flags: AtomicU8::new(0),
-            active_effects: Mutex::new(HashMap::new()),
-            hidden_effects: Mutex::new(HashMap::new()),
+            active_effects: Mutex::new(FxHashMap::default()),
+            hidden_effects: Mutex::new(FxHashMap::default()),
             entity_equipment: Arc::new(Mutex::new(EntityEquipment::new())),
-            equipment_drop_chances: Arc::new(Mutex::new(HashMap::new())),
+            equipment_drop_chances: Arc::new(Mutex::new(FxHashMap::default())),
             equipment_slots: Arc::new(build_equipment_slots()),
             jumping: AtomicBool::new(false),
             jumping_cooldown: AtomicU8::new(0),
@@ -716,7 +723,7 @@ impl LivingEntity {
             movement_input: AtomicCell::new(Vector3::default()),
             speed: AtomicCell::new(base_movement_speed),
             water_movement_speed_multiplier,
-            last_equipment_items: Mutex::new(HashMap::new()),
+            last_equipment_items: Mutex::new(FxHashMap::default()),
             soul_speed_active: AtomicBool::new(false),
             last_effect_block_pos: AtomicCell::new(None),
             raid_membership: AtomicCell::new(None),
@@ -936,7 +943,13 @@ impl LivingEntity {
         if self.last_effect_block_pos.swap(Some(pos)) == Some(pos) {
             return;
         }
+        self.on_changed_block(caller);
+    }
 
+    /// Vanilla `LivingEntity.onChangedBlock` (`LivingEntity.java:547-549`): runs the feet
+    /// equipment's `location_changed` enchantment effects. Called on block-position change
+    /// and, like vanilla `checkFallDamage`, on landing with a positive fall distance.
+    pub fn on_changed_block(&self, caller: &dyn EntityBase) {
         let boots = self
             .entity_equipment
             .lock()
@@ -1104,6 +1117,7 @@ impl LivingEntity {
         if equipment.is_empty() {
             return;
         }
+
         let equipment_java: Vec<(i8, ItemStackSerializer)> = equipment
             .iter()
             .map(|(slot, stack)| {
@@ -1117,6 +1131,9 @@ impl LivingEntity {
 
         let mut sent_editioned = false;
         for (slot, stack) in equipment {
+            if *slot == EquipmentSlot::MAIN_HAND {
+                self.update_weapon_attributes(stack);
+            }
             if *slot == EquipmentSlot::MAIN_HAND || *slot == EquipmentSlot::OFF_HAND {
                 let window_id = if *slot == EquipmentSlot::OFF_HAND {
                     120
@@ -1132,8 +1149,8 @@ impl LivingEntity {
                     selected_slot: 0,
                     container_id: window_id,
                 };
-                self.entity.world.load().broadcast_packet_except_editioned(
-                    &[self.entity.entity_uuid],
+                self.entity.world.load().send_to_tracking_players_editioned(
+                    &self.entity,
                     &je_packet,
                     &be_packet,
                 );
@@ -1145,7 +1162,65 @@ impl LivingEntity {
             self.entity
                 .world
                 .load()
-                .broadcast_packet_except(&[self.entity.entity_uuid], &je_packet);
+                .send_to_tracking_players(&self.entity, &je_packet);
+        }
+    }
+
+    /// Applies the held item's attack attribute modifiers to this entity's
+    /// attribute map and sends the changed attributes to clients. Without this
+    /// the client never sees the reduced attack speed and does not show the
+    /// crosshair attack indicator.
+    fn update_weapon_attributes(&self, stack: &ItemStack) {
+        let component = stack.get_data_component::<AttributeModifiersImpl>();
+
+        // Single pass over the item's modifiers, split by attribute.
+        let mut speed_modifiers: Vec<Modifier> = Vec::new();
+        let mut damage_modifiers: Vec<Modifier> = Vec::new();
+        for modifier in component
+            .into_iter()
+            .flat_map(|c| c.attribute_modifiers.iter())
+        {
+            let target = if modifier.r#type == &Attributes::ATTACK_SPEED {
+                &mut speed_modifiers
+            } else if modifier.r#type == &Attributes::ATTACK_DAMAGE {
+                &mut damage_modifiers
+            } else {
+                continue;
+            };
+            target.push(Modifier {
+                id: modifier.id.to_string(),
+                amount: modifier.amount,
+                operation: match modifier.operation {
+                    Operation::AddValue => ModifierOperation::Add,
+                    Operation::AddMultipliedBase => ModifierOperation::MultiplyBase,
+                    Operation::AddMultipliedTotal => ModifierOperation::MultiplyTotal,
+                },
+            });
+        }
+
+        let mut changed: Vec<Attributes> = Vec::new();
+        {
+            let mut attributes = self
+                .attributes
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (attribute, modifiers) in [
+                (Attributes::ATTACK_SPEED, speed_modifiers),
+                (Attributes::ATTACK_DAMAGE, damage_modifiers),
+            ] {
+                let instance = attributes
+                    .entry(attribute.id)
+                    .or_insert_with(|| AttributeInstance::new(attribute.default_value));
+                if instance.modifiers == modifiers {
+                    continue;
+                }
+                instance.modifiers = modifiers;
+                instance.dirty.store(true, Ordering::Relaxed);
+                changed.push(attribute);
+            }
+        }
+        if !changed.is_empty() {
+            crate::entity::attributes::send_attribute_updates_for_living(self, changed);
         }
     }
 
@@ -1254,6 +1329,10 @@ impl LivingEntity {
             .active_hand
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hand);
+        self.recent_kinetic_enemies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         self.set_living_flag(Self::USING_ITEM_FLAG, true);
         self.set_living_flag(Self::OFF_HAND_ACTIVE_FLAG, hand == Hand::Left);
 
@@ -1315,13 +1394,11 @@ impl LivingEntity {
             meta
         });
 
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::living_entity::DATA_LIVING_ENTITY_FLAGS,
-                b,
-            )],
-            bedrock_meta.as_ref(),
-        );
+        self.entity
+            .set_synced_data(tracked_data::living_entity::DATA_LIVING_ENTITY_FLAGS, b);
+        if let Some(bedrock_meta) = &bedrock_meta {
+            self.entity.send_bedrock_actor_data(bedrock_meta);
+        }
     }
 
     pub fn clear_active_hand(&self) {
@@ -1356,6 +1433,10 @@ impl LivingEntity {
             .active_hand
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.recent_kinetic_enemies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         self.item_use_time.store(0, Ordering::Relaxed);
 
         self.set_living_flag(Self::USING_ITEM_FLAG, false);
@@ -1475,6 +1556,21 @@ impl LivingEntity {
         self.raid_membership.load().map(|m| m.wave)
     }
 
+    pub fn was_recently_stabbed(&self, target_id: i32, now: i32, allowed_ticks: i32) -> bool {
+        self.recent_kinetic_enemies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&target_id)
+            .is_some_and(|stabbed_at| now - stabbed_at < allowed_ticks)
+    }
+
+    pub fn remember_stabbed_entity(&self, target_id: i32, now: i32) {
+        self.recent_kinetic_enemies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(target_id, now);
+    }
+
     pub fn is_blocking(&self) -> bool {
         // `LivingEntity.isUsingItem` gates `getItemBlockingWith` before the shield component is
         // inspected (`LivingEntity.java:3417-3429`).
@@ -1532,13 +1628,8 @@ impl LivingEntity {
         let clamped = health.max(0.0).min(max_health);
         self.health.store(clamped);
         // tell everyone entities health changed
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::living_entity::DATA_HEALTH_ID,
-                clamped,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(tracked_data::living_entity::DATA_HEALTH_ID, clamped);
     }
 
     /// Returns the current maximum health for this entity
@@ -1595,13 +1686,8 @@ impl LivingEntity {
 
         // Send absorption metadata for players (visual yellow hearts)
         if self.entity.entity_type == &EntityType::PLAYER {
-            self.entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::player::DATA_PLAYER_ABSORPTION_ID,
-                    new_abs,
-                )],
-                None,
-            );
+            self.entity
+                .set_synced_data(tracked_data::player::DATA_PLAYER_ABSORPTION_ID, new_abs);
         }
     }
 
@@ -1756,12 +1842,9 @@ impl LivingEntity {
     /// Increments the tracked arrow count after a successful non-piercing arrow hit.
     pub fn add_arrow(&self) {
         let count = self.arrow_count.fetch_add(1, Relaxed) + 1;
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::living_entity::DATA_ARROW_COUNT_ID,
-                count,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::living_entity::DATA_ARROW_COUNT_ID,
+            count,
         );
     }
 
@@ -2146,22 +2229,12 @@ impl LivingEntity {
         let ambient = all_effects_ambient(effects.values());
         drop(effects);
 
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::living_entity::EFFECT_PARTICLES,
-                particles,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(tracked_data::living_entity::EFFECT_PARTICLES, particles);
         // Vanilla writes this field even when the active-effect collection is empty, clearing
         // the client state after the last effect is removed (`LivingEntity.java:909-910`).
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::living_entity::EFFECT_AMBIENCE_ID,
-                ambient,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(tracked_data::living_entity::EFFECT_AMBIENCE_ID, ambient);
     }
 
     pub fn remove_all_effects(&self) -> bool {
@@ -2183,7 +2256,7 @@ impl LivingEntity {
     /// Snapshot counterpart to vanilla `LivingEntity.getActiveEffectsMap`. Returning a clone
     /// keeps the asynchronous Rust state private while allowing gameplay systems to reason
     /// about one coherent active-effect view.
-    pub fn get_active_effects_map(&self) -> HashMap<&'static StatusEffect, Effect> {
+    pub fn get_active_effects_map(&self) -> FxHashMap<&'static StatusEffect, Effect> {
         self.active_effects
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3074,13 +3147,8 @@ impl LivingEntity {
             let was_climbing = self.climbing.swap(climbing, Relaxed);
 
             if climbing != was_climbing {
-                self.entity.send_meta_data(
-                    &[Metadata::new(
-                        tracked_data::spider::DATA_FLAGS_ID,
-                        u8::from(climbing),
-                    )],
-                    None,
-                );
+                self.entity
+                    .set_synced_data(tracked_data::spider::DATA_FLAGS_ID, u8::from(climbing));
             }
             return;
         }
@@ -3290,6 +3358,11 @@ impl LivingEntity {
 
         if ground {
             let fall_distance = self.fall_distance.swap(0.0);
+            // `LivingEntity.checkFallDamage` (`LivingEntity.java`): landing with a positive
+            // fall distance re-runs `onChangedBlock` (location-changed enchantment effects).
+            if fall_distance > 0.0 {
+                self.on_changed_block(caller);
+            }
             let fall_distance = self
                 .is_ignoring_fall_damage_from_current_impulse()
                 .then(|| self.current_impulse_impact_pos.load())
@@ -3835,14 +3908,15 @@ impl LivingEntity {
     #[expect(clippy::too_many_lines)]
     fn update_death_stats(&self, dyn_self: &dyn EntityBase, cause: Option<&dyn EntityBase>) {
         if let Some(victim_player) = dyn_self.get_player() {
-            victim_player.increment_stat(
-                StatisticCategory::Custom,
-                CustomStatistic::Deaths as i32,
-                1,
-            );
+            victim_player.increment_custom_stat(CustomStatistic::Deaths, 1);
             victim_player.set_stat(
                 StatisticCategory::Custom,
                 CustomStatistic::TimeSinceDeath as i32,
+                0,
+            );
+            victim_player.set_stat(
+                StatisticCategory::Custom,
+                CustomStatistic::TimeSinceRest as i32,
                 0,
             );
             if let Some(killer_entity) = cause.map(EntityBase::get_entity) {
@@ -4585,6 +4659,15 @@ impl LivingEntity {
                         // is still available (`LivingEntity.java:3845-3848`), which broadcasts
                         // the break status and removes attribute modifiers; the client then plays
                         // `breakItem`'s particles (`LivingEntity.java:1439-1448`) in response.
+                        // `ItemStack.hurtAndBreak` awards ITEM_BROKEN to a player owner
+                        // (`ItemStack.java`).
+                        if let Some(player) = caller.get_player() {
+                            player.increment_stat(
+                                StatisticCategory::Broken,
+                                broken_item.item.id as i32,
+                                1,
+                            );
+                        }
                         self.on_equipped_item_broken(&broken_item, &slot);
                         self.spawn_item_particles(&broken_item, 5);
                     }
@@ -4784,13 +4867,8 @@ impl LivingEntity {
         // Clear any absorption
         self.absorption.store(0.0);
         // Send health metadata
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::living_entity::DATA_HEALTH_ID,
-                max_health,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(tracked_data::living_entity::DATA_HEALTH_ID, max_health);
 
         self.reset_effects_and_attributes();
 
@@ -4870,13 +4948,9 @@ impl LivingEntity {
                 air.clamp(0, i32::from(i16::MAX)) as i16,
             ),
         );
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_AIR_SUPPLY_ID,
-                VarInt(air),
-            )],
-            Some(&bedrock_meta),
-        );
+        self.entity
+            .set_synced_data(tracked_data::entity::DATA_AIR_SUPPLY_ID, VarInt(air));
+        self.entity.send_bedrock_actor_data(&bedrock_meta);
     }
 
     const fn is_water_animal(&self) -> bool {
@@ -5403,7 +5477,7 @@ fn modifier_operation_from_name(name: &str) -> Option<ModifierOperation> {
 /// permanent modifiers is skipped: `AttributeMap.apply` leaves an unlisted attribute alone
 /// (`AttributeMap.java:142-149`), which is exactly that state.
 fn pack_attributes(
-    attributes: &HashMap<u8, AttributeInstance>,
+    attributes: &FxHashMap<u8, AttributeInstance>,
     defaults: &[(Attributes, f64)],
 ) -> Vec<NbtTag> {
     let mut ids: Vec<u8> = attributes.keys().copied().collect();
@@ -5458,7 +5532,7 @@ fn pack_attributes(
 /// absorption, both of which clamp against attributes it may just have changed. Kept out of
 /// `read_nbt_non_mut` so the lock guard's scope is obvious and cannot straddle an await.
 fn load_attributes_from_nbt(
-    attributes: &RwLock<HashMap<u8, AttributeInstance>>,
+    attributes: &RwLock<FxHashMap<u8, AttributeInstance>>,
     nbt: &NbtCompound,
 ) {
     let Some(packed) = nbt.get_list("attributes") else {
@@ -5473,7 +5547,7 @@ fn load_attributes_from_nbt(
 /// `AttributeMap.apply` (`AttributeMap.java:142-149`) plus `AttributeInstance.apply`
 /// (`AttributeInstance.java:190-200`): the saved base replaces the current one and every saved
 /// modifier is put back; attributes absent from the list keep their defaults.
-fn apply_packed_attributes(attributes: &mut HashMap<u8, AttributeInstance>, packed: &[NbtTag]) {
+fn apply_packed_attributes(attributes: &mut FxHashMap<u8, AttributeInstance>, packed: &[NbtTag]) {
     for tag in packed {
         let NbtTag::Compound(entry) = tag else {
             continue;
@@ -5740,12 +5814,9 @@ impl NBTStorage for LivingEntity {
 impl LivingEntity {
     pub fn add_stinger(&self) {
         let count = self.stinger_count.fetch_add(1, Relaxed) + 1;
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::living_entity::DATA_STINGER_COUNT_ID,
-                count,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::living_entity::DATA_STINGER_COUNT_ID,
+            count,
         );
     }
 
@@ -5753,12 +5824,9 @@ impl LivingEntity {
     /// number of ordinary arrows currently stuck in this entity.
     pub fn set_arrow_count(&self, count: i32) {
         self.arrow_count.store(count, Relaxed);
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::living_entity::DATA_ARROW_COUNT_ID,
-                count,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::living_entity::DATA_ARROW_COUNT_ID,
+            count,
         );
     }
 
@@ -5769,12 +5837,9 @@ impl LivingEntity {
         }
         if rand::random_range(0..20) == 0 {
             let remaining = self.stinger_count.fetch_sub(1, Relaxed) - 1;
-            self.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::living_entity::DATA_STINGER_COUNT_ID,
-                    remaining,
-                )],
-                None,
+            self.entity.set_synced_data(
+                pumpkin_data::tracked_data::living_entity::DATA_STINGER_COUNT_ID,
+                remaining,
             );
         }
     }
@@ -6117,7 +6182,7 @@ impl LivingEntity {
                     player.increment_stat(
                         StatisticCategory::Custom,
                         CustomStatistic::DamageBlockedByShield as i32,
-                        (amount * 10.0) as i32,
+                        (amount * 10.0).round() as i32,
                     );
 
                     player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::DeflectedDamage);
@@ -6445,20 +6510,21 @@ impl LivingEntity {
                 data: VarInt(0),
                 fire_at_position: None,
             };
-            world.broadcast_to_chunk(
-                self.entity.chunk_pos.load(),
-                &CHurtAnimation::new(entity_id.into(), hurt_yaw),
+            let hurt_animation = CHurtAnimation::new(entity_id.into(), hurt_yaw);
+            world.send_to_tracking_players_and_self_editioned(
+                &self.entity,
+                &hurt_animation,
+                &hurt_event,
             );
-            world.broadcast_to_chunk_bedrock(self.entity.chunk_pos.load(), &hurt_event);
         }
 
-        world.broadcast_packet_all(&CDamageEvent::new(
-            self.entity.entity_id.into(),
-            damage_type.id.into(),
-            source.map(|e| e.get_entity().entity_id.into()),
-            cause.map(|e| e.get_entity().entity_id.into()),
+        world.broadcast_damage_event(
+            &self.entity,
+            i32::from(damage_type.id),
+            source.map(|e| e.get_entity().entity_id),
+            cause.map(|e| e.get_entity().entity_id),
             position,
-        ));
+        );
 
         // `LivingEntity.hurtServer` hands every successful hit to each active effect's
         // `MobEffect.onMobHurt` (`LivingEntity.java:1268-1273`); Infested spawns its silverfish
@@ -9106,7 +9172,7 @@ mod tests {
             show_icon: true,
             blend: false,
         };
-        let metadata = Metadata::new(
+        let metadata = pumpkin_protocol::java::client::play::Metadata::new(
             tracked_data::living_entity::EFFECT_PARTICLES,
             EffectParticles(vec![EffectParticle::from_effect(&effect)]),
         );
@@ -9161,7 +9227,7 @@ mod attribute_nbt_tests {
     };
     use pumpkin_data::attributes::Attributes;
     use pumpkin_nbt::tag::NbtTag;
-    use std::collections::HashMap;
+    use rustc_hash::FxHashMap as HashMap;
 
     fn instance_of(attribute: &Attributes, base: f64) -> AttributeInstance {
         AttributeInstance::new(base, attribute.min_value, attribute.max_value)
@@ -9179,7 +9245,7 @@ mod attribute_nbt_tests {
 
     #[test]
     fn round_trips_base_and_permanent_modifiers() {
-        let mut saved: HashMap<u8, AttributeInstance> = HashMap::new();
+        let mut saved: HashMap<u8, AttributeInstance> = HashMap::default();
         let mut health = instance_of(&Attributes::MAX_HEALTH, 20.0);
         health.add_or_replace_modifier(Modifier {
             id: "minecraft:leader_zombie_bonus".to_string(),
@@ -9198,7 +9264,7 @@ mod attribute_nbt_tests {
         let packed = pack_attributes(&saved, &defaults());
         assert_eq!(packed.len(), 2);
 
-        let mut loaded: HashMap<u8, AttributeInstance> = HashMap::new();
+        let mut loaded: HashMap<u8, AttributeInstance> = HashMap::default();
         loaded.insert(
             Attributes::MAX_HEALTH.id,
             instance_of(
@@ -9231,7 +9297,7 @@ mod attribute_nbt_tests {
 
     #[test]
     fn skips_transient_modifiers_and_untouched_attributes() {
-        let mut saved: HashMap<u8, AttributeInstance> = HashMap::new();
+        let mut saved: HashMap<u8, AttributeInstance> = HashMap::default();
         let mut speed = instance_of(
             &Attributes::MOVEMENT_SPEED,
             Attributes::MOVEMENT_SPEED.default_value,
@@ -9260,7 +9326,7 @@ mod attribute_nbt_tests {
 
     #[test]
     fn packed_shape_matches_vanilla_codec() {
-        let mut saved: HashMap<u8, AttributeInstance> = HashMap::new();
+        let mut saved: HashMap<u8, AttributeInstance> = HashMap::default();
         let mut health = instance_of(&Attributes::MAX_HEALTH, 24.0);
         health.add_or_replace_modifier(Modifier {
             id: "minecraft:leader_zombie_bonus".to_string(),
@@ -9292,7 +9358,7 @@ mod attribute_nbt_tests {
         let mut compound = pumpkin_nbt::compound::NbtCompound::new();
         compound.put_string("id", "modded:not_an_attribute".to_string());
         compound.put_double("base", 5.0);
-        let mut loaded: HashMap<u8, AttributeInstance> = HashMap::new();
+        let mut loaded: HashMap<u8, AttributeInstance> = HashMap::default();
         apply_packed_attributes(&mut loaded, &[NbtTag::Compound(compound)]);
         assert!(loaded.is_empty());
     }

@@ -1,13 +1,11 @@
-use pumpkin_data::block_properties::{
-    AcaciaShelfLikeProperties, BlockProperties, HorizontalFacing, SideChainPart,
-};
+use pumpkin_data::block_properties::{AcaciaShelfLikeProperties, HorizontalFacing, SideChainPart};
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_data::{Block, BlockStateId, HorizontalFacingExt};
+use pumpkin_data::{Block, BlockState, BlockStateId, HorizontalFacingExt};
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_macros::pumpkin_block_from_tag;
@@ -20,8 +18,8 @@ use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::shelf::ShelfBlockEntity;
 use crate::block::{
     BlockBehaviour, BlockHitResult, GetComparatorOutputArgs, GetStateForNeighborUpdateArgs,
-    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PlacedArgs, UseWithItemArgs,
-    registry::BlockActionResult,
+    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PathComputationType, PlacedArgs,
+    UseWithItemArgs, registry::BlockActionResult,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -89,7 +87,7 @@ const fn when_disconnected_from_the_left(part: SideChainPart) -> SideChainPart {
 /// `ShelfBlock.isConnectable` (`ShelfBlock.java:267-270`): a powered wooden shelf.
 fn is_connectable(block: &Block, state_id: BlockStateId) -> bool {
     block.has_tag(&tag::Block::MINECRAFT_WOODEN_SHELVES)
-        && ShelfProperties::from_state_id(state_id, block).powered
+        && ShelfProperties::from_state_id(state_id).powered
 }
 
 /// One side-chain neighbour. `None` data is `SideChainPartBlock.EmptyNeighbor`
@@ -122,7 +120,7 @@ fn read_neighbor(world: &World, pos: BlockPos, facing: HorizontalFacing) -> Neig
     let block = world.get_block(&pos);
     let state_id = world.get_block_state_id(&pos);
     if is_connectable(block, state_id) {
-        let props = ShelfProperties::from_state_id(state_id, block);
+        let props = ShelfProperties::from_state_id(state_id);
         if props.facing == facing {
             return Neighbor {
                 pos,
@@ -156,7 +154,7 @@ fn set_part(world: &Arc<World>, pos: &BlockPos, new_part: SideChainPart) {
     if !block.has_tag(&tag::Block::MINECRAFT_WOODEN_SHELVES) {
         return;
     }
-    let mut props = ShelfProperties::from_state_id(state_id, block);
+    let mut props = ShelfProperties::from_state_id(state_id);
     if props.side_chain == new_part {
         return;
     }
@@ -200,7 +198,7 @@ fn get_all_blocks_connected_to(world: &World, pos: &BlockPos) -> Vec<BlockPos> {
     if !is_connectable(block, state_id) {
         return Vec::new();
     }
-    let facing = ShelfProperties::from_state_id(state_id, block).facing;
+    let facing = ShelfProperties::from_state_id(state_id).facing;
     let mut results = vec![*pos];
     let mut left = blocks_connecting_towards(world, pos, facing, true, SideChainPart::Left);
     left.reverse();
@@ -244,10 +242,10 @@ fn is_being_updated_by_neighbor(
     old_state_id: BlockStateId,
 ) -> bool {
     let is_getting_connected =
-        part_is_connected(ShelfProperties::from_state_id(state_id, block).side_chain);
+        part_is_connected(ShelfProperties::from_state_id(state_id).side_chain);
     let old_block = Block::from_state_id(old_state_id);
     let has_been_connected_before = is_connectable(old_block, old_state_id)
-        && part_is_connected(ShelfProperties::from_state_id(old_state_id, old_block).side_chain);
+        && part_is_connected(ShelfProperties::from_state_id(old_state_id).side_chain);
     is_getting_connected || has_been_connected_before
 }
 
@@ -266,7 +264,7 @@ fn update_self_and_neighbors_on_powering_up(
         return;
     }
 
-    let facing = ShelfProperties::from_state_id(state_id, block).facing;
+    let facing = ShelfProperties::from_state_id(state_id).facing;
     let left = read_neighbor(world, left_pos(pos, facing, 1), facing);
     let right = read_neighbor(world, right_pos(pos, facing, 1), facing);
 
@@ -308,7 +306,7 @@ fn update_chain(
     state_id: BlockStateId,
     old_state_id: BlockStateId,
 ) {
-    let props = ShelfProperties::from_state_id(state_id, block);
+    let props = ShelfProperties::from_state_id(state_id);
     if props.powered {
         update_self_and_neighbors_on_powering_up(world, pos, block, state_id, old_state_id);
     } else {
@@ -321,7 +319,6 @@ impl BlockBehaviour for ShelfBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut properties = ShelfProperties::default(args.block);
 
-        // Face in the opposite direction the player is facing
         properties.facing = args.player.get_entity().get_horizontal_facing().opposite();
         properties.waterlogged = args.replacing.water_source();
         properties.powered = block_receives_redstone_power(args.world, args.position);
@@ -349,7 +346,7 @@ impl BlockBehaviour for ShelfBlock {
     /// invoked here directly.
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = ShelfProperties::from_state_id(state_id, args.block);
+        let mut props = ShelfProperties::from_state_id(state_id);
         let signal = block_receives_redstone_power(args.world, args.position);
         if props.powered == signal {
             return;
@@ -388,7 +385,7 @@ impl BlockBehaviour for ShelfBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let properties = ShelfProperties::from_state_id(args.state_id, args.block);
+        let properties = ShelfProperties::from_state_id(args.state_id);
         if properties.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
@@ -406,7 +403,7 @@ impl BlockBehaviour for ShelfBlock {
         if !args.block.has_tag(&tag::Block::MINECRAFT_WOODEN_SHELVES) {
             return;
         }
-        let facing = ShelfProperties::from_state_id(args.old_state_id, args.block).facing;
+        let facing = ShelfProperties::from_state_id(args.old_state_id).facing;
         update_neighbors_after_powering_down(args.world, args.position, facing);
     }
 
@@ -425,7 +422,7 @@ impl BlockBehaviour for ShelfBlock {
         }
 
         let state_id = args.world.get_block_state_id(args.position);
-        let properties = ShelfProperties::from_state_id(state_id, args.block);
+        let properties = ShelfProperties::from_state_id(state_id);
 
         let Some(block_entity) = args.world.get_block_entity(args.position) else {
             return BlockActionResult::Pass;
@@ -505,6 +502,12 @@ impl BlockBehaviour for ShelfBlock {
             }
         }
         Some(signal)
+    }
+
+    /// `ShelfBlock.isPathfindable` (`ShelfBlock.java`): only water pathing through a
+    /// waterlogged shelf.
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        computation_type == PathComputationType::Water && state.is_waterlogged()
     }
 }
 

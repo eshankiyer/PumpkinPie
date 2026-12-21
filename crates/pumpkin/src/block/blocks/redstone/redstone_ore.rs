@@ -4,7 +4,7 @@ use crate::block::{
 };
 use crate::entity::experience_orb::ExperienceOrbEntity;
 use crate::world::World;
-use pumpkin_data::block_properties::{BlockProperties, RedstoneOreLikeProperties};
+use pumpkin_data::block_properties::RedstoneOreLikeProperties;
 use pumpkin_data::particle::Particle;
 use pumpkin_data::{Block, BlockId, BlockState};
 use pumpkin_protocol::ser::NetworkWriteExt;
@@ -82,7 +82,7 @@ impl RedstoneOreBlock {
     }
 
     fn light_up(world: &Arc<World>, pos: &BlockPos, block: &Block, state: &BlockState) {
-        let mut props = RedstoneOreLikeProperties::from_state_id(state.id, block);
+        let mut props = RedstoneOreLikeProperties::from_state_id(state.id);
         if !props.lit {
             props.lit = true;
             world.set_block_state(pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
@@ -139,7 +139,7 @@ impl BlockBehaviour for RedstoneOreBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = RedstoneOreLikeProperties::from_state_id(state.id, args.block);
+        let mut props = RedstoneOreLikeProperties::from_state_id(state.id);
 
         if props.lit {
             props.lit = false;

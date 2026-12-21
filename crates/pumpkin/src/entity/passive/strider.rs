@@ -5,7 +5,6 @@ use pumpkin_data::attributes::Attributes;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
-use pumpkin_protocol::java::client::play::Metadata;
 
 use pumpkin_data::Block;
 use pumpkin_data::item_stack::ItemStack;
@@ -129,10 +128,9 @@ impl StriderEntity {
             return;
         }
         let living = &self.mob_entity.living_entity;
-        living.entity.send_meta_data(
-            &[Metadata::new(tracked_data::strider::DATA_SUFFOCATING, flag)],
-            None,
-        );
+        living
+            .entity
+            .set_synced_data(tracked_data::strider::DATA_SUFFOCATING, flag);
         living.update_attribute(&Attributes::MOVEMENT_SPEED, |instance| {
             if flag {
                 instance.add_or_update_transient_modifier(Modifier {
@@ -442,14 +440,7 @@ impl ItemSteerable for StriderEntity {
             return false;
         };
         // Vanilla syncs the new length through `DATA_BOOST_TIME`; the riding client reads it
-        // to start its own boost timer (`Pig.onSyncedDataUpdated`).
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[pumpkin_protocol::java::client::play::Metadata::new(
-                pumpkin_data::tracked_data::strider::DATA_BOOST_TIME,
-                pumpkin_protocol::codec::var_int::VarInt(total),
-            )],
-            None,
-        );
+        // tostartitsownboosttimer(`Pig.onSyncedDataUpdated`).self.mob_entity.living_entity.entity.set_synced_data(pumpkin_data::tracked_data::strider::DATA_BOOST_TIME, pumpkin_protocol::codec::var_int::VarInt(total));
         true
     }
 

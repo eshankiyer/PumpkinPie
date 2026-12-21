@@ -2,9 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use pumpkin_data::BlockId;
-use pumpkin_data::block_properties::{
-    BlockProperties, PotentSulfurLikeProperties, PotentSulfurState,
-};
+use pumpkin_data::block_properties::{PotentSulfurLikeProperties, PotentSulfurState};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
@@ -66,7 +64,7 @@ impl BlockEntity for PotentSulfurBlockEntity {
         if block.id != BlockId::POTENT_SULFUR {
             return;
         }
-        let mut props = PotentSulfurLikeProperties::from_state_id(state.id, block);
+        let mut props = PotentSulfurLikeProperties::from_state_id(state.id);
         let is_dormant = match props.potent_sulfur_state {
             PotentSulfurState::Dormant => true,
             PotentSulfurState::Erupting => false,

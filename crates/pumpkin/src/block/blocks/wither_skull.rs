@@ -1,6 +1,6 @@
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId,
+    Block, BlockDirection, BlockState, BlockStateId,
     entity::EntityType,
     item::Item,
     tag::{self, Taggable},
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::{
     block::{
-        BlockBehaviour, OnPlaceArgs, PlacedArgs,
+        BlockBehaviour, OnPlaceArgs, PathComputationType, PlacedArgs,
         blocks::{skull_block::SkullBlock, skull_block::WallSkullBlock},
     },
     entity::{Entity, boss::wither::WitherEntity},
@@ -187,5 +187,9 @@ pub fn check_spawn(world: &Arc<crate::world::World>, pos: &BlockPos) {
             world.spawn_entity(wither);
             return;
         }
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

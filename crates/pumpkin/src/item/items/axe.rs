@@ -5,7 +5,6 @@ use crate::entity::{EntityBase, player::Player};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::{
     ChestLikeProperties, ChestType, DoubleBlockHalf, OakDoorLikeProperties,
     OakTrapdoorLikeProperties, PaleOakWoodLikeProperties,
@@ -55,7 +54,7 @@ impl ItemBehaviour for AxeItem {
                 || block == &Block::BAMBOO_BLOCK
             {
                 let log_information = world.get_block_state_id(&location);
-                let log_props = PaleOakWoodLikeProperties::from_state_id(log_information, block);
+                let log_props = PaleOakWoodLikeProperties::from_state_id(log_information);
                 // create new properties for the new log.
                 let mut new_log_properties = PaleOakWoodLikeProperties::default(new_block);
                 new_log_properties.axis = log_props.axis;
@@ -71,7 +70,7 @@ impl ItemBehaviour for AxeItem {
                 // get block state of the old log.
                 let door_information = world.get_block_state_id(&location);
                 // get the log properties
-                let door_props = OakDoorLikeProperties::from_state_id(door_information, block);
+                let door_props = OakDoorLikeProperties::from_state_id(door_information);
                 // Convert the other half too, otherwise its neighbour update sees a different
                 // door block and drops it.
                 let other_half_pos = match door_props.half {
@@ -139,7 +138,7 @@ impl ItemBehaviour for AxeItem {
                 && (block.has_tag(&tag::Block::C_CHESTS_WOODEN)
                     || block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS))
             {
-                let chest = ChestLikeProperties::from_state_id(old_state_id, block);
+                let chest = ChestLikeProperties::from_state_id(old_state_id);
                 let connected_direction = match chest.r#type {
                     ChestType::Single => None,
                     ChestType::Left => Some(chest.facing.rotate_clockwise()),
@@ -183,7 +182,7 @@ fn axe_trapdoor_state(
     source: &Block,
     target: &Block,
 ) -> pumpkin_data::BlockStateId {
-    let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id, source);
+    let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id);
     let mut target_properties = OakTrapdoorLikeProperties::default(target);
     target_properties.facing = source_properties.facing;
     target_properties.half = source_properties.half;
@@ -368,7 +367,7 @@ mod tests {
     use super::{axe_trapdoor_state, get_deoxidized_equivalent, get_unwaxed_equivalent};
     use pumpkin_data::Block;
     use pumpkin_data::BlockState;
-    use pumpkin_data::block_properties::{BlockProperties, OakTrapdoorLikeProperties};
+    use pumpkin_data::block_properties::OakTrapdoorLikeProperties;
 
     #[test]
     fn axe_trapdoor_replacement_preserves_state_properties() {
@@ -384,13 +383,13 @@ mod tests {
             .states
             .iter()
             .find(|state| {
-                let properties = OakTrapdoorLikeProperties::from_state_id(state.id, source);
+                let properties = OakTrapdoorLikeProperties::from_state_id(state.id);
                 properties.open && properties.waterlogged
             })
             .expect("waxed copper trapdoor should expose an open waterlogged state");
-        let source_properties = OakTrapdoorLikeProperties::from_state_id(source_state.id, source);
+        let source_properties = OakTrapdoorLikeProperties::from_state_id(source_state.id);
         let target_state = BlockState::from_id(axe_trapdoor_state(source_state.id, source, target));
-        let target_properties = OakTrapdoorLikeProperties::from_state_id(target_state.id, target);
+        let target_properties = OakTrapdoorLikeProperties::from_state_id(target_state.id);
 
         assert_eq!(source_properties.facing, target_properties.facing);
         assert_eq!(source_properties.half, target_properties.half);

@@ -9,7 +9,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use pumpkin_util::math::position::BlockPos;
 
@@ -121,10 +120,10 @@ impl TurtleEntity {
 
     pub fn set_has_egg(&self, has_egg: bool) {
         self.has_egg.store(has_egg, Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::turtle::HAS_EGG, has_egg)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::turtle::HAS_EGG, has_egg);
     }
 
     #[must_use]
@@ -143,10 +142,10 @@ impl TurtleEntity {
 
     pub fn set_laying_egg(&self, laying_egg: bool) {
         self.laying_egg.store(laying_egg, Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::turtle::LAYING_EGG, laying_egg)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::turtle::LAYING_EGG, laying_egg);
     }
 }
 
@@ -249,12 +248,9 @@ impl Mob for TurtleEntity {
     fn mob_init_data_tracker(&self) {
         let entity = self.get_entity();
         if self.is_baby() {
-            entity.send_meta_data(&[Metadata::new(tracked_data::turtle::BABY_ID, true)], None);
+            entity.set_synced_data(tracked_data::turtle::BABY_ID, true);
         }
-        entity.send_meta_data(
-            &[Metadata::new(tracked_data::turtle::HAS_EGG, self.has_egg())],
-            None,
-        );
+        entity.set_synced_data(tracked_data::turtle::HAS_EGG, self.has_egg());
 
         // `Turtle.finalizeSpawn`: sets homePos to the spawn position. Reused here as the
         // "not yet set" case, since NBT restore (which runs before this on load) already

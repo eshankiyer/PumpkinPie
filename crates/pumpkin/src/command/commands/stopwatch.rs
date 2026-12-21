@@ -8,35 +8,26 @@ use crate::command::argument_builder::{ArgumentBuilder, argument, command, liter
 use crate::command::argument_types::core::double::DoubleArgumentType;
 use crate::command::argument_types::identifier::IdentifierArgumentType;
 use crate::command::context::command_context::CommandContext;
-use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::command::suggestion::provider::{SuggestionProvider, SuggestionProviderResult};
 use crate::command::suggestion::suggestions::SuggestionsBuilder;
-use crate::world::stopwatch::{Stopwatch, Stopwatches};
+use crate::world::stopwatches::{Stopwatch, Stopwatches};
 
-const NAME: &str = "stopwatch";
-
-const DESCRIPTION: &str = "Creates, queries, restarts and removes named stopwatches.";
+const DESCRIPTION: &str = "Creates, queries, restarts, and removes global stopwatches.";
 const PERMISSION: &str = "minecraft:command.stopwatch";
 
-const ARG_ID: &str = "id";
-const ARG_SCALE: &str = "scale";
-
-/// StopwatchCommand.java:19-21.
-static ERROR_ALREADY_EXISTS: CommandErrorType<1> = CommandErrorType::new(
+pub const ERROR_ALREADY_EXISTS: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_STOPWATCH_ALREADY_EXISTS,
-    "A stopwatch with the ID %s already exists",
+    translation::java::COMMANDS_STOPWATCH_ALREADY_EXISTS,
 );
 
-/// StopwatchCommand.java:22-24.
-static ERROR_DOES_NOT_EXIST: CommandErrorType<1> = CommandErrorType::new(
+pub const ERROR_DOES_NOT_EXIST: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_STOPWATCH_DOES_NOT_EXIST,
-    "No stopwatch with the ID %s exists",
+    translation::java::COMMANDS_STOPWATCH_DOES_NOT_EXIST,
 );
 
-/// StopwatchCommand.java:25-27.
 struct StopwatchSuggestionProvider;
 
 impl SuggestionProvider for StopwatchSuggestionProvider {
@@ -45,97 +36,84 @@ impl SuggestionProvider for StopwatchSuggestionProvider {
         context: &CommandContext,
         mut builder: SuggestionsBuilder,
     ) -> SuggestionProviderResult {
-        if let Some(server) = &context.source.server {
-            let ids = server
-                .stopwatches
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .ids();
-            for id in ids {
-                builder = builder.suggest(id.to_string());
-            }
+        let stopwatches = context
+            .server()
+            .stopwatches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for id in stopwatches.ids() {
+            builder = builder.suggest(id);
         }
         builder.build()
     }
-}
-
-fn id_arg(id: &Identifier) -> TextComponent {
-    TextComponent::text(id.to_string())
 }
 
 struct CreateExecutor;
 
 impl CommandExecutor for CreateExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        // StopwatchCommand.java:68-77.
-        let id = context.get_argument::<Identifier>(ARG_ID)?.clone();
-        let server = context.server();
-
-        let now = Stopwatches::current_time();
-        if !server
+        let id = context.get_argument::<Identifier>("id")?;
+        let id_str = id.to_string();
+        let mut stopwatches = context
+            .server()
             .stopwatches
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .add(id.clone(), Stopwatch::new(now))
-        {
-            return Err(ERROR_ALREADY_EXISTS.create_without_context(id_arg(&id)));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Stopwatches::current_time();
+        if !stopwatches.add(id_str.clone(), Stopwatch::new(now)) {
+            return Err(ERROR_ALREADY_EXISTS.create_without_context(TextComponent::text(id_str)));
         }
 
         context.source.send_feedback(
-            TextComponent::translate(
+            TextComponent::translate_cross(
                 translation::java::COMMANDS_STOPWATCH_CREATE_SUCCESS,
-                [id_arg(&id)],
+                translation::java::COMMANDS_STOPWATCH_CREATE_SUCCESS,
+                [TextComponent::text(id_str)],
             ),
             true,
         );
-
         Ok(1)
     }
 }
 
-struct QueryExecutor;
+struct QueryExecutor {
+    has_scale: bool,
+}
 
-impl QueryExecutor {
-    fn run(context: &CommandContext<'_>, scale: f64) -> Result<i32, CommandSyntaxError> {
-        // StopwatchCommand.java:79-91.
-        let id = context.get_argument::<Identifier>(ARG_ID)?.clone();
-        let server = context.server();
-
-        let now = Stopwatches::current_time();
-        let elapsed_seconds = {
-            let stopwatches = server
-                .stopwatches
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let stopwatch = stopwatches
-                .get(&id)
-                .ok_or_else(|| ERROR_DOES_NOT_EXIST.create_without_context(id_arg(&id)))?;
-            stopwatch.elapsed_seconds(now)
+impl CommandExecutor for QueryExecutor {
+    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
+        let id = context.get_argument::<Identifier>("id")?;
+        let id_str = id.to_string();
+        let scale = if self.has_scale {
+            DoubleArgumentType::get(context, "scale")?
+        } else {
+            1.0
         };
 
+        let stopwatches = context
+            .server()
+            .stopwatches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(stopwatch) = stopwatches.get(&id_str) else {
+            return Err(ERROR_DOES_NOT_EXIST.create_without_context(TextComponent::text(id_str)));
+        };
+
+        let now = Stopwatches::current_time();
+        let elapsed_seconds = stopwatch.elapsed_seconds(now);
         context.source.send_feedback(
-            TextComponent::translate(
+            TextComponent::translate_cross(
+                translation::java::COMMANDS_STOPWATCH_QUERY,
                 translation::java::COMMANDS_STOPWATCH_QUERY,
                 [
-                    id_arg(&id),
+                    TextComponent::text(id_str),
+                    // Vanilla passes the raw double (`StopwatchCommand.java:90`), not a rounded string.
                     TextComponent::text(elapsed_seconds.to_string()),
                 ],
             ),
             true,
         );
-
         Ok((elapsed_seconds * scale) as i32)
-    }
-}
-
-impl CommandExecutor for QueryExecutor {
-    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        // StopwatchCommand.java:46: the scale-less branch queries with a scale of 1.0.
-        let scale = context
-            .get_argument::<f64>(ARG_SCALE)
-            .copied()
-            .unwrap_or(1.0);
-        Self::run(context, scale)
     }
 }
 
@@ -143,29 +121,26 @@ struct RestartExecutor;
 
 impl CommandExecutor for RestartExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        // StopwatchCommand.java:93-102: restart replaces the stopwatch outright,
-        // so the accumulated time is dropped rather than added to.
-        let id = context.get_argument::<Identifier>(ARG_ID)?.clone();
-        let server = context.server();
-
-        let now = Stopwatches::current_time();
-        if !server
+        let id = context.get_argument::<Identifier>("id")?;
+        let id_str = id.to_string();
+        let mut stopwatches = context
+            .server()
             .stopwatches
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .update(&id, |_| Stopwatch::new(now))
-        {
-            return Err(ERROR_DOES_NOT_EXIST.create_without_context(id_arg(&id)));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Stopwatches::current_time();
+        if !stopwatches.update(&id_str, |_| Stopwatch::new(now)) {
+            return Err(ERROR_DOES_NOT_EXIST.create_without_context(TextComponent::text(id_str)));
         }
 
         context.source.send_feedback(
-            TextComponent::translate(
+            TextComponent::translate_cross(
                 translation::java::COMMANDS_STOPWATCH_RESTART_SUCCESS,
-                [id_arg(&id)],
+                translation::java::COMMANDS_STOPWATCH_RESTART_SUCCESS,
+                [TextComponent::text(id_str)],
             ),
             true,
         );
-
         Ok(1)
     }
 }
@@ -174,69 +149,66 @@ struct RemoveExecutor;
 
 impl CommandExecutor for RemoveExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        // StopwatchCommand.java:104-113.
-        let id = context.get_argument::<Identifier>(ARG_ID)?.clone();
-        let server = context.server();
-
-        let removed = server
+        let id = context.get_argument::<Identifier>("id")?;
+        let id_str = id.to_string();
+        let mut stopwatches = context
+            .server()
             .stopwatches
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&id);
-        if !removed {
-            return Err(ERROR_DOES_NOT_EXIST.create_without_context(id_arg(&id)));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !stopwatches.remove(&id_str) {
+            return Err(ERROR_DOES_NOT_EXIST.create_without_context(TextComponent::text(id_str)));
         }
 
         context.source.send_feedback(
-            TextComponent::translate(
+            TextComponent::translate_cross(
                 translation::java::COMMANDS_STOPWATCH_REMOVE_SUCCESS,
-                [id_arg(&id)],
+                translation::java::COMMANDS_STOPWATCH_REMOVE_SUCCESS,
+                [TextComponent::text(id_str)],
             ),
             true,
         );
-
         Ok(1)
     }
 }
 
 pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistry) {
-    // StopwatchCommand.java:32: LEVEL_GAMEMASTERS.
     registry.register_permission_or_panic(Permission::new(
         PERMISSION,
         DESCRIPTION,
         PermissionDefault::Op(PermissionLvl::Two),
     ));
 
-    dispatcher.register(
-        command(NAME, DESCRIPTION)
-            .requires(PERMISSION)
-            .then(
-                literal("create")
-                    .then(argument(ARG_ID, IdentifierArgumentType).executes(CreateExecutor)),
-            )
-            .then(
-                literal("query").then(
-                    argument(ARG_ID, IdentifierArgumentType)
-                        .suggests(StopwatchSuggestionProvider)
-                        .then(
-                            argument(ARG_SCALE, DoubleArgumentType::any()).executes(QueryExecutor),
-                        )
-                        .executes(QueryExecutor),
-                ),
-            )
-            .then(
-                literal("restart").then(
-                    argument(ARG_ID, IdentifierArgumentType)
-                        .suggests(StopwatchSuggestionProvider)
-                        .executes(RestartExecutor),
-                ),
-            )
-            .then(
-                literal("remove").then(
-                    argument(ARG_ID, IdentifierArgumentType)
-                        .suggests(StopwatchSuggestionProvider)
-                        .executes(RemoveExecutor),
-                ),
+    let stopwatch_cmd = command("stopwatch", DESCRIPTION)
+        .requires(PERMISSION)
+        .then(
+            literal("create").then(argument("id", IdentifierArgumentType).executes(CreateExecutor)),
+        )
+        .then(
+            literal("query").then(
+                argument("id", IdentifierArgumentType)
+                    .suggests(StopwatchSuggestionProvider)
+                    .executes(QueryExecutor { has_scale: false })
+                    .then(
+                        argument("scale", DoubleArgumentType::any())
+                            .executes(QueryExecutor { has_scale: true }),
+                    ),
             ),
-    );
+        )
+        .then(
+            literal("restart").then(
+                argument("id", IdentifierArgumentType)
+                    .suggests(StopwatchSuggestionProvider)
+                    .executes(RestartExecutor),
+            ),
+        )
+        .then(
+            literal("remove").then(
+                argument("id", IdentifierArgumentType)
+                    .suggests(StopwatchSuggestionProvider)
+                    .executes(RemoveExecutor),
+            ),
+        );
+
+    dispatcher.register(stopwatch_cmd);
 }

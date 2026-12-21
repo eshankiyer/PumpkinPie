@@ -23,9 +23,8 @@ use pumpkin_data::dimension::Dimension;
 use pumpkin_data::entity::EntityStatus;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::meta_data_type::MetaDataType;
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_data::tracked_data::{self, TrackedId};
+use pumpkin_data::tracked_data;
 use pumpkin_data::{Block, BlockDirection};
 use pumpkin_data::{
     block_properties::{Facing, HorizontalFacing},
@@ -59,7 +58,7 @@ use pumpkin_protocol::{
         AttributeModifier as JavaAttributeModifier, CEntityPositionSync, CEntityVelocity, CHeadRot,
         CPlayerPosition, CSetEntityLink, CSetEntityMetadata, CSetEquipment, CSetPassengers,
         CSpawnEntity, CSpawnLivingEntity, CUpdateAttributes, CUpdateEntityRot, Metadata,
-        MetadataSerializer, Property as JavaAttributeProperty, RawMetadataValue,
+        MetadataSerializer, Property as JavaAttributeProperty,
     },
     ser::NetworkWriteExt,
 };
@@ -110,13 +109,14 @@ pub mod persistent_anger;
 pub mod player;
 pub mod projectile;
 pub mod projectile_deflection;
+pub mod synched_entity_data;
 pub mod tnt;
 pub mod r#type;
 pub mod vehicle;
 
 pub use lightning::LightningBoltEntity;
 
-mod combat;
+pub(crate) mod combat;
 pub mod predicate;
 
 /// The maximum number of scoreboard tags an entity can carry, matching Vanilla.
@@ -320,6 +320,10 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         None
     }
 
+    fn get_owner_id(&self) -> Option<i32> {
+        None
+    }
+
     fn get_eye_pos(&self) -> Vector3<f64> {
         self.get_entity().get_eye_pos()
     }
@@ -359,10 +363,8 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         if is_baby {
             let mut bedrock_meta = SyncedActorDataList::new();
             bedrock_meta.set_flag(entity_data_key::FLAGS, entity_data_flag::BABY as u8, true);
-            entity.send_meta_data(
-                &[Metadata::new(tracked_data::ageable_mob::DATA_BABY_ID, true)],
-                Some(&bedrock_meta),
-            );
+            entity.set_synced_data(tracked_data::ageable_mob::DATA_BABY_ID, true);
+            entity.send_bedrock_actor_data(&bedrock_meta);
         }
     }
     fn set_variant_name(&self, _name: &str) {}
@@ -695,6 +697,26 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         None
     }
 
+    fn java_spawn_metadata(&self, version: JavaMinecraftVersion) -> Option<Box<[u8]>> {
+        self.get_mob().map_or_else(
+            || {
+                let entity = self.get_entity();
+                let shared_flags = entity.flags.load(Ordering::Relaxed);
+                (shared_flags != 0).then(|| {
+                    let mut buf = Vec::new();
+                    let _ = Metadata::new(
+                        pumpkin_data::tracked_data::entity::DATA_SHARED_FLAGS_ID,
+                        shared_flags,
+                    )
+                    .write(&mut buf, &version);
+                    buf.put_u8(255);
+                    buf.into_boxed_slice()
+                })
+            },
+            |mob| mob.mob_java_spawn_metadata(version),
+        )
+    }
+
     fn send_bedrock_spawn_packet(&self, client: &BedrockClient) {
         let entity = self.get_entity();
         let runtime_id = entity.entity_id as u64;
@@ -734,10 +756,8 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         let entity = self.get_entity();
         let version = client.version.load();
         let is_mob = entity.entity_type.mob || self.get_mob().is_some();
+        let metadata = self.java_spawn_metadata(version);
         if version < JavaMinecraftVersion::V_1_19 && is_mob {
-            let metadata = self
-                .get_mob()
-                .and_then(|mob| mob.mob_java_spawn_metadata(version));
             let spawn_packet = entity.create_spawn_living_packet(metadata.clone());
             if let Ok(data) = client.serialize_packet(&spawn_packet) {
                 client.try_enqueue_packet(data);
@@ -755,10 +775,8 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
             if let Ok(data) = client.serialize_packet(&spawn_packet) {
                 client.try_enqueue_packet(data);
             }
-            if let Some(mob) = self.get_mob()
-                && let Some(metadata) = mob.mob_java_spawn_metadata(version)
-            {
-                let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), metadata);
+            if let Some(meta) = metadata {
+                let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
                 if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
                     client.try_enqueue_packet(meta_data);
                 }
@@ -2060,6 +2078,7 @@ pub struct Entity {
     pub bedrock_flags_two: std::sync::atomic::AtomicI64,
     /// If true, the entity cannot collide with anything (e.g. spectator)
     pub no_physics: AtomicBool,
+    pub synched_data: synched_entity_data::SynchedEntityData,
     /// Multiplies movement for one tick before being reset
     pub movement_multiplier: AtomicCell<Vector3<f64>>,
     /// Vanilla `Entity.pistonDeltas`/`pistonDeltasGameTime` (`Entity.java:1103-1119`).
@@ -2091,82 +2110,8 @@ pub struct Entity {
     pub last_sent_on_ground: AtomicBool,
     /// Cache for the last sent head yaw byte
     pub last_sent_head_yaw: AtomicU8,
-    /// Every tracked-data value ever published for this entity through
-    /// [`Entity::send_meta_data`], in publish order, one entry per tracked id.
-    ///
-    /// Vanilla's `DataTracker` keeps the full set of tracked entries on the
-    /// entity and its `ServerEntity` sends the non-default entries to each
-    /// player as the entity enters that player's tracking range, right after
-    /// the spawn packet. Pumpkin previously only ever broadcast a value at the
-    /// moment it changed, so a player who started tracking an already-spawned
-    /// entity saw the client-side default for every field until it next
-    /// changed. This snapshot is what gets replayed to such a player; see
-    /// [`Entity::send_tracked_data_to`].
-    pub tracked_data_snapshot: std::sync::Mutex<Vec<TrackedDataEntry>>,
     /// Persistent custom data container for plugins (matching Bukkit's `PersistentDataHolder`)
     pub custom_data: Mutex<NbtCompound>,
-}
-
-/// Adds the given tracked-data values to a snapshot, replacing any earlier value
-/// for the same tracked id so a replay never ships a stale duplicate.
-fn record_tracked_data_into<T: MetadataSerializer>(
-    snapshot: &mut Vec<TrackedDataEntry>,
-    meta: &[Metadata<T>],
-) {
-    for m in meta {
-        let mut value = Vec::new();
-        // The payload is recorded once at the server's native version; `Metadata::write`
-        // does the per-client index and type-id remapping when the snapshot is replayed.
-        if m.value
-            .write_metadata(&mut value, &JavaMinecraftVersion::V_26_2)
-            .is_err()
-        {
-            continue;
-        }
-        let entry = TrackedDataEntry {
-            index: m.index,
-            r#type: m.r#type,
-            value: value.into_boxed_slice(),
-        };
-        if let Some(existing) = snapshot.iter_mut().find(|e| e.index == entry.index) {
-            *existing = entry;
-        } else {
-            snapshot.push(entry);
-        }
-    }
-}
-
-/// Writes a snapshot as an entity-metadata body (without the 0xFF terminator)
-/// for one client's protocol version.
-///
-/// Returns `None` when nothing would be written, which includes the case where
-/// every stored field is absent in that version (resolved index 255).
-fn serialize_tracked_data(
-    snapshot: &[TrackedDataEntry],
-    version: JavaMinecraftVersion,
-) -> Option<Vec<u8>> {
-    let mut buf = Vec::new();
-    for entry in snapshot {
-        let meta = Metadata::new_raw(
-            entry.index,
-            entry.r#type,
-            RawMetadataValue(entry.value.clone()),
-        );
-        if meta.write(&mut buf, &version).is_err() {
-            return None;
-        }
-    }
-    if buf.is_empty() { None } else { Some(buf) }
-}
-
-/// One serialized tracked-data value, retained so it can be re-sent to a player
-/// who only later starts seeing the entity.
-pub struct TrackedDataEntry {
-    pub index: TrackedId,
-    pub r#type: MetaDataType,
-    /// The value as produced by `MetadataSerializer::write_metadata` at the
-    /// server's native version.
-    pub value: Box<[u8]>,
 }
 
 /// The passenger, vehicle and leash portion of `ServerEntity.sendPairingData`
@@ -2398,6 +2343,7 @@ impl Entity {
             has_no_gravity: AtomicBool::new(false),
             scoreboard_tags: Mutex::new(HashSet::new()),
             no_physics: AtomicBool::new(false),
+            synched_data: synched_entity_data::SynchedEntityData::new(),
             movement_multiplier: AtomicCell::new(Vector3::default()),
             piston_movement: std::sync::Mutex::new((i64::MIN, Vector3::default())),
             hurt_marked: AtomicBool::new(false),
@@ -2411,7 +2357,6 @@ impl Entity {
             teleport_delay: AtomicI32::new(0),
             requires_precise_position: AtomicBool::new(false),
             last_sent_on_ground: AtomicBool::new(false),
-            tracked_data_snapshot: std::sync::Mutex::new(Vec::new()),
             custom_data: Mutex::new(NbtCompound::new()),
         }
     }
@@ -2565,13 +2510,8 @@ impl Entity {
             entity_data_flag::ALWAYS_SHOW_NAME as u8,
             visible,
         );
-        self.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_CUSTOM_NAME,
-                Some(name),
-            )],
-            Some(&bedrock_meta),
-        );
+        self.set_synced_data(tracked_data::entity::DATA_CUSTOM_NAME, Some(name));
+        self.send_bedrock_actor_data(&bedrock_meta);
     }
 
     pub fn set_custom_name_visible(&self, visible: bool) {
@@ -2593,13 +2533,8 @@ impl Entity {
             entity_data_flag::ALWAYS_SHOW_NAME as u8,
             visible,
         );
-        self.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_CUSTOM_NAME_VISIBLE,
-                visible,
-            )],
-            Some(&bedrock_meta),
-        );
+        self.set_synced_data(tracked_data::entity::DATA_CUSTOM_NAME_VISIBLE, visible);
+        self.send_bedrock_actor_data(&bedrock_meta);
     }
 
     /// Vanilla `Entity.applyComponentsFromItemStack` (`Entity.java:4019-4060`) applies the
@@ -2662,10 +2597,7 @@ impl Entity {
 
     pub fn set_silent(&self, silent: bool) {
         self.silent.store(silent, Ordering::Relaxed);
-        self.send_meta_data(
-            &[Metadata::new(tracked_data::entity::DATA_SILENT, silent)],
-            None,
-        );
+        self.set_synced_data(tracked_data::entity::DATA_SILENT, silent);
     }
 
     pub fn has_no_gravity(&self) -> bool {
@@ -2674,13 +2606,7 @@ impl Entity {
 
     pub fn set_has_no_gravity(&self, no_gravity: bool) {
         self.has_no_gravity.store(no_gravity, Ordering::Relaxed);
-        self.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_NO_GRAVITY,
-                no_gravity,
-            )],
-            None,
-        );
+        self.set_synced_data(tracked_data::entity::DATA_NO_GRAVITY, no_gravity);
     }
 
     pub fn send_velocity(&self) {
@@ -3258,7 +3184,7 @@ impl Entity {
                     || block == Block::SOUL_CAMPFIRE
 
 
-                        && CampfireLikeProperties::from_state_id(state.id, &block).r#signal_fire
+                        && CampfireLikeProperties::from_state_id(state.id).r#signal_fire
 
 
                 {
@@ -4017,7 +3943,7 @@ impl Entity {
                 //         && (name == "OakFenceLikeProperties"
                 //             || name == "ResinBrickWallLikeProperties"
                 //             || name == "OakFenceGateLikeProperties"
-                //                 && OakFenceGateLikeProperties::from_state_id(state.id, &block)
+                //                 && OakFenceGateLikeProperties::from_state_id(state.id)
                 //                     .r#open)
                 //     {
                 //         return (supporting_block, Some(block), Some(state));
@@ -4736,13 +4662,11 @@ impl Entity {
                 entity_data_key::FREEZING_EFFECT_STRENGTH,
                 MetadataValue::Float(new_frozen_ticks as f32),
             );
-            self.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::entity::DATA_TICKS_FROZEN,
-                    VarInt(new_frozen_ticks),
-                )],
-                Some(&bedrock_meta),
+            self.set_synced_data(
+                tracked_data::entity::DATA_TICKS_FROZEN,
+                VarInt(new_frozen_ticks),
             );
+            self.send_bedrock_actor_data(&bedrock_meta);
         }
 
         // Vanilla parity: full-freeze damage is tick-phase based.
@@ -4765,13 +4689,29 @@ impl Entity {
             entity_data_key::FREEZING_EFFECT_STRENGTH,
             MetadataValue::Float(0.0),
         );
-        self.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_TICKS_FROZEN,
-                VarInt(0),
-            )],
-            Some(&bedrock_meta),
+        self.set_synced_data(tracked_data::entity::DATA_TICKS_FROZEN, VarInt(0));
+        self.send_bedrock_actor_data(&bedrock_meta);
+    }
+
+    /// Sets the number of ticks the entity has been frozen.
+    pub fn set_frozen_ticks(&self, ticks: i32) {
+        let new_frozen_ticks = ticks.clamp(0, Self::MAX_FROZEN_TICKS);
+        self.frozen_ticks.store(new_frozen_ticks, Ordering::Relaxed);
+        let mut bedrock_meta = SyncedActorDataList::new();
+        bedrock_meta.set(
+            entity_data_key::FREEZING_EFFECT_STRENGTH,
+            MetadataValue::Float(new_frozen_ticks as f32),
         );
+        self.set_synced_data(
+            tracked_data::entity::DATA_TICKS_FROZEN,
+            VarInt(new_frozen_ticks),
+        );
+        self.send_bedrock_actor_data(&bedrock_meta);
+    }
+
+    /// Returns the number of ticks the entity has been frozen.
+    pub fn get_frozen_ticks(&self) -> i32 {
+        self.frozen_ticks.load(Ordering::Relaxed)
     }
 
     /// Sets the `Entity` yaw & pitch rotation
@@ -4971,6 +4911,11 @@ impl Entity {
             self.has_visual_fire.store(on_fire, Ordering::Relaxed);
             self.set_flag(Flag::OnFire, on_fire);
         }
+    }
+
+    #[must_use]
+    pub fn is_on_fire(&self) -> bool {
+        self.fire_ticks.load(Ordering::Relaxed) > 0 || self.has_visual_fire.load(Ordering::Relaxed)
     }
 
     pub fn get_horizontal_facing(&self) -> HorizontalFacing {
@@ -5193,13 +5138,7 @@ impl Entity {
             self.flags.fetch_and(!mask, Ordering::Relaxed) & !mask
         };
 
-        self.send_meta_data(
-            &[Metadata::new(
-                tracked_data::entity::DATA_SHARED_FLAGS_ID,
-                new_je_flags,
-            )],
-            None,
-        );
+        self.set_synced_data(tracked_data::entity::DATA_SHARED_FLAGS_ID, new_je_flags);
 
         if let Some(bedrock_flag) = flag.to_bedrock() {
             let (key, index) = if bedrock_flag >= 64 {
@@ -5307,28 +5246,30 @@ impl Entity {
         self.water_swim_sound(caller, Sound::EntityGenericSwim);
     }
 
-    /// Stores the given tracked-data values so they can be replayed to a player
-    /// who only starts seeing this entity later.
-    fn record_tracked_data<T: MetadataSerializer>(&self, meta: &[Metadata<T>]) {
-        let mut snapshot = match self.tracked_data_snapshot.lock() {
-            Ok(snapshot) => snapshot,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        record_tracked_data_into(&mut snapshot, meta);
-    }
-
     /// Records initial tracked data for an entity that has not been announced yet.
     /// Spawn code uses this to finalize state before the spawn packet without sending an
-    /// out-of-order metadata update.
-    pub(crate) fn record_tracked_data_only<T: MetadataSerializer>(&self, meta: &[Metadata<T>]) {
-        self.record_tracked_data(meta);
+    /// out-of-order metadata update; the values are stored in [`Entity::synched_data`] and go
+    /// out with the non-default values replayed after the spawn packet.
+    pub(crate) fn record_tracked_data_only<
+        T: MetadataSerializer + Clone + Send + Sync + 'static,
+    >(
+        &self,
+        meta: &[Metadata<T>],
+    ) {
+        for m in meta {
+            self.synched_data.set(
+                pumpkin_data::tracked_data::TrackedData::new(m.index, m.r#type),
+                m.value.clone(),
+            );
+        }
     }
 
-    /// Sends every tracked-data value published so far for this entity to a
-    /// single player, without touching any other viewer.
+    /// Sends every non-default tracked-data value of this entity to a single player, without
+    /// touching any other viewer.
     ///
-    /// Call this right after the spawn packet on the path where the entity
-    /// enters that one player's view.
+    /// Vanilla's `ServerEntity.sendPairingData` sends the non-default `SynchedEntityData`
+    /// entries right after the spawn packet. Call this right after the spawn packet on the
+    /// path where the entity enters that one player's view.
     pub fn send_tracked_data_to(&self, client: &ClientPlatform) {
         let ClientPlatform::Java(java) = client else {
             // Bedrock gets its full actor state from `bedrock_metadata()` on the
@@ -5337,49 +5278,130 @@ impl Entity {
         };
 
         let version = java.version.load();
-        let buf = {
-            let snapshot = match self.tracked_data_snapshot.lock() {
-                Ok(snapshot) => snapshot,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            serialize_tracked_data(&snapshot, version)
-        };
-        let Some(mut buf) = buf else {
+        let Some(buf) = self.synched_data.get_non_default_values_for_version(&version) else {
             // Nothing published yet, or every stored field is absent in this
             // client's protocol version.
             return;
         };
-        buf.put_u8(255);
-        let packet = CSetEntityMetadata::new(self.entity_id.into(), buf.into());
+        let packet = CSetEntityMetadata::new(self.entity_id.into(), buf);
         if let Ok(data) = JavaClient::serialize_packet_for_version(&packet, version) {
             java.try_enqueue_packet(data);
         }
     }
 
-    pub fn send_meta_data<T: MetadataSerializer>(
+    /// Sets several tracked-data values at once and sends them in a single metadata packet,
+    /// plus an optional Bedrock actor-data update. Equivalent to calling
+    /// [`Entity::set_synced_data`] for each value followed by
+    /// [`Entity::send_bedrock_actor_data`].
+    pub fn send_meta_data<T: MetadataSerializer + Clone + Send + Sync + 'static>(
         &self,
         meta: &[Metadata<T>],
         bedrock_meta: Option<&SyncedActorDataList>,
     ) {
-        self.record_tracked_data(meta);
+        for m in meta {
+            self.synched_data.set(
+                pumpkin_data::tracked_data::TrackedData::new(m.index, m.r#type),
+                m.value.clone(),
+            );
+        }
+        self.send_dirty_entity_data();
+        if let Some(bedrock_meta) = bedrock_meta {
+            self.send_bedrock_actor_data(bedrock_meta);
+        }
+    }
+
+    pub fn set_synced_data<T: MetadataSerializer + Clone + Send + Sync + 'static>(
+        &self,
+        tracked: pumpkin_data::tracked_data::TrackedData,
+        value: T,
+    ) -> bool {
+        if self.synched_data.set(tracked, value) {
+            self.send_dirty_entity_data();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn send_bedrock_actor_data(&self, bedrock_meta: &SyncedActorDataList) {
+        let world = self.world.load();
+        let players = world.players.load();
+        let mut bedrock_recipients = Vec::new();
+
+        if let Some(tracked) = world.entity_tracker.get_tracked_entity(self.entity_id) {
+            for player in players.iter() {
+                if (tracked.seen_by.contains(&player.gameprofile.id)
+                    || player.entity_id() == self.entity_id)
+                    && let ClientPlatform::Bedrock(client) = player.client.as_ref()
+                {
+                    bedrock_recipients.push(client);
+                }
+            }
+        } else {
+            let chunk_pos = self.chunk_pos.load();
+            for player in players.iter() {
+                let center = player.get_entity().chunk_pos.load();
+                let view_distance = crate::world::chunker::get_view_distance(player).get() as i32;
+
+                if is_within_view_distance(chunk_pos, center, view_distance)
+                    && let ClientPlatform::Bedrock(client) = player.client.as_ref()
+                {
+                    bedrock_recipients.push(client);
+                }
+            }
+        }
+
+        let packet = CSetActorData {
+            target_runtime_id: VarULong(self.entity_id as u64),
+            actor_data: SyncedActorDataList(bedrock_meta.0.clone()),
+            synced_properties: PropertySyncData {
+                int_entries_list: std::collections::HashMap::new(),
+                float_entries_list: std::collections::HashMap::new(),
+            },
+            tick: VarULong(0),
+        };
+        for recipient in bedrock_recipients {
+            if let Ok(packet_data) = recipient.serialize_packet(&packet) {
+                recipient.try_enqueue_packet(packet_data);
+            }
+        }
+    }
+
+    pub fn send_dirty_entity_data(&self) {
+        if !self.synched_data.is_dirty() {
+            return;
+        }
 
         let world = self.world.load();
-        let chunk_pos = self.chunk_pos.load();
         let players = world.players.load();
 
         let mut java_recipients = Vec::new();
-        let mut bedrock_recipients = Vec::new();
 
-        for player in players.iter() {
-            let center = player.get_entity().chunk_pos.load();
-            let view_distance = crate::world::chunker::get_view_distance(player).get() as i32;
-
-            if is_within_view_distance(chunk_pos, center, view_distance) {
-                match player.client.as_ref() {
-                    ClientPlatform::Java(_) => java_recipients.push(player),
-                    ClientPlatform::Bedrock(client) => bedrock_recipients.push(client),
+        if let Some(tracked) = world.entity_tracker.get_tracked_entity(self.entity_id) {
+            for player in players.iter() {
+                if (tracked.seen_by.contains(&player.gameprofile.id)
+                    || player.entity_id() == self.entity_id)
+                    && let ClientPlatform::Java(_) = player.client.as_ref()
+                {
+                    java_recipients.push(player);
                 }
             }
+        } else {
+            let chunk_pos = self.chunk_pos.load();
+            for player in players.iter() {
+                let center = player.get_entity().chunk_pos.load();
+                let view_distance = crate::world::chunker::get_view_distance(player).get() as i32;
+
+                if is_within_view_distance(chunk_pos, center, view_distance)
+                    && let ClientPlatform::Java(_) = player.client.as_ref()
+                {
+                    java_recipients.push(player);
+                }
+            }
+        }
+
+        if java_recipients.is_empty() {
+            return;
         }
 
         let recipients_by_version =
@@ -5389,35 +5411,17 @@ impl Entity {
             if version < JavaMinecraftVersion::V_1_21 {
                 continue;
             }
-            let mut buf = Vec::new();
-            for m in meta {
-                let _ = m.write(&mut buf, &version);
-            }
-            buf.put_u8(255);
-            let packet = CSetEntityMetadata::new(self.entity_id.into(), buf.into());
-            if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version) {
-                for recipient in recipients {
-                    recipient.try_enqueue_packet(packet_data.clone());
+            if let Some(buf) = self.synched_data.pack_dirty_for_version(&version) {
+                let packet = CSetEntityMetadata::new(self.entity_id.into(), buf);
+                if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version)
+                {
+                    for recipient in recipients {
+                        recipient.try_enqueue_packet(packet_data.clone());
+                    }
                 }
             }
         }
-
-        if let Some(bedrock_meta) = bedrock_meta {
-            let packet = CSetActorData {
-                target_runtime_id: VarULong(self.entity_id as u64),
-                actor_data: SyncedActorDataList(bedrock_meta.0.clone()),
-                synced_properties: PropertySyncData {
-                    int_entries_list: std::collections::HashMap::new(),
-                    float_entries_list: std::collections::HashMap::new(),
-                },
-                tick: VarULong(0),
-            };
-            for recipient in bedrock_recipients {
-                if let Ok(packet_data) = recipient.serialize_packet(&packet) {
-                    recipient.try_enqueue_packet(packet_data);
-                }
-            }
-        }
+        self.synched_data.clear_dirty();
     }
 
     pub fn set_pose(&self, pose: EntityPose) {
@@ -5468,10 +5472,8 @@ impl Entity {
                 entity_data_key::HEIGHT,
                 MetadataValue::Float(dimension.height),
             );
-            self.send_meta_data(
-                &[Metadata::new(tracked_data::entity::DATA_POSE, VarInt(pose))],
-                Some(&bedrock_meta),
-            );
+            self.set_synced_data(tracked_data::entity::DATA_POSE, VarInt(pose));
+            self.send_bedrock_actor_data(&bedrock_meta);
         }
     }
 
@@ -5609,7 +5611,7 @@ impl Entity {
             &CEntityPositionSync::new(
                 self.entity_id.into(),
                 position,
-                Vector3::new(0.0, 0.0, 0.0),
+                self.velocity.load(),
                 yaw.unwrap_or(self.yaw.load()),
                 pitch.unwrap_or(self.pitch.load()),
                 self.on_ground.load(Ordering::SeqCst),
@@ -6906,10 +6908,7 @@ impl NBTStorage for Entity {
             let no_ai = nbt.get_bool("NoAI").unwrap_or(false);
             self.no_ai.store(no_ai, Relaxed);
             if no_ai {
-                self.send_meta_data(
-                    &[Metadata::new(tracked_data::mob::DATA_MOB_FLAGS_ID, 1u8)],
-                    None,
-                );
+                self.set_synced_data(tracked_data::mob::DATA_MOB_FLAGS_ID, 1u8);
             }
         }
 
@@ -8030,69 +8029,57 @@ mod fire_immunity_tests {
 mod tracked_data_replay_tests {
     use pumpkin_data::tracked_data;
     use pumpkin_protocol::codec::var_int::VarInt;
-    use pumpkin_protocol::java::client::play::Metadata;
     use pumpkin_util::version::JavaMinecraftVersion;
 
-    use super::{record_tracked_data_into, serialize_tracked_data};
+    use super::synched_entity_data::SynchedEntityData;
 
     /// A value published once must stay retrievable so it can be replayed to a
-    /// player who only later starts seeing the entity. Before this change nothing
-    /// retained the value at all: `send_meta_data` broadcast it and dropped it,
-    /// so the enters-view path had nothing to send and the client kept its
-    /// default (slime size 1, sheep white, creeper not ignited, ...).
+    /// player who only later starts seeing the entity. Without this the
+    /// enters-view path had nothing to send and the client kept its default
+    /// (slime size 1, sheep white, creeper not ignited, ...).
     #[test]
     fn published_values_are_retained_and_replayable() {
-        let mut snapshot = Vec::new();
-        record_tracked_data_into(
-            &mut snapshot,
-            &[Metadata::new(tracked_data::slime::ID_SIZE, VarInt(4))],
-        );
+        let data = SynchedEntityData::new();
+        data.set(tracked_data::slime::ID_SIZE, VarInt(4));
+        data.clear_dirty();
 
-        assert_eq!(snapshot.len(), 1);
-
-        let buf = serialize_tracked_data(&snapshot, JavaMinecraftVersion::V_26_2)
+        let buf = data
+            .get_non_default_values_for_version(&JavaMinecraftVersion::V_26_2)
             .expect("a retained value must serialize for the client");
-        // Index byte, then the type id, then the payload.
+        // Index byte, then the type id, then the payload, then the 0xFF terminator.
         assert_eq!(buf[0], tracked_data::slime::ID_SIZE.id.v26_2);
         assert_eq!(buf[0], 18);
-        assert!(buf.len() > 2, "payload must not be empty: {buf:?}");
-        // VarInt(4) is a single byte at the end.
-        assert_eq!(*buf.last().unwrap(), 4);
+        assert!(buf.len() > 3, "payload must not be empty: {buf:?}");
+        assert_eq!(*buf.last().unwrap(), 255);
+        // VarInt(4) is a single byte right before the terminator.
+        assert_eq!(buf[buf.len() - 2], 4);
     }
 
-    /// The snapshot is keyed by tracked id, so republishing a field replaces the
+    /// The store is keyed by tracked id, so republishing a field replaces the
     /// old value instead of shipping both on replay.
     #[test]
     fn republishing_a_field_replaces_the_stored_value() {
-        let mut snapshot = Vec::new();
+        let data = SynchedEntityData::new();
         for size in [1i32, 4] {
-            record_tracked_data_into(
-                &mut snapshot,
-                &[Metadata::new(tracked_data::slime::ID_SIZE, VarInt(size))],
-            );
+            data.set(tracked_data::slime::ID_SIZE, VarInt(size));
         }
-        assert_eq!(snapshot.len(), 1);
-        let buf = serialize_tracked_data(&snapshot, JavaMinecraftVersion::V_26_2).unwrap();
-        assert_eq!(*buf.last().unwrap(), 4);
+        let buf = data
+            .get_non_default_values_for_version(&JavaMinecraftVersion::V_26_2)
+            .unwrap();
+        // One entry only: index, type, single-byte VarInt, terminator.
+        assert_eq!(buf.len(), 4, "{buf:?}");
+        assert_eq!(buf[buf.len() - 2], 4);
     }
 
     /// Distinct fields accumulate, and each keeps its own slot.
     #[test]
     fn distinct_fields_accumulate() {
-        let mut snapshot = Vec::new();
-        record_tracked_data_into(
-            &mut snapshot,
-            &[Metadata::new(
-                tracked_data::creeper::DATA_SWELL_DIR,
-                VarInt(1),
-            )],
-        );
-        record_tracked_data_into(
-            &mut snapshot,
-            &[Metadata::new(tracked_data::creeper::DATA_IS_IGNITED, true)],
-        );
-        assert_eq!(snapshot.len(), 2);
-        let buf = serialize_tracked_data(&snapshot, JavaMinecraftVersion::V_26_2).unwrap();
+        let data = SynchedEntityData::new();
+        data.set(tracked_data::creeper::DATA_SWELL_DIR, VarInt(1));
+        data.set(tracked_data::creeper::DATA_IS_IGNITED, true);
+        let buf = data
+            .get_non_default_values_for_version(&JavaMinecraftVersion::V_26_2)
+            .unwrap();
         assert!(buf.contains(&tracked_data::creeper::DATA_SWELL_DIR.id.v26_2));
         assert!(buf.contains(&tracked_data::creeper::DATA_IS_IGNITED.id.v26_2));
     }

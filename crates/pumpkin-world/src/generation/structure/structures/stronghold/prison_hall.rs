@@ -1,8 +1,7 @@
 use pumpkin_data::{
     Block, BlockState,
     block_properties::{
-        BlockProperties, DoubleBlockHalf, HorizontalFacing, OakDoorLikeProperties,
-        OakFenceLikeProperties,
+        DoubleBlockHalf, HorizontalFacing, OakDoorLikeProperties, OakFenceLikeProperties,
     },
 };
 use pumpkin_util::{

@@ -3,15 +3,14 @@ use std::sync::Mutex;
 
 use crate::block::entities::ender_chest::EnderChestBlockEntity;
 use crate::block::{
-    BlockBehaviour, NormalUseArgs, OnPlaceArgs, OnScheduledTickArgs, OnSyncedBlockEventArgs,
-    PlacedArgs, registry::BlockActionResult,
+    BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, OnPlaceArgs, OnScheduledTickArgs,
+    OnSyncedBlockEventArgs, PathComputationType, PlacedArgs, registry::BlockActionResult,
 };
 use crate::entity::mob::piglin_shared;
 use crate::world::World;
 use pumpkin_data::Block;
-use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, LadderLikeProperties};
-use pumpkin_data::translation;
+use pumpkin_data::block_properties::LadderLikeProperties;
+use pumpkin_data::{BlockState, BlockStateId, translation};
 use pumpkin_inventory::{
     generic_container_screen_handler::create_generic_9x3,
     player::ender_chest_inventory::EnderChestInventory,
@@ -34,12 +33,14 @@ impl ScreenHandlerFactory for EnderChestScreenFactory {
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        _player: &dyn InventoryPlayer,
+        player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        if let Some(tracker) = &self.tracker {
+        if !player.is_spectator()
+            && let Some(tracker) = &self.tracker
+        {
             self.inventory.set_tracker(tracker.clone());
         }
-        let handler = create_generic_9x3(sync_id, player_inventory, self.inventory.clone());
+        let handler = create_generic_9x3(sync_id, player_inventory, self.inventory.clone(), player);
         let concrete_arc = Arc::new(Mutex::new(handler));
 
         Some(concrete_arc as SharedScreenHandler)
@@ -87,38 +88,34 @@ impl BlockBehaviour for EnderChestBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        if is_chest_blocked(args.world, args.position) {
-            return BlockActionResult::Success;
-        }
-
-        let block_entity = if let Some(be) = args.world.get_block_entity(args.position) {
-            be
-        } else {
-            let be = Arc::new(EnderChestBlockEntity::new(*args.position));
-            args.world.add_block_entity(be.clone());
-            be
-        };
-
-        if let Some(block_entity) = block_entity
-            .as_any()
-            .downcast_ref::<EnderChestBlockEntity>()
-        {
-            args.player.increment_stat(
+        if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+            server: args.server,
+            world: args.world,
+            block: args.block,
+            position: args.position,
+            player: args.player,
+        }) {
+            args.player.increment_interaction_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,
                 pumpkin_data::statistic::CustomStatistic::OpenEnderchest as i32,
                 1,
             );
-            let tracker = block_entity.get_tracker();
-            let was_empty = tracker.get_viewer_count() == 0;
-            let inventory = args.player.ender_chest_inventory();
-            let opened = args.player.open_handled_screen(
-                &EnderChestScreenFactory {
-                    inventory: inventory.clone(),
-                    tracker: Some(tracker),
-                },
-                Some(*args.position),
-            );
-            if opened.is_some() && was_empty {
+            // The factory above guarantees the block entity exists.
+            let was_empty =
+                args.world
+                    .get_block_entity(args.position)
+                    .is_some_and(|block_entity| {
+                        block_entity
+                            .as_any()
+                            .downcast_ref::<EnderChestBlockEntity>()
+                            .is_some_and(|ender_chest| {
+                                ender_chest.get_tracker().get_viewer_count() == 0
+                            })
+                    });
+            let opened = args
+                .player
+                .open_handled_screen(factory.as_ref(), Some(*args.position));
+            if opened.is_some() && was_empty && !args.player.is_spectator() {
                 // `ContainerOpenersCounter.incrementOpeners` schedules the opener recheck
                 // when the first viewer arrives (`ContainerOpenersCounter.java:28-38, 100-102`).
                 args.world.schedule_block_tick(
@@ -134,9 +131,41 @@ impl BlockBehaviour for EnderChestBlock {
         BlockActionResult::Success
     }
 
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        if is_chest_blocked(args.world, args.position) {
+            return None;
+        }
+
+        let block_entity = if let Some(be) = args.world.get_block_entity(args.position) {
+            be
+        } else {
+            let be = Arc::new(EnderChestBlockEntity::new(*args.position));
+            args.world.add_block_entity(be.clone());
+            be
+        };
+
+        let block_entity = block_entity
+            .as_any()
+            .downcast_ref::<EnderChestBlockEntity>()?;
+
+        let tracker = block_entity.get_tracker();
+        let inventory = args.player.ender_chest_inventory();
+        Some(Box::new(EnderChestScreenFactory {
+            inventory: inventory.clone(),
+            tracker: Some(tracker),
+        }))
+    }
+
     fn placed(&self, args: PlacedArgs<'_>) {
         let block_entity = EnderChestBlockEntity::new(*args.position);
         args.world.add_block_entity(Arc::new(block_entity));
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 

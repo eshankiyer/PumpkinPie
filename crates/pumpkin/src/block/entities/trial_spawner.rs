@@ -525,7 +525,7 @@ impl TrialSpawnerBlockEntity {
         let state_id = world.get_block_state_id(&self.position);
         let block = Block::from_state_id(state_id);
         if TrialSpawnerLikeProperties::handles_block_id(block.id) {
-            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id, block);
+            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id);
             props.trial_spawner_state = TrialSpawnerState::Inactive;
             world.set_block_state(
                 &self.position,
@@ -591,7 +591,7 @@ impl TrialSpawnerBlockEntity {
         let state_id = world.get_block_state_id(&self.position);
         let block = Block::from_state_id(state_id);
         if TrialSpawnerLikeProperties::handles_block_id(block.id) {
-            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id, block);
+            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id);
             props.ominous = true;
             world.set_block_state(
                 &self.position,
@@ -648,7 +648,7 @@ impl TrialSpawnerBlockEntity {
         let state_id = world.get_block_state_id(&self.position);
         let block = Block::from_state_id(state_id);
         if TrialSpawnerLikeProperties::handles_block_id(block.id) {
-            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id, block);
+            let mut props = TrialSpawnerLikeProperties::from_state_id(state_id);
             if props.ominous {
                 props.ominous = false;
                 world.set_block_state(
@@ -1004,7 +1004,7 @@ impl TrialSpawnerBlockEntity {
         if !TrialSpawnerLikeProperties::handles_block_id(block.id) {
             return;
         }
-        let props = TrialSpawnerLikeProperties::from_state_id(state_id, block);
+        let props = TrialSpawnerLikeProperties::from_state_id(state_id);
         let is_ominous = props.ominous;
         let game_time = world.get_world_age();
 
@@ -1032,7 +1032,7 @@ impl TrialSpawnerBlockEntity {
             let state_id = world.get_block_state_id(&self.position);
             let block = Block::from_state_id(state_id);
             if TrialSpawnerLikeProperties::handles_block_id(block.id) {
-                let mut current = TrialSpawnerLikeProperties::from_state_id(state_id, block);
+                let mut current = TrialSpawnerLikeProperties::from_state_id(state_id);
                 current.trial_spawner_state = next_state;
                 world.set_block_state(
                     &self.position,
@@ -1484,7 +1484,7 @@ impl BlockEntity for TrialSpawnerBlockEntity {
         let mut nbt = NbtCompound::new();
         let block = Block::from_state_id(block_state);
         if TrialSpawnerLikeProperties::handles_block_id(block.id)
-            && TrialSpawnerLikeProperties::from_state_id(block_state, block).trial_spawner_state
+            && TrialSpawnerLikeProperties::from_state_id(block_state).trial_spawner_state
                 == TrialSpawnerState::Active
         {
             nbt.put_long(

@@ -8,7 +8,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use pumpkin_util::math::vector3::Vector3;
 use rand::{RngExt, rng};
@@ -203,13 +202,10 @@ impl SheepEntity {
 
     fn set_packed_and_sync(&self, byte: u8) {
         self.color_and_sheared.store(byte, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::sheep::WOOL_ID,
-                byte as i8,
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::sheep::WOOL_ID, byte as i8);
     }
 
     pub fn set_color(&self, color: u8) {
@@ -410,13 +406,7 @@ impl Mob for SheepEntity {
         // default body, which sends `BABY_ID` for age < 0 -- replicate that here so bred
         // lambs (spawned at age -24000) still render baby-sized.
         if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.send_meta_data(
-                &[pumpkin_protocol::java::client::play::Metadata::new(
-                    tracked_data::ageable_mob::DATA_BABY_ID,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(tracked_data::ageable_mob::DATA_BABY_ID, true);
         }
     }
 

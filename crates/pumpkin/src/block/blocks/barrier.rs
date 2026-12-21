@@ -1,7 +1,5 @@
 use crate::block::{BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs};
-use pumpkin_data::block_properties::{
-    BlockProperties, MangroveRootsLikeProperties as BarrierLikeProperties,
-};
+use pumpkin_data::block_properties::MangroveRootsLikeProperties as BarrierLikeProperties;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{Block, BlockStateId};
 use pumpkin_macros::pumpkin_block;
@@ -13,7 +11,7 @@ pub struct BarrierBlock;
 /// `BarrierBlock.canPlaceLiquid` (`BarrierBlock.java:92-95`) allows water only when the user is a
 /// creative player and the barrier is currently dry. Dispenser placement passes `false` here.
 pub(crate) fn can_place_liquid(state_id: BlockStateId, user_is_creative: bool) -> bool {
-    user_is_creative && !BarrierLikeProperties::from_state_id(state_id, &Block::BARRIER).waterlogged
+    user_is_creative && !BarrierLikeProperties::from_state_id(state_id).waterlogged
 }
 
 /// `BarrierBlock.pickupBlock` (`BarrierBlock.java:87-90`) exposes its water only to creative
@@ -33,7 +31,7 @@ impl BlockBehaviour for BarrierBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = BarrierLikeProperties::from_state_id(args.state_id, args.block);
+        let props = BarrierLikeProperties::from_state_id(args.state_id);
         if props.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,

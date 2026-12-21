@@ -4,8 +4,11 @@ use std::sync::{
 };
 
 use pumpkin_data::entity::EntityType;
-use pumpkin_data::sound::Sound;
-use pumpkin_protocol::java::client::play::Metadata;
+use pumpkin_data::game_event::GameEvent;
+use pumpkin_data::item::Item;
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::vector3::Vector3;
 
 use crate::entity::{
@@ -15,8 +18,12 @@ use crate::entity::{
         nearest_hostile_target::NearestHostileTargetGoal,
         ranged_snowball_attack::RangedSnowballAttackGoal, wander_around::WanderAroundGoal,
     },
+    item::ItemEntity,
     mob::{Mob, MobEntity},
+    player::Player,
 };
+use crate::world::World;
+use crate::world::game_event::{GameEventContext, emit_game_event};
 
 pub struct SnowGolemEntity {
     pub mob_entity: MobEntity,
@@ -37,13 +44,33 @@ impl SnowGolemEntity {
         } else {
             self.pumpkin_flags.fetch_and(!16, Ordering::Relaxed) & !16
         };
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::snow_golem::PUMPKIN_ID,
-                next,
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::snow_golem::PUMPKIN_ID, next);
+    }
+
+    /// Vanilla `SnowGolem.readyForShearing` (`SnowGolem.java:159-162`).
+    #[must_use]
+    pub fn ready_for_shearing(&self) -> bool {
+        self.has_pumpkin()
+    }
+
+    /// Vanilla `SnowGolem.shear` (`SnowGolem.java:153-157`): plays the shear sound, removes the
+    /// pumpkin and drops the `shear/snow_golem` loot (one carved pumpkin) at eye height via
+    /// `spawnAtLocation(level, drop, getEyeHeight())`, which offsets only Y
+    /// (`Entity.java:2235-2248`).
+    pub fn shear(&self, world: &Arc<World>) {
+        let entity = &self.mob_entity.living_entity.entity;
+        let pos = entity.pos.load();
+        world.play_sound(Sound::EntitySnowGolemShear, SoundCategory::Players, &pos);
+        self.set_pumpkin(false);
+        let drop_pos = Vector3::new(pos.x, pos.y + entity.get_eye_height(), pos.z);
+        let item_entity = Arc::new(ItemEntity::new(
+            Entity::new(world.clone(), drop_pos, &EntityType::ITEM),
+            ItemStack::new(1, &Item::CARVED_PUMPKIN),
+        ));
+        world.spawn_entity(item_entity);
     }
 
     /// Vanilla `SnowGolem.getLeashOffset` (`SnowGolem.java:192-195`).
@@ -110,7 +137,20 @@ impl SnowGolemEntity {
     }
 }
 
-impl NBTStorage for SnowGolemEntity {}
+impl NBTStorage for SnowGolemEntity {
+    /// `SnowGolem.addAdditionalSaveData` (`SnowGolem.java:74-78`).
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        self.mob_entity.living_entity.write_nbt(nbt);
+        nbt.put_bool("Pumpkin", self.has_pumpkin());
+    }
+
+    /// `SnowGolem.readAdditionalSaveData` (`SnowGolem.java:80-84`): a missing tag means a
+    /// pumpkin is worn.
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        self.mob_entity.living_entity.read_nbt_non_mut(nbt);
+        self.set_pumpkin(nbt.get_bool("Pumpkin").unwrap_or(true));
+    }
+}
 
 impl Mob for SnowGolemEntity {
     fn get_mob_entity(&self) -> &MobEntity {
@@ -125,6 +165,24 @@ impl Mob for SnowGolemEntity {
 
     /// `SnowGolem.isSensitiveToWater` (`SnowGolem.java:86-88`).
     fn mob_is_sensitive_to_water(&self) -> bool {
+        true
+    }
+
+    /// `SnowGolem.mobInteract` (`SnowGolem.java:137-150`): shears on a pumpkin-wearing golem
+    /// shear it, emit `GameEvent.SHEAR` and damage the shears; anything else passes.
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if item_stack.item.id != Item::SHEARS.id || !self.ready_for_shearing() {
+            return false;
+        }
+        let world = self.mob_entity.living_entity.entity.world.load();
+        self.shear(&world);
+        emit_game_event(
+            &world,
+            &GameEvent::Shear,
+            self.mob_entity.living_entity.entity.pos.load(),
+            &GameEventContext::of_entity(player.clone()),
+        );
+        let _ = item_stack.damage_item(1);
         true
     }
 }

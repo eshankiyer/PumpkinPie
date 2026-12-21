@@ -11,7 +11,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 use rand::RngExt;
 
@@ -146,20 +145,17 @@ impl DolphinEntity {
 
     pub fn set_got_fish(&self, got_fish: bool) {
         self.got_fish.store(got_fish, Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::dolphin::GOT_FISH, got_fish)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::dolphin::GOT_FISH, got_fish);
     }
 
     fn send_moistness(&self, level: i32) {
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::dolphin::MOISTNESS_LEVEL,
-                VarInt(level),
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::dolphin::MOISTNESS_LEVEL, VarInt(level));
     }
 
     /// `Dolphin.tick`: moistness reset in water/rain, otherwise drained by 1/tick, dealing
@@ -239,13 +235,10 @@ impl Mob for DolphinEntity {
 
     fn mob_init_data_tracker(&self) {
         self.send_moistness(self.moistness_level.load(Relaxed));
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::dolphin::GOT_FISH,
-                self.got_fish(),
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::dolphin::GOT_FISH, self.got_fish());
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {

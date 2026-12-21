@@ -10,7 +10,6 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_data::{Block, tag, tag::Taggable};
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::generation::structure::template::{BlockStateResolver, PaletteEntry};
@@ -83,13 +82,8 @@ impl FallingEntity {
     /// Vanilla `FallingBlockEntity.setStartPos` (`net/minecraft/world/entity/item/FallingBlockEntity.java:119-121`).
     pub fn set_start_pos(&self, pos: BlockPos) {
         self.start_pos.store(pos);
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::falling_block::START_POS,
-                pos,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(pumpkin_data::tracked_data::falling_block::START_POS, pos);
     }
 
     /// Vanilla `FallingBlockEntity.getStartPos` (`net/minecraft/world/entity/item/FallingBlockEntity.java:123-125`).
@@ -537,12 +531,9 @@ impl EntityBase for FallingEntity {
     }
 
     fn init_data_tracker(&self) {
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::falling_block::START_POS,
-                self.get_start_pos(),
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::falling_block::START_POS,
+            self.get_start_pos(),
         );
     }
 

@@ -14,7 +14,6 @@ use pumpkin_data::{
     entity::{EntityType, MobCategory},
     item::Item,
 };
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 
 use crate::entity::{
@@ -482,7 +481,7 @@ impl Mob for RabbitEntity {
         // default body, which sends `BABY_ID` for age < 0 -- replicate that here so bred
         // kits (spawned at age -24000) still render baby-sized.
         if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.send_meta_data(&[Metadata::new(tracked_data::rabbit::BABY_ID, true)], None);
+            entity.set_synced_data(tracked_data::rabbit::BABY_ID, true);
         }
     }
 

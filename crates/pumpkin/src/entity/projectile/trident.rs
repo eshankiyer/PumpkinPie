@@ -12,7 +12,7 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_protocol::IdOr;
-use pumpkin_protocol::java::client::play::{CEntityVelocity, CSoundEffect, Metadata};
+use pumpkin_protocol::java::client::play::{CEntityVelocity, CSoundEffect};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -47,6 +47,11 @@ pub struct TridentEntity {
 }
 
 impl TridentEntity {
+    /// Vanilla `Projectile.applyOnProjectileSpawned` for the thrown trident stack.
+    pub fn apply_on_projectile_spawned(&self, pickup_item_stack: &ItemStack) {
+        super::apply_on_projectile_spawned(&self.entity, pickup_item_stack, None, None);
+    }
+
     const BASE_DAMAGE: f64 = 8.0;
     const AIR_INERTIA: f64 = 0.99;
     // Vanilla ThrownTrident.java#getWaterInertia overrides AbstractArrow's default 0.6 with 0.99
@@ -112,6 +117,11 @@ impl TridentEntity {
             return_tick_count: AtomicU32::new(0),
             loyalty: AtomicU8::new(loyalty),
         }
+    }
+
+    /// Applies projectile-spawned enchantment effects matching vanilla `Projectile::applyOnProjectileSpawned`.
+    pub fn apply_on_projectile_spawned(&self, pickup_item_stack: &ItemStack) {
+        super::apply_on_projectile_spawned(self.get_entity(), pickup_item_stack, None, None);
     }
 
     pub fn set_velocity_from_rotation(
@@ -487,6 +497,10 @@ impl NBTStorage for TridentEntity {
 }
 
 impl EntityBase for TridentEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.owner_id
+    }
+
     fn as_nbt_storage(&self) -> &dyn NBTStorage {
         self
     }
@@ -505,19 +519,13 @@ impl EntityBase for TridentEntity {
             stack.has_foil()
         };
 
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::thrown_trident::ID_LOYALTY,
-                self.loyalty.load(Ordering::Relaxed),
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::thrown_trident::ID_LOYALTY,
+            self.loyalty.load(Ordering::Relaxed),
         );
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::thrown_trident::ID_FOIL,
-                has_foil,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::thrown_trident::ID_FOIL,
+            has_foil,
         );
     }
 

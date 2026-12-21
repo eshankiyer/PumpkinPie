@@ -3,7 +3,7 @@ use crate::entity::Entity;
 use crate::entity::item::ItemEntity;
 use crate::world::World;
 use crate::world::loot::generate_chest_loot;
-use pumpkin_data::block_properties::{BlockProperties, SuspiciousSandLikeProperties};
+use pumpkin_data::block_properties::SuspiciousSandLikeProperties;
 use pumpkin_data::chest_loot_table::{ChestLootEntry, ChestLootPool, ChestLootTable};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
@@ -518,7 +518,7 @@ impl BrushableBlockBlockEntity {
 
 fn set_dusted(world: &Arc<World>, position: &BlockPos, block: &'static Block, stage: u8) {
     let state_id = world.get_block_state_id(position);
-    let mut props = SuspiciousSandLikeProperties::from_state_id(state_id, block);
+    let mut props = SuspiciousSandLikeProperties::from_state_id(state_id);
     props.dusted = stage;
     world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
 }

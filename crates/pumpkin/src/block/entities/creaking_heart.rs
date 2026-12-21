@@ -4,9 +4,7 @@ use std::sync::{Mutex, PoisonError, Weak};
 
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{
-    BlockProperties, CreakingHeartLikeProperties, CreakingHeartState,
-};
+use pumpkin_data::block_properties::{CreakingHeartLikeProperties, CreakingHeartState};
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::{EntityStatus, EntityType};
 use pumpkin_data::game_event::GameEvent;
@@ -83,7 +81,7 @@ impl BlockEntity for CreakingHeartBlockEntity {
         if block.id != Block::CREAKING_HEART.id {
             return;
         }
-        let mut props = CreakingHeartLikeProperties::from_state_id(state.id, block);
+        let mut props = CreakingHeartLikeProperties::from_state_id(state.id);
         if props.creaking_heart_state == CreakingHeartState::Uprooted {
             return;
         }

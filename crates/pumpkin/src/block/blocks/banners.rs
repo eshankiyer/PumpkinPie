@@ -3,9 +3,7 @@ use crate::block::{
     OnPlaceArgs, OnScheduledTickArgs, PlacedArgs,
 };
 use crate::entity::EntityBase;
-use pumpkin_data::block_properties::{
-    BlockProperties, WallTorchLikeProperties, WhiteBannerLikeProperties,
-};
+use pumpkin_data::block_properties::{WallTorchLikeProperties, WhiteBannerLikeProperties};
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{BlockEntityDataImpl, DataComponentImpl};
 use pumpkin_data::item::Item;
@@ -49,7 +47,7 @@ fn is_wall_banner(block: &Block) -> bool {
 /// `WallBannerBlock#canSurvive` (WallBannerBlock.java:39-42): the support is the block the banner
 /// faces away from.
 fn wall_support_direction(block: &Block, state_id: BlockStateId) -> BlockDirection {
-    WallTorchLikeProperties::from_state_id(state_id, block)
+    WallTorchLikeProperties::from_state_id(state_id)
         .facing
         .to_block_direction()
         .opposite()
@@ -187,9 +185,7 @@ mod test {
     use super::{banner_item_stack, is_wall_banner, wall_support_direction};
     use crate::block::entities::apply_components_from_item_stack;
     use crate::block::entities::banner::BannerBlockEntity;
-    use pumpkin_data::block_properties::{
-        BlockProperties, HorizontalFacing, WallTorchLikeProperties,
-    };
+    use pumpkin_data::block_properties::{HorizontalFacing, WallTorchLikeProperties};
     use pumpkin_data::data_component_impl::{BlockEntityDataImpl, CustomNameImpl};
     use pumpkin_data::item::Item;
     use pumpkin_data::{Block, BlockDirection};

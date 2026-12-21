@@ -1,4 +1,3 @@
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::{Block, FacingExt};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::GameMode;
@@ -34,7 +33,7 @@ impl PistonHeadBlock {
             return false;
         }
 
-        let base = PistonProps::from_state_id(base_state_id, base_block);
+        let base = PistonProps::from_state_id(base_state_id);
         base.extended && base.facing == head.facing
     }
 }
@@ -47,7 +46,7 @@ impl BlockBehaviour for PistonHeadBlock {
         args: GetCloneItemStackArgs<'_>,
     ) -> Option<pumpkin_data::item_stack::ItemStack> {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = PistonHeadProperties::from_state_id(state_id, args.block);
+        let props = PistonHeadProperties::from_state_id(state_id);
         let item = if props.r#type == pumpkin_data::block_properties::PistonType::Sticky {
             &pumpkin_data::item::Item::STICKY_PISTON
         } else {
@@ -63,7 +62,7 @@ impl BlockBehaviour for PistonHeadBlock {
             return;
         }
 
-        let head = PistonHeadProperties::from_state_id(args.state.id, &Block::PISTON_HEAD);
+        let head = PistonHeadProperties::from_state_id(args.state.id);
         if Self::fitting_base(args.world, args.position, head) {
             let base_pos = args
                 .position
@@ -77,7 +76,7 @@ impl BlockBehaviour for PistonHeadBlock {
     }
 
     fn broken(&self, args: BrokenArgs<'_>) {
-        let props = PistonHeadProperties::from_state_id(args.state.id, &Block::PISTON_HEAD);
+        let props = PistonHeadProperties::from_state_id(args.state.id);
         let pos = args
             .position
             .offset(props.facing.opposite().to_block_direction().to_offset());
@@ -94,7 +93,7 @@ impl BlockBehaviour for PistonHeadBlock {
         // relayed only for an upward head whose neighbour above had stopped being a redstone
         // block, so a horizontal piston powered that way stayed stuck.
         let head_state_id = args.world.get_block_state_id(args.position);
-        let head_props = PistonHeadProperties::from_state_id(head_state_id, &Block::PISTON_HEAD);
+        let head_props = PistonHeadProperties::from_state_id(head_state_id);
         let piston_pos = args.position.offset(
             head_props
                 .facing
@@ -108,12 +107,11 @@ impl BlockBehaviour for PistonHeadBlock {
         let base_block = args.world.get_block(&piston_pos);
         let base_survives = if base_block == &Block::PISTON || base_block == &Block::STICKY_PISTON {
             let base_state_id = args.world.get_block_state_id(&piston_pos);
-            let base_props = PistonProps::from_state_id(base_state_id, base_block);
+            let base_props = PistonProps::from_state_id(base_state_id);
             base_props.extended && base_props.facing == head_props.facing
         } else if base_block == &Block::MOVING_PISTON {
             let base_state_id = args.world.get_block_state_id(&piston_pos);
-            let base_props =
-                PistonHeadProperties::from_state_id(base_state_id, &Block::MOVING_PISTON);
+            let base_props = PistonHeadProperties::from_state_id(base_state_id);
             base_props.facing == head_props.facing
         } else {
             false
@@ -127,7 +125,7 @@ impl BlockBehaviour for PistonHeadBlock {
     /// `PistonHeadBlock.affectNeighborsAfterRemoval` (`PistonHeadBlock.java:82-87`): remove the
     /// fitting base with drops whenever the head disappears outside the player pre-destroy path.
     fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
-        let head = PistonHeadProperties::from_state_id(args.old_state_id, &Block::PISTON_HEAD);
+        let head = PistonHeadProperties::from_state_id(args.old_state_id);
         if Self::fitting_base(args.world, args.position, head) {
             let base_pos = args
                 .position
@@ -135,5 +133,9 @@ impl BlockBehaviour for PistonHeadBlock {
             args.world
                 .break_block(&base_pos, None, BlockFlags::NOTIFY_NEIGHBORS);
         }
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

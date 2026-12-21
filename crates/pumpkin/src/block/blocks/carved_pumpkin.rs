@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use pumpkin_data::{
     Block, BlockDirection, BlockId, BlockStateId, HorizontalFacingExt,
-    block_properties::{
-        BlockProperties, ChestLikeProperties, ChestType, HorizontalFacing, WallTorchLikeProperties,
-    },
+    block_properties::{ChestLikeProperties, ChestType, HorizontalFacing, WallTorchLikeProperties},
     entity::EntityType,
     tag::{self, Taggable},
     world::WorldEvent,
@@ -171,10 +169,7 @@ impl CarvedPumpkinBlock {
             if !neighbor_block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS) {
                 return None;
             }
-            let props = ChestLikeProperties::from_state_id(
-                world.get_block_state_id(&neighbor_pos),
-                neighbor_block,
-            );
+            let props = ChestLikeProperties::from_state_id(world.get_block_state_id(&neighbor_pos));
             (props.r#type == ChestType::Single && props.facing == facing).then_some(props)
         };
 
@@ -400,7 +395,7 @@ impl CarvedPumpkinBlock {
         );
         args.world.spawn_entity(golem);
 
-        let facing = WallTorchLikeProperties::from_state_id(args.state_id, args.block).facing;
+        let facing = WallTorchLikeProperties::from_state_id(args.state_id).facing;
         Self::replace_copper_block_with_chest(args.world, &down_pos, copper_block, facing);
         Self::update_pattern_blocks(args.world, &cleared);
     }

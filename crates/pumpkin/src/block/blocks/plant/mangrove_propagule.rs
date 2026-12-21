@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{BlockProperties, MangrovePropaguleLikeProperties};
+use pumpkin_data::block_properties::MangrovePropaguleLikeProperties;
 use pumpkin_data::configured_feature::ConfiguredFeature;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{Block, BlockStateId, tag, tag::Taggable};
@@ -89,7 +89,7 @@ fn advance_tree(world: &Arc<World>, pos: &BlockPos, bone_meal: bool) {
     if block != &Block::MANGROVE_PROPAGULE {
         return;
     }
-    let mut props = PropaguleProperties::from_state_id(state_id, block);
+    let mut props = PropaguleProperties::from_state_id(state_id);
     if props.stage == 0 {
         props.stage = 1;
         world.set_block_state(pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
@@ -137,7 +137,7 @@ impl BlockBehaviour for MangrovePropaguleBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = PropaguleProperties::from_state_id(args.state_id, args.block);
+        let props = PropaguleProperties::from_state_id(args.state_id);
         if props.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
@@ -159,7 +159,7 @@ impl BlockBehaviour for MangrovePropaguleBlock {
     /// the dark, unlike every other sapling.
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let (block, state_id) = args.world.get_block_and_state_id(args.position);
-        let mut props = PropaguleProperties::from_state_id(state_id, block);
+        let mut props = PropaguleProperties::from_state_id(state_id);
         if props.hanging {
             if !is_fully_grown(props.age) {
                 props.age += 1;
@@ -176,14 +176,14 @@ impl BlockBehaviour for MangrovePropaguleBlock {
 
     /// `MangrovePropaguleBlock.isValidBonemealTarget` (`MangrovePropaguleBlock.java:116-118`).
     fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
-        let props = PropaguleProperties::from_state_id(args.state_id, args.block);
+        let props = PropaguleProperties::from_state_id(args.state_id);
         !props.hanging || !is_fully_grown(props.age)
     }
 
     /// `MangrovePropaguleBlock.isBonemealSuccess` (`MangrovePropaguleBlock.java:121-123`), whose
     /// standing branch is `SaplingBlock.isBonemealSuccess`.
     fn is_bonemeal_success(&self, args: BonemealArgs<'_>) -> bool {
-        let props = PropaguleProperties::from_state_id(args.state_id, args.block);
+        let props = PropaguleProperties::from_state_id(args.state_id);
         if props.hanging {
             !is_fully_grown(props.age)
         } else {
@@ -193,7 +193,7 @@ impl BlockBehaviour for MangrovePropaguleBlock {
 
     /// `MangrovePropaguleBlock.performBonemeal` (`MangrovePropaguleBlock.java:126-132`).
     fn perform_bonemeal(&self, args: BonemealArgs<'_>) {
-        let mut props = PropaguleProperties::from_state_id(args.state_id, args.block);
+        let mut props = PropaguleProperties::from_state_id(args.state_id);
         if props.hanging && !is_fully_grown(props.age) {
             props.age += 1;
             args.world.set_block_state(
@@ -213,7 +213,7 @@ impl PlantBlockBase for MangrovePropaguleBlock {
     fn can_place_at(&self, block_accessor: &dyn BlockAccessor, block_pos: &BlockPos) -> bool {
         let (block, state) = block_accessor.get_block_and_state(block_pos);
         let hanging = if block == &Block::MANGROVE_PROPAGULE {
-            PropaguleProperties::from_state_id(state.id, block).hanging
+            PropaguleProperties::from_state_id(state.id).hanging
         } else {
             false
         };

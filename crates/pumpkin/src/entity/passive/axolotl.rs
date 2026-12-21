@@ -10,7 +10,6 @@ use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use rand::RngExt;
 
 use crate::entity::{
@@ -208,10 +207,8 @@ impl AxolotlEntity {
     /// `Axolotl.setVariant` (`Axolotl.java:285-287`).
     pub fn set_variant(&self, variant: AxolotlVariant) {
         self.variant.store(variant.id(), Relaxed);
-        self.get_entity().send_meta_data(
-            &[Metadata::new(tracked_data::axolotl::VARIANT, variant.id())],
-            None,
-        );
+        self.get_entity()
+            .set_synced_data(tracked_data::axolotl::VARIANT, variant.id());
     }
 }
 
@@ -239,13 +236,8 @@ impl Mob for AxolotlEntity {
     }
 
     fn mob_init_data_tracker(&self) {
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                tracked_data::axolotl::VARIANT,
-                self.variant.load(Relaxed),
-            )],
-            None,
-        );
+        self.get_entity()
+            .set_synced_data(tracked_data::axolotl::VARIANT, self.variant.load(Relaxed));
     }
 
     /// `Axolotl.getAmbientSound` (`Axolotl.java:512-515`) with the `playAmbientSound` gate

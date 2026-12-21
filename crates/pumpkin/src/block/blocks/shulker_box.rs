@@ -10,7 +10,6 @@ use crate::block::{
 
 use crate::block::entities::{BlockEntity, shulker_box::ShulkerBoxBlockEntity};
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::translation;
 use pumpkin_data::{BlockDirection, FacingExt};
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
@@ -84,7 +83,7 @@ impl ScreenHandlerFactory for ShulkerBoxScreenFactory {
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        _player: &dyn InventoryPlayer,
+        player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
         // `ShulkerBoxMenu.java:17-32`: a shulker box is MenuType.SHULKER_BOX with
         // `ShulkerBoxSlot`s, not a generic 9x3 chest - the slots refuse items that
@@ -147,7 +146,7 @@ impl BlockBehaviour for ShulkerBoxBlock {
                     == crate::block::entities::shulker_box::AnimationStatus::Closed
             {
                 let state_id = args.world.get_block_state_id(args.position);
-                let facing = EndRodLikeProperties::from_state_id(state_id, args.block)
+                let facing = EndRodLikeProperties::from_state_id(state_id)
                     .facing
                     .to_block_direction();
                 let lid_box = lid_open_bounding_box(args.position, facing);

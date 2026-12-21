@@ -1,6 +1,6 @@
 use pumpkin_data::{
     Block, BlockState,
-    block_properties::{BlockProperties, BrownMushroomBlockLikeProperties, is_air},
+    block_properties::{BrownMushroomBlockLikeProperties, is_air},
     tag,
 };
 use pumpkin_util::{math::position::BlockPos, random::RandomGenerator};

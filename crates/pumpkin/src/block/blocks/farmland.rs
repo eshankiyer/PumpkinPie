@@ -6,17 +6,18 @@ use crate::block::GetStateForNeighborUpdateArgs;
 use crate::block::OnLandedUponArgs;
 use crate::block::OnPlaceArgs;
 use crate::block::OnScheduledTickArgs;
+use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::FarmlandLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::tag;
 use pumpkin_data::tag::Taggable;
+use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
@@ -84,7 +85,7 @@ impl BlockBehaviour for FarmlandBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = FarmlandProperties::from_state_id(state_id, args.block);
+        let mut props = FarmlandProperties::from_state_id(state_id);
         if is_water_nearby(args.world, args.position)
             || args.world.is_raining_at(&args.position.up())
         {
@@ -143,6 +144,10 @@ impl BlockBehaviour for FarmlandBlock {
 
             turn_to_dirt(args.world, args.position);
         }
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 

@@ -1,6 +1,6 @@
 use pumpkin_data::{
     Block, BlockDirection, BlockState,
-    block_properties::{BlockProperties, CreakingHeartLikeProperties, CreakingHeartState},
+    block_properties::{CreakingHeartLikeProperties, CreakingHeartState},
     tag,
 };
 use pumpkin_util::{

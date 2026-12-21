@@ -140,6 +140,10 @@ impl JavaClient {
         {
             return;
         }
+        if player.is_movement_locked.load(Ordering::Relaxed) {
+            self.force_tp(player, player.get_entity().pos.load());
+            return;
+        }
         // y = feet Y
         let position = packet.position;
         if !has_finite_position(position) {
@@ -289,6 +293,7 @@ impl JavaClient {
                 // Only update idle timeout if there's actual movement (vanilla threshold)
                 if delta.length_squared() > 1.0E-5 {
                     player.update_last_action_time();
+                    player.check_location_enchantments(pos, packet.collision & FLAG_ON_GROUND != 0);
                 }
                 player.progress_motion(delta);
             }
@@ -319,6 +324,12 @@ impl JavaClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_some()
         {
+            return;
+        }
+        if player.is_movement_locked.load(Ordering::Relaxed) {
+            let entity = player.get_entity();
+            entity.set_rotation(packet.yaw, packet.pitch);
+            self.force_tp(player, entity.pos.load());
             return;
         }
         // y = feet Y
@@ -490,6 +501,7 @@ impl JavaClient {
                 // Only update idle timeout if there's actual movement (vanilla threshold)
                 if delta.length_squared() > 1.0E-5 {
                     player.update_last_action_time();
+                    player.check_location_enchantments(pos, (packet.collision & FLAG_ON_GROUND) != 0);
                 }
                 player.progress_motion(delta);
             }

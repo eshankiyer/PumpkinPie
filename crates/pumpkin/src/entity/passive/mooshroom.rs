@@ -1,9 +1,13 @@
-use std::sync::{Arc, Weak};
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicI32, Ordering},
+};
 
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 
 use crate::entity::{
@@ -21,6 +25,48 @@ use crate::entity::{
 
 const TEMPT_ITEMS: &[&Item] = &[&Item::WHEAT];
 
+/// Vanilla `MushroomCow.Variant` (`MushroomCow.java`): `RED("red")` and `BROWN("brown")`,
+/// synced through `DATA_TYPE` as the ordinal and saved as the `Type` string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum MooshroomVariant {
+    #[default]
+    Red = 0,
+    Brown = 1,
+}
+
+impl MooshroomVariant {
+    #[must_use]
+    pub const fn from_id(id: i32) -> Self {
+        match id {
+            1 => Self::Brown,
+            _ => Self::Red,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(self) -> i32 {
+        self as i32
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Brown => "brown",
+        }
+    }
+
+    /// `Variant.CODEC` falls back to `RED` for an unknown or missing name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "brown" => Self::Brown,
+            _ => Self::Red,
+        }
+    }
+}
+
 /// Represents a Mooshroom, a fungal variant of cows that can be milked for mushroom stew.
 ///
 /// `MushroomCow` declares no `registerGoals` and no `isFood` of its own, so both come from
@@ -34,6 +80,8 @@ const TEMPT_ITEMS: &[&Item] = &[&Item::WHEAT];
 pub struct MooshroomEntity {
     pub mob_entity: MobEntity,
     pub ageable_data: crate::entity::ageable::AgeableData,
+    /// `MushroomCow.DATA_TYPE` ordinal.
+    variant: AtomicI32,
 }
 
 impl MooshroomEntity {
@@ -42,6 +90,7 @@ impl MooshroomEntity {
         let mooshroom = Self {
             mob_entity,
             ageable_data: crate::entity::ageable::AgeableData::default(),
+            variant: AtomicI32::new(MooshroomVariant::Red.id()),
         };
         let mob_arc = Arc::new(mooshroom);
         let mob_weak: Weak<dyn Mob> = {
@@ -73,6 +122,22 @@ impl MooshroomEntity {
     }
 }
 
+impl MooshroomEntity {
+    #[must_use]
+    pub fn get_variant(&self) -> MooshroomVariant {
+        MooshroomVariant::from_id(self.variant.load(Ordering::Relaxed))
+    }
+
+    /// `MushroomCow.setVariant`.
+    pub fn set_variant(&self, variant: MooshroomVariant) {
+        self.variant.store(variant.id(), Ordering::Relaxed);
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::mooshroom::DATA_TYPE,
+            VarInt(variant.id()),
+        );
+    }
+}
+
 impl AgeableMob for MooshroomEntity {
     fn get_ageable_data(&self) -> &crate::entity::ageable::AgeableData {
         &self.ageable_data
@@ -88,12 +153,19 @@ impl NBTStorage for MooshroomEntity {
         self.mob_entity.living_entity.write_nbt(nbt);
         self.write_ageable_nbt(nbt);
         self.write_animal_nbt(nbt);
+        // `MushroomCow.addAdditionalSaveData`: `Type` is the variant's serialized name.
+        nbt.put_string("Type", self.get_variant().as_str().to_string());
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.read_ageable_nbt(nbt);
         self.read_animal_nbt(nbt);
+        // `MushroomCow.readAdditionalSaveData`: a missing `Type` reads as `RED`.
+        self.set_variant(
+            nbt.get_string("Type")
+                .map_or(MooshroomVariant::Red, MooshroomVariant::from_name),
+        );
     }
 }
 
@@ -120,7 +192,31 @@ impl Mob for MooshroomEntity {
         Animal::get_walk_target_value(self, pos)
     }
 
+    fn mob_init_data_tracker(&self) {
+        let entity = &self.mob_entity.living_entity.entity;
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::mooshroom::DATA_TYPE,
+            VarInt(self.get_variant().id()),
+        );
+        if entity.age.load(Ordering::Relaxed) < 0 {
+            entity.set_synced_data(pumpkin_data::tracked_data::ageable_mob::DATA_BABY_ID, true);
+        }
+    }
+
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        // `MushroomCow.mobInteract` falls through to `AbstractCow.mobInteract`
+        // (`AbstractCow.java:90-100`): an empty bucket on a non-baby mooshroom is milked.
+        if item_stack.item.id == Item::BUCKET.id && !self.is_baby() {
+            let entity = &self.mob_entity.living_entity.entity;
+            let world = entity.world.load();
+            world.play_sound(
+                Sound::EntityCowMilk,
+                pumpkin_data::sound::SoundCategory::Neutral,
+                &entity.pos.load(),
+            );
+            super::goat::fill_bucket_with_milk(player, item_stack);
+            return true;
+        }
         self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
     }
 }

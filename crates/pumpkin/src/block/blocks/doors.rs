@@ -3,7 +3,6 @@ use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::BlockDirection;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::DoorHinge;
 use pumpkin_data::block_properties::DoubleBlockHalf;
 use pumpkin_data::block_properties::HorizontalFacing;
@@ -11,7 +10,7 @@ use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::sound::SoundCategory;
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{Block, tag};
+use pumpkin_data::{Block, BlockState, tag};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockAccessor;
@@ -27,6 +26,7 @@ use crate::block::NormalUseArgs;
 use crate::block::OnNeighborUpdateArgs;
 use crate::block::OnPlaceArgs;
 use crate::block::OnStateReplacedArgs;
+use crate::block::PathComputationType;
 use crate::block::PlacedArgs;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
@@ -47,7 +47,7 @@ pub fn set_door_open(world: &Arc<World>, block_pos: &BlockPos, open: bool) {
     if !block.has_tag(&tag::Block::MINECRAFT_DOORS) {
         return;
     }
-    let mut door_props = DoorProperties::from_state_id(block_state, block);
+    let mut door_props = DoorProperties::from_state_id(block_state);
 
     // Only update if state actually changes
     if door_props.open == open {
@@ -87,7 +87,7 @@ pub fn set_door_open(world: &Arc<World>, block_pos: &BlockPos, open: bool) {
     );
 
     if other_block.id == block.id {
-        let mut other_door_props = DoorProperties::from_state_id(other_state_id, other_block);
+        let mut other_door_props = DoorProperties::from_state_id(other_state_id);
         other_door_props.open = open;
         world.set_block_state(
             &other_pos,
@@ -99,7 +99,7 @@ pub fn set_door_open(world: &Arc<World>, block_pos: &BlockPos, open: bool) {
 
 fn toggle_door(player: &Arc<Player>, world: &Arc<World>, block_pos: &BlockPos) {
     let (block, block_state) = world.get_block_and_state_id(block_pos);
-    let mut door_props = DoorProperties::from_state_id(block_state, block);
+    let mut door_props = DoorProperties::from_state_id(block_state);
     let new_open_state = !door_props.open;
     door_props.open = new_open_state;
 
@@ -110,7 +110,7 @@ fn toggle_door(player: &Arc<Player>, world: &Arc<World>, block_pos: &BlockPos) {
     let other_pos = block_pos.offset(other_half.to_offset());
 
     let (other_block, other_state_id) = world.get_block_and_state_id(&other_pos);
-    let mut other_door_props = DoorProperties::from_state_id(other_state_id, other_block);
+    let mut other_door_props = DoorProperties::from_state_id(other_state_id);
     other_door_props.open = new_open_state;
 
     world.play_block_sound_expect(
@@ -186,25 +186,24 @@ fn get_hinge(
     let top_pos = pos.up();
     let left_dir = facing.rotate_counter_clockwise();
     let left_pos = pos.offset(left_dir.to_offset());
-    let (left_block, left_state) = world.get_block_and_state(&left_pos);
+    let (_left_block, left_state) = world.get_block_and_state(&left_pos);
     let top_facing = top_pos.offset(facing.to_offset());
     let top_state = world.get_block_state(&top_facing);
     let right_dir = facing.rotate_clockwise();
     let right_pos = pos.offset(right_dir.to_offset());
-    let (right_block, right_state) = world.get_block_and_state(&right_pos);
+    let (_right_block, right_state) = world.get_block_and_state(&right_pos);
     let top_right = top_pos.offset(facing.to_offset());
     let top_right_state = world.get_block_state(&top_right);
 
     let has_left_door = world
         .get_block(&left_pos)
         .has_tag(&tag::Block::MINECRAFT_DOORS)
-        && DoorProperties::from_state_id(left_state.id, left_block).half == DoubleBlockHalf::Lower;
+        && DoorProperties::from_state_id(left_state.id).half == DoubleBlockHalf::Lower;
 
     let has_right_door = world
         .get_block(&right_pos)
         .has_tag(&tag::Block::MINECRAFT_DOORS)
-        && DoorProperties::from_state_id(right_state.id, right_block).half
-            == DoubleBlockHalf::Lower;
+        && DoorProperties::from_state_id(right_state.id).half == DoubleBlockHalf::Lower;
 
     let score = -(left_state.is_full_cube() as i32) - (top_state.is_full_cube() as i32)
         + right_state.is_full_cube() as i32
@@ -248,7 +247,7 @@ impl DoorBlock {
         if !block.has_tag(&tag::Block::MINECRAFT_DOORS) {
             return false;
         }
-        DoorProperties::from_state_id(block_state, block).open
+        DoorProperties::from_state_id(block_state).open
     }
 
     /// Vanilla `DoorBlock.setOpen` (`DoorBlock.java:216-222`).
@@ -284,7 +283,7 @@ impl BlockBehaviour for DoorBlock {
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
-        let mut door_props = DoorProperties::from_state_id(args.state_id, args.block);
+        let mut door_props = DoorProperties::from_state_id(args.state_id);
         door_props.half = DoubleBlockHalf::Upper;
 
         args.world.set_block_state(
@@ -305,7 +304,7 @@ impl BlockBehaviour for DoorBlock {
     }
 
     fn broken(&self, args: BrokenArgs<'_>) {
-        let door_props = DoorProperties::from_state_id(args.state.id, args.block);
+        let door_props = DoorProperties::from_state_id(args.state.id);
         let other_half_pos = match door_props.half {
             DoubleBlockHalf::Upper => args.position.down(),
             DoubleBlockHalf::Lower => args.position.up(),
@@ -317,7 +316,7 @@ impl BlockBehaviour for DoorBlock {
             return; // Neighbor is already gone or is a different block
         }
 
-        let other_props = DoorProperties::from_state_id(neighbor_state_id, args.block);
+        let other_props = DoorProperties::from_state_id(neighbor_state_id);
         if other_props.half == door_props.half {
             return;
         }
@@ -344,7 +343,7 @@ impl BlockBehaviour for DoorBlock {
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let block_state = args.world.get_block_state(args.position);
-        let mut door_props = DoorProperties::from_state_id(block_state.id, args.block);
+        let mut door_props = DoorProperties::from_state_id(block_state.id);
 
         let other_half = match door_props.half {
             DoubleBlockHalf::Upper => BlockDirection::Down,
@@ -361,7 +360,7 @@ impl BlockBehaviour for DoorBlock {
             || block_receives_redstone_power(args.world, &other_pos);
 
         if args.block.id == other_block.id && powered != door_props.powered {
-            let mut other_door_props = DoorProperties::from_state_id(other_state_id, other_block);
+            let mut other_door_props = DoorProperties::from_state_id(other_state_id);
             door_props.powered = !door_props.powered;
             other_door_props.powered = door_props.powered;
 
@@ -406,7 +405,7 @@ impl BlockBehaviour for DoorBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let lv = DoorProperties::from_state_id(args.state_id, args.block).half;
+        let lv = DoorProperties::from_state_id(args.state_id).half;
         if args.direction.to_axis() != Axis::Y
             || (lv == DoubleBlockHalf::Lower) != (args.direction == BlockDirection::Up)
         {
@@ -417,9 +416,9 @@ impl BlockBehaviour for DoorBlock {
                 return BlockStateId::AIR;
             }
         } else if Block::from_state_id(args.neighbor_state_id).id == args.block.id
-            && DoorProperties::from_state_id(args.neighbor_state_id, args.block).half != lv
+            && DoorProperties::from_state_id(args.neighbor_state_id).half != lv
         {
-            let mut new_state = DoorProperties::from_state_id(args.neighbor_state_id, args.block);
+            let mut new_state = DoorProperties::from_state_id(args.neighbor_state_id);
             new_state.half = lv;
             return new_state.to_state_id(args.block);
         } else {
@@ -439,7 +438,7 @@ impl BlockBehaviour for DoorBlock {
             return;
         }
 
-        let door_props = DoorProperties::from_state_id(args.old_state_id, args.block);
+        let door_props = DoorProperties::from_state_id(args.old_state_id);
         let other_half_pos = match door_props.half {
             DoubleBlockHalf::Upper => args.position.down(),
             DoubleBlockHalf::Lower => args.position.up(),
@@ -448,7 +447,7 @@ impl BlockBehaviour for DoorBlock {
         // Only remove the other half when it is still this door's matching half.
         let (other_block, other_state) = args.world.get_block_and_state(&other_half_pos);
         if other_block.id == args.block.id {
-            let other_props = DoorProperties::from_state_id(other_state.id, other_block);
+            let other_props = DoorProperties::from_state_id(other_state.id);
             if other_props.half != door_props.half {
                 args.world.break_block(
                     &other_half_pos,
@@ -471,7 +470,7 @@ impl BlockBehaviour for DoorBlock {
         }
 
         let state_id = args.world.get_block_state_id(args.position);
-        let door_props = DoorProperties::from_state_id(state_id, args.block);
+        let door_props = DoorProperties::from_state_id(state_id);
 
         if door_props.half != DoubleBlockHalf::Lower
             || door_props.powered
@@ -489,7 +488,7 @@ impl BlockBehaviour for DoorBlock {
 
         // Only oxidize LOWER half of the door to prevent double oxidation
         let current_state_id = args.world.get_block_state_id(args.position);
-        let door_props = DoorProperties::from_state_id(current_state_id, args.block);
+        let door_props = DoorProperties::from_state_id(current_state_id);
         if door_props.half != DoubleBlockHalf::Lower {
             return;
         }
@@ -516,6 +515,15 @@ impl BlockBehaviour for DoorBlock {
                 new_props.to_state_id(next_block)
             },
         );
+    }
+
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        match computation_type {
+            PathComputationType::Land | PathComputationType::Air => {
+                DoorProperties::from_state_id(state.id).open
+            }
+            PathComputationType::Water => false,
+        }
     }
 }
 

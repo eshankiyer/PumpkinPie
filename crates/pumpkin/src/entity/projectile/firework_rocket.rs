@@ -15,9 +15,8 @@ use pumpkin_data::{
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
-use pumpkin_protocol::{
-    codec::{item_stack_seralizer::ItemStackSerializer, optional_int::OptionalInt},
-    java::client::play::Metadata,
+use pumpkin_protocol::codec::{
+    item_stack_seralizer::ItemStackSerializer, optional_int::OptionalInt,
 };
 use pumpkin_util::{
     Hand,
@@ -117,8 +116,6 @@ impl FireworkRocketEntity {
     pub fn new_shot_with_item(entity: Entity, shooter: &Entity, item_stack: &ItemStack) -> Self {
         let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(get_seed()));
 
-        // Set random initial velocity
-        // Set on the inner entity after constructing ThrownItemEntity
         let thrown = ThrownItemEntity::new(entity, shooter, GRAVITY);
         thrown.entity.set_velocity(Vector3::new(
             random.next_triangular(0.0, 0.002_297),
@@ -126,7 +123,6 @@ impl FireworkRocketEntity {
             random.next_triangular(0.0, 0.002_297),
         ));
 
-        // Set random life
         let rocket = Self {
             entity: thrown,
             item_stack: item_stack.clone(),
@@ -141,13 +137,9 @@ impl FireworkRocketEntity {
             attached_to: Some(shooter.entity_id),
         };
 
-        // Set shooter metadata
-        rocket.entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::firework_rocket::ATTACHED_TO_TARGET,
-                OptionalInt(Some(shooter.entity_id)),
-            )],
-            None,
+        rocket.entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::firework_rocket::ATTACHED_TO_TARGET,
+            OptionalInt(Some(shooter.entity_id)),
         );
 
         rocket
@@ -344,13 +336,14 @@ impl NBTStorage for FireworkRocketEntity {
 }
 
 impl EntityBase for FireworkRocketEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.entity.owner_id
+    }
+
     fn init_data_tracker(&self) {
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::firework_rocket::ID_FIREWORKS_ITEM,
-                &ItemStackSerializer::from(self.item_stack.clone()),
-            )],
-            None,
+        self.get_entity().set_synced_data(
+            pumpkin_data::tracked_data::firework_rocket::ID_FIREWORKS_ITEM,
+            &ItemStackSerializer::from(self.item_stack.clone()),
         );
     }
 
@@ -478,6 +471,11 @@ impl EntityBase for FireworkRocketEntity {
 
     fn cast_any(&self) -> &dyn std::any::Any {
         self
+    }
+
+    fn on_hit(&self, _hit: crate::entity::projectile::ProjectileHit) {
+        let world = self.get_entity().world.load();
+        self.explode_and_remove(&world);
     }
 }
 

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use pumpkin_data::Block;
-use pumpkin_data::BlockState;
-use pumpkin_data::block_properties::{
-    BlockProperties, HorizontalFacing, OakStairsLikeProperties, StairsShape,
+use pumpkin_data::{
+    Block, BlockState,
+    block_properties::{HorizontalFacing, OakStairsLikeProperties, StairsShape},
 };
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
     BlockDirection,
     math::{block_box::BlockBox, position::BlockPos},
@@ -15,13 +15,13 @@ use serde::Deserialize;
 use crate::{
     ProtoChunk,
     generation::{
-        positions::chunk_pos::{get_center_x, get_center_z},
+        positions::chunk_pos::{start_block_x, start_block_z},
         structure::{
             piece::StructurePieceType,
             shiftable_piece::ShiftableStructurePiece,
             structures::{
                 StructureGenerator, StructureGeneratorContext, StructurePieceBase,
-                StructurePiecesCollector, StructurePosition,
+                StructurePiecesCollector, StructurePosition, WorldPortalExt,
             },
         },
     },
@@ -45,21 +45,27 @@ impl StructureGenerator for SwampHutGenerator {
         &self,
         mut context: StructureGeneratorContext<'_>,
     ) -> Option<StructurePosition> {
-        let x = get_center_x(context.chunk_x);
-        let z = get_center_z(context.chunk_z);
+        let x = start_block_x(context.chunk_x);
+        let z = start_block_z(context.chunk_z);
+
+        let facing = BlockDirection::get_random_horizontal_direction(&mut context.random);
+        let mut shiftable_piece = ShiftableStructurePiece::new(
+            StructurePieceType::SwampHut,
+            x,
+            64,
+            z,
+            7,
+            7,
+            9,
+            facing.get_axis(),
+        );
+        shiftable_piece.piece.set_facing(Some(facing));
 
         let mut collector = StructurePiecesCollector::default();
         collector.add_piece(Box::new(SwampHutPiece {
-            shiftable_structure_piece: ShiftableStructurePiece::new(
-                StructurePieceType::SwampHut,
-                x,
-                64,
-                z,
-                7,
-                7,
-                9,
-                BlockDirection::get_random_horizontal_direction(&mut context.random).get_axis(),
-            ),
+            shiftable_structure_piece: shiftable_piece,
+            spawned_witch: false,
+            spawned_cat: false,
         }));
 
         Some(StructurePosition {
@@ -71,17 +77,65 @@ impl StructureGenerator for SwampHutGenerator {
 
 pub struct SwampHutPiece {
     shiftable_structure_piece: ShiftableStructurePiece,
+    spawned_witch: bool,
+    spawned_cat: bool,
+}
+
+impl SwampHutPiece {
+    fn spawn_witch(&mut self, chunk: &mut ProtoChunk, chunk_box: &BlockBox) {
+        if !self.spawned_witch {
+            let pos = self.shiftable_structure_piece.piece.offset_pos(2, 2, 5);
+            if chunk_box.contains_pos(&pos) {
+                self.spawned_witch = true;
+                let mut nbt = NbtCompound::new();
+                nbt.put_string("id", "minecraft:witch".to_string());
+                nbt.put_list(
+                    "Pos",
+                    vec![
+                        (f64::from(pos.x) + 0.5).into(),
+                        f64::from(pos.y).into(),
+                        (f64::from(pos.z) + 0.5).into(),
+                    ],
+                );
+                nbt.put_bool("PersistenceRequired", true);
+                chunk.add_structure_entity(nbt);
+            }
+        }
+    }
+
+    fn spawn_cat(&mut self, chunk: &mut ProtoChunk, chunk_box: &BlockBox) {
+        if !self.spawned_cat {
+            let pos = self.shiftable_structure_piece.piece.offset_pos(2, 2, 5);
+            if chunk_box.contains_pos(&pos) {
+                self.spawned_cat = true;
+                let mut nbt = NbtCompound::new();
+                nbt.put_string("id", "minecraft:cat".to_string());
+                nbt.put_list(
+                    "Pos",
+                    vec![
+                        (f64::from(pos.x) + 0.5).into(),
+                        f64::from(pos.y).into(),
+                        (f64::from(pos.z) + 0.5).into(),
+                    ],
+                );
+                nbt.put_bool("PersistenceRequired", true);
+                nbt.put_string("variant", "minecraft:all_black".to_string());
+                chunk.add_structure_entity(nbt);
+            }
+        }
+    }
 }
 
 impl StructurePieceBase for SwampHutPiece {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
+
     #[allow(clippy::too_many_lines)]
     fn place(
         &mut self,
         chunk: &mut ProtoChunk,
-        _block_registry: &dyn crate::world::WorldPortalExt,
+        _block_registry: &dyn WorldPortalExt,
         _random: &mut RandomGenerator,
         _seed: i64,
         chunk_box: &BlockBox,
@@ -283,12 +337,12 @@ impl StructurePieceBase for SwampHutPiece {
             }
         }
 
-        // Vanilla also spawns one witch and one cat on first generation
-        // (`SwampHutPiece.java:97-111` and `SwampHutPiece.java:115-129`). Structure-time
-        // living-entity spawning is not supported by this fork's generation pipeline
-        // (`ProtoChunk` carries block/structure entities only), so those spawns remain
-        // unported rather than faked.
+        // Vanilla spawns one witch and one cat on first generation
+        // (`SwampHutPiece.java:97-111` and `SwampHutPiece.java:115-129`).
+        self.spawn_witch(chunk, &box_limit);
+        self.spawn_cat(chunk, &box_limit);
     }
+
     fn get_structure_piece(&self) -> &super::StructurePiece {
         &self.shiftable_structure_piece.piece
     }

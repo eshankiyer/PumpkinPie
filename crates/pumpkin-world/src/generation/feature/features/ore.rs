@@ -55,12 +55,11 @@ impl OreFeature {
         let q = 2 * (g.ceil() as i32 + i);
         let r = 2 * (2 + i);
 
-        for probe_x in n..=(n + q) {
-            for probe_z in p..=(p + q) {
-                if o > chunk.ocean_floor_height_exclusive(probe_x, probe_z) {
-                    continue;
+        for xprobe in n..=(n + q) {
+            for zprobe in p..=(p + q) {
+                if o <= chunk.ocean_floor_height_exclusive(xprobe, zprobe) {
+                    return self.generate_vein_part(chunk, random, d, e, h, j, l, m, n, o, p, q, r);
                 }
-                return self.generate_vein_part(chunk, random, d, e, h, j, l, m, n, o, p, q, r);
             }
         }
         false

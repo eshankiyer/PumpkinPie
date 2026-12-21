@@ -19,7 +19,6 @@ use pumpkin_data::{Block, effect::StatusEffect, item::Item, potion::Effect};
 use pumpkin_data::{entity::EntityType, tracked_data};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -292,10 +291,10 @@ impl BeeEntity {
         if previous == new {
             return;
         }
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::bee::FLAGS_ID, new as i8)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::bee::FLAGS_ID, new as i8);
     }
 
     fn get_flag(&self, flag: u8) -> bool {
@@ -519,8 +518,7 @@ fn attracts_bees(block: &Block, state: &BlockState) -> bool {
         return false;
     }
     if block.id == Block::SUNFLOWER.id {
-        return TallSeagrassLikeProperties::from_state_id(state.id, block).half
-            == DoubleBlockHalf::Upper;
+        return TallSeagrassLikeProperties::from_state_id(state.id).half == DoubleBlockHalf::Upper;
     }
     true
 }
@@ -1239,18 +1237,9 @@ impl Mob for BeeEntity {
 
     fn mob_init_data_tracker(&self) {
         let entity = &self.mob_entity.living_entity.entity;
-        entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::bee::FLAGS_ID,
-                self.flags.load(Relaxed) as i8,
-            )],
-            None,
-        );
+        entity.set_synced_data(tracked_data::bee::FLAGS_ID, self.flags.load(Relaxed) as i8);
         if entity.age.load(Relaxed) < 0 {
-            entity.send_meta_data(
-                &[Metadata::new(tracked_data::bee::DATA_BABY_ID, true)],
-                None,
-            );
+            entity.set_synced_data(tracked_data::bee::DATA_BABY_ID, true);
         }
     }
 
@@ -1822,10 +1811,7 @@ mod tests {
         let grown =
             super::BeeGrowCropGoal::grown_state(&Block::WHEAT, props.to_state_id(&Block::WHEAT))
                 .expect("age 3 wheat is growable");
-        assert_eq!(
-            WheatLikeProperties::from_state_id(grown, &Block::WHEAT).age,
-            4
-        );
+        assert_eq!(WheatLikeProperties::from_state_id(grown).age, 4);
 
         props.age = 7;
         assert_eq!(

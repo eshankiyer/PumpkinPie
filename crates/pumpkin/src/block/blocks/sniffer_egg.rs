@@ -1,11 +1,11 @@
-use pumpkin_data::block_properties::{BlockProperties, SnifferEggLikeProperties};
+use pumpkin_data::block_properties::SnifferEggLikeProperties;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::world::WorldEvent;
 use pumpkin_data::{
-    Block, BlockStateId,
+    Block, BlockState, BlockStateId,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -13,7 +13,9 @@ use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 use rand::{RngExt, rng};
 
-use crate::block::{BlockBehaviour, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs, PlacedArgs};
+use crate::block::{
+    BlockBehaviour, BrokenArgs, OnPlaceArgs, OnScheduledTickArgs, PathComputationType, PlacedArgs,
+};
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::ageable::AgeableMob;
@@ -86,7 +88,7 @@ impl BlockBehaviour for SnifferEggBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = SnifferEggLikeProperties::from_state_id(state_id, args.block);
+        let mut props = SnifferEggLikeProperties::from_state_id(state_id);
 
         if props.hatch < 2 {
             props.hatch += 1;
@@ -147,5 +149,9 @@ impl BlockBehaviour for SnifferEggBlock {
         );
         args.world
             .drop_stack(args.position, ItemStack::new(1, &Item::SNIFFER_EGG));
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

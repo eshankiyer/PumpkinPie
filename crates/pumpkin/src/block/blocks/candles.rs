@@ -1,6 +1,6 @@
 use pumpkin_data::{
     BlockDirection, BlockStateId,
-    block_properties::{BlockProperties, CandleLikeProperties},
+    block_properties::CandleLikeProperties,
     entity::EntityPose,
     fluid::Fluid,
     game_event::GameEvent,
@@ -44,7 +44,7 @@ impl CandleBlock {
             return false;
         }
 
-        let mut properties = CandleLikeProperties::from_state_id(state_id, block);
+        let mut properties = CandleLikeProperties::from_state_id(state_id);
         if properties.waterlogged {
             return false;
         }
@@ -85,7 +85,7 @@ impl BlockBehaviour for CandleBlock {
         if args.player.get_entity().pose.load() != EntityPose::Crouching
             && let BlockIsReplacing::Itself(state_id) = args.replacing
         {
-            let mut properties = CandleLikeProperties::from_state_id(state_id, args.block);
+            let mut properties = CandleLikeProperties::from_state_id(state_id);
             if properties.candles < 4 {
                 properties.candles += 1;
             }
@@ -107,7 +107,7 @@ impl BlockBehaviour for CandleBlock {
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut properties = CandleLikeProperties::from_state_id(state_id, args.block);
+        let mut properties = CandleLikeProperties::from_state_id(state_id);
 
         // Vanilla `CandleBlock.useItemOn` (`CandleBlock.java:80-94`) only handles an empty
         // hand when the player may build and the candle is lit.
@@ -152,7 +152,7 @@ impl BlockBehaviour for CandleBlock {
     fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
         let b = BlockAccessor::get_block(args.world, args.position);
         args.player.get_entity().pose.load() != EntityPose::Crouching
-            && CandleLikeProperties::from_state_id(args.state_id, args.block).candles != 4
+            && CandleLikeProperties::from_state_id(args.state_id).candles != 4
             && args.block.id == b.id
     }
 

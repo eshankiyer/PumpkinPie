@@ -14,9 +14,7 @@ use crate::block::{
 use crate::entity::Entity;
 use crate::entity::item::ItemEntity;
 use crate::world::World;
-use pumpkin_data::block_properties::{
-    BlockProperties, CrafterLikeProperties, HorizontalFacing, Orientation,
-};
+use pumpkin_data::block_properties::{CrafterLikeProperties, HorizontalFacing, Orientation};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipe_remainder::get_recipe_remainder_id;
@@ -139,10 +137,8 @@ impl BlockBehaviour for CrafterBlock {
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let powered = block_receives_redstone_power(args.world, args.position);
-        let mut props = CrafterLikeProperties::from_state_id(
-            args.world.get_block_state(args.position).id,
-            args.block,
-        );
+        let mut props =
+            CrafterLikeProperties::from_state_id(args.world.get_block_state(args.position).id);
 
         // `CrafterBlock.setBlockEntityTriggered` (`CrafterBlock.java:100-104`): the
         // block entity carries its own `triggered` flag, which is what feeds the menu's
@@ -189,10 +185,8 @@ impl BlockBehaviour for CrafterBlock {
             return;
         };
 
-        let mut props = CrafterLikeProperties::from_state_id(
-            args.world.get_block_state(args.position).id,
-            args.block,
-        );
+        let mut props =
+            CrafterLikeProperties::from_state_id(args.world.get_block_state(args.position).id);
 
         let provider = args
             .world

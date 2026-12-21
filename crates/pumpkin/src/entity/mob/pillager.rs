@@ -12,7 +12,6 @@ use pumpkin_data::sound::Sound;
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::difficulty::Difficulty;
 use rand::RngExt;
 use std::sync::Mutex;
@@ -277,13 +276,10 @@ impl Mob for PillagerEntity {
     /// Vanilla: `Raider.setCelebrating` (`Raider.java:177-179`).
     fn set_celebrating(&self, celebrating: bool) {
         if self.is_celebrating.swap(celebrating, Relaxed) != celebrating {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::pillager::IS_CELEBRATING,
-                    celebrating,
-                )],
-                None,
-            );
+            self.mob_entity
+                .living_entity
+                .entity
+                .set_synced_data(tracked_data::pillager::IS_CELEBRATING, celebrating);
         }
     }
 
@@ -297,13 +293,10 @@ impl Mob for PillagerEntity {
     /// still a real synced-data write other clients observe (visible crossbow draw animation).
     fn set_charging_crossbow(&self, charging: bool) {
         if self.is_charging_crossbow.swap(charging, Relaxed) != charging {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::pillager::IS_CHARGING_CROSSBOW,
-                    charging,
-                )],
-                None,
-            );
+            self.mob_entity
+                .living_entity
+                .entity
+                .set_synced_data(tracked_data::pillager::IS_CHARGING_CROSSBOW, charging);
         }
     }
 }

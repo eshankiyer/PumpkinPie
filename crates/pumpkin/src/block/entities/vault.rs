@@ -338,7 +338,7 @@ impl VaultBlockEntity {
         if !VaultLikeProperties::handles_block_id(block.id) {
             return;
         }
-        let mut props = VaultLikeProperties::from_state_id(state_id, block);
+        let mut props = VaultLikeProperties::from_state_id(state_id);
         let game_time = world.get_world_age();
 
         let can_eject =
@@ -373,7 +373,7 @@ impl VaultBlockEntity {
         if !VaultLikeProperties::handles_block_id(block.id) {
             return false;
         }
-        let mut props = VaultLikeProperties::from_state_id(state_id, block);
+        let mut props = VaultLikeProperties::from_state_id(state_id);
         let can_eject =
             !self.config.key_item.is_empty() && props.vault_state != VaultState::Inactive;
         if !can_eject {

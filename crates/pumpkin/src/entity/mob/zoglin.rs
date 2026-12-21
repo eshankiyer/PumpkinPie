@@ -5,14 +5,13 @@ use pumpkin_data::attributes::Attributes;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 
 use crate::entity::{
     Entity, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, swim::SwimGoal,
-        wander_around::WanderAroundGoal,
+        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, revenge::RevengeGoal,
+        swim::SwimGoal, wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
 };
@@ -61,8 +60,10 @@ impl ZoglinEntity {
                 .target_selector
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Vanilla `Zoglin.hurtServer` retargets the attacker (`setAttackTarget`).
+            target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
             target_selector.add_goal(
-                1,
+                2,
                 ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true),
             );
         };
@@ -106,7 +107,7 @@ impl ZoglinEntity {
                 instance.base_value = attack_damage;
             });
 
-        entity.send_meta_data(&[Metadata::new(tracked_data::zoglin::BABY_ID, baby)], None);
+        entity.set_synced_data(tracked_data::zoglin::BABY_ID, baby);
     }
 }
 
@@ -130,7 +131,7 @@ impl Mob for ZoglinEntity {
             self.mob_entity
                 .living_entity
                 .entity
-                .send_meta_data(&[Metadata::new(tracked_data::zoglin::BABY_ID, true)], None);
+                .set_synced_data(tracked_data::zoglin::BABY_ID, true);
         }
     }
 }

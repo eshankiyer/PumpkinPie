@@ -8,10 +8,7 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::{
-    codec::var_int::VarInt,
-    java::client::play::{CWorldEvent, Metadata},
-};
+use pumpkin_protocol::{codec::var_int::VarInt, java::client::play::CWorldEvent};
 use pumpkin_util::Difficulty;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -130,13 +127,10 @@ impl WitherEntity {
     fn set_invulnerable_ticks(&self, ticks: i32) {
         let ticks = ticks.max(0);
         self.invulnerable_ticks.store(ticks, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::wither::DATA_ID_INV,
-                VarInt(ticks),
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::wither::DATA_ID_INV, VarInt(ticks));
     }
 
     /// `WitherBoss.getAlternativeTarget`.
@@ -163,7 +157,7 @@ impl WitherEntity {
         self.mob_entity
             .living_entity
             .entity
-            .send_meta_data(&[Metadata::new(tracker_id, VarInt(entity_id))], None);
+            .set_synced_data(tracker_id, VarInt(entity_id));
     }
 
     #[must_use]
@@ -560,26 +554,22 @@ impl Mob for WitherEntity {
 
     /// `WitherBoss.defineSynchedData` (`WitherBoss.java:110-116`).
     fn mob_init_data_tracker(&self) {
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[
-                Metadata::new(
-                    tracked_data::wither::DATA_TARGET_A,
-                    VarInt(self.get_alternative_target(0)),
-                ),
-                Metadata::new(
-                    tracked_data::wither::DATA_TARGET_B,
-                    VarInt(self.get_alternative_target(1)),
-                ),
-                Metadata::new(
-                    tracked_data::wither::DATA_TARGET_C,
-                    VarInt(self.get_alternative_target(2)),
-                ),
-                Metadata::new(
-                    tracked_data::wither::DATA_ID_INV,
-                    VarInt(self.invulnerable_ticks()),
-                ),
-            ],
-            None,
+        let entity = &self.mob_entity.living_entity.entity;
+        entity.set_synced_data(
+            tracked_data::wither::DATA_TARGET_A,
+            VarInt(self.get_alternative_target(0)),
+        );
+        entity.set_synced_data(
+            tracked_data::wither::DATA_TARGET_B,
+            VarInt(self.get_alternative_target(1)),
+        );
+        entity.set_synced_data(
+            tracked_data::wither::DATA_TARGET_C,
+            VarInt(self.get_alternative_target(2)),
+        );
+        entity.set_synced_data(
+            tracked_data::wither::DATA_ID_INV,
+            VarInt(self.invulnerable_ticks()),
         );
     }
 

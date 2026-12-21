@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{BlockProperties, SuspiciousSandLikeProperties};
+use pumpkin_data::block_properties::SuspiciousSandLikeProperties;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::{Block, BlockId, BlockStateId};
 use pumpkin_world::tick::TickPriority;

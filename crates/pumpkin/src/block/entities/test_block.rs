@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pumpkin_data::block_properties::{BlockProperties, TestBlockLikeProperties, TestBlockMode};
+use pumpkin_data::block_properties::{TestBlockLikeProperties, TestBlockMode};
 use pumpkin_data::{Block, BlockId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
@@ -179,7 +179,7 @@ impl TestBlockBlockEntity {
         if block.id != BlockId::TEST_BLOCK {
             return;
         }
-        let mut props = TestBlockLikeProperties::from_state_id(state.id, block);
+        let mut props = TestBlockLikeProperties::from_state_id(state.id);
         props.mode = mode;
         world.set_block_state(
             &self.position,

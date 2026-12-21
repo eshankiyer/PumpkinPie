@@ -1,29 +1,17 @@
 //! Furnace-like screen handler.
 //!
-//! This module implements the screen handler for furnace-like blocks:
-//! - Furnace
-//! - Smoker
-//! - Blast Furnace
-//!
-//! All three share the same 3-slot layout:
-//! - Slot 0: Input (item to smelt/cook)
-//! - Slot 1: Fuel (coal, charcoal, etc.)
-//! - Slot 2: Output (smelted result)
-//!
-//! The screen handler tracks 4 properties:
-//! - Property 0: Fire icon animation (fuel burn time remaining)
-//! - Property 1: Maximum fuel burn time
-//! - Property 2: Progress arrow (cooking/smelt time)
-//! - Property 3: Maximum progress (typically 200 ticks for furnace)
+//! This module implements the screen handler for furnace-like blocks
+//! (furnace, smoker, blast furnace), porting `AbstractFurnaceMenu`. All three share the same
+//! 3-slot layout (0 input, 1 fuel, 2 output) and track 4 properties (lit time, lit duration,
+//! cooking progress, cooking total time).
 
-use std::{any::Any, sync::Arc};
+use std::any::Any;
+use std::sync::Arc;
 
-use pumpkin_data::{
-    fuels::is_fuel,
-    item_stack::ItemStack,
-    recipes::{CookingRecipeKind, get_cooking_recipe_with_ingredient},
-    screen::WindowType,
-};
+use pumpkin_data::fuels::is_fuel;
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::recipes::{CookingRecipeKind, CookingRecipeType};
+use pumpkin_data::screen::WindowType;
 use pumpkin_world::{
     block::entities::{ExperienceContainer, PropertyDelegate},
     inventory::Inventory,
@@ -36,53 +24,56 @@ use crate::{
         ScreenProperty,
     },
 };
-use tracing::debug;
 
 use super::furnace_like_slot::{FurnaceLikeSlot, FurnaceLikeSlotType, FurnaceOutputSlot};
 
 /// Vanilla `AbstractFurnaceMenu.canSmelt` (`AbstractFurnaceMenu.java:134-136`): tests the
 /// item against the station's accepted-input `RecipePropertySet`. Those sets are built by
 /// `RecipeManager.RECIPE_PROPERTY_SETS` (`RecipeManager.java:41-56`) as "every input
-/// ingredient of at least one recipe of this station's cooking type" and collected in
-/// `finalizeRecipeLoading` (`RecipeManager.java:88-120`); here that membership test is
-/// computed directly from the static cooking recipe table. Each station filters its own
-/// type: a blast furnace only accepts blastable ores, a smoker only smokeable food, a
-/// furnace anything smeltable (`FurnaceMenu`/`BlastFurnaceMenu`/`SmokerMenu` pass their
-/// respective `RecipePropertySet` key, `AbstractFurnaceMenu.java:40-53`).
-fn can_smelt(item: &pumpkin_data::item::Item, window_type: Option<WindowType>) -> bool {
+/// ingredient of at least one recipe of this station's cooking type"; here that membership
+/// test is computed directly from the static cooking recipe table. Each station filters its
+/// own type: a blast furnace only accepts blastable ores, a smoker only smokeable food, a
+/// furnace anything smeltable (`AbstractFurnaceMenu.java:40-53`).
+#[must_use]
+pub fn can_smelt_item(item: &pumpkin_data::item::Item, window_type: WindowType) -> bool {
     let kind = match window_type {
-        Some(WindowType::BlastFurnace) => CookingRecipeKind::Blasting,
-        Some(WindowType::Smoker) => CookingRecipeKind::Smoking,
-        _ => CookingRecipeKind::Smelting,
+        WindowType::Furnace => CookingRecipeKind::Smelting,
+        WindowType::BlastFurnace => CookingRecipeKind::Blasting,
+        WindowType::Smoker => CookingRecipeKind::Smoking,
+        _ => return false,
     };
-    get_cooking_recipe_with_ingredient(item, kind).is_some()
+
+    pumpkin_data::recipes::RECIPES_COOKING
+        .iter()
+        .any(|recipe| match (recipe, &kind) {
+            (CookingRecipeType::Smelting(r), CookingRecipeKind::Smelting)
+            | (CookingRecipeType::Blasting(r), CookingRecipeKind::Blasting)
+            | (CookingRecipeType::Smoking(r), CookingRecipeKind::Smoking) => {
+                r.ingredient.match_item(item)
+            }
+            _ => false,
+        })
 }
 
-/// Screen handler for furnace-like containers.
-///
-/// Handles the UI for furnaces, smokers, and blast furnaces.
-/// These all share the same slot layout and quick-move behavior.
 pub struct FurnaceLikeScreenHandler {
-    /// The furnace's inventory (3 slots: 0 input, 1 fuel, 2 output).
     pub inventory: Arc<dyn Inventory>,
-    /// Container that tracks accumulated smelting experience.
-    ///
-    /// Experience is awarded to the player when they take items from the output slot.
-    experience_container: Arc<dyn ExperienceContainer>,
-    /// Core screen handler behavior (slots, sync ID, properties, listeners).
-    behaviour: ScreenHandlerBehaviour,
+    pub property_delegate: Arc<dyn PropertyDelegate>,
+    pub experience_container: Arc<dyn ExperienceContainer>,
+    pub window_type: WindowType,
+    pub behaviour: ScreenHandlerBehaviour,
 }
 
 impl FurnaceLikeScreenHandler {
-    /// Creates a new furnace-like screen handler.
-    ///
-    /// # Arguments
-    /// - `sync_id` - The sync ID for client-server matching
-    /// - `player_inventory` - The player's inventory
-    /// - `inventory` - The furnace's inventory (3 slots)
-    /// - `property_delegate` - Delegate for accessing furnace properties
-    /// - `experience_container` - Container that tracks smelting experience
-    /// - `window_type` - The window type (Furnace, Smoker, or `BlastFurnace`)
+    pub const INGREDIENT_SLOT: usize = 0;
+    pub const FUEL_SLOT: usize = 1;
+    pub const RESULT_SLOT: usize = 2;
+    pub const SLOT_COUNT: usize = 3;
+    pub const DATA_COUNT: usize = 4;
+    pub const INV_SLOT_START: usize = 3;
+    pub const INV_SLOT_END: usize = 30;
+    pub const USE_ROW_SLOT_START: usize = 30;
+    pub const USE_ROW_SLOT_END: usize = 39;
+
     pub fn new(
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
@@ -104,16 +95,15 @@ impl FurnaceLikeScreenHandler {
                 }
             }
         }
+
         let mut handler = Self {
             inventory,
+            property_delegate: property_delegate.clone(),
             experience_container,
+            window_type,
             behaviour: ScreenHandlerBehaviour::new(sync_id, Some(window_type)),
         };
 
-        // 0: Fire icon (fuel left) counting from fuel burn time down to 0 (in-game ticks)
-        // 1: Maximum fuel burn time fuel burn time or 0 (in-game ticks)
-        // 2: Progress arrow counting from 0 to maximum progress (in-game ticks)
-        // 3: Maximum progress always 200 on the vanilla server
         for i in 0..4 {
             handler.add_property(ScreenProperty::new(property_delegate.clone(), i));
         }
@@ -126,11 +116,6 @@ impl FurnaceLikeScreenHandler {
         handler
     }
 
-    /// Adds the 3 furnace inventory slots.
-    ///
-    /// - Slot 0: Input (top)
-    /// - Slot 1: Fuel (bottom)
-    /// - Slot 2: Output
     fn add_inventory_slots(&mut self) {
         self.add_slot(Arc::new(FurnaceLikeSlot::new(
             self.inventory.clone(),
@@ -140,11 +125,45 @@ impl FurnaceLikeScreenHandler {
             self.inventory.clone(),
             FurnaceLikeSlotType::Bottom,
         )));
-        // Output slot awards experience when items are taken
         self.add_slot(Arc::new(FurnaceOutputSlot::new(
             self.inventory.clone(),
             self.experience_container.clone(),
         )));
+    }
+
+    #[must_use]
+    pub fn can_smelt(&self, item_stack: &ItemStack) -> bool {
+        can_smelt_item(item_stack.item, self.window_type)
+    }
+
+    #[must_use]
+    pub const fn is_fuel(&self, item_stack: &ItemStack) -> bool {
+        is_fuel(item_stack.item.id)
+    }
+
+    #[must_use]
+    pub fn get_burn_progress(&self) -> f32 {
+        let current = self.property_delegate.get_property(2);
+        let total = self.property_delegate.get_property(3);
+        if total != 0 && current != 0 {
+            ((current as f32) / (total as f32)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    #[must_use]
+    pub fn get_lit_progress(&self) -> f32 {
+        let mut lit_duration = self.property_delegate.get_property(1);
+        if lit_duration == 0 {
+            lit_duration = 200;
+        }
+        ((self.property_delegate.get_property(0) as f32) / (lit_duration as f32)).clamp(0.0, 1.0)
+    }
+
+    #[must_use]
+    pub fn is_lit(&self) -> bool {
+        self.property_delegate.get_property(0) > 0
     }
 }
 
@@ -177,96 +196,70 @@ impl ScreenHandler for FurnaceLikeScreenHandler {
 
     fn on_closed(&mut self, player: &dyn InventoryPlayer) {
         self.default_on_closed(player);
-        // TODO: self.inventory.on_closed(player);
     }
 
-    /// Quick move logic for furnace-like containers.
-    ///
-    /// - From furnace slots (0-2): Move to player inventory
-    /// - Smeltable items: Move to input slot (0)
-    /// - Fuel items: Move to fuel slot (1)
-    /// - Other items: Swap between main inventory (3..30) and hotbar (30..39)
     fn quick_move(&mut self, player: &dyn InventoryPlayer, slot_index: i32) -> ItemStack {
-        const INPUT_SLOT_RANGE: std::ops::Range<i32> = 0..1;
-        const FUEL_SLOT_RANGE: std::ops::Range<i32> = 1..2;
-        const MAIN_INV_SLOT_RANGE: std::ops::Range<i32> = 3..30;
-        const HOTBAR_SLOT_RANGE: std::ops::Range<i32> = 30..39;
-        const OUTPUT_SLOT: i32 = 2;
+        let mut clicked = ItemStack::EMPTY.clone();
+        let slot = self.get_behaviour().slots.get(slot_index as usize).cloned();
 
-        debug!("FurnaceLikeScreenHandler::quick_move slot_index={slot_index}");
+        if let Some(slot) = slot {
+            if !slot.has_stack() {
+                return clicked;
+            }
 
-        let mut stack_left = ItemStack::EMPTY.clone();
+            let mut stack = slot.get_stack();
+            clicked = stack.clone();
 
-        let slot = self.get_behaviour().slots[slot_index as usize].clone();
+            if slot_index == 2 {
+                if !self.insert_item(&mut stack, 3, 39, true) {
+                    return ItemStack::EMPTY.clone();
+                }
 
-        if !slot.has_stack() {
-            return stack_left;
+                slot.on_quick_move_crafted(stack.clone(), clicked.clone());
+            } else if slot_index != 1 && slot_index != 0 {
+                if self.can_smelt(&stack) {
+                    if !self.insert_item(&mut stack, 0, 1, false) {
+                        return ItemStack::EMPTY.clone();
+                    }
+                } else if self.is_fuel(&stack) {
+                    if !self.insert_item(&mut stack, 1, 2, false) {
+                        return ItemStack::EMPTY.clone();
+                    }
+                } else if (3..30).contains(&slot_index) {
+                    if !self.insert_item(&mut stack, 30, 39, false) {
+                        return ItemStack::EMPTY.clone();
+                    }
+                } else if (30..39).contains(&slot_index)
+                    && !self.insert_item(&mut stack, 3, 30, false)
+                {
+                    return ItemStack::EMPTY.clone();
+                }
+            } else if !self.insert_item(&mut stack, 3, 39, false) {
+                return ItemStack::EMPTY.clone();
+            }
+
+            if stack.is_empty() {
+                slot.set_stack(ItemStack::EMPTY.clone());
+            } else {
+                slot.set_stack(stack.clone());
+            }
+
+            if stack.item_count == clicked.item_count {
+                return ItemStack::EMPTY.clone();
+            }
+
+            let mut taken_stack = clicked.clone();
+            taken_stack.set_count(clicked.item_count - stack.item_count);
+            slot.on_take_item(player, &taken_stack);
         }
 
-        let mut stack = slot.get_stack();
-        stack_left = stack.clone();
-
-        // Routing order mirrors `AbstractFurnaceMenu.quickMoveStack`
-        // (`AbstractFurnaceMenu.java:97-121`): smeltable items go to the input
-        // slot before fuel is considered, and leftovers shuffle between the
-        // player's main inventory and hotbar instead of entering the furnace.
-        let success = if slot_index < 3 {
-            // If clicked slot is one of the Furnace slots (0, 1, 2):
-            // Try to move to player inventory (slots 3 onwards, starting from the end)
-            self.insert_item(&mut stack, 3, self.get_behaviour().slots.len() as i32, true)
-        } else if can_smelt(stack.item, self.get_behaviour().window_type) {
-            self.insert_item(
-                &mut stack,
-                INPUT_SLOT_RANGE.start,
-                INPUT_SLOT_RANGE.end,
-                false,
-            )
-        } else if is_fuel(stack.item.id) {
-            self.insert_item(
-                &mut stack,
-                FUEL_SLOT_RANGE.start,
-                FUEL_SLOT_RANGE.end,
-                false,
-            )
-        } else if MAIN_INV_SLOT_RANGE.contains(&slot_index) {
-            self.insert_item(
-                &mut stack,
-                HOTBAR_SLOT_RANGE.start,
-                HOTBAR_SLOT_RANGE.end,
-                false,
-            )
-        } else if HOTBAR_SLOT_RANGE.contains(&slot_index) {
-            // A successful hotbar -> main inventory move must fall through to the
-            // source-slot update below (`AbstractFurnaceMenu.java:112-114`).
-            self.insert_item(
-                &mut stack,
-                MAIN_INV_SLOT_RANGE.start,
-                MAIN_INV_SLOT_RANGE.end,
-                false,
-            )
-        } else {
-            false
-        };
-
-        if !success {
-            return ItemStack::EMPTY.clone();
-        }
-
-        if stack.is_empty() {
-            slot.set_stack(ItemStack::EMPTY.clone());
-        } else {
-            slot.set_stack(stack);
-        }
-
-        // Award XP when taking from output slot (slot 2)
-        if slot_index == OUTPUT_SLOT {
-            debug!("quick_move: taking from output slot, calling on_take_item");
-            slot.on_take_item(player, &stack_left);
-        }
-
-        stack_left
+        clicked
     }
 }
+
+pub type FurnaceScreenHandler = FurnaceLikeScreenHandler;
+pub type SmokerScreenHandler = FurnaceLikeScreenHandler;
+pub type BlastFurnaceScreenHandler = FurnaceLikeScreenHandler;
 
 #[cfg(test)]
 mod tests {
@@ -279,18 +272,15 @@ mod tests {
     /// not blastable, and a non-cooking item is accepted by no furnace-like station.
     #[test]
     fn can_smelt_filters_per_station_cooking_type() {
-        assert!(can_smelt(&Item::IRON_ORE, Some(WindowType::Furnace)));
-        assert!(can_smelt(&Item::IRON_ORE, Some(WindowType::BlastFurnace)));
-        assert!(!can_smelt(&Item::IRON_ORE, Some(WindowType::Smoker)));
+        assert!(can_smelt_item(&Item::IRON_ORE, WindowType::Furnace));
+        assert!(can_smelt_item(&Item::IRON_ORE, WindowType::BlastFurnace));
+        assert!(!can_smelt_item(&Item::IRON_ORE, WindowType::Smoker));
 
-        assert!(can_smelt(&Item::BEEF, Some(WindowType::Furnace)));
-        assert!(can_smelt(&Item::BEEF, Some(WindowType::Smoker)));
-        assert!(!can_smelt(&Item::BEEF, Some(WindowType::BlastFurnace)));
+        assert!(can_smelt_item(&Item::BEEF, WindowType::Furnace));
+        assert!(can_smelt_item(&Item::BEEF, WindowType::Smoker));
+        assert!(!can_smelt_item(&Item::BEEF, WindowType::BlastFurnace));
 
-        assert!(!can_smelt(&Item::DIAMOND_SWORD, Some(WindowType::Furnace)));
-        assert!(!can_smelt(
-            &Item::DIAMOND_SWORD,
-            Some(WindowType::BlastFurnace)
-        ));
+        assert!(!can_smelt_item(&Item::DIAMOND_SWORD, WindowType::Furnace));
+        assert!(!can_smelt_item(&Item::DIAMOND_SWORD, WindowType::BlastFurnace));
     }
 }

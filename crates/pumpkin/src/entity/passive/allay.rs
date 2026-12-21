@@ -26,7 +26,7 @@
 //   target some other behavior set.
 // - The client-side `holdingItemAnimationTicks`/`dancingAnimationTicks`/`spinningAnimationTicks`
 //   animation state (`Allay.java:228-260, 393-404`) is renderer-only; its server-side inputs,
-//   `DATA_DANCING` and `DATA_CAN_DUPLICATE`, are published through `send_meta_data`.
+//   `DATA_DANCING` and `DATA_CAN_DUPLICATE`, are published through `set_synced_data`.
 // - `hasNonMatchingPotion` (`Allay.java:353-358`), which compares
 //   `DataComponents.POTION_CONTENTS`: the item-identity half of `allayConsidersItemEqual` is
 //   ported, the potion-content special case is not, so an Allay holding a healing potion will
@@ -61,7 +61,6 @@ use pumpkin_data::tracked_data::allay::{DATA_CAN_DUPLICATE, DATA_DANCING};
 use pumpkin_data::{Block, BlockState};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -297,7 +296,7 @@ impl AllayEntity {
             self.mob_entity
                 .living_entity
                 .entity
-                .send_meta_data(&[Metadata::new(DATA_DANCING, dancing)], None);
+                .set_synced_data(DATA_DANCING, dancing);
         }
     }
 
@@ -361,7 +360,7 @@ impl AllayEntity {
             self.mob_entity
                 .living_entity
                 .entity
-                .send_meta_data(&[Metadata::new(DATA_CAN_DUPLICATE, cooldown == 0)], None);
+                .set_synced_data(DATA_CAN_DUPLICATE, cooldown == 0);
         }
     }
 

@@ -6,9 +6,11 @@ use crate::data_component_impl::{
     BlocksAttacksImpl, CanBreakImpl, CanPlaceOnImpl, ConsumableImpl, CustomDataImpl,
     CustomNameImpl, DamageImpl, DamageResistantImpl, DamageResistantType, DamageTypeImpl,
     DataComponentImpl, EnchantableImpl, EnchantmentGlintOverrideImpl, EnchantmentsImpl, IDSet,
-    ItemNameImpl, KineticWeaponImpl, MaxDamageImpl, MaxStackSizeImpl, PotionContentsImpl,
-    RepairableImpl, ToolImpl, UnbreakableImpl, UseCooldownImpl, get, get_mut, read_data,
+    ItemNameImpl, KineticWeaponImpl, MaxDamageImpl, MaxStackSizeImpl, PotionContentsImpl, Rarity,
+    RarityImpl, RepairableImpl, SwingAnimationImpl, ToolImpl, UnbreakableImpl, UseCooldownImpl,
+    get, get_mut, read_data,
 };
+
 use crate::item::Item;
 use crate::recipes::RecipeResultStruct;
 use crate::tag::Taggable;
@@ -207,6 +209,21 @@ impl ItemStack {
         None
     }
 
+    #[must_use]
+    pub fn has_data_component(&self, to_get_id: DataComponent) -> bool {
+        for (id, component) in &self.patch {
+            if *id == to_get_id {
+                return component.is_some();
+            }
+        }
+        for (id, _) in self.item.components {
+            if *id == to_get_id {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn has_enchantments(&self) -> bool {
         self.get_data_component::<EnchantmentsImpl>()
             .is_some_and(|e| !e.enchantment.is_empty())
@@ -265,6 +282,14 @@ impl ItemStack {
             *c = boxed;
         } else {
             self.patch.push((to_set_id, boxed));
+        }
+    }
+
+    pub fn remove_data_component(&mut self, to_remove_id: DataComponent) {
+        if let Some((_, c)) = self.patch.iter_mut().find(|(id, _)| *id == to_remove_id) {
+            *c = None;
+        } else {
+            self.patch.push((to_remove_id, None));
         }
     }
 
@@ -422,7 +447,7 @@ impl ItemStack {
     #[must_use]
     pub fn is_valid_repair_item(&self, repair_item: &Self) -> bool {
         self.get_data_component::<RepairableImpl>()
-            .is_some_and(|repairable| repairable.is_valid_repair_item(repair_item.item))
+            .is_some_and(|repairable| repairable.is_valid_repair_item(repair_item))
     }
 
     pub fn repair_item(&mut self, amount: i32) -> i32 {
@@ -585,6 +610,61 @@ impl ItemStack {
             self.patch[pos].1 = component;
         } else {
             self.patch.push((DataComponent::CustomName, component));
+        }
+    }
+
+    #[must_use]
+    pub fn has_custom_name(&self) -> bool {
+        self.get_data_component::<crate::data_component_impl::CustomNameImpl>()
+            .is_some()
+    }
+
+    #[must_use]
+    pub fn get_custom_name(&self) -> Option<&pumpkin_util::text::TextComponent> {
+        self.get_data_component::<crate::data_component_impl::CustomNameImpl>()
+            .map(|c| &c.name)
+    }
+
+    pub fn remove_custom_name(&mut self) {
+        self.patch
+            .retain(|(id, _)| *id != DataComponent::CustomName);
+    }
+
+    #[must_use]
+    pub fn get_repair_cost(&self) -> i32 {
+        self.get_data_component::<crate::data_component_impl::RepairCostImpl>()
+            .map_or(0, |value| value.cost)
+    }
+
+    pub fn set_repair_cost(&mut self, cost: i32) {
+        if cost <= 0 {
+            self.patch
+                .retain(|(id, _)| *id != DataComponent::RepairCost);
+            return;
+        }
+        self.set_data_component(crate::data_component_impl::RepairCostImpl { cost });
+    }
+
+
+    #[must_use]
+    pub fn get_swing_animation(&self) -> SwingAnimationImpl {
+        self.get_data_component::<SwingAnimationImpl>()
+            .copied()
+            .unwrap_or(SwingAnimationImpl::DEFAULT)
+    }
+
+    #[must_use]
+    pub fn get_rarity(&self) -> Rarity {
+        let base = self
+            .get_data_component::<RarityImpl>()
+            .map_or(Rarity::Common, |r| r.rarity);
+        if !self.has_enchantments() {
+            return base;
+        }
+        match base {
+            Rarity::Common | Rarity::Uncommon => Rarity::Rare,
+            Rarity::Rare => Rarity::Epic,
+            Rarity::Epic => Rarity::Epic,
         }
     }
 

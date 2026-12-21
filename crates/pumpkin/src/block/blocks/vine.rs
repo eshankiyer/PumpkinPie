@@ -42,7 +42,7 @@ impl BlockBehaviour for VineBlock {
         let (clicked_block, clicked_state_id) = args.world.get_block_and_state_id(args.position);
         let clicked_is_vine = clicked_block == &Block::VINE;
         let result = if clicked_is_vine {
-            VineLikeProperties::from_state_id(clicked_state_id, args.block)
+            VineLikeProperties::from_state_id(clicked_state_id)
         } else {
             VineLikeProperties::default(args.block)
         };
@@ -76,7 +76,7 @@ impl BlockBehaviour for VineBlock {
         let (clicked_block, clicked_state) = args.block_accessor.get_block_and_state(args.position);
         let clicked_is_vine = clicked_block == &Block::VINE;
         let result = if clicked_is_vine {
-            VineLikeProperties::from_state_id(clicked_state.id, args.block)
+            VineLikeProperties::from_state_id(clicked_state.id)
         } else {
             VineLikeProperties::default(args.block)
         };
@@ -149,7 +149,7 @@ impl BlockBehaviour for VineBlock {
         }
 
         let updated = get_updated_state(
-            VineLikeProperties::from_state_id(args.state_id, args.block),
+            VineLikeProperties::from_state_id(args.state_id),
             args.world,
             args.position,
         );
@@ -166,7 +166,7 @@ impl BlockBehaviour for VineBlock {
         if clicked_block != &Block::VINE {
             return false;
         }
-        let props = VineLikeProperties::from_state_id(clicked_state.id, clicked_block);
+        let props = VineLikeProperties::from_state_id(clicked_state.id);
         count_faces(props) < FACE_COUNT
     }
 
@@ -176,7 +176,7 @@ impl BlockBehaviour for VineBlock {
         }
 
         let state = args.world.get_block_state(args.position);
-        let props = VineLikeProperties::from_state_id(state.id, args.block);
+        let props = VineLikeProperties::from_state_id(state.id);
         if count_faces(props) >= FACE_COUNT {
             return BlockActionResult::Pass;
         }
@@ -208,7 +208,7 @@ impl BlockBehaviour for VineBlock {
         state_id: BlockStateId,
         rotation: Rotation,
     ) -> &'static BlockState {
-        let props = VineLikeProperties::from_state_id(state_id, block);
+        let props = VineLikeProperties::from_state_id(state_id);
         let mut rotated_props = props;
         match rotation {
             Rotation::Rotate180 => {
@@ -236,7 +236,7 @@ impl BlockBehaviour for VineBlock {
 
     /// `VineBlock.mirror`.
     fn mirror(&self, block: &Block, state_id: BlockStateId, mirror: Mirror) -> &'static BlockState {
-        let props = VineLikeProperties::from_state_id(state_id, block);
+        let props = VineLikeProperties::from_state_id(state_id);
         let mut mirrored_props = props;
         match mirror {
             Mirror::LeftRight => {
@@ -347,7 +347,7 @@ fn get_updated_state(
                 let above = above_props.get_or_insert_with(|| {
                     let (above_block, above_state) = accessor.get_block_and_state(&above_pos);
                     (above_block == &Block::VINE)
-                        .then(|| VineLikeProperties::from_state_id(above_state.id, above_block))
+                        .then(|| VineLikeProperties::from_state_id(above_state.id))
                 });
                 can_support = above.is_some_and(|above| face(above, direction));
             }
@@ -423,10 +423,7 @@ fn can_support_at_face(
     let above_pos = pos.up();
     let (above_block, above_state) = accessor.get_block_and_state(&above_pos);
     above_block == &Block::VINE
-        && face(
-            VineLikeProperties::from_state_id(above_state.id, above_block),
-            direction,
-        )
+        && face(VineLikeProperties::from_state_id(above_state.id), direction)
 }
 
 /// `VineBlock.canSpread` (`VineBlock.java:266-281`): at most four other vines in the
@@ -468,7 +465,7 @@ fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
     if block != &Block::VINE {
         return;
     }
-    let state = VineLikeProperties::from_state_id(state_id, block);
+    let state = VineLikeProperties::from_state_id(state_id);
     let test_direction = BlockDirection::all()[rand::rng().random_range(0..6usize)];
     let above_pos = pos.up();
 
@@ -572,7 +569,7 @@ fn spread(world: &std::sync::Arc<World>, pos: &BlockPos) {
             let before = if below_state.is_air() {
                 VineLikeProperties::default(&Block::VINE)
             } else {
-                VineLikeProperties::from_state_id(below_state.id, below_block)
+                VineLikeProperties::from_state_id(below_state.id)
             };
             let after = copy_random_faces(state, before);
             if before != after && has_horizontal_connection(after) {

@@ -34,7 +34,7 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::{CHeadRot, CUpdateEntityRot, Metadata};
+use pumpkin_protocol::java::client::play::{CHeadRot, CUpdateEntityRot};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -695,13 +695,9 @@ impl MobEntity {
             old_flags & !Self::AI_DISABLED_FLAG
         };
         self.mob_flags.store(new_flags, Relaxed);
-        self.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::mob::DATA_MOB_FLAGS_ID,
-                new_flags,
-            )],
-            None,
-        );
+        self.living_entity
+            .entity
+            .set_synced_data(tracked_data::mob::DATA_MOB_FLAGS_ID, new_flags);
     }
 
     pub fn sync_no_ai_flag(&self) {
@@ -714,13 +710,9 @@ impl MobEntity {
         };
         if new_flags != old_flags {
             self.mob_flags.store(new_flags, Relaxed);
-            self.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    tracked_data::mob::DATA_MOB_FLAGS_ID,
-                    new_flags,
-                )],
-                None,
-            );
+            self.living_entity
+                .entity
+                .set_synced_data(tracked_data::mob::DATA_MOB_FLAGS_ID, new_flags);
         }
     }
 
@@ -822,10 +814,9 @@ impl MobEntity {
         if new_b != old_b {
             self.mob_flags.store(new_b, Ordering::Relaxed);
 
-            self.living_entity.entity.send_meta_data(
-                &[Metadata::new(tracked_data::mob::DATA_MOB_FLAGS_ID, new_b)],
-                None,
-            );
+            self.living_entity
+                .entity
+                .set_synced_data(tracked_data::mob::DATA_MOB_FLAGS_ID, new_b);
         }
     }
 
@@ -2981,10 +2972,7 @@ pub trait Mob: EntityBase + Send + Sync {
         // that safely means auditing every type that relies on this default first.
         let is_baby = entity.age.load(std::sync::atomic::Ordering::Relaxed) < 0;
         if is_baby {
-            entity.send_meta_data(
-                &[Metadata::new(tracked_data::ageable_mob::DATA_BABY_ID, true)],
-                None,
-            );
+            entity.set_synced_data(tracked_data::ageable_mob::DATA_BABY_ID, true);
         }
     }
 

@@ -83,6 +83,13 @@ impl Mob for SilverfishEntity {
         &self.entity
     }
 
+    /// Vanilla `Silverfish.tick` (`Silverfish.java:95-98`) pins `yBodyRot` to `getYRot()`
+    /// before the regular tick.
+    fn mob_tick(&self, _caller: &dyn EntityBase) {
+        let entity = &self.entity.living_entity.entity;
+        entity.body_yaw.store(entity.yaw.load());
+    }
+
     /// Vanilla `Silverfish.hurtServer`: only alerts nearby infested blocks when the damage came
     /// from an entity, or is tagged `#minecraft:always_triggers_silverfish`.
     fn on_damage(&self, damage_type: DamageType, source: Option<&dyn EntityBase>) {

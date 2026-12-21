@@ -80,7 +80,6 @@ pub trait StructurePieceBase: Send + Sync {
         &self,
         _start: &StructurePiece,
         _random: &mut RandomGenerator,
-        // TODO: this is only for Stronghold and should not be here
         _weights: &mut Vec<crate::generation::structure::structures::stronghold::PieceWeight>,
         _last_piece_type: &mut Option<StrongholdPieceType>,
         _has_portal_room: &mut bool,
@@ -395,15 +394,16 @@ impl StructurePiece {
         }
     }
 
+    #[must_use]
     pub const fn is_under_sea_level(
         &self,
-        chunk: &mut ProtoChunk,
+        chunk: &ProtoChunk,
         x: i32,
         y: i32,
         z: i32,
         box_limit: &BlockBox,
     ) -> bool {
-        let block_pos = self.offset_pos(x, y, z);
+        let block_pos = self.offset_pos(x, y + 1, z);
 
         if !box_limit.contains_pos(&block_pos) {
             return false;
@@ -709,6 +709,24 @@ impl StructurePiecesCollector {
         k
     }
 
+    pub fn move_inside_heights(
+        &mut self,
+        random: &mut RandomGenerator,
+        lowest_allowed: i32,
+        highest_allowed: i32,
+    ) {
+        let bounding_box = self.get_bounding_box();
+        let y_span = bounding_box.max.y - bounding_box.min.y + 1;
+        let height_span = highest_allowed - lowest_allowed + 1 - y_span;
+        let y0_pos = if height_span > 1 {
+            lowest_allowed + random.next_bounded_i32(height_span)
+        } else {
+            lowest_allowed
+        };
+        let dy = y0_pos - bounding_box.min.y;
+        self.shift(dy);
+    }
+
     pub fn get_bounding_box(&mut self) -> BlockBox {
         if let Some(bbox) = self.cached_box {
             return bbox;
@@ -971,7 +989,7 @@ mod reorient_tests {
     const ORIGIN: Vector3<i32> = Vector3::new(0, 0, 0);
 
     fn facing(state: &'static BlockState) -> HorizontalFacing {
-        ChestLikeProperties::from_state_id(state.id, &Block::CHEST).facing
+        ChestLikeProperties::from_state_id(state.id).facing
     }
 
     fn chest_facing(dir: HorizontalFacing) -> &'static BlockState {

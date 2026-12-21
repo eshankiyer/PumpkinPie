@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, StructureBlockLikeProperties};
+use pumpkin_data::block_properties::StructureBlockLikeProperties;
 use pumpkin_macros::pumpkin_block;
 
 use crate::block::blocks::redstone::block_receives_redstone_power;

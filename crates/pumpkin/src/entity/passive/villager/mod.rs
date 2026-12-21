@@ -11,7 +11,7 @@ use pumpkin_data::Enchantment;
 use pumpkin_data::HorizontalFacingExt;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::block_properties::{
-    BedPart, BlockProperties, ComposterLikeProperties, WhiteBedLikeProperties as BedProperties,
+    BedPart, ComposterLikeProperties, WhiteBedLikeProperties as BedProperties,
 };
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::{EntityPose, EntityType};
@@ -595,13 +595,12 @@ impl VillagerEntity {
 
         // Send initial metadata
         let bedrock_metadata = Self::bedrock_metadata(villager_data, 0);
-        mob_arc.get_entity().send_meta_data(
-            &[Metadata::new(
-                tracked_data::villager::VILLAGER_DATA,
-                villager_data,
-            )],
-            Some(&bedrock_metadata),
-        );
+        mob_arc
+            .get_entity()
+            .set_synced_data(tracked_data::villager::VILLAGER_DATA, villager_data);
+        mob_arc
+            .get_entity()
+            .send_bedrock_actor_data(&bedrock_metadata);
 
         mob_arc
     }
@@ -670,10 +669,9 @@ impl VillagerEntity {
             old_profession
         };
         let bedrock_metadata = Self::bedrock_metadata(data, self.xp.load(Ordering::Relaxed));
-        self.get_entity().send_meta_data(
-            &[Metadata::new(tracked_data::villager::VILLAGER_DATA, data)],
-            Some(&bedrock_metadata),
-        );
+        self.get_entity()
+            .set_synced_data(tracked_data::villager::VILLAGER_DATA, data);
+        self.get_entity().send_bedrock_actor_data(&bedrock_metadata);
 
         if old_profession != data.profession {
             self.offers
@@ -934,13 +932,9 @@ impl VillagerEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bedrock_metadata = Self::bedrock_metadata(villager_data, current_xp);
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                tracked_data::villager::VILLAGER_DATA,
-                villager_data,
-            )],
-            Some(&bedrock_metadata),
-        );
+        self.get_entity()
+            .set_synced_data(tracked_data::villager::VILLAGER_DATA, villager_data);
+        self.get_entity().send_bedrock_actor_data(&bedrock_metadata);
         let mut reward_xp = {
             use rand::RngExt;
             rand::rng().random_range(3..=6)
@@ -1138,13 +1132,13 @@ impl VillagerEntity {
             return;
         }
 
-        let mut initial_level = ComposterLikeProperties::from_state_id(state_id, block).level;
+        let mut initial_level = ComposterLikeProperties::from_state_id(state_id).level;
         if initial_level == 8 {
             // `WorkAtComposter.compostItems` (`WorkAtComposter.java:35-39`) extracts bone meal
             // before using seeds, exactly as a player empty-handedly uses a full composter.
             ComposterBlock.clear_composter(world, &job_site, state_id, block);
             let (_, cleared_state_id) = world.get_block_and_state_id(&job_site);
-            initial_level = ComposterLikeProperties::from_state_id(cleared_state_id, block).level;
+            initial_level = ComposterLikeProperties::from_state_id(cleared_state_id).level;
         }
 
         self.make_bread(world);
@@ -1174,7 +1168,7 @@ impl VillagerEntity {
                 if !ComposterBlock::insert_item_from_villager(world, &job_site, stack) {
                     let (_, current_state_id) = world.get_block_and_state_id(&job_site);
                     let current_level =
-                        ComposterLikeProperties::from_state_id(current_state_id, block).level;
+                        ComposterLikeProperties::from_state_id(current_state_id).level;
                     if current_level == 7 {
                         world.sync_world_event(
                             pumpkin_data::world::WorldEvent::ComposterFill,
@@ -1190,8 +1184,7 @@ impl VillagerEntity {
                     stack.clear();
                 }
                 let (_, current_state_id) = world.get_block_and_state_id(&job_site);
-                let current_level =
-                    ComposterLikeProperties::from_state_id(current_state_id, block).level;
+                let current_level = ComposterLikeProperties::from_state_id(current_state_id).level;
                 if current_level == 7 {
                     world.sync_world_event(
                         pumpkin_data::world::WorldEvent::ComposterFill,
@@ -1205,7 +1198,7 @@ impl VillagerEntity {
         drop(inventory);
 
         let (_, final_state_id) = world.get_block_and_state_id(&job_site);
-        let final_level = ComposterLikeProperties::from_state_id(final_state_id, block).level;
+        let final_level = ComposterLikeProperties::from_state_id(final_state_id).level;
         world.sync_world_event(
             pumpkin_data::world::WorldEvent::ComposterFill,
             job_site,
@@ -1514,13 +1507,7 @@ impl VillagerEntity {
     pub fn set_unhappy(&self) {
         let entity = self.get_entity();
         self.unhappy_counter.store(40, Ordering::Relaxed);
-        entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::villager::UNHAPPY_COUNTER,
-                VarInt(40),
-            )],
-            None,
-        );
+        entity.set_synced_data(tracked_data::villager::UNHAPPY_COUNTER, VarInt(40));
         entity.world.load().send_entity_status(
             entity,
             pumpkin_data::entity::EntityStatus::VillagerAngry,
@@ -1553,7 +1540,7 @@ impl VillagerEntity {
         if let Some(home_pos) = home_pos {
             let (block, state) = world.get_block_and_state(&home_pos);
             if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                let bed_props = BedProperties::from_state_id(state.id, block);
+                let bed_props = BedProperties::from_state_id(state.id);
                 if bed_props.occupied {
                     stand_up_position = BedBlock::find_stand_up_position(
                         world,
@@ -1571,12 +1558,9 @@ impl VillagerEntity {
             self.get_entity().set_pos(position);
         }
         self.get_entity().set_pose(EntityPose::Standing);
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                None::<BlockPos>,
-            )],
-            None,
+        self.get_entity().set_synced_data(
+            pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+            None::<BlockPos>,
         );
     }
 
@@ -2639,10 +2623,9 @@ impl Mob for VillagerEntity {
         let data = *villager_data;
         drop(villager_data);
         let bedrock_metadata = Self::bedrock_metadata(data, self.xp.load(Ordering::Relaxed));
-        self.get_entity().send_meta_data(
-            &[Metadata::new(tracked_data::villager::VILLAGER_DATA, data)],
-            Some(&bedrock_metadata),
-        );
+        self.get_entity()
+            .set_synced_data(tracked_data::villager::VILLAGER_DATA, data);
+        self.get_entity().send_bedrock_actor_data(&bedrock_metadata);
     }
 
     /// `Villager.getTypeName` (`Villager.java:702-705`): the profession's name.
@@ -2875,15 +2858,10 @@ impl Mob for VillagerEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bedrock_metadata = Self::bedrock_metadata(data, self.xp.load(Ordering::Relaxed));
-        entity.send_meta_data(
-            &[Metadata::new(tracked_data::villager::VILLAGER_DATA, data)],
-            Some(&bedrock_metadata),
-        );
+        entity.set_synced_data(tracked_data::villager::VILLAGER_DATA, data);
+        entity.send_bedrock_actor_data(&bedrock_metadata);
         if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.send_meta_data(
-                &[Metadata::new(tracked_data::villager::BABY_ID, true)],
-                None,
-            );
+            entity.set_synced_data(tracked_data::villager::BABY_ID, true);
         }
     }
 
@@ -2896,12 +2874,9 @@ impl Mob for VillagerEntity {
             let unhappy_counter = unhappy_counter - 1;
             self.unhappy_counter
                 .store(unhappy_counter, Ordering::Relaxed);
-            self.get_entity().send_meta_data(
-                &[Metadata::new(
-                    tracked_data::villager::UNHAPPY_COUNTER,
-                    VarInt(unhappy_counter),
-                )],
-                None,
+            self.get_entity().set_synced_data(
+                tracked_data::villager::UNHAPPY_COUNTER,
+                VarInt(unhappy_counter),
             );
         }
         self.trade_sound_cooldown
@@ -3073,7 +3048,7 @@ impl Mob for VillagerEntity {
         {
             let (block, state) = world.get_block_and_state(&current_home);
             let valid = if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                let bed_props = BedProperties::from_state_id(state.id, block);
+                let bed_props = BedProperties::from_state_id(state.id);
                 bed_props.part == BedPart::Head
             } else {
                 false
@@ -3091,12 +3066,9 @@ impl Mob for VillagerEntity {
                 if is_sleeping {
                     // Wake up if bed was broken
                     self.get_entity().set_pose(EntityPose::Standing);
-                    self.get_entity().send_meta_data(
-                        &[Metadata::new(
-                            pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                            None::<BlockPos>,
-                        )],
-                        None,
+                    self.get_entity().set_synced_data(
+                        pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+                        None::<BlockPos>,
                     );
                 }
             }
@@ -3152,7 +3124,7 @@ impl Mob for VillagerEntity {
                 for p in BlockPos::iterate(start, end) {
                     let (block, state) = world.get_block_and_state(&p);
                     if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                        let bed_props = BedProperties::from_state_id(state.id, block);
+                        let bed_props = BedProperties::from_state_id(state.id);
                         let bed_head_pos = if bed_props.part == BedPart::Head {
                             p
                         } else {
@@ -3202,7 +3174,7 @@ impl Mob for VillagerEntity {
                         // Within 2 blocks (squared distance 4.0)
                         let (block, state) = world.get_block_and_state(&home_pos);
                         if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                            let bed_props = BedProperties::from_state_id(state.id, block);
+                            let bed_props = BedProperties::from_state_id(state.id);
                             if !bed_props.occupied {
                                 // Make bed occupied
                                 BedBlock::set_occupied(true, &world, block, &home_pos, state.id);
@@ -3214,12 +3186,9 @@ impl Mob for VillagerEntity {
                                 // `Villager.java:896-899`; the task that sets it wasn't
                                 // itself read for this pass).
                                 self.last_slept_time.store(world_age, Ordering::Relaxed);
-                                self.get_entity().send_meta_data(
-                                    &[Metadata::new(
-                                        pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                                        Some(home_pos),
-                                    )],
-                                    None,
+                                self.get_entity().set_synced_data(
+                                    pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+                                    Some(home_pos),
                                 );
                             }
                         }
@@ -3229,19 +3198,16 @@ impl Mob for VillagerEntity {
                 // It is day, wake up!
                 let (block, state) = world.get_block_and_state(&home_pos);
                 if block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS) {
-                    let bed_props = BedProperties::from_state_id(state.id, block);
+                    let bed_props = BedProperties::from_state_id(state.id);
                     if bed_props.occupied {
                         BedBlock::set_occupied(false, &world, block, &home_pos, state.id);
                     }
                 }
 
                 self.get_entity().set_pose(EntityPose::Standing);
-                self.get_entity().send_meta_data(
-                    &[Metadata::new(
-                        pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
-                        None::<BlockPos>,
-                    )],
-                    None,
+                self.get_entity().set_synced_data(
+                    pumpkin_data::tracked_data::villager::SLEEPING_POS_ID,
+                    None::<BlockPos>,
                 );
             }
         }

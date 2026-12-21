@@ -899,7 +899,22 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
             quote! { ConfiguredFeature::CoralClaw(crate::generation::feature::features::coral::coral_claw::CoralClawFeature) }
         }
         "minecraft:huge_fungus" => {
-            quote! { ConfiguredFeature::HugeFungus(crate::generation::feature::features::huge_fungus::HugeFungusFeature {}) }
+            let valid_base_block = value_to_block_state(&config["valid_base_block"]);
+            let stem_state = value_to_block_state(&config["stem_state"]);
+            let hat_state = value_to_block_state(&config["hat_state"]);
+            let decor_state = value_to_block_state(&config["decor_state"]);
+            let replaceable_blocks = value_to_block_predicate(&config["replaceable_blocks"]);
+            let planted = config["planted"].as_bool().unwrap_or(false);
+            quote! {
+                ConfiguredFeature::HugeFungus(crate::generation::feature::features::huge_fungus::HugeFungusFeature {
+                    valid_base_block: #valid_base_block,
+                    stem_state: #stem_state,
+                    hat_state: #hat_state,
+                    decor_state: #decor_state,
+                    replaceable_blocks: #replaceable_blocks,
+                    planted: #planted,
+                })
+            }
         }
         "minecraft:weeping_vines" => {
             quote! { ConfiguredFeature::WeepingVines(crate::generation::feature::features::weeping_vines::WeepingVinesFeature {}) }
@@ -917,10 +932,28 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
             }
         }
         "minecraft:delta_feature" => {
-            quote! { ConfiguredFeature::DeltaFeature(crate::generation::feature::features::delta_feature::DeltaFeatureFeature {}) }
+            let contents = value_to_block_state(&config["contents"]);
+            let rim = value_to_block_state(&config["rim"]);
+            let size = value_to_int_provider(&config["size"]);
+            let rim_size = value_to_int_provider(&config["rim_size"]);
+            quote! {
+                ConfiguredFeature::DeltaFeature(crate::generation::feature::features::delta_feature::DeltaFeatureFeature {
+                    contents: #contents,
+                    rim: #rim,
+                    size: #size,
+                    rim_size: #rim_size,
+                })
+            }
         }
         "minecraft:fill_layer" => {
-            quote! { ConfiguredFeature::FillLayer(crate::generation::feature::features::fill_layer::FillLayerFeature {}) }
+            let height = config["height"].as_i64().unwrap_or(0) as i32;
+            let state = value_to_block_state(&config["state"]);
+            quote! {
+                ConfiguredFeature::FillLayer(crate::generation::feature::features::fill_layer::FillLayerFeature {
+                    height: #height,
+                    state: #state,
+                })
+            }
         }
         "minecraft:bonus_chest" => {
             quote! { ConfiguredFeature::BonusChest(crate::generation::feature::features::bonus_chest::BonusChestFeature {}) }
@@ -1040,7 +1073,23 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
             }
         }
         "minecraft:replace_single_block" => {
-            quote! { ConfiguredFeature::ReplaceSingleBlock(crate::generation::feature::features::replace_single_block::ReplaceSingleBlockFeature {}) }
+            let targets: Vec<TokenStream> = config["targets"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .map(|t| {
+                            let rule = value_to_rule_test(&t["target"]);
+                            let state = value_to_block_state(&t["state"]);
+                            quote! { OreTarget { target: #rule, state: #state } }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            quote! {
+                ConfiguredFeature::ReplaceSingleBlock(crate::generation::feature::features::replace_single_block::ReplaceSingleBlockFeature {
+                    targets: vec![#(#targets),*],
+                })
+            }
         }
         "minecraft:void_start_platform" => {
             quote! { ConfiguredFeature::VoidStartPlatform(crate::generation::feature::features::void_start_platform::VoidStartPlatformFeature {}) }

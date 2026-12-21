@@ -185,15 +185,31 @@ impl ItemBehaviour for BoatItem {
             );
         }
 
-        // Decrement item unless in creative mode
-        let mut stack = player.inventory.held_item();
-        stack.decrement_unless_creative(player.gamemode.load(), 1);
+        // `BoatItem.use`: `itemStack.consume(1, player)` on the hand that was used,
+        // then award ITEM_USED.
+        let mut main_hand = player.inventory.held_item();
+        let consumed = if !main_hand.is_empty() && main_hand.item.id == item.id {
+            main_hand.decrement_unless_creative(player.gamemode.load(), 1);
+            player.inventory.set_held_item(main_hand);
+            true
+        } else {
+            false
+        };
+
+        if !consumed {
+            let mut off_hand = player.inventory.off_hand_item();
+            if !off_hand.is_empty() && off_hand.item.id == item.id {
+                off_hand.decrement_unless_creative(player.gamemode.load(), 1);
+                player
+                    .inventory
+                    .set_stack_in_hand(pumpkin_util::Hand::Left, off_hand);
+            }
+        }
         player.increment_stat(
             pumpkin_data::statistic::StatisticCategory::Used,
             item.id as i32,
             1,
         );
-        player.inventory.set_held_item(stack);
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

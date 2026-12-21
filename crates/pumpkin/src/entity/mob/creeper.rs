@@ -12,7 +12,7 @@ use pumpkin_data::{
     sound::{Sound, SoundCategory},
 };
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::{codec::var_int::VarInt, java::client::play::Metadata};
+use pumpkin_protocol::codec::var_int::VarInt;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
@@ -121,26 +121,20 @@ impl CreeperEntity {
         // Creeper "State (idle = -1, fuse = 1)" is index 16 on 26.x (`DATA_SWELL_DIR`,
         // exposed here as `FUSE_ID`), a VarInt.
         // 26.2 tables: https://minecraft.wiki/w/Java_Edition_protocol/Entity_metadata
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::creeper::FUSE_ID,
-                VarInt(speed),
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::creeper::FUSE_ID, VarInt(speed));
     }
 
     /// Vanilla `Creeper.ignite` (`Creeper.java:180-182`): sets `DATA_IS_IGNITED`, which only
     /// broadcasts when the value changes.
     fn ignite(&self) {
         if !self.ignited.swap(true, Ordering::Relaxed) {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::creeper::IS_IGNITED,
-                    true,
-                )],
-                None,
-            );
+            self.mob_entity
+                .living_entity
+                .entity
+                .set_synced_data(pumpkin_data::tracked_data::creeper::IS_IGNITED, true);
         }
     }
 
@@ -243,30 +237,15 @@ impl Mob for CreeperEntity {
     /// before the entity has viewers, so its broadcasts reach nobody; publish them here.
     fn mob_init_data_tracker(&self) {
         let entity = &self.mob_entity.living_entity.entity;
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::creeper::FUSE_ID,
-                VarInt(self.fuse_speed.load(Ordering::Relaxed)),
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::creeper::FUSE_ID,
+            VarInt(self.fuse_speed.load(Ordering::Relaxed)),
         );
         if self.charged.load(Ordering::Relaxed) {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::creeper::CHARGED,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::creeper::CHARGED, true);
         }
         if self.ignited.load(Ordering::Relaxed) {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::creeper::IS_IGNITED,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::creeper::IS_IGNITED, true);
         }
     }
 
@@ -282,13 +261,10 @@ impl Mob for CreeperEntity {
         lightning: &crate::entity::lightning::LightningBoltEntity,
     ) {
         self.charged.store(true, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::creeper::CHARGED,
-                true,
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::creeper::CHARGED, true);
         self.mob_entity
             .living_entity
             .on_lightning_strike(caller, lightning);
@@ -431,13 +407,7 @@ impl CreeperEntity {
     pub fn set_charged(&self, charged: bool) {
         self.charged.store(charged, Ordering::Relaxed);
         let entity = &self.mob_entity.living_entity.entity;
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::creeper::CHARGED,
-                charged,
-            )],
-            None,
-        );
+        entity.set_synced_data(pumpkin_data::tracked_data::creeper::CHARGED, charged);
     }
 
     pub fn is_ignited(&self) -> bool {
@@ -447,13 +417,7 @@ impl CreeperEntity {
     pub fn set_ignited(&self, ignited: bool) {
         self.ignited.store(ignited, Ordering::Relaxed);
         let entity = &self.mob_entity.living_entity.entity;
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::creeper::IS_IGNITED,
-                ignited,
-            )],
-            None,
-        );
+        entity.set_synced_data(pumpkin_data::tracked_data::creeper::IS_IGNITED, ignited);
     }
 
     pub fn get_fuse(&self) -> i32 {

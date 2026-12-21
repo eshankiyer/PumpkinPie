@@ -11,7 +11,6 @@ use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use rand::{RngExt, rng};
 use uuid::Uuid;
@@ -371,13 +370,10 @@ impl FoxEntity {
             self.flags.fetch_and(!mask, Relaxed)
         };
         let byte = if value { old | mask } else { old & !mask };
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::fox::FLAGS_ID,
-                byte as i8,
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::fox::FLAGS_ID, byte as i8);
     }
 
     #[must_use]
@@ -478,12 +474,9 @@ impl FoxEntity {
 
     fn set_variant(&self, variant: FoxVariant) {
         self.variant.store(variant as u8, Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::fox::TYPE_ID,
-                VarInt(variant.id()),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::fox::TYPE_ID,
+            VarInt(variant.id()),
         );
     }
 
@@ -676,20 +669,11 @@ impl Mob for FoxEntity {
         }
         let entity = &self.mob_entity.living_entity.entity;
         if entity.age.load(Relaxed) < 0 {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::fox::BABY_ID,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::fox::BABY_ID, true);
         }
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::fox::FLAGS_ID,
-                self.flags.load(Relaxed) as i8,
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::fox::FLAGS_ID,
+            self.flags.load(Relaxed) as i8,
         );
         // `Fox.setTargetGoals`, called once the variant is known either way (freshly rolled
         // above, or already restored from NBT before this ran).

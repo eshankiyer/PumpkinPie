@@ -24,7 +24,7 @@ use crate::block::{
 use crate::entity::passive::bee::as_bee;
 use crate::entity::{Entity, EntityBase, item::ItemEntity};
 use crate::world::World;
-use pumpkin_data::block_properties::{BeeNestLikeProperties, BlockProperties};
+use pumpkin_data::block_properties::BeeNestLikeProperties;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockStateImpl;
 use pumpkin_data::entity::EntityType;
@@ -69,7 +69,7 @@ impl BlockBehaviour for BeehiveBlock {
         let Some(hive) = block_entity.as_any().downcast_ref::<BeehiveBlockEntity>() else {
             return;
         };
-        let props = BeeNestLikeProperties::from_state_id(args.state.id, args.block);
+        let props = BeeNestLikeProperties::from_state_id(args.state.id);
         if hive.is_empty() && props.honey_level == 0 {
             return;
         }
@@ -144,14 +144,14 @@ impl BlockBehaviour for BeehiveBlock {
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = BeeNestLikeProperties::from_state_id(state_id, args.block);
+        let props = BeeNestLikeProperties::from_state_id(state_id);
         Some(props.honey_level)
     }
 
     /// `BeehiveBlock.useItemOn`.
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = BeeNestLikeProperties::from_state_id(state_id, args.block);
+        let props = BeeNestLikeProperties::from_state_id(state_id);
         if props.honey_level < MAX_HONEY_LEVELS {
             return BlockActionResult::PassToDefaultBlockAction;
         }
@@ -207,7 +207,7 @@ fn reset_honey_level(
     position: &BlockPos,
     state_id: BlockStateId,
 ) {
-    let mut props = BeeNestLikeProperties::from_state_id(state_id, block);
+    let mut props = BeeNestLikeProperties::from_state_id(state_id);
     props.honey_level = 0;
     world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
 }

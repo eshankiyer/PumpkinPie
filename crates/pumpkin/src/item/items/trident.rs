@@ -164,7 +164,7 @@ impl ItemBehaviour for TridentItem {
         let trident = TridentEntity::new_shot(
             entity,
             player.get_entity(),
-            thrown_item_stack,
+            thrown_item_stack.clone(),
             // `TridentItem.java:96-98`: infinite materials make the trident creative-only.
             if player.is_creative() {
                 ArrowPickup::CreativeOnly
@@ -173,6 +173,9 @@ impl ItemBehaviour for TridentItem {
             },
         );
         trident.shoot_from_rotation(player.get_entity(), pitch, yaw, 0.0, 2.5, 1.0);
+        // `ThrownTrident(level, owner, pickupItemStack)` passes the thrown stack as
+        // `firedFromWeapon`, so `EnchantmentHelper.onProjectileSpawned` runs against it.
+        trident.apply_on_projectile_spawned(&thrown_item_stack);
         world.spawn_entity(Arc::new(trident));
 
         world.play_sound(

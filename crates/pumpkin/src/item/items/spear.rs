@@ -1,28 +1,30 @@
 use std::any::Any;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use crate::enchantment::helper::EnchantmentHelper;
+use crate::entity::combat;
+use crate::entity::player::Player;
+use crate::entity::{Entity, EntityBase};
+use crate::item::{ItemBehaviour, ItemMetadata};
+use crate::server::Server;
+use crate::world::World;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::damage::DamageType;
+use pumpkin_data::data_component_impl::{
+    AttackRangeImpl, AttributeModifiersImpl, EnchantmentsImpl, EquipmentSlot,
+    KineticConditionImpl, KineticWeaponImpl, Operation, PiercingWeaponImpl, WeaponImpl,
+};
+use pumpkin_data::entity::{EntityStatus, EntityType};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::sound::{Sound, SoundCategory};
-use pumpkin_util::GameMode;
+use pumpkin_data::sound::SoundCategory;
+use pumpkin_data::tag::Taggable;
+use pumpkin_data::{Enchantment, tag};
 use pumpkin_util::math::boundingbox::BoundingBox;
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-
-use crate::entity::EntityBase;
-use crate::entity::player::Player;
-use crate::item::{ItemBehaviour, ItemMetadata};
-
-/// `Item.getUseDuration` (`Item.java:315`): an item carrying `KINETIC_WEAPON` (or
-/// `BLOCKS_ATTACKS`) is usable for 72000 ticks, i.e. effectively until released.
-const USE_DURATION: i32 = 72000;
-
-/// `KineticWeapon.contactCooldownTicks`, fixed at `10` for every spear by
-/// `Item.Properties.spear` (`Item.java:505`). A given target can only be stabbed once per
-/// this many ticks by the same attacker.
-const CONTACT_COOLDOWN_TICKS: u64 = 10;
+use pumpkin_util::{GameMode, Hand};
 
 /// `KineticWeapon.getMotion` (`KineticWeapon.java:78-84`) converts the per-tick known speed
 /// into blocks per second before any threshold comparison.
@@ -32,508 +34,135 @@ const TICKS_PER_SECOND: f64 = 20.0;
 /// `1.0` to every condition test, where a mob contributes `0.2`.
 const PLAYER_ACTION_FACTOR: f64 = 1.0;
 
-/// `LivingEntity.stabAttack` (`LivingEntity.java:2908`) always applies this base knockback
-/// before the attacker's own `ATTACK_KNOCKBACK` contribution.
+/// `LivingEntity.stabAttack`/`Player.stabAttack` (`Player.java:1240-1241`) always applies
+/// this flat knockback before the attacker's own `getKnockback` contribution.
 const BASE_STAB_KNOCKBACK: f64 = 0.4;
 
-/// One `KineticWeapon.Condition` (`KineticWeapon.java:148-169`): the stab effect it guards
-/// applies only while `ticks_used <= max_duration_ticks`, the attacker's own forward speed is
-/// at least `min_speed * factor`, and the closing speed is at least
-/// `min_relative_speed * factor`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Condition {
-    max_duration_ticks: i32,
-    min_speed: f64,
-    min_relative_speed: f64,
+/// `KineticWeapon.Condition.test` (`KineticWeapon.java:167-169`), including the action
+/// factor that the generated `KineticConditionImpl::test` leaves out (players use `1.0`,
+/// mobs `0.2`).
+fn condition_test(
+    condition: &KineticConditionImpl,
+    ticks_used: i32,
+    attacker_speed: f64,
+    relative_speed: f64,
+    factor: f64,
+) -> bool {
+    ticks_used <= condition.max_duration_ticks
+        && attacker_speed >= f64::from(condition.min_speed) * factor
+        && relative_speed >= f64::from(condition.min_relative_speed) * factor
 }
 
-impl Condition {
-    /// `KineticWeapon.Condition.ofAttackerSpeed` (`KineticWeapon.java:171-173`).
-    const fn of_attacker_speed(until_ticks: i32, min_attacker_speed: f64) -> Self {
-        Self {
-            max_duration_ticks: until_ticks,
-            min_speed: min_attacker_speed,
-            min_relative_speed: 0.0,
-        }
-    }
-
-    /// `KineticWeapon.Condition.ofRelativeSpeed` (`KineticWeapon.java:175-177`).
-    const fn of_relative_speed(until_ticks: i32, min_relative_speed: f64) -> Self {
-        Self {
-            max_duration_ticks: until_ticks,
-            min_speed: 0.0,
-            min_relative_speed,
-        }
-    }
-
-    /// `KineticWeapon.Condition.test` (`KineticWeapon.java:167-169`).
-    fn test(self, ticks_used: i32, attacker_speed: f64, relative_speed: f64, factor: f64) -> bool {
-        ticks_used <= self.max_duration_ticks
-            && attacker_speed >= self.min_speed * factor
-            && relative_speed >= self.min_relative_speed * factor
-    }
+/// `LivingEntity.wasRecentlyStabbed` (`LivingEntity.java:2871-2877`): a target stabbed at
+/// `last_stab_at` is still on cooldown while fewer than `cooldown_ticks` have passed.
+fn on_contact_cooldown(last_stab_at: Option<i32>, now: i32, cooldown_ticks: i32) -> bool {
+    last_stab_at.is_some_and(|stabbed_at| now - stabbed_at < cooldown_ticks)
 }
 
-/// The `minecraft:kinetic_weapon` component values a spear carries.
-///
-/// Vanilla stores these on the stack, built by `Item.Properties.spear` (`Item.java:486-530`)
-/// from the per-material argument list at `Items.java:1659-1679`. Pumpkin's generated
-/// `KineticWeaponImpl` (`crates/pumpkin-data/src/data_component_impl/combat.rs:692`) is a
-/// fieldless marker that carries none of them, so the table is reproduced here rather than
-/// read off the stack. `spear_use.rs` takes the same approach for the mob-side goal.
-#[derive(Clone, Copy, Debug)]
-struct SpearParams {
-    /// `(int)(delay * 20.0F)` (`Item.java:506`): ticks of windup before any stab can land.
-    delay_ticks: i32,
-    dismount: Condition,
-    knockback: Condition,
-    damage: Condition,
-    /// `damageMultiplier` (`Item.java:512`), applied to the closing speed.
-    damage_multiplier: f64,
-    /// `SPEAR_WOOD_USE` for wood, `SPEAR_USE` otherwise (`Item.java:513`).
-    use_sound: Sound,
-    /// `SPEAR_WOOD_HIT` for wood, `SPEAR_HIT` otherwise (`Item.java:514`).
-    hit_sound: Sound,
-}
-
-/// Builds the component the way `Item.Properties.spear` does, from the raw per-material
-/// arguments so each row below reads in the same order as its `Items.java` call site:
-/// `(damageMultiplier, delay, dismountTime, dismountThreshold, knockbackTime,
-/// knockbackThreshold, damageTime, damageThreshold)`. `attackDuration` is only used for the
-/// `SwingAnimation` component, which is client-side presentation, so it is not carried here.
-#[expect(clippy::too_many_arguments)]
-const fn spear(
-    is_wood: bool,
-    damage_multiplier: f64,
-    delay: f64,
-    dismount_time: f64,
-    dismount_threshold: f64,
-    knockback_time: f64,
-    knockback_threshold: f64,
-    damage_time: f64,
-    damage_threshold: f64,
-) -> SpearParams {
-    SpearParams {
-        delay_ticks: (delay * TICKS_PER_SECOND) as i32,
-        dismount: Condition::of_attacker_speed(
-            (dismount_time * TICKS_PER_SECOND) as i32,
-            dismount_threshold,
-        ),
-        knockback: Condition::of_attacker_speed(
-            (knockback_time * TICKS_PER_SECOND) as i32,
-            knockback_threshold,
-        ),
-        damage: Condition::of_relative_speed(
-            (damage_time * TICKS_PER_SECOND) as i32,
-            damage_threshold,
-        ),
-        damage_multiplier,
-        use_sound: if is_wood {
-            Sound::ItemSpearWoodUse
-        } else {
-            Sound::ItemSpearUse
-        },
-        hit_sound: if is_wood {
-            Sound::ItemSpearWoodHit
-        } else {
-            Sound::ItemSpearHit
-        },
-    }
-}
-
-/// Per-material spear parameters, transcribed from `Items.java:1659-1679`.
-const fn params_for(item_id: u16) -> Option<SpearParams> {
-    // `Items.java:1659-1661`
-    if item_id == Item::WOODEN_SPEAR.id {
-        return Some(spear(true, 0.7, 0.75, 5.0, 14.0, 10.0, 5.1, 15.0, 4.6));
-    }
-    // `Items.java:1662-1664`
-    if item_id == Item::STONE_SPEAR.id {
-        return Some(spear(false, 0.82, 0.7, 4.5, 13.0, 9.0, 5.1, 13.75, 4.6));
-    }
-    // `Items.java:1665-1667`
-    if item_id == Item::COPPER_SPEAR.id {
-        return Some(spear(false, 0.82, 0.65, 4.0, 12.0, 8.25, 5.1, 12.5, 4.6));
-    }
-    // `Items.java:1668-1670`
-    if item_id == Item::IRON_SPEAR.id {
-        return Some(spear(false, 0.95, 0.6, 2.5, 11.0, 6.75, 5.1, 11.25, 4.6));
-    }
-    // `Items.java:1671-1673`
-    if item_id == Item::GOLDEN_SPEAR.id {
-        return Some(spear(false, 0.7, 0.7, 3.5, 13.0, 8.5, 5.1, 13.75, 4.6));
-    }
-    // `Items.java:1674-1676`
-    if item_id == Item::DIAMOND_SPEAR.id {
-        return Some(spear(false, 1.075, 0.5, 3.0, 10.0, 6.5, 5.1, 10.0, 4.6));
-    }
-    // `Items.java:1677-1679`
-    if item_id == Item::NETHERITE_SPEAR.id {
-        return Some(spear(false, 1.2, 0.4, 2.5, 9.0, 5.5, 5.1, 8.75, 4.6));
-    }
-    None
-}
-
-/// Segment-versus-AABB overlap by the slab method, used in place of vanilla's
-/// `AABB.clip` (`ProjectileUtil.getManyEntityHitResult` -> `AABB.clip`). Only whether the
-/// segment touches the box matters here: `KineticWeapon.damageEntities` pierces every entity
-/// along the sweep, so the hit *position* vanilla computes is never read.
+/// Whether the segment `from -> to` touches `aabb`: either it starts inside the box or
+/// `AABB.clip` finds an entry point (`ProjectileUtil.getManyEntityHitResult`).
 fn segment_intersects_box(from: Vector3<f64>, to: Vector3<f64>, aabb: &BoundingBox) -> bool {
-    let delta = to - from;
-    let mut t_min = 0.0f64;
-    let mut t_max = 1.0f64;
-
-    for axis in 0..3 {
-        let (origin, direction, low, high) = match axis {
-            0 => (from.x, delta.x, aabb.min.x, aabb.max.x),
-            1 => (from.y, delta.y, aabb.min.y, aabb.max.y),
-            _ => (from.z, delta.z, aabb.min.z, aabb.max.z),
-        };
-
-        if direction.abs() < 1.0e-7 {
-            // Parallel to this slab: a miss unless the segment already lies inside it.
-            if origin < low || origin > high {
-                return false;
-            }
-            continue;
-        }
-
-        let t1 = (low - origin) / direction;
-        let t2 = (high - origin) / direction;
-        let (near, far) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
-        t_min = t_min.max(near);
-        t_max = t_max.min(far);
-        if t_min > t_max {
-            return false;
-        }
-    }
-
-    true
+    contains(aabb, from) || clip(aabb, from, to).is_some()
 }
 
-/// `LivingEntity.recentKineticEnemies` (`LivingEntity.java:274`), which vanilla stores on the
-/// attacker and resets in `startUsingItem` (`LivingEntity.java:3506-3508`).
-///
-/// Pumpkin's `LivingEntity` has no such field, so the map lives on the shared item behaviour,
-/// keyed by `(attacker entity id, target entity id)`. Vanilla drops the whole map when a new
-/// use begins; here entries simply expire, which is equivalent for the only thing it is read
-/// for (`wasRecentlyStabbed`, `LivingEntity.java:2871-2877`), since an entry older than the
-/// contact cooldown never blocks a stab. Expired entries are pruned on every access so the
-/// map stays bounded by the number of targets currently being stabbed.
-#[derive(Default)]
-pub struct SpearItem {
-    recent_stabs: Mutex<HashMap<(i32, i32), u64>>,
-}
-
-impl SpearItem {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// `LivingEntity.wasRecentlyStabbed` + `rememberStabbedEntity`
-    /// (`LivingEntity.java:2871-2883`) in one step: returns whether the target is still on
-    /// cooldown, and records this tick as the latest stab when it is not.
-    fn was_recently_stabbed_then_remember(
-        &self,
-        attacker_id: i32,
-        target_id: i32,
-        game_time: u64,
-    ) -> bool {
-        let mut map = self
-            .recent_stabs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.retain(|_, last| game_time.saturating_sub(*last) < CONTACT_COOLDOWN_TICKS);
-
-        if let Some(last) = map.get(&(attacker_id, target_id))
-            && game_time.saturating_sub(*last) < CONTACT_COOLDOWN_TICKS
-        {
-            return true;
-        }
-
-        map.insert((attacker_id, target_id), game_time);
-        false
-    }
-}
+pub struct SpearItem;
 
 impl ItemMetadata for SpearItem {
     fn ids() -> Box<[u16]> {
-        [
-            Item::WOODEN_SPEAR.id,
-            Item::STONE_SPEAR.id,
-            Item::COPPER_SPEAR.id,
-            Item::IRON_SPEAR.id,
-            Item::GOLDEN_SPEAR.id,
-            Item::DIAMOND_SPEAR.id,
-            Item::NETHERITE_SPEAR.id,
-        ]
-        .into()
+        tag::Item::MINECRAFT_SPEARS.1.into()
     }
 }
 
 impl ItemBehaviour for SpearItem {
     /// `Item.use` (`Item.java:202-207`): a stack carrying `KINETIC_WEAPON` starts being used
-    /// and plays its use sound. There is no throw and no charged release - a spear is a braced
-    /// lance, and all of its effect is produced per-tick while held (`ItemStack.onUseTick`,
-    /// `ItemStack.java:1100-1103`).
+    /// and plays `KineticWeapon.makeSound` (`KineticWeapon.java:86-91`), which excludes the
+    /// user. Starting the use itself happens in `use_item.rs` (`prepare_hand_item_for_use`),
+    /// which already handles every `KINETIC_WEAPON` stack before this behaviour runs.
     fn normal_use(&self, item: &Item, player: &Player) {
-        let Some(params) = params_for(item.id) else {
-            return;
-        };
-
-        // `KineticWeapon.makeSound` (`KineticWeapon.java:86-91`) plays at the user, for
-        // everyone, at volume and pitch 1.0.
-        player
-            .world()
-            .play_sound(params.use_sound, SoundCategory::Players, &player.position());
-    }
-
-    /// `ItemStack.onUseTick` -> `KineticWeapon.damageEntities`
-    /// (`ItemStack.java:1100-1103`, `KineticWeapon.java:101-146`).
-    #[expect(clippy::too_many_lines)]
-    fn on_use_tick(&self, stack: &ItemStack, player: &Player, remaining_use_ticks: i32) {
-        let Some(params) = params_for(stack.item.id) else {
-            return;
-        };
-
-        // `KineticWeapon.java:102-104`.
-        let ticks_used = USE_DURATION - remaining_use_ticks;
-        if ticks_used < params.delay_ticks {
-            return;
-        }
-        let ticks_used = ticks_used - params.delay_ticks;
-
-        let world = player.world();
-        let entity = player.get_entity();
-        // `ProjectileUtil.getHitEntitiesAlong` uses the attacker's head look angle
-        // (`ProjectileUtil.java:38-45`), including for the kinetic-weapon sweep.
-        let look = player.get_head_look_angle();
-
-        // `KineticWeapon.getMotion` (`KineticWeapon.java:78-84`): the attacker's known
-        // speed in blocks per second, projected onto the look vector
-        // (`KineticWeapon.java:105-106`). `Entity.getKnownSpeed` is the per-tick position
-        // delta (`Entity.java:4007-4009`).
-        let attacker_speed = look.dot(&(entity.get_known_speed() * TICKS_PER_SECOND));
-
-        // `AttackRange.effectiveMinRange`/`effectiveMaxRange`
-        // (`AttackRange.java:88-102`): a player uses the creative pair in creative mode
-        // and the survival pair otherwise, with no `mobFactor` applied.
-        // `LivingEntity.getAttackRangeWith` supplies the component or its interaction-range
-        // default (`LivingEntity.java:2230-2233`; `AttackRange.java:55-59`).
-        let attack_range = player.living_entity.get_attack_range_with(stack);
-        let creative = player.gamemode.load() == GameMode::Creative;
-        let (min_reach, max_reach, margin) = if creative {
-            (
-                f64::from(attack_range.min_creative_reach),
-                f64::from(attack_range.max_creative_reach),
-                f64::from(attack_range.hitbox_margin),
-            )
+        let inventory = player.inventory();
+        let hand = if inventory.held_item().item.id == item.id {
+            Hand::Right
         } else {
-            (
-                f64::from(attack_range.min_reach),
-                f64::from(attack_range.max_reach),
-                f64::from(attack_range.hitbox_margin),
-            )
+            Hand::Left
+        };
+        let stack = inventory.get_stack_in_hand(hand);
+        let sound = stack
+            .get_data_component::<KineticWeaponImpl>()
+            .and_then(|weapon| weapon.sound.clone());
+        if let Some(sound) = sound {
+            player.world().play_sound_event_expect(
+                player,
+                &sound,
+                SoundCategory::Players,
+                &player.position(),
+            );
+        }
+    }
+
+    fn on_spear_jab(&self, stack: &ItemStack, player: &Player) {
+        let Some(piercing) = stack.get_data_component::<PiercingWeaponImpl>() else {
+            return;
+        };
+        let world = player.world();
+        let Some(server) = world.server.upgrade() else {
+            return;
         };
 
-        // `ProjectileUtil.getHitEntitiesAlong` (`ProjectileUtil.java:38-47`): the sweep
-        // runs from `eye + look * minRange` to `eye + look * (maxRange + max(0, movement
-        // projected on look))`, so a moving attacker reaches further ahead.
-        let eye = player.eye_position();
-        let movement_component = look.dot(&entity.get_known_speed()).max(0.0);
-        let from = eye + look * min_reach;
-        let mut to = eye + look * (max_reach + movement_component);
-
-        // `ProjectileUtil.java:96-102`: the sweep is clipped at the first solid block, and
-        // is abandoned entirely when that block is nearer than the sweep's own start.
-        if let Some((hit_pos, _)) = world.raycast(eye, to, |pos, world_inner| {
-            !world_inner.get_block_state(pos).is_air()
-        }) {
-            let hit = Vector3::new(
-                f64::from(hit_pos.0.x) + 0.5,
-                f64::from(hit_pos.0.y) + 0.5,
-                f64::from(hit_pos.0.z) + 0.5,
-            );
-            if eye.squared_distance_to_vec(&hit) < eye.squared_distance_to_vec(&from) {
-                return;
-            }
-            to = hit;
+        let tps = f64::from(server.basic_config.tps);
+        let attack_delay = tps / Self::attack_speed(player, stack);
+        let elapsed = f64::from(player.last_attacked_ticks.load(Ordering::Acquire));
+        if elapsed + 5.0 < attack_delay {
+            return;
         }
 
-        // `KineticWeapon.java:109`: the *base* attribute value, deliberately excluding the
-        // weapon's own attack-damage modifier, which the spear's kinetic damage replaces.
-        let base_damage = player
+        let damage = Self::attack_damage(player, stack) as f32;
+        let mut hit_something = false;
+        for target in Self::targets_in_range(player, &server, stack) {
+            hit_something |= Self::stab_attack(
+                player,
+                &server,
+                Hand::Right,
+                stack,
+                &target,
+                damage,
+                StabEffects {
+                    damage: true,
+                    knockback: piercing.deals_knockback,
+                    dismount: piercing.dismounts,
+                },
+            );
+        }
+        player.last_attacked_ticks.store(0, Ordering::Relaxed);
+
+        let position = player.position();
+        if hit_something && let Some(sound) = piercing.hit_sound.as_ref() {
+            world.play_sound_event(sound, SoundCategory::Players, &position);
+        }
+        if let Some(sound) = piercing.sound.as_ref() {
+            world.play_sound_event_expect(player, sound, SoundCategory::Players, &position);
+        }
+        player.swing_hand(Hand::Right, false);
+    }
+
+    fn on_use_tick(&self, stack: &ItemStack, player: &Player, remaining_use_ticks: i32) {
+        let active_hand = *player
             .living_entity
-            .get_attribute_base(&Attributes::ATTACK_DAMAGE);
-
-        // `ProjectileUtil.java:104`: search box around the whole sweep, inflated by 1.0.
-        let search = BoundingBox {
-            min: Vector3::new(
-                from.x.min(to.x) - margin,
-                from.y.min(to.y) - margin,
-                from.z.min(to.z) - margin,
-            ),
-            max: Vector3::new(
-                from.x.max(to.x) + margin,
-                from.y.max(to.y) + margin,
-                from.z.max(to.z) + margin,
-            ),
-        }
-        .expand_all(1.0);
-
-        let attacker_id = entity.entity_id;
-        let attacker_root_id = entity.root_vehicle_id();
-        let mut candidates: Vec<Arc<dyn EntityBase>> = Vec::new();
-        world.extend_entities_in_box_where(&mut candidates, 64, search, |candidate| {
-            // `PiercingWeapon.canHitEntity` (`PiercingWeapon.java:61-73`), reduced to the
-            // parts that can be checked without awaiting: never the attacker, a dead entity,
-            // or an entity invulnerable to piercing weapons.
-            candidate.get_entity().entity_id != attacker_id
-                && candidate.get_entity().is_alive()
-                && !candidate.is_invulnerable_to_piercing_weapon()
-        });
-
-        let game_time = world
-            .level_time
+            .active_hand
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .world_age
-            .unsigned_abs();
-        let mut affected = false;
-
-        for target in candidates {
-            let target_entity = target.get_entity();
-            // `PiercingWeapon.canHitEntity` (`PiercingWeapon.java:71-73`) excludes a target
-            // sharing the attacker's root vehicle, including nested passengers.
-            if target_entity.root_vehicle_id() == attacker_root_id {
-                continue;
-            }
-            // Vanilla widens each candidate's box by its pick radius and clips the
-            // segment against it; the hitbox margin plays that role here.
-            let hitbox = target_entity.bounding_box.load().expand_all(margin);
-            if !segment_intersects_box(from, to, &hitbox) {
-                continue;
-            }
-
-            // `KineticWeapon.java:121-123`.
-            if self.was_recently_stabbed_then_remember(
-                attacker_id,
-                target_entity.entity_id,
-                game_time,
-            ) {
-                continue;
-            }
-
-            // `KineticWeapon.java:124-125`: closing speed, never negative.
-            let target_speed = look.dot(&(target_entity.get_known_speed() * TICKS_PER_SECOND));
-            let relative_speed = (attacker_speed - target_speed).max(0.0);
-
-            // `KineticWeapon.java:126-131`.
-            let deals_dismount = params.dismount.test(
-                ticks_used,
-                attacker_speed,
-                relative_speed,
-                PLAYER_ACTION_FACTOR,
-            );
-            let deals_knockback = params.knockback.test(
-                ticks_used,
-                attacker_speed,
-                relative_speed,
-                PLAYER_ACTION_FACTOR,
-            );
-            let deals_damage = params.damage.test(
-                ticks_used,
-                attacker_speed,
-                relative_speed,
-                PLAYER_ACTION_FACTOR,
-            );
-
-            if !(deals_dismount || deals_knockback || deals_damage) {
-                continue;
-            }
-
-            // `KineticWeapon.java:133`: the closing speed, not the attacker's own speed,
-            // is what the multiplier scales, and it is floored before being added.
-            let damage_dealt = base_damage + (relative_speed * params.damage_multiplier).floor();
-
-            // `LivingEntity.stabAttack` (`LivingEntity.java:2889-2930`). A dismount is a
-            // server-side state change, so route it through the vehicle's existing
-            // passenger-removal path just as `target.stopRiding()` does in vanilla
-            // (`LivingEntity.java:2912-2915`).
-            if deals_dismount {
-                let vehicle = target_entity
-                    .vehicle
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                if let Some(vehicle) = vehicle {
-                    vehicle
-                        .get_entity()
-                        .remove_passenger(target_entity.entity_id);
-                    affected = true;
-                }
-            }
-
-            if deals_damage {
-                let attacker = world.get_entity_by_id(attacker_id);
-                let dealt = target.damage_with_context(
-                    target.as_ref(),
-                    damage_dealt as f32,
-                    DamageType::SPEAR,
-                    Some(entity.pos.load()),
-                    attacker.as_deref(),
-                    attacker.as_deref(),
-                );
-                affected |= dealt;
-            }
-
-            if deals_knockback {
-                // `LivingEntity.causeExtraKnockback` (`LivingEntity.java:2734-2748`) is
-                // called twice by `stabAttack`: once at a flat 0.4, once at the
-                // attacker's own `ATTACK_KNOCKBACK`, both directed along the attacker's
-                // facing (`sin(yaw)`, `-cos(yaw)`).
-                let yaw_rad = f64::from(player.get_entity().yaw.load().to_radians());
-                let (dir_x, dir_z) = (yaw_rad.sin(), -yaw_rad.cos());
-                if let Some(living) = target.get_living_entity() {
-                    living.knockback_with_resistance(BASE_STAB_KNOCKBACK, dir_x, dir_z);
-                    let extra = player
-                        .living_entity
-                        .get_attribute_value(&Attributes::ATTACK_KNOCKBACK);
-                    if extra > 0.0 {
-                        living.knockback_with_resistance(extra, dir_x, dir_z);
-                    }
-                }
-                affected = true;
-            }
-
-            // `LivingEntity.stabAttack` (`LivingEntity.java:2917-2919`):
-            // `weaponItem.hurtEnemy(livingTarget, this)` runs for every *living* target the
-            // stab reached, whether or not the damage branch landed. Spears carry
-            // `Weapon { item_damage_per_attack: 1 }`, so each such target costs one point
-            // of durability.
-            if target.get_living_entity().is_some() && player.gamemode.load() != GameMode::Creative
-            {
-                player.damage_held_item(1);
-            }
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(hand) = active_hand else {
+            return;
+        };
+        let held = player.inventory().get_stack_in_hand(hand);
+        if held.item.id != stack.item.id {
+            player.living_entity.clear_active_hand();
+            return;
         }
-
-        // `LivingEntity.onKineticHit` (`LivingEntity.java:2156-2164`) plays the hit sound,
-        // rate-limited to `KineticWeapon.HIT_FEEDBACK_TICKS`. That limiter lives on the
-        // entity in vanilla; the contact cooldown above is the same 10 ticks and already
-        // gates every path that reaches here, so the sound cannot repeat faster either.
-        if affected {
-            world.play_sound(params.hit_sound, SoundCategory::Players, &player.position());
-        }
+        Self::kinetic_attack(&held, player, hand, remaining_use_ticks);
     }
 
-    /// `Item.getUseDuration` (`Item.java:310-316`).
     fn get_use_duration(&self) -> i32 {
-        USE_DURATION
-    }
-
-    fn can_mine(&self, player: &Player) -> bool {
-        player.gamemode.load() != GameMode::Creative
+        Self::USE_DURATION
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -541,15 +170,607 @@ impl ItemBehaviour for SpearItem {
     }
 }
 
+#[derive(Clone, Copy)]
+struct StabEffects {
+    damage: bool,
+    knockback: bool,
+    dismount: bool,
+}
+
+impl SpearItem {
+    const USE_DURATION: i32 = 72_000;
+
+    fn stab_attack(
+        player: &Player,
+        server: &Server,
+        hand: Hand,
+        stack: &ItemStack,
+        target: &Arc<dyn EntityBase>,
+        base_damage: f32,
+        effects: StabEffects,
+    ) -> bool {
+        // `Player.stabAttack` -> `Player.cannotAttack` (`Player.java:1215-1217`).
+        if !target.is_attackable() {
+            return false;
+        }
+        let target_entity = target.get_entity();
+        let mut base_damage = base_damage;
+        let mut magic_boost = Self::enchantment_damage(stack, target_entity) as f32;
+        if !Self::is_using_hand(player, hand) {
+            let tps = f64::from(server.basic_config.tps);
+            let charge =
+                player.get_attack_cooldown_progress(tps, 0.5, Self::attack_speed(player, stack))
+                    as f32;
+            magic_boost *= charge;
+            base_damage *= charge.mul_add(charge * 0.8, 0.2);
+        }
+
+        let total_damage = if effects.damage {
+            base_damage + magic_boost
+        } else {
+            0.0
+        };
+        let was_hurt = effects.damage
+            && target.damage_with_context(
+                target.as_ref(),
+                total_damage,
+                DamageType::SPEAR,
+                None,
+                Some(player),
+                Some(player),
+            );
+
+        let config = &server.advanced_config.pvp;
+        if effects.knockback && config.knockback && target.get_living_entity().is_some() {
+            // `Player.java:1240-1241`: `causeExtraKnockback` at a flat 0.4, then at
+            // `getKnockback` = (`ATTACK_KNOCKBACK` + Knockback enchantment) / 2
+            // (`LivingEntity.java:1540-1545`). `handle_knockback` halves its strength
+            // argument, so both values are passed doubled.
+            let attacker = player.get_entity();
+            combat::handle_knockback(attacker, target.as_ref(), BASE_STAB_KNOCKBACK * 2.0);
+            let knockback = f64::from(EnchantmentHelper::modify_knockback(
+                stack,
+                player
+                    .living_entity
+                    .get_attribute_value(&Attributes::ATTACK_KNOCKBACK) as f32,
+            ));
+            if knockback > 0.0 {
+                combat::handle_knockback(attacker, target.as_ref(), knockback);
+            }
+            target_entity.send_velocity();
+        }
+
+        let mut dismounted = false;
+        if effects.dismount
+            && let Some(vehicle) = target_entity.get_vehicle()
+        {
+            dismounted = true;
+            vehicle
+                .get_entity()
+                .remove_passenger(target_entity.entity_id);
+        }
+
+        if !was_hurt && !effects.knockback && !dismounted {
+            return false;
+        }
+
+        player
+            .living_entity
+            .last_attacking_id
+            .store(target_entity.entity_id, Ordering::Relaxed);
+        player.living_entity.last_attack_time.store(
+            player.get_entity().age.load(Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
+        if was_hurt {
+            Self::apply_post_damage_effects(stack, target_entity);
+        }
+        if target.get_living_entity().is_some()
+            && let Some(weapon) = stack.get_data_component::<WeaponImpl>()
+        {
+            let slot = if hand == Hand::Right {
+                EquipmentSlot::MAIN_HAND
+            } else {
+                EquipmentSlot::OFF_HAND
+            };
+            player.damage_item_in_slot(&slot, weapon.item_damage_per_attack as i32);
+        }
+        player.add_exhaustion(0.1);
+        true
+    }
+
+    fn kinetic_attack(stack: &ItemStack, player: &Player, hand: Hand, remaining_use_ticks: i32) {
+        let Some(weapon) = stack.get_data_component::<KineticWeaponImpl>() else {
+            return;
+        };
+        let ticks_used = Self::USE_DURATION - remaining_use_ticks - weapon.delay_ticks;
+        if ticks_used < 0 {
+            return;
+        }
+        let world = player.world();
+        let Some(server) = world.server.upgrade() else {
+            return;
+        };
+
+        let look = Self::look_vector(player);
+        let attacker_speed = look.dot(&Self::known_speed(player.get_entity()));
+        let base_damage = player
+            .living_entity
+            .get_attribute_base(&Attributes::ATTACK_DAMAGE) as f32;
+        let now = player.get_entity().age.load(Ordering::Relaxed);
+        let mut affected = false;
+
+        for target in Self::targets_in_range(player, &server, stack) {
+            let target_entity = target.get_entity();
+            let last_stab_at = player
+                .living_entity
+                .recent_kinetic_enemies
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&target_entity.entity_id)
+                .copied();
+            if on_contact_cooldown(last_stab_at, now, weapon.contact_cooldown_ticks) {
+                continue;
+            }
+            player
+                .living_entity
+                .remember_stabbed_entity(target_entity.entity_id, now);
+
+            let target_speed = look.dot(&Self::known_speed(target_entity));
+            let relative_speed = (attacker_speed - target_speed).max(0.0);
+            let effects = StabEffects {
+                damage: weapon.damage_conditions.as_ref().is_some_and(|condition| {
+                    condition_test(
+                        condition,
+                        ticks_used,
+                        attacker_speed,
+                        relative_speed,
+                        PLAYER_ACTION_FACTOR,
+                    )
+                }),
+                knockback: weapon
+                    .knockback_conditions
+                    .as_ref()
+                    .is_some_and(|condition| {
+                        condition_test(
+                        condition,
+                        ticks_used,
+                        attacker_speed,
+                        relative_speed,
+                        PLAYER_ACTION_FACTOR,
+                    )
+                    }),
+                dismount: weapon
+                    .dismount_conditions
+                    .as_ref()
+                    .is_some_and(|condition| {
+                        condition_test(
+                        condition,
+                        ticks_used,
+                        attacker_speed,
+                        relative_speed,
+                        PLAYER_ACTION_FACTOR,
+                    )
+                    }),
+            };
+            if !effects.damage && !effects.knockback && !effects.dismount {
+                continue;
+            }
+
+            let damage =
+                base_damage + (relative_speed * f64::from(weapon.damage_multiplier)).floor() as f32;
+            affected |= Self::stab_attack(player, &server, hand, stack, &target, damage, effects);
+        }
+
+        if affected {
+            world.send_entity_status(player.get_entity(), EntityStatus::KineticHit, None);
+        }
+    }
+
+    fn look_vector(player: &Player) -> Vector3<f64> {
+        let (yaw, pitch) = player.rotation();
+        Vector3::rotation_vector(f64::from(pitch), f64::from(yaw))
+    }
+
+    /// `KineticWeapon.getMotion` (`KineticWeapon.java:78-84`): a non-player passenger
+    /// reports its root vehicle's `getKnownSpeed` (`Entity.java:4007-4009`), scaled to
+    /// blocks per second.
+    fn known_speed(entity: &Entity) -> Vector3<f64> {
+        let mut speed = entity.get_known_speed();
+        if entity.entity_type != &EntityType::PLAYER {
+            let mut vehicle = entity.get_vehicle();
+            while let Some(current) = vehicle {
+                speed = current.get_entity().get_known_speed();
+                vehicle = current.get_entity().get_vehicle();
+            }
+        }
+        speed * TICKS_PER_SECOND
+    }
+
+    fn is_using_hand(player: &Player, hand: Hand) -> bool {
+        let living = &player.living_entity;
+        living
+            .item_in_use
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
+            && *living
+                .active_hand
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                == Some(hand)
+    }
+
+    fn attack_damage(player: &Player, stack: &ItemStack) -> f64 {
+        // `PiercingWeapon.attack` reads `getAttributeValue(ATTACK_DAMAGE)`
+        // (`PiercingWeapon.java:76`). Strength and Weakness are already folded in as
+        // attribute modifiers (`LivingEntity::apply_effect_attribute_modifiers`).
+        Self::attribute_with_item_modifier(
+            player,
+            stack,
+            &Attributes::ATTACK_DAMAGE,
+            "minecraft:base_attack_damage",
+        )
+        .max(0.0)
+    }
+
+    fn attack_speed(player: &Player, stack: &ItemStack) -> f64 {
+        Self::attribute_with_item_modifier(
+            player,
+            stack,
+            &Attributes::ATTACK_SPEED,
+            "minecraft:base_attack_speed",
+        )
+        .max(f64::EPSILON)
+    }
+
+    fn attribute_with_item_modifier(
+        player: &Player,
+        stack: &ItemStack,
+        attribute: &Attributes,
+        modifier_id: &str,
+    ) -> f64 {
+        let living = &player.living_entity;
+        let value = living.get_attribute_value(attribute);
+        let already_applied = living
+            .attributes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&attribute.id)
+            .is_some_and(|instance| {
+                instance
+                    .modifiers
+                    .iter()
+                    .any(|modifier| modifier.id == modifier_id)
+            });
+        if already_applied {
+            return value;
+        }
+        let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() else {
+            return value;
+        };
+        modifiers
+            .attribute_modifiers
+            .iter()
+            .filter(|modifier| {
+                modifier.id == modifier_id && modifier.operation == Operation::AddValue
+            })
+            .fold(value, |value, modifier| value + modifier.amount)
+    }
+
+    fn enchantment_damage(stack: &ItemStack, target: &Entity) -> f64 {
+        let Some(enchantments) = stack.get_data_component::<EnchantmentsImpl>() else {
+            return 0.0;
+        };
+        enchantments
+            .enchantment
+            .iter()
+            .map(|(enchantment, level)| {
+                let level = f64::from(*level);
+                let smite = **enchantment == Enchantment::SMITE
+                    && target
+                        .entity_type
+                        .has_tag(&tag::EntityType::MINECRAFT_SENSITIVE_TO_SMITE);
+                let bane = **enchantment == Enchantment::BANE_OF_ARTHROPODS
+                    && target
+                        .entity_type
+                        .has_tag(&tag::EntityType::MINECRAFT_SENSITIVE_TO_BANE_OF_ARTHROPODS);
+                if **enchantment == Enchantment::SHARPNESS {
+                    0.5 * level + 0.5
+                } else if smite || bane {
+                    2.5 * level
+                } else {
+                    0.0
+                }
+            })
+            .sum()
+    }
+
+    fn apply_post_damage_effects(stack: &ItemStack, target: &Entity) {
+        let Some(enchantments) = stack.get_data_component::<EnchantmentsImpl>() else {
+            return;
+        };
+        for (enchantment, level) in enchantments.enchantment.iter() {
+            if **enchantment == Enchantment::FIRE_ASPECT {
+                target.set_on_fire_for_ticks(u32::try_from(*level).unwrap_or(0) * 80);
+            }
+        }
+    }
+
+    fn targets_in_range(
+        player: &Player,
+        server: &Server,
+        stack: &ItemStack,
+    ) -> Vec<Arc<dyn EntityBase>> {
+        let Some(range) = stack.get_data_component::<AttackRangeImpl>() else {
+            return Vec::new();
+        };
+        let world = player.world();
+        // `ProjectileUtil.getHitEntitiesAlong` sweeps along the head look angle
+        // (`ProjectileUtil.java:38-45`), unlike the body look used for speed projection.
+        let look = player.get_head_look_angle();
+        let eye = player.eye_position();
+        let (min_reach, max_reach) = if player.gamemode.load() == GameMode::Creative {
+            (
+                f64::from(range.min_creative_reach),
+                f64::from(range.max_creative_reach),
+            )
+        } else {
+            (f64::from(range.min_reach), f64::from(range.max_reach))
+        };
+        let from = eye.add(&(look * min_reach));
+        let forward = player.get_entity().movement.load().dot(&look).max(0.0);
+        let mut to = eye.add(&(look * (max_reach + forward)));
+        if let Some(block_hit) = Self::clip_blocks(&world, eye, to) {
+            if eye.squared_distance_to_vec(&block_hit) < eye.squared_distance_to_vec(&from) {
+                return Vec::new();
+            }
+            to = block_hit;
+        }
+
+        let margin = f64::from(range.hitbox_margin);
+        let half_margin = Vector3::new(margin / 2.0, margin / 2.0, margin / 2.0);
+        let delta = to.sub(&from);
+        let search_box = BoundingBox::new(from.sub(&half_margin), from.add(&half_margin))
+            .expand_towards(delta.x, delta.y, delta.z)
+            .expand_all(1.0);
+
+        world
+            .get_all_at_box(&search_box)
+            .into_iter()
+            .filter(|target| {
+                Self::can_hit(player, server, target.as_ref())
+                    && Self::hits_entity(
+                        &world,
+                        &target.get_entity().bounding_box.load(),
+                        from,
+                        to,
+                        margin,
+                    )
+            })
+            .collect()
+    }
+
+    fn hits_entity(
+        world: &World,
+        bounding_box: &BoundingBox,
+        from: Vector3<f64>,
+        to: Vector3<f64>,
+        margin: f64,
+    ) -> bool {
+        if segment_intersects_box(from, to, bounding_box) {
+            return true;
+        }
+        let Some(outside_hit) = clip(&bounding_box.expand_all(margin), from, to) else {
+            return false;
+        };
+        let mut towards_target = bounding_box.min.add(&bounding_box.max) * 0.5;
+        if let Some(block_hit) = Self::clip_blocks(world, outside_hit, towards_target) {
+            towards_target = block_hit;
+        }
+        clip(bounding_box, outside_hit, towards_target).is_some()
+    }
+
+    fn clip_blocks(world: &World, from: Vector3<f64>, to: Vector3<f64>) -> Option<Vector3<f64>> {
+        if from == to {
+            return None;
+        }
+        let start = from.lerp(&to, -1.0e-7);
+        let end = to.lerp(&from, -1.0e-7);
+        let mut block = BlockPos::floored(start.x, start.y, start.z);
+        if let Some(hit) = Self::clip_block(world, &block, from, to) {
+            return Some(hit);
+        }
+
+        let difference = end.sub(&start);
+        let step = difference.sign();
+        let delta = Vector3::new(
+            if step.x == 0 {
+                f64::MAX
+            } else {
+                f64::from(step.x) / difference.x
+            },
+            if step.y == 0 {
+                f64::MAX
+            } else {
+                f64::from(step.y) / difference.y
+            },
+            if step.z == 0 {
+                f64::MAX
+            } else {
+                f64::from(step.z) / difference.z
+            },
+        );
+        let mut next = Vector3::new(
+            delta.x
+                * (if step.x > 0 {
+                    1.0 - (start.x - start.x.floor())
+                } else {
+                    start.x - start.x.floor()
+                }),
+            delta.y
+                * (if step.y > 0 {
+                    1.0 - (start.y - start.y.floor())
+                } else {
+                    start.y - start.y.floor()
+                }),
+            delta.z
+                * (if step.z > 0 {
+                    1.0 - (start.z - start.z.floor())
+                } else {
+                    start.z - start.z.floor()
+                }),
+        );
+
+        while next.x <= 1.0 || next.y <= 1.0 || next.z <= 1.0 {
+            if next.x < next.y && next.x < next.z {
+                block.0.x += step.x;
+                next.x += delta.x;
+            } else if next.y < next.z {
+                block.0.y += step.y;
+                next.y += delta.y;
+            } else {
+                block.0.z += step.z;
+                next.z += delta.z;
+            }
+            if let Some(hit) = Self::clip_block(world, &block, from, to) {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    fn clip_block(
+        world: &World,
+        pos: &BlockPos,
+        from: Vector3<f64>,
+        to: Vector3<f64>,
+    ) -> Option<Vector3<f64>> {
+        world
+            .get_block_state(pos)
+            .get_block_collision_shapes_at(pos)
+            .filter_map(|shape| clip(&shape.shift(pos.0.to_f64()), from, to))
+            .min_by(|a, b| {
+                from.squared_distance_to_vec(a)
+                    .total_cmp(&from.squared_distance_to_vec(b))
+            })
+    }
+
+    /// `PiercingWeapon.canHitEntity` (`PiercingWeapon.java:61-73`); the attacker itself is
+    /// excluded by `getManyEntityHitResult`'s entity query.
+    fn can_hit(player: &Player, server: &Server, target: &dyn EntityBase) -> bool {
+        let entity = target.get_entity();
+        if entity.entity_id == player.entity_id() || entity.is_removed() {
+            return false;
+        }
+        if target.is_invulnerable_to_piercing_weapon() || !entity.is_alive() {
+            return false;
+        }
+        if entity.entity_type == &EntityType::INTERACTION {
+            return true;
+        }
+        if !target.can_be_hit_by_projectile() || target.is_spectator() {
+            return false;
+        }
+        if let Some(other) = target.get_player() {
+            if !player.can_harm_player(&other) {
+                return false;
+            }
+            let config = &server.advanced_config.pvp;
+            if config.protect_creative && other.gamemode.load() == GameMode::Creative {
+                return false;
+            }
+        }
+        player.get_entity().root_vehicle_id() != entity.root_vehicle_id()
+    }
+}
+
+fn contains(bounding_box: &BoundingBox, point: Vector3<f64>) -> bool {
+    point.x >= bounding_box.min.x
+        && point.x < bounding_box.max.x
+        && point.y >= bounding_box.min.y
+        && point.y < bounding_box.max.y
+        && point.z >= bounding_box.min.z
+        && point.z < bounding_box.max.z
+}
+
+fn clip(bounding_box: &BoundingBox, from: Vector3<f64>, to: Vector3<f64>) -> Option<Vector3<f64>> {
+    let min = [bounding_box.min.x, bounding_box.min.y, bounding_box.min.z];
+    let max = [bounding_box.max.x, bounding_box.max.y, bounding_box.max.z];
+    let origin = [from.x, from.y, from.z];
+    let delta = [to.x - from.x, to.y - from.y, to.z - from.z];
+    let mut scale = 1.0;
+    let mut hit = false;
+    for axis in 0..3 {
+        if delta[axis] > 1.0e-7 {
+            hit |= clip_point(&mut scale, axis, min[axis], &origin, &delta, &min, &max);
+        } else if delta[axis] < -1.0e-7 {
+            hit |= clip_point(&mut scale, axis, max[axis], &origin, &delta, &min, &max);
+        }
+    }
+    hit.then(|| from.add(&(to.sub(&from) * scale)))
+}
+
+fn clip_point(
+    scale: &mut f64,
+    axis: usize,
+    plane: f64,
+    origin: &[f64; 3],
+    delta: &[f64; 3],
+    min: &[f64; 3],
+    max: &[f64; 3],
+) -> bool {
+    let s = (plane - origin[axis]) / delta[axis];
+    if s <= 0.0 || s >= *scale {
+        return false;
+    }
+    let b = (axis + 1) % 3;
+    let c = (axis + 2) % 3;
+    let pb = origin[b] + s * delta[b];
+    let pc = origin[c] + s * delta[c];
+    if min[b] - 1.0e-7 < pb && pb < max[b] + 1.0e-7 && min[c] - 1.0e-7 < pc && pc < max[c] + 1.0e-7
+    {
+        *scale = s;
+        return true;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Condition, SpearItem, params_for, segment_intersects_box};
+    use super::{
+        PLAYER_ACTION_FACTOR, SpearItem, condition_test, on_contact_cooldown,
+        segment_intersects_box,
+    };
+    use crate::item::ItemMetadata;
+    use pumpkin_data::data_component_impl::{KineticConditionImpl, KineticWeaponImpl};
     use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
     use pumpkin_util::math::boundingbox::BoundingBox;
     use pumpkin_util::math::vector3::Vector3;
+    use std::collections::HashMap;
+
+    const fn condition(
+        max_duration_ticks: i32,
+        min_speed: f32,
+        min_relative_speed: f32,
+    ) -> KineticConditionImpl {
+        KineticConditionImpl {
+            max_duration_ticks,
+            min_speed,
+            min_relative_speed,
+        }
+    }
+
+    fn kinetic(item: &'static Item) -> Option<KineticWeaponImpl> {
+        ItemStack::new(1, item)
+            .get_data_component::<KineticWeaponImpl>()
+            .cloned()
+    }
 
     #[test]
     fn every_spear_has_parameters_and_nothing_else_does() {
+        let ids = SpearItem::ids();
         for item in [
             &Item::WOODEN_SPEAR,
             &Item::STONE_SPEAR,
@@ -559,59 +780,60 @@ mod tests {
             &Item::DIAMOND_SPEAR,
             &Item::NETHERITE_SPEAR,
         ] {
-            assert!(params_for(item.id).is_some(), "{}", item.registry_key);
+            assert!(ids.contains(&item.id), "{}", item.registry_key);
+            assert!(kinetic(item).is_some(), "{}", item.registry_key);
         }
-        assert!(params_for(Item::TRIDENT.id).is_none());
-        assert!(params_for(Item::IRON_SWORD.id).is_none());
+        assert!(!ids.contains(&Item::TRIDENT.id));
+        assert!(!ids.contains(&Item::IRON_SWORD.id));
+        assert!(kinetic(&Item::TRIDENT).is_none());
+        assert!(kinetic(&Item::IRON_SWORD).is_none());
     }
 
     #[test]
     fn wooden_spear_matches_items_java() {
         // `Items.java:1659-1661`: spear(WOOD, 0.65, 0.7, 0.75, 5.0, 14.0, 10.0, 5.1, 15.0, 4.6)
         // run through `Item.Properties.spear` (`Item.java:504-512`).
-        let params = params_for(Item::WOODEN_SPEAR.id).unwrap();
+        let params = kinetic(&Item::WOODEN_SPEAR).unwrap();
+        assert_eq!(params.contact_cooldown_ticks, 10);
         assert_eq!(params.delay_ticks, 15);
-        assert_eq!(params.dismount, Condition::of_attacker_speed(100, 14.0));
-        assert_eq!(params.knockback, Condition::of_attacker_speed(200, 5.1));
-        assert_eq!(params.damage, Condition::of_relative_speed(300, 4.6));
-        assert!((params.damage_multiplier - 0.7).abs() < 1.0e-9);
+        assert_eq!(params.dismount_conditions, Some(condition(100, 14.0, 0.0)));
+        assert_eq!(params.knockback_conditions, Some(condition(200, 5.1, 0.0)));
+        assert_eq!(params.damage_conditions, Some(condition(300, 0.0, 4.6)));
+        assert!((params.damage_multiplier - 0.7).abs() < 1.0e-6);
     }
 
     #[test]
     fn netherite_spear_matches_items_java() {
         // `Items.java:1677-1679`.
-        let params = params_for(Item::NETHERITE_SPEAR.id).unwrap();
+        let params = kinetic(&Item::NETHERITE_SPEAR).unwrap();
         assert_eq!(params.delay_ticks, 8);
-        assert_eq!(params.dismount, Condition::of_attacker_speed(50, 9.0));
-        assert_eq!(params.knockback, Condition::of_attacker_speed(110, 5.1));
-        assert_eq!(params.damage, Condition::of_relative_speed(175, 4.6));
-        assert!((params.damage_multiplier - 1.2).abs() < 1.0e-9);
+        assert_eq!(params.dismount_conditions, Some(condition(50, 9.0, 0.0)));
+        assert_eq!(params.knockback_conditions, Some(condition(110, 5.1, 0.0)));
+        assert_eq!(params.damage_conditions, Some(condition(175, 0.0, 4.6)));
+        assert!((params.damage_multiplier - 1.2).abs() < 1.0e-6);
     }
 
     #[test]
     fn condition_requires_window_and_both_speeds() {
         // `KineticWeapon.Condition.test` (`KineticWeapon.java:167-169`).
-        let condition = Condition {
-            max_duration_ticks: 100,
-            min_speed: 5.0,
-            min_relative_speed: 2.0,
-        };
-        assert!(condition.test(100, 5.0, 2.0, 1.0));
+        let condition = condition(100, 5.0, 2.0);
+        let f = PLAYER_ACTION_FACTOR;
+        assert!(condition_test(&condition, 100, 5.0, 2.0, f));
         // Past the window.
-        assert!(!condition.test(101, 50.0, 50.0, 1.0));
+        assert!(!condition_test(&condition, 101, 50.0, 50.0, f));
         // Attacker too slow.
-        assert!(!condition.test(10, 4.9, 50.0, 1.0));
+        assert!(!condition_test(&condition, 10, 4.9, 50.0, f));
         // Closing speed too low.
-        assert!(!condition.test(10, 50.0, 1.9, 1.0));
+        assert!(!condition_test(&condition, 10, 50.0, 1.9, f));
     }
 
     #[test]
     fn condition_thresholds_scale_by_the_action_factor() {
         // A mob contributes 0.2 (`KineticWeapon.java:107`), so it clears a threshold a player
         // would not.
-        let condition = Condition::of_attacker_speed(100, 5.0);
-        assert!(!condition.test(10, 1.5, 0.0, 1.0));
-        assert!(condition.test(10, 1.5, 0.0, 0.2));
+        let condition = condition(100, 5.0, 0.0);
+        assert!(!condition_test(&condition, 10, 1.5, 0.0, 1.0));
+        assert!(condition_test(&condition, 10, 1.5, 0.0, 0.2));
     }
 
     #[test]
@@ -666,25 +888,38 @@ mod tests {
         ));
     }
 
+    /// Mirrors the `kinetic_attack` sequence over a `recent_kinetic_enemies`-shaped map:
+    /// check `wasRecentlyStabbed`, and `rememberStabbedEntity` when it is not.
+    fn stab(map: &mut HashMap<i32, i32>, target: i32, now: i32) -> bool {
+        if on_contact_cooldown(map.get(&target).copied(), now, 10) {
+            return true;
+        }
+        map.insert(target, now);
+        false
+    }
+
     #[test]
     fn contact_cooldown_blocks_a_repeat_stab_then_expires() {
         // `LivingEntity.wasRecentlyStabbed` (`LivingEntity.java:2871-2877`) with
         // `contactCooldownTicks = 10` (`Item.java:505`).
-        let item = SpearItem::new();
-        assert!(!item.was_recently_stabbed_then_remember(1, 2, 100));
-        assert!(item.was_recently_stabbed_then_remember(1, 2, 105));
-        assert!(item.was_recently_stabbed_then_remember(1, 2, 109));
+        let mut map = HashMap::new();
+        assert!(!stab(&mut map, 2, 100));
+        assert!(stab(&mut map, 2, 105));
+        assert!(stab(&mut map, 2, 109));
         // Exactly `allowedTime` later is no longer "recent": the check is `< allowedTime`.
-        assert!(!item.was_recently_stabbed_then_remember(1, 2, 110));
+        assert!(!stab(&mut map, 2, 110));
     }
 
     #[test]
     fn contact_cooldown_is_tracked_per_target() {
-        let item = SpearItem::new();
-        assert!(!item.was_recently_stabbed_then_remember(1, 2, 100));
+        // The map lives on the attacker (`LivingEntity.recentKineticEnemies`), so a separate
+        // attacker has its own map.
+        let mut attacker = HashMap::new();
+        let mut other_attacker = HashMap::new();
+        assert!(!stab(&mut attacker, 2, 100));
         // A different target is unaffected by the first one's cooldown.
-        assert!(!item.was_recently_stabbed_then_remember(1, 3, 100));
+        assert!(!stab(&mut attacker, 3, 100));
         // As is a different attacker.
-        assert!(!item.was_recently_stabbed_then_remember(9, 2, 100));
+        assert!(!stab(&mut other_attacker, 2, 100));
     }
 }

@@ -67,6 +67,10 @@ impl LlamaSpitEntity {
 impl NBTStorage for LlamaSpitEntity {}
 
 impl EntityBase for LlamaSpitEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.thrown.owner_id
+    }
+
     /// `LlamaSpit.tick` (`LlamaSpit.java:42-60`): spit that ends up in water is discarded.
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         if self.get_entity().touching_water.load(Ordering::Relaxed) {

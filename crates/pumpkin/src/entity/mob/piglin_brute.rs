@@ -6,7 +6,6 @@ use pumpkin_data::{
     sound::{Sound, SoundCategory},
 };
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 
 use crate::entity::{
@@ -103,12 +102,9 @@ impl PiglinBruteEntity {
     /// synced `DATA_IMMUNE_TO_ZOMBIFICATION` flag.
     pub fn set_immune_to_zombification(&self, immune: bool) {
         self.zombification.set_immune(immune);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::piglin_brute::DATA_IMMUNE_TO_ZOMBIFICATION,
-                immune,
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::piglin_brute::DATA_IMMUNE_TO_ZOMBIFICATION,
+            immune,
         );
     }
 }
@@ -124,12 +120,9 @@ impl NBTStorage for PiglinBruteEntity {
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.zombification.read_nbt(nbt);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::piglin_brute::DATA_IMMUNE_TO_ZOMBIFICATION,
-                self.zombification.is_immune(),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::piglin_brute::DATA_IMMUNE_TO_ZOMBIFICATION,
+            self.zombification.is_immune(),
         );
     }
 }

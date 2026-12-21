@@ -798,12 +798,20 @@ impl Raid {
                 show_icon: true,
                 blend: false,
             });
+            // `Raid.java:402-404`: a ServerPlayer hero also earns `Stats.RAID_WIN`.
+            if let Some(player) = entity.get_player() {
+                player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::RaidWin as i32,
+                    1,
+                );
+            }
         }
     }
 
     /// Raid.java:269-431.
     #[expect(clippy::too_many_lines)]
-    fn tick(&mut self, world: &Arc<World>) {
+    pub fn tick(&mut self, world: &Arc<World>) {
         if self.is_stopped() {
             return;
         }

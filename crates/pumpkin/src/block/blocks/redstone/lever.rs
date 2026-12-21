@@ -7,7 +7,7 @@ use crate::block::{
 };
 use pumpkin_data::{
     Block, BlockDirection, BlockStateId, HorizontalFacingExt,
-    block_properties::{AttachFace, BlockProperties, LeverLikeProperties},
+    block_properties::{AttachFace, LeverLikeProperties},
     game_event::GameEvent,
     sound::Sound,
     sound::SoundCategory,
@@ -29,7 +29,7 @@ use crate::{
 fn toggle_lever(world: &Arc<World>, block_pos: &BlockPos) {
     let (block, state) = world.get_block_and_state_id(block_pos);
 
-    let mut lever_props = LeverLikeProperties::from_state_id(state, block);
+    let mut lever_props = LeverLikeProperties::from_state_id(state);
     lever_props.powered = !lever_props.powered;
     world.set_block_state(
         block_pos,
@@ -93,12 +93,12 @@ impl BlockBehaviour for LeverBlock {
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let lever_props = LeverLikeProperties::from_state_id(args.state.id, args.block);
+        let lever_props = LeverLikeProperties::from_state_id(args.state.id);
         if lever_props.powered { 15 } else { 0 }
     }
 
     fn get_strong_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let lever_props = LeverLikeProperties::from_state_id(args.state.id, args.block);
+        let lever_props = LeverLikeProperties::from_state_id(args.state.id);
         if lever_props.powered && lever_props.get_direction() == args.direction {
             15
         } else {
@@ -108,7 +108,7 @@ impl BlockBehaviour for LeverBlock {
 
     fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
         if !args.moved {
-            let lever_props = LeverLikeProperties::from_state_id(args.old_state_id, args.block);
+            let lever_props = LeverLikeProperties::from_state_id(args.old_state_id);
             if lever_props.powered {
                 Self::update_neighbors(args.world, args.position, lever_props);
             }
@@ -116,7 +116,7 @@ impl BlockBehaviour for LeverBlock {
     }
 
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props = LeverLikeProperties::from_state_id(args.block.default_state.id, args.block);
+        let mut props = LeverLikeProperties::from_state_id(args.block.default_state.id);
         (props.face, props.facing) =
             WallMountedBlock::get_placement_face(self, args.player, args.direction);
 
@@ -141,8 +141,8 @@ impl BlockBehaviour for LeverBlock {
 }
 
 impl WallMountedBlock for LeverBlock {
-    fn get_direction(&self, state_id: BlockStateId, block: &Block) -> BlockDirection {
-        let props = LeverLikeProperties::from_state_id(state_id, block);
+    fn get_direction(&self, state_id: BlockStateId, _block: &Block) -> BlockDirection {
+        let props = LeverLikeProperties::from_state_id(state_id);
         match props.face {
             AttachFace::Floor => BlockDirection::Up,
             AttachFace::Ceiling => BlockDirection::Down,

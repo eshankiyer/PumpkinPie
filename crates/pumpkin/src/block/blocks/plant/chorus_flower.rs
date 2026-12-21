@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pumpkin_data::{
     Block, BlockDirection, BlockStateId,
-    block_properties::{BlockProperties, ChorusFlowerLikeProperties, HorizontalFacing},
+    block_properties::{ChorusFlowerLikeProperties, HorizontalFacing},
     tag::{self, Taggable},
     world::WorldEvent,
 };
@@ -59,7 +59,7 @@ impl BlockBehaviour for ChorusFlowerBlock {
         }
 
         let state_id = world.get_block_state_id(&pos);
-        let age = ChorusFlowerLikeProperties::from_state_id(state_id, args.block).age;
+        let age = ChorusFlowerLikeProperties::from_state_id(state_id).age;
         if age >= DEAD_AGE {
             return;
         }

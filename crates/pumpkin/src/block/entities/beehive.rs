@@ -26,9 +26,7 @@ use crate::entity::player::Player;
 use crate::entity::r#type::from_type;
 use crate::entity::{EntityBase, NBTStorage};
 use crate::world::World;
-use pumpkin_data::block_properties::{
-    BeeNestLikeProperties, BlockProperties, CampfireLikeProperties,
-};
+use pumpkin_data::block_properties::{BeeNestLikeProperties, CampfireLikeProperties};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
@@ -186,7 +184,7 @@ fn is_lit_campfire(block: &Block, state_id: BlockStateId) -> bool {
     if block.id != Block::CAMPFIRE.id && block.id != Block::SOUL_CAMPFIRE.id {
         return false;
     }
-    CampfireLikeProperties::from_state_id(state_id, block).lit
+    CampfireLikeProperties::from_state_id(state_id).lit
 }
 
 /// `BlockTags.BEEHIVES`.
@@ -638,7 +636,7 @@ impl BeehiveBlockEntity {
         if !is_beehive(block) {
             return None;
         }
-        let props = BeeNestLikeProperties::from_state_id(state_id, block);
+        let props = BeeNestLikeProperties::from_state_id(state_id);
         let facing = props.facing.to_offset();
         let facing_pos = BlockPos::new(
             self.position.0.x + facing.x,
@@ -706,7 +704,7 @@ impl BeehiveBlockEntity {
     /// The honey-level half of `BeehiveBlockEntity.releaseOccupant`: `+1`, or `+2` on a
     /// 1-in-100 roll, clamped to `MAX_HONEY_LEVELS`.
     fn grow_honey(&self, world: &Arc<World>, block: &Block, state_id: BlockStateId) {
-        let mut props = BeeNestLikeProperties::from_state_id(state_id, block);
+        let mut props = BeeNestLikeProperties::from_state_id(state_id);
         if props.honey_level >= MAX_HONEY_LEVELS {
             return;
         }

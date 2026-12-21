@@ -916,7 +916,7 @@ impl LootPoolEntryTypesExt for LootPoolEntryTypes {
                     .strip_prefix("minecraft:")
                     .unwrap_or(entry.value);
                 // First try chest loot tables.
-                pumpkin_data::chest_loot_table::get_chest_loot_table(&format!("minecraft:{key}"))
+                pumpkin_data::loot_table::get_chest_loot_table(&format!("minecraft:{key}"))
                     .map_or_else(Vec::new, |chest_table| {
                         // We don't have a seed here, but we can generate a random one.
                         let seed: i64 = rand::random();
@@ -1310,7 +1310,7 @@ fn apply_enchant_randomly(stack: &mut ItemStack, options: &[&'static str], rng: 
 /// Generates a list of items from a `ChestLootTable` using a deterministic seed.
 #[must_use]
 pub fn generate_chest_loot(
-    table: &pumpkin_util::chest_loot_table::ChestLootTable,
+    table: &pumpkin_util::loot_table::ChestLootTable,
     seed: i64,
 ) -> Vec<ItemStack> {
     use pumpkin_util::random::RandomImpl;
@@ -1372,10 +1372,12 @@ pub fn generate_chest_loot(
     items_to_place
 }
 
-/// Items are scattered randomly across the 27 chest slots.
+/// Vanilla `LootTable.fill`: the empty slots are collected and
+/// shuffled first (`getAvailableSlots`), then stacks are split/shuffled against that count
+/// (`shuffleAndSplitItems`), and over-filling logs a warning instead of overwriting.
 pub fn fill_chest_inventory(
     inventory: &std::sync::Arc<dyn pumpkin_world::inventory::Inventory>,
-    table: &pumpkin_util::chest_loot_table::ChestLootTable,
+    table: &pumpkin_util::loot_table::ChestLootTable,
     seed: i64,
 ) {
     let mut items_to_place = generate_chest_loot(table, seed);
@@ -1384,50 +1386,50 @@ pub fn fill_chest_inventory(
         return;
     }
 
-    let inv_size = inventory.size(); // 27 for a normal chest
+    let inv_size = inventory.size();
     let mut rng = Xoroshiro::from_seed(seed as u64);
-    let free_slots = inv_size;
 
-    // Split large stacks across extra slots then shuffle.
-    shuffle_and_split_items(&mut items_to_place, free_slots, &mut rng);
+    // `LootTable.getAvailableSlots`: only empty slots, shuffled.
+    let mut available_slots: Vec<usize> = (0..inv_size)
+        .filter(|&slot| inventory.get_stack(slot).is_empty())
+        .collect();
 
-    // Pick random distinct slots and place each item.
-    let mut available_slots: Vec<usize> = (0..inv_size).collect();
-    // Shuffle available slots using Fisher-Yates so item order from above maps to random slots.
     for i in (1..available_slots.len()).rev() {
         let j = rng.next_bounded_i32((i + 1) as i32) as usize;
         available_slots.swap(i, j);
     }
 
+    shuffle_and_split_items(&mut items_to_place, available_slots.len(), &mut rng);
+
     for item in items_to_place {
         let Some(slot) = available_slots.pop() else {
-            break;
+            tracing::warn!("Tried to over-fill a container");
+            return;
         };
         inventory.set_stack(slot, item);
     }
 }
 
-/// Stacks with count > 1 are split at a random midpoint and redistributed while
-/// there are more free slots than total items. Then everything is shuffled.
+/// Vanilla `LootTable.shuffleAndSplitItems`: empty stacks are dropped, multi-count stacks are
+/// split at a random point while free slots remain, each half re-entering the splittable pool
+/// only on a coin flip, then everything is shuffled.
 fn shuffle_and_split_items(
     result: &mut Vec<ItemStack>,
     available_slots: usize,
     rng: &mut Xoroshiro,
 ) {
-    use pumpkin_util::random::RandomImpl;
-
-    // Drain all items with count > 1 into a splittable list.
     let mut splittable: Vec<ItemStack> = Vec::new();
     let mut i = 0;
     while i < result.len() {
-        if result[i].item_count > 1 {
+        if result[i].is_empty() {
+            result.swap_remove(i);
+        } else if result[i].item_count > 1 {
             splittable.push(result.swap_remove(i));
         } else {
             i += 1;
         }
     }
 
-    // While there are more free slots than total items, split a random stack.
     while available_slots > result.len() + splittable.len() && !splittable.is_empty() {
         let idx = rng.next_bounded_i32(splittable.len() as i32) as usize;
         let mut stack = splittable.swap_remove(idx);
@@ -1439,22 +1441,20 @@ fn shuffle_and_split_items(
         let mut copy = stack.clone();
         copy.item_count = split_off as u8;
 
-        if stack.item_count > 1 {
+        if stack.item_count > 1 && rng.next_bool() {
             splittable.push(stack);
         } else {
             result.push(stack);
         }
-        if copy.item_count > 1 {
+        if copy.item_count > 1 && rng.next_bool() {
             splittable.push(copy);
         } else {
             result.push(copy);
         }
     }
 
-    // Remaining unsplit multis go straight into result.
     result.extend(splittable);
 
-    // Fisher-Yates shuffle with our RNG.
     let n = result.len();
     for i in (1..n).rev() {
         let j = rng.next_bounded_i32((i + 1) as i32) as usize;
@@ -2423,12 +2423,12 @@ mod tests {
     }
 
     fn single_entry_chest_table(
-        entry: pumpkin_util::chest_loot_table::ChestLootEntry,
-    ) -> pumpkin_util::chest_loot_table::ChestLootTable {
-        let entries: &'static [pumpkin_util::chest_loot_table::ChestLootEntry] =
+        entry: pumpkin_util::loot_table::ChestLootEntry,
+    ) -> pumpkin_util::loot_table::ChestLootTable {
+        let entries: &'static [pumpkin_util::loot_table::ChestLootEntry] =
             Box::leak(vec![entry].into_boxed_slice());
-        let pools: &'static [pumpkin_util::chest_loot_table::ChestLootPool] = Box::leak(
-            vec![pumpkin_util::chest_loot_table::ChestLootPool {
+        let pools: &'static [pumpkin_util::loot_table::ChestLootPool] = Box::leak(
+            vec![pumpkin_util::loot_table::ChestLootPool {
                 entries,
                 min_rolls: 1,
                 max_rolls: 1,
@@ -2436,7 +2436,7 @@ mod tests {
             }]
             .into_boxed_slice(),
         );
-        pumpkin_util::chest_loot_table::ChestLootTable { pools }
+        pumpkin_util::loot_table::ChestLootTable { pools }
     }
 
     /// Vanilla `EnchantRandomlyFunction.enchantItem`
@@ -2445,7 +2445,7 @@ mod tests {
     /// at a level within `[min_level, max_level]`.
     #[test]
     fn chest_enchant_randomly_transmutes_books_to_stored_enchantments() {
-        let table = single_entry_chest_table(pumpkin_util::chest_loot_table::ChestLootEntry {
+        let table = single_entry_chest_table(pumpkin_util::loot_table::ChestLootEntry {
             item: "minecraft:book",
             weight: 1,
             min_count: 1,
@@ -2473,7 +2473,7 @@ mod tests {
     /// the enchantment lands in the regular enchantments component (:96).
     #[test]
     fn chest_enchant_randomly_filters_incompatible_candidates_for_gear() {
-        let table = single_entry_chest_table(pumpkin_util::chest_loot_table::ChestLootEntry {
+        let table = single_entry_chest_table(pumpkin_util::loot_table::ChestLootEntry {
             item: "minecraft:golden_axe",
             weight: 1,
             min_count: 1,
@@ -2497,7 +2497,7 @@ mod tests {
     /// A `#`-prefixed `options` value resolves through its enchantment tag's members.
     #[test]
     fn chest_enchant_randomly_expands_tag_options() {
-        let table = single_entry_chest_table(pumpkin_util::chest_loot_table::ChestLootEntry {
+        let table = single_entry_chest_table(pumpkin_util::loot_table::ChestLootEntry {
             item: "minecraft:diamond_sword",
             weight: 1,
             min_count: 1,

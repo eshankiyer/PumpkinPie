@@ -539,7 +539,7 @@ impl Rotation {
     /// This is the property-driven equivalent of vanilla's per-block `rotate`
     /// overrides: rotating whichever of `facing`, `axis`, `rotation`, `shape`,
     /// `orientation` and the four side properties a state happens to carry.
-    pub fn apply_to_props(self, block_name: &str, props: &mut [(&'static str, &'static str)]) {
+    pub fn apply_to_props<'a>(self, block_name: &str, props: &mut [(&'a str, &'a str)]) {
         if self == Self::None {
             return;
         }
@@ -645,7 +645,7 @@ impl Mirror {
     }
 
     /// Applies this mirror to a block state's property list in place.
-    pub fn apply_to_props(self, block_name: &str, props: &mut [(&'static str, &'static str)]) {
+    pub fn apply_to_props<'a>(self, block_name: &str, props: &mut [(&'a str, &'a str)]) {
         if self == Self::None {
             return;
         }
@@ -692,6 +692,47 @@ impl Mirror {
             }
         }
     }
+}
+
+/// Transforms a rail `shape` by `mirror` then `rotation`, the order vanilla's
+/// `StructureTemplate` applies them in (`BlockState.mirror(...).rotate(...)`).
+///
+/// Delegates to [`Mirror::mirror_rail_shape`] (`BaseRailBlock.java:230-276`) and
+/// [`Rotation::rotate_rail_shape`] (`BaseRailBlock.java:146-228`); values that are
+/// not rail shapes come back unchanged.
+#[must_use]
+pub fn transform_rail_shape(shape: &str, rotation: Rotation, mirror: Mirror) -> String {
+    let mirrored = mirror.mirror_rail_shape(shape).unwrap_or(shape);
+    rotation
+        .rotate_rail_shape(mirrored)
+        .unwrap_or(mirrored)
+        .to_string()
+}
+
+/// Transforms a block state's property list by `mirror` then `rotation` (vanilla
+/// mirrors first, then rotates), returning the transformed list in the input order.
+///
+/// This is the owned-string form of [`Mirror::apply_to_props`] followed by
+/// [`Rotation::apply_to_props`], for callers holding properties read from NBT. A
+/// `minecraft:` prefix on `block_name` is ignored.
+#[must_use]
+pub fn transform_block_properties<K: AsRef<str>, V: AsRef<str>>(
+    block_name: &str,
+    properties: &[(K, V)],
+    rotation: Rotation,
+    mirror: Mirror,
+) -> Vec<(String, String)> {
+    let block_name = block_name.strip_prefix("minecraft:").unwrap_or(block_name);
+    let mut props: Vec<(&str, &str)> = properties
+        .iter()
+        .map(|(key, value)| (key.as_ref(), value.as_ref()))
+        .collect();
+    mirror.apply_to_props(block_name, &mut props);
+    rotation.apply_to_props(block_name, &mut props);
+    props
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
 }
 
 /// Leaks a string to get a 'static str.
@@ -1043,5 +1084,153 @@ mod transform_tests {
         Rotation::None.apply_to_props("oak_stairs", &mut p);
         Mirror::None.apply_to_props("oak_stairs", &mut p);
         assert_eq!(p, original);
+    }
+}
+
+#[cfg(test)]
+mod transform_block_properties_tests {
+    use super::*;
+
+    #[test]
+    fn stairs_mirror_left_right() {
+        // LeftRight inverts Z (North <-> South)
+        let props = [("facing", "north"), ("shape", "inner_left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_stairs",
+            &props,
+            Rotation::None,
+            Mirror::LeftRight,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(facing, Some("south"));
+        assert_eq!(shape, Some("inner_right"));
+
+        // LeftRight does not change East/West facing stairs shape or facing
+        let props = [("facing", "east"), ("shape", "inner_left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_stairs",
+            &props,
+            Rotation::None,
+            Mirror::LeftRight,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(facing, Some("east"));
+        assert_eq!(shape, Some("inner_left"));
+    }
+
+    #[test]
+    fn stairs_mirror_front_back() {
+        // FrontBack inverts X (East <-> West)
+        let props = [("facing", "east"), ("shape", "outer_left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_stairs",
+            &props,
+            Rotation::None,
+            Mirror::FrontBack,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(facing, Some("west"));
+        assert_eq!(shape, Some("outer_right"));
+
+        // FrontBack does not change North/South facing stairs
+        let props = [("facing", "north"), ("shape", "outer_left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_stairs",
+            &props,
+            Rotation::None,
+            Mirror::FrontBack,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(facing, Some("north"));
+        assert_eq!(shape, Some("outer_left"));
+    }
+
+    #[test]
+    fn stairs_mirror_and_rotate() {
+        // Mirror LeftRight then Rotate Clockwise90
+        let props = [("facing", "north"), ("shape", "inner_left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_stairs",
+            &props,
+            Rotation::Clockwise90,
+            Mirror::LeftRight,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        // north -> south (via LeftRight mirror) -> west (via Clockwise90 rotation)
+        assert_eq!(facing, Some("west"));
+        // inner_left -> inner_right (via LeftRight mirror, unchanged by rotation)
+        assert_eq!(shape, Some("inner_right"));
+    }
+
+    #[test]
+    fn door_mirror_and_rotate() {
+        let props = [("facing", "east"), ("hinge", "left")];
+        let transformed = transform_block_properties(
+            "minecraft:oak_door",
+            &props,
+            Rotation::None,
+            Mirror::FrontBack,
+        );
+        let facing = transformed
+            .iter()
+            .find(|(k, _)| k == "facing")
+            .map(|(_, v)| v.as_str());
+        let hinge = transformed
+            .iter()
+            .find(|(k, _)| k == "hinge")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(facing, Some("west"));
+        assert_eq!(hinge, Some("right"));
+    }
+
+    #[test]
+    fn rail_mirror_and_rotate() {
+        let props = [("shape", "north_east")];
+        let transformed = transform_block_properties(
+            "minecraft:rail",
+            &props,
+            Rotation::Clockwise90,
+            Mirror::LeftRight,
+        );
+        let shape = transformed
+            .iter()
+            .find(|(k, _)| k == "shape")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(shape, Some("south_west"));
     }
 }

@@ -12,7 +12,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 use uuid::Uuid;
@@ -66,7 +65,7 @@ pub fn randomize_llama_max_health(mob: &dyn Mob, random: &mut impl RngExt) {
 /// drops -- the same reason `CatEntity::mob_init_data_tracker` re-sends it manually.
 pub fn send_baby_id_if_baby(entity: &Entity) {
     if entity.age.load(Relaxed) < 0 {
-        entity.send_meta_data(&[Metadata::new(tracked_data::llama::BABY_ID, true)], None);
+        entity.set_synced_data(tracked_data::llama::BABY_ID, true);
     }
 }
 
@@ -229,18 +228,13 @@ pub trait LlamaMob: AbstractChestedHorse {
     /// Sends the strength/variant synced data (`Llama.defineSynchedData`, `Llama.java:138-142`).
     fn send_llama_metadata(&self) {
         let data = self.llama_data();
-        self.get_entity().send_meta_data(
-            &[
-                Metadata::new(
-                    tracked_data::llama::STRENGTH_ID,
-                    VarInt(i32::from(data.strength.load(Relaxed))),
-                ),
-                Metadata::new(
-                    tracked_data::llama::VARIANT_ID,
-                    VarInt(i32::from(data.variant.load(Relaxed))),
-                ),
-            ],
-            None,
+        self.get_entity().set_synced_data(
+            tracked_data::llama::STRENGTH_ID,
+            VarInt(i32::from(data.strength.load(Relaxed))),
+        );
+        self.get_entity().set_synced_data(
+            tracked_data::llama::VARIANT_ID,
+            VarInt(i32::from(data.variant.load(Relaxed))),
         );
     }
 

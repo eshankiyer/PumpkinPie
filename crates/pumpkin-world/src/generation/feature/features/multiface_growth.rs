@@ -1,4 +1,4 @@
-use pumpkin_data::block_properties::{BlockProperties, GlowLichenLikeProperties};
+use pumpkin_data::block_properties::GlowLichenLikeProperties;
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState};
 use pumpkin_util::{
     math::position::BlockPos,
@@ -159,7 +159,10 @@ impl MultifaceGrowthFeature {
 }
 
 /// Ports `MultifaceGrowthFeature.placeGrowthIfPossible` from
-/// `net/minecraft/world/level/levelgen/feature/MultifaceGrowthFeature.java:58-87`.
+/// `net/minecraft/world/level/levelgen/feature/MultifaceGrowthFeature.java:58-87`, with
+/// `MultifaceBlock.getStateForPlacement(oldState, level, pos, direction)` inlined: a matching
+/// neighbour whose face cannot hold the growth (or that the old growth already covers) aborts the
+/// whole attempt, and a growth placed into a water source is waterlogged.
 fn place_growth_if_possible<T: GenerationCache>(
     chunk: &mut T,
     pos: BlockPos,
@@ -175,17 +178,40 @@ fn place_growth_if_possible<T: GenerationCache>(
             .contains(&neighbour_state.to_block_id())
         {
             let block = Block::from_id(config.place_block);
-            let mut props = if old_state.to_block_id() == config.place_block {
-                GlowLichenLikeProperties::from_state_id(old_state, block)
-            } else {
-                GlowLichenLikeProperties::default(block)
-            };
+            let old_is_growth = old_state.to_block_id() == config.place_block;
+            let old_props =
+                old_is_growth.then(|| GlowLichenLikeProperties::from_state_id(old_state));
+            // `MultifaceBlock.isValidStateForPlacement`: glow lichen and sculk vein support every
+            // face, so only the existing-face and `canAttachTo` checks apply.
+            let already_has_face = old_props
+                .as_ref()
+                .is_some_and(|props| has_face(props, placement_direction));
+            if already_has_face || !can_attach_to(neighbour_state.to_state(), placement_direction) {
+                return false;
+            }
+            let mut props = old_props.unwrap_or_else(|| {
+                let mut props = GlowLichenLikeProperties::default(block);
+                // `oldState.getFluidState().isSourceOfType(Fluids.WATER)`.
+                props.r#waterlogged = old_state == Block::WATER.default_state.id;
+                props
+            });
             set_face(&mut props, placement_direction);
             chunk.set_block_state(&pos.0, BlockState::from_id(props.to_state_id(block)));
             return true;
         }
     }
     false
+}
+
+const fn has_face(props: &GlowLichenLikeProperties, direction: BlockDirection) -> bool {
+    match direction {
+        BlockDirection::Down => props.r#down,
+        BlockDirection::Up => props.r#up,
+        BlockDirection::North => props.r#north,
+        BlockDirection::South => props.r#south,
+        BlockDirection::West => props.r#west,
+        BlockDirection::East => props.r#east,
+    }
 }
 
 const fn set_face(props: &mut GlowLichenLikeProperties, direction: BlockDirection) {

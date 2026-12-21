@@ -11,7 +11,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::{Block, BlockState};
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::math::wrap_degrees;
@@ -161,7 +160,7 @@ impl CamelEntity {
             .dash_cooldown
             .compare_exchange(0, DASH_COOLDOWN_TICKS, Relaxed, Relaxed);
         self.get_entity()
-            .send_meta_data(&[Metadata::new(tracked_data::camel::DASH, dashing)], None);
+            .set_synced_data(tracked_data::camel::DASH, dashing);
     }
 
     /// `AgeableMob.isBaby`. `CamelEntity` is not an `AgeableMob` (see the struct doc), so the age
@@ -231,12 +230,9 @@ impl CamelEntity {
     fn reset_last_pose_change_tick(&self, synced_pose_tick_time: i64) {
         self.last_pose_change_tick
             .store(synced_pose_tick_time, Relaxed);
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                tracked_data::camel::LAST_POSE_CHANGE_TICK,
-                synced_pose_tick_time,
-            )],
-            None,
+        self.get_entity().set_synced_data(
+            tracked_data::camel::LAST_POSE_CHANGE_TICK,
+            synced_pose_tick_time,
         );
     }
 
@@ -398,15 +394,12 @@ impl Mob for CamelEntity {
         // blanket `Mob` `EntityBase` impl's default behavior (`mob/mod.rs`) -- same reason
         // `CatEntity` re-sends it manually.
         if entity.age.load(std::sync::atomic::Ordering::Relaxed) < 0 {
-            entity.send_meta_data(&[Metadata::new(tracked_data::camel::BABY_ID, true)], None);
+            entity.set_synced_data(tracked_data::camel::BABY_ID, true);
         }
-        entity.send_meta_data(&[Metadata::new(tracked_data::camel::DASH, false)], None);
-        entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::camel::LAST_POSE_CHANGE_TICK,
-                self.last_pose_change_tick.load(Relaxed),
-            )],
-            None,
+        entity.set_synced_data(tracked_data::camel::DASH, false);
+        entity.set_synced_data(
+            tracked_data::camel::LAST_POSE_CHANGE_TICK,
+            self.last_pose_change_tick.load(Relaxed),
         );
     }
 

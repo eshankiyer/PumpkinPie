@@ -3,10 +3,11 @@ use crate::block::entities::BlockEntity;
 use crate::entity::EntityBase;
 use crate::world::World;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, FacingHopper, HopperLikeProperties};
+use pumpkin_data::block_properties::{FacingHopper, HopperLikeProperties};
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::tag;
 use pumpkin_data::tag::Taggable;
-use pumpkin_data::{Block, BlockDirection, entity::EntityType, tag};
+use pumpkin_data::{Block, BlockDirection, entity::EntityType};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -120,10 +121,8 @@ impl BlockEntity for HopperBlockEntity {
         // every nine ticks instead of every eight.
         if self.cooldown_time.fetch_sub(1, Ordering::Relaxed) <= 1 {
             self.cooldown_time.store(0, Ordering::Relaxed);
-            let state = HopperLikeProperties::from_state_id(
-                world.get_block_state(&self.position).id,
-                &Block::HOPPER,
-            );
+            let state =
+                HopperLikeProperties::from_state_id(world.get_block_state(&self.position).id);
             // Only the block entity registered at this position moves items, so a stale copy
             // that is still being ticked cannot duplicate transfers.
             if state.enabled
@@ -148,7 +147,7 @@ impl BlockEntity for HopperBlockEntity {
     }
 
     fn set_block_state(&mut self, block_state: BlockStateId) {
-        self.facing = HopperLikeProperties::from_state_id(block_state, &Block::HOPPER).facing;
+        self.facing = HopperLikeProperties::from_state_id(block_state).facing;
     }
 
     fn is_dirty(&self) -> bool {
@@ -227,8 +226,7 @@ impl HopperBlockEntity {
         let Some(hopper) = block_entity.as_any().downcast_ref::<Self>() else {
             return;
         };
-        let state =
-            HopperLikeProperties::from_state_id(world.get_block_state(position).id, &Block::HOPPER);
+        let state = HopperLikeProperties::from_state_id(world.get_block_state(position).id);
         if !state.enabled || hopper.cooldown_time.load(Ordering::Relaxed) > 0 {
             return;
         }
@@ -684,7 +682,7 @@ mod tests {
     use super::{
         blocks_hopper_suction, can_merge_hopper_stack, output_position, suck_box, target_face,
     };
-    use pumpkin_data::block_properties::{BlockProperties, FacingHopper, HopperLikeProperties};
+    use pumpkin_data::block_properties::{FacingHopper, HopperLikeProperties};
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
     use pumpkin_data::{Block, BlockDirection};

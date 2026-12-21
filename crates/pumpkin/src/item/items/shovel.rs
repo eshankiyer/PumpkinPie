@@ -69,7 +69,7 @@ impl ItemBehaviour for ShovelItem {
         };
         if block == &Block::CAMPFIRE || block == &Block::SOUL_CAMPFIRE {
             let mut campfire_props =
-                CampfireLikeProperties::from_state_id(world.get_block_state(&location).id, block);
+                CampfireLikeProperties::from_state_id(world.get_block_state(&location).id);
             if campfire_props.lit {
                 world.sync_world_event(WorldEvent::SoundExtinguishFire, location, 0);
 

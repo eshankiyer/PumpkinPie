@@ -1,13 +1,18 @@
-use pumpkin_data::block_properties::{BlockProperties, LightLikeProperties};
+use pumpkin_data::BlockStateId;
+use pumpkin_data::block_properties::LightLikeProperties;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockStateImpl;
+use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_macros::pumpkin_block;
+use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
 use crate::block::registry::BlockActionResult;
-use crate::block::{BlockBehaviour, GetCloneItemStackArgs, NormalUseArgs};
+use crate::block::{
+    BlockBehaviour, GetCloneItemStackArgs, GetStateForNeighborUpdateArgs, NormalUseArgs,
+};
 
 /// `LightBlock.MAX_LEVEL` (`net/minecraft/world/level/block/LightBlock.java:33`).
 const MAX_LEVEL: u8 = 15;
@@ -44,7 +49,7 @@ impl BlockBehaviour for LightBlock {
         }
 
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = LightLikeProperties::from_state_id(state_id, args.block);
+        let mut props = LightLikeProperties::from_state_id(state_id);
         props.level = cycle_level(props.level);
 
         // Vanilla passes flag 2 (`NOTIFY_LISTENERS` only): no neighbour updates.
@@ -60,7 +65,7 @@ impl BlockBehaviour for LightBlock {
     /// pick-block preserves the block's current light level on the returned item.
     fn get_clone_item_stack(&self, args: GetCloneItemStackArgs<'_>) -> Option<ItemStack> {
         let state = args.world.get_block_state(args.position);
-        let props = LightLikeProperties::from_state_id(state.id, args.block);
+        let props = LightLikeProperties::from_state_id(state.id);
         let mut stack = ItemStack::new(1, Item::from_id(args.block.item_id)?);
         stack.patch.push((
             DataComponent::BlockState,
@@ -72,6 +77,24 @@ impl BlockBehaviour for LightBlock {
             })),
         ));
         Some(stack)
+    }
+
+    /// `LightBlock.updateShape` (LightBlock.java:82-97): a waterlogged light schedules a water
+    /// tick so the contained source keeps flowing.
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        let props = LightLikeProperties::from_state_id(args.state_id);
+        if props.waterlogged {
+            args.world.schedule_fluid_tick(
+                &Fluid::WATER,
+                *args.position,
+                Fluid::WATER.flow_speed as u8,
+                TickPriority::Normal,
+            );
+        }
+        args.state_id
     }
 }
 
@@ -92,8 +115,7 @@ mod tests {
     #[test]
     fn light_default_state_is_full_bright_and_dry() {
         assert_eq!(Block::LIGHT.states.len(), 32);
-        let props =
-            LightLikeProperties::from_state_id(Block::LIGHT.default_state.id, &Block::LIGHT);
+        let props = LightLikeProperties::from_state_id(Block::LIGHT.default_state.id);
         assert_eq!(props.level, MAX_LEVEL);
         assert!(!props.waterlogged);
     }

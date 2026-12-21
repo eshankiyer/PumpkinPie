@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::{
-    BlockProperties, EastRedstone, HorizontalFacing, NorthRedstone, ObserverLikeProperties,
+    EastRedstone, HorizontalFacing, NorthRedstone, ObserverLikeProperties,
     RedstoneWireLikeProperties, RepeaterLikeProperties, SouthRedstone, WestRedstone,
 };
 use pumpkin_data::{Block, BlockDirection, BlockState, HorizontalFacingExt, Mirror, Rotation};
@@ -48,7 +48,7 @@ impl BlockBehaviour for RedstoneWireBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut wire = RedstoneWireProperties::from_state_id(args.state_id, args.block);
+        let mut wire = RedstoneWireProperties::from_state_id(args.state_id);
         let old_state = wire;
 
         let new_side: WireConnection = match args.direction {
@@ -95,8 +95,7 @@ impl BlockBehaviour for RedstoneWireBlock {
     }
 
     fn prepare(&self, args: PrepareArgs<'_>) {
-        let wire_props =
-            RedstoneWireLikeProperties::from_state_id(args.state_id, &Block::REDSTONE_WIRE);
+        let wire_props = RedstoneWireLikeProperties::from_state_id(args.state_id);
 
         for direction in BlockDirection::horizontal() {
             let other_block_pos = args.position.offset(direction.to_offset());
@@ -157,7 +156,7 @@ impl BlockBehaviour for RedstoneWireBlock {
         }
 
         let state = args.world.get_block_state(args.position);
-        let wire = RedstoneWireProperties::from_state_id(state.id, args.block);
+        let wire = RedstoneWireProperties::from_state_id(state.id);
         if on_use(wire, args.world, args.position) {
             BlockActionResult::Success
         } else {
@@ -168,7 +167,7 @@ impl BlockBehaviour for RedstoneWireBlock {
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         if can_place_at(args.world.as_ref(), args.position) {
             let state = args.world.get_block_state(args.position);
-            let mut wire = RedstoneWireProperties::from_state_id(state.id, args.block);
+            let mut wire = RedstoneWireProperties::from_state_id(state.id);
             let new_power = calculate_power(args.world, args.position);
             if wire.power != new_power {
                 wire.power = new_power;
@@ -186,7 +185,7 @@ impl BlockBehaviour for RedstoneWireBlock {
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let wire = RedstoneWireProperties::from_state_id(args.state.id, args.block);
+        let wire = RedstoneWireProperties::from_state_id(args.state.id);
         let is_connected = args
             .direction
             .opposite()
@@ -200,7 +199,7 @@ impl BlockBehaviour for RedstoneWireBlock {
     }
 
     fn get_strong_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let wire = RedstoneWireProperties::from_state_id(args.state.id, args.block);
+        let wire = RedstoneWireProperties::from_state_id(args.state.id);
         let is_connected = args
             .direction
             .opposite()
@@ -228,7 +227,7 @@ impl BlockBehaviour for RedstoneWireBlock {
     }
 
     fn mirror(&self, block: &Block, state_id: BlockStateId, mirror: Mirror) -> &'static BlockState {
-        let wire = RedstoneWireProperties::from_state_id(state_id, block);
+        let wire = RedstoneWireProperties::from_state_id(state_id);
         BlockState::from_id(mirror_wire(wire, mirror).to_state_id(block))
     }
 
@@ -238,7 +237,7 @@ impl BlockBehaviour for RedstoneWireBlock {
         state_id: BlockStateId,
         rotation: Rotation,
     ) -> &'static BlockState {
-        let wire = RedstoneWireProperties::from_state_id(state_id, block);
+        let wire = RedstoneWireProperties::from_state_id(state_id);
         BlockState::from_id(rotate_wire(wire, rotation).to_state_id(block))
     }
 }
@@ -337,12 +336,12 @@ fn can_connect_to(world: &World, block: &Block, side: BlockDirection, state: &Bl
         return true;
     }
     if block == &Block::REPEATER {
-        let repeater_props = RepeaterLikeProperties::from_state_id(state.id, block);
+        let repeater_props = RepeaterLikeProperties::from_state_id(state.id);
         return repeater_props.facing.to_block_direction() == side
             || repeater_props.facing.to_block_direction() == side.opposite();
     }
     if block == &Block::OBSERVER {
-        let observer_props = ObserverLikeProperties::from_state_id(state.id, block);
+        let observer_props = ObserverLikeProperties::from_state_id(state.id);
         return observer_props.facing == side.to_facing();
     }
 
@@ -565,7 +564,7 @@ impl CardinalWireConnectionExt for WestRedstone {
 fn max_wire_power(wire_power: u8, world: &World, pos: BlockPos) -> u8 {
     let (block, block_state) = world.get_block_and_state(&pos);
     if block == &Block::REDSTONE_WIRE {
-        let wire = RedstoneWireProperties::from_state_id(block_state.id, block);
+        let wire = RedstoneWireProperties::from_state_id(block_state.id);
         wire_power.max(wire.power)
     } else {
         wire_power
@@ -780,9 +779,6 @@ mod rotate_mirror_tests {
         };
         let state_id = properties.to_state_id(&Block::REDSTONE_WIRE);
 
-        assert_eq!(
-            RedstoneWireProperties::from_state_id(state_id, &Block::REDSTONE_WIRE),
-            properties
-        );
+        assert_eq!(RedstoneWireProperties::from_state_id(state_id), properties);
     }
 }

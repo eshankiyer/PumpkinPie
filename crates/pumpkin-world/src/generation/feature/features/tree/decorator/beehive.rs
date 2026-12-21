@@ -1,6 +1,6 @@
 use pumpkin_data::{
     Block, BlockState,
-    block_properties::{BeeNestLikeProperties, BlockProperties, HorizontalFacing},
+    block_properties::{BeeNestLikeProperties, HorizontalFacing},
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;

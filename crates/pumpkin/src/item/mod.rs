@@ -43,6 +43,8 @@ pub trait ItemBehaviour: Send + Sync {
 
     fn on_stopped_using(&self, _stack: &ItemStack, _player: &Player) {}
 
+    fn on_spear_jab(&self, _stack: &ItemStack, _player: &Player) {}
+
     /// Called once per tick while this item is actively being used (right-click held down),
     /// before the use-duration countdown is checked for completion.
     fn on_use_tick(&self, _stack: &ItemStack, _player: &Player, _remaining_use_ticks: i32) {}

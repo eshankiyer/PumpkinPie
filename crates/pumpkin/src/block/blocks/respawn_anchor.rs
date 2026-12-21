@@ -1,8 +1,10 @@
+use crate::block::PathComputationType;
+use pumpkin_data::BlockState;
 use pumpkin_data::item::Item;
 use pumpkin_data::translation;
 use pumpkin_data::{
     Block, BlockDirection,
-    block_properties::{BlockProperties, RespawnAnchorLikeProperties},
+    block_properties::RespawnAnchorLikeProperties,
     dimension::Dimension,
     fluid::Fluid,
     game_event::GameEvent,
@@ -96,9 +98,13 @@ impl RespawnAnchorBlock {
 }
 
 impl BlockBehaviour for RespawnAnchorBlock {
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
+
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = RespawnAnchorLikeProperties::from_state_id(state_id, args.block);
+        let mut props = RespawnAnchorLikeProperties::from_state_id(state_id);
 
         if args.item_stack.item.id != Item::GLOWSTONE.id || props.charges >= Self::MAX_CHARGES {
             // Vanilla additionally checks the off-hand item here (`useItemOn`,
@@ -181,7 +187,7 @@ impl BlockBehaviour for RespawnAnchorBlock {
         }
 
         let state_id = args.world.get_block_state_id(args.position);
-        let props = RespawnAnchorLikeProperties::from_state_id(state_id, args.block);
+        let props = RespawnAnchorLikeProperties::from_state_id(state_id);
         if props.charges == 0 {
             args.player
                 .send_system_message(&pumpkin_macros::translate_cross!(
@@ -217,7 +223,7 @@ impl BlockBehaviour for RespawnAnchorBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = RespawnAnchorLikeProperties::from_state_id(args.state.id, args.block);
+        let props = RespawnAnchorLikeProperties::from_state_id(args.state.id);
         Some(Self::charges_to_comparator_output(props.charges))
     }
 }

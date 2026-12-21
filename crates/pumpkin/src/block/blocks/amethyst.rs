@@ -35,8 +35,7 @@ impl BlockMetadata for AmethystBlock {
 
 impl BlockBehaviour for AmethystBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props =
-            AmethystClusterLikeProperties::from_state_id(args.block.default_state.id, args.block);
+        let mut props = AmethystClusterLikeProperties::from_state_id(args.block.default_state.id);
         props.facing = clicked_face_facing(args.direction);
         props.waterlogged = args.replacing.water_source();
         props.to_state_id(args.block)
@@ -65,7 +64,7 @@ impl BlockBehaviour for AmethystBlock {
 
 impl WallMountedBlock for AmethystBlock {
     fn get_direction(&self, state_id: BlockStateId, block: &Block) -> BlockDirection {
-        let props = AmethystClusterLikeProperties::from_state_id(state_id, block);
+        let props = AmethystClusterLikeProperties::from_state_id(state_id);
         props.facing.to_block_direction()
     }
 }
@@ -134,7 +133,7 @@ pub fn can_cluster_grow_at_state(block: &Block, state_id: BlockStateId) -> bool 
         return true;
     }
     if block == &Block::WATER {
-        let level = WaterLikeProperties::from_state_id(state_id, block).level;
+        let level = WaterLikeProperties::from_state_id(state_id).level;
         return level == 0 || level >= 8;
     }
     false
@@ -148,7 +147,7 @@ fn relative_state_is_water(block: &Block, state_id: BlockStateId) -> bool {
         return true;
     }
     if AmethystClusterLikeProperties::handles_block_id(block.id) {
-        return AmethystClusterLikeProperties::from_state_id(state_id, block).waterlogged;
+        return AmethystClusterLikeProperties::from_state_id(state_id).waterlogged;
     }
     false
 }
@@ -162,7 +161,7 @@ fn next_growth_stage(
     grow_direction: BlockDirection,
 ) -> Option<&'static Block> {
     let facing_matches = |props_block: &Block| -> bool {
-        AmethystClusterLikeProperties::from_state_id(relative_state_id, props_block).facing
+        AmethystClusterLikeProperties::from_state_id(relative_state_id).facing
             == grow_direction.to_facing()
     };
     if can_cluster_grow_at_state(relative_block, relative_state_id) {

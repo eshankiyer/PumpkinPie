@@ -1,15 +1,15 @@
-use pumpkin_data::block_properties::{
-    BlockProperties, EnumVariants, TestBlockLikeProperties, TestBlockMode,
-};
+use pumpkin_data::block_properties::{EnumVariants, TestBlockLikeProperties, TestBlockMode};
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockStateImpl;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{BlockId, BlockStateId};
+use pumpkin_macros::pumpkin_block;
 use pumpkin_util::{GameMode, PermissionLvl};
 
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::entities::test_block::TestBlockBlockEntity;
+use crate::block::entities::test_instance_block::TestInstanceBlockBlockEntity;
 use crate::block::{
     BlockBehaviour, BlockMetadata, CanPlaceAtArgs, EmitsRedstonePowerArgs, GetCloneItemStackArgs,
     GetRedstonePowerArgs, NormalUseArgs, OnNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs,
@@ -103,7 +103,7 @@ impl BlockBehaviour for TestBlock {
 
     /// `TestBlock.ownSignal`: only a powered START block emits, and it emits full strength.
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let props = TestBlockLikeProperties::from_state_id(args.state.id, args.block);
+        let props = TestBlockLikeProperties::from_state_id(args.state.id);
         if props.mode != TestBlockMode::Start {
             return 0;
         }
@@ -144,7 +144,7 @@ impl BlockBehaviour for TestBlock {
     /// copy restores it.
     fn get_clone_item_stack(&self, args: GetCloneItemStackArgs<'_>) -> Option<ItemStack> {
         let state = args.world.get_block_state(args.position);
-        let props = TestBlockLikeProperties::from_state_id(state.id, args.block);
+        let props = TestBlockLikeProperties::from_state_id(state.id);
         let mut stack = ItemStack::new(1, Item::from_id(args.block.item_id)?);
         stack.patch.push((
             DataComponent::BlockState,
@@ -156,5 +156,29 @@ impl BlockBehaviour for TestBlock {
             })),
         ));
         Some(stack)
+    }
+}
+
+#[pumpkin_block("minecraft:test_instance_block")]
+pub struct TestInstanceBlock;
+
+impl BlockBehaviour for TestInstanceBlock {
+    /// Vanilla `TestInstanceBlock.useWithoutItem` (`TestInstanceBlock.java:28-45`) only
+    /// succeeds for its block entity and a player allowed to use game-master blocks.
+    fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
+        let Some(block_entity) = args.world.get_block_entity(args.position) else {
+            return BlockActionResult::Pass;
+        };
+        if block_entity
+            .as_any()
+            .downcast_ref::<TestInstanceBlockBlockEntity>()
+            .is_none()
+        {
+            return BlockActionResult::Pass;
+        }
+        if !args.player.can_use_game_master_blocks() {
+            return BlockActionResult::Pass;
+        }
+        BlockActionResult::SuccessServer
     }
 }

@@ -43,7 +43,7 @@ impl FreezeTopLayerFeature {
                 let top_temp =
                     biome
                         .weather
-                        .compute_temperature(x as f64, y, z as f64, chunk.sea_level());
+                        .compute_temperature(x as f64, y, z as f64, chunk.get_sea_level());
 
                 if top_temp < 0.15 {
                     let top_raw = GenerationCache::get_block_state(chunk, &top_vec);

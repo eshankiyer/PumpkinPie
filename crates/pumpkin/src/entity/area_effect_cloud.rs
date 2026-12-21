@@ -12,9 +12,10 @@ use pumpkin_util::math::vector3::Vector3;
 type EffectEntry = (&'static StatusEffect, i32, u8, bool, bool, bool);
 use pumpkin_data::item_stack::ItemStack;
 
-struct ParticleMeta<'a> {
+#[derive(Clone)]
+struct ParticleMeta {
     particle_id: pumpkin_protocol::codec::var_int::VarInt,
-    data: &'a [u8],
+    data: Box<[u8]>,
 }
 
 // AreaEffectCloud.java:101-115 stores either a custom particle option or the default colored
@@ -52,7 +53,7 @@ fn potion_duration_scale_from_stack(item_stack: &ItemStack) -> f32 {
         .map_or(1.0, |component| component.scale)
 }
 
-impl pumpkin_protocol::java::client::play::MetadataSerializer for ParticleMeta<'_> {
+impl pumpkin_protocol::java::client::play::MetadataSerializer for ParticleMeta {
     fn write_metadata(
         &self,
         writer: &mut impl std::io::Write,
@@ -60,7 +61,7 @@ impl pumpkin_protocol::java::client::play::MetadataSerializer for ParticleMeta<'
     ) -> Result<(), pumpkin_protocol::ser::WritingError> {
         use pumpkin_protocol::ser::NetworkWriteExt;
         writer.write_var_int(&self.particle_id)?;
-        writer.write_slice(self.data)
+        writer.write_slice(&self.data)
     }
 }
 
@@ -221,12 +222,9 @@ impl AreaEffectCloudEntity {
         // AreaEffectCloud.java:341-357 makes the radius-dependent dimensions observable to the
         // server entity queries as well as to clients receiving the tracked radius.
         self.update_dimensions(clamped);
-        self.entity.send_meta_data(
-            &[pumpkin_protocol::java::client::play::Metadata::new(
-                pumpkin_data::tracked_data::area_effect_cloud::RADIUS,
-                clamped,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::area_effect_cloud::RADIUS,
+            clamped,
         );
         clamped
     }
@@ -307,14 +305,11 @@ impl AreaEffectCloudEntity {
         );
         let meta = ParticleMeta {
             particle_id,
-            data: particle_data,
+            data: particle_data.into(),
         };
-        self.entity.send_meta_data(
-            &[pumpkin_protocol::java::client::play::Metadata::new(
-                pumpkin_data::tracked_data::area_effect_cloud::PARTICLE,
-                &meta,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::area_effect_cloud::PARTICLE,
+            meta,
         );
     }
 }
@@ -337,12 +332,9 @@ impl EntityBase for AreaEffectCloudEntity {
         // particle; custom particles take precedence as in AreaEffectCloud.java:101-103.
         self.send_particle_metadata();
 
-        self.entity.send_meta_data(
-            &[pumpkin_protocol::java::client::play::Metadata::new(
-                pumpkin_data::tracked_data::area_effect_cloud::RADIUS,
-                radius,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::area_effect_cloud::RADIUS,
+            radius,
         );
 
         // Initial waiting flag
@@ -351,12 +343,9 @@ impl EntityBase for AreaEffectCloudEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let is_waiting = 0 < wait_time;
-        self.entity.send_meta_data(
-            &[pumpkin_protocol::java::client::play::Metadata::new(
-                pumpkin_data::tracked_data::area_effect_cloud::WAITING,
-                is_waiting,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::area_effect_cloud::WAITING,
+            is_waiting,
         );
     }
 
@@ -389,12 +378,9 @@ impl EntityBase for AreaEffectCloudEntity {
 
         // When the waiting period ends, notify clients so they render full particles
         if age == wait_time && wait_time > 0 {
-            self.entity.send_meta_data(
-                &[pumpkin_protocol::java::client::play::Metadata::new(
-                    pumpkin_data::tracked_data::area_effect_cloud::WAITING,
-                    false,
-                )],
-                None,
+            self.entity.set_synced_data(
+                pumpkin_data::tracked_data::area_effect_cloud::WAITING,
+                false,
             );
         }
 

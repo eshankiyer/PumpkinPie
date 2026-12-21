@@ -1,4 +1,6 @@
 use pumpkin_data::sound::Sound;
+use pumpkin_data::fluid::Fluid;
+use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockId, BlockState};
 
 use pumpkin_data::BlockStateId;
@@ -28,11 +30,18 @@ use pumpkin_data::BlockDirection;
 use pumpkin_data::block_rotation::{Mirror, Rotation};
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::tag::Taggable;
+use pumpkin_inventory::screen_handler::ScreenHandlerFactory;
 use pumpkin_protocol::java::server::play::SUseItemOn;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathComputationType {
+    Land,
+    Water,
+    Air,
+}
 
 pub trait BlockMetadata {
     fn ids() -> Box<[BlockId]>;
@@ -348,6 +357,13 @@ pub trait BlockBehaviour: Send + Sync {
     /// Called when a player starts punching this block (`BlockBehaviour.attack` in vanilla).
     fn attack(&self, _args: AttackArgs<'_>) {}
 
+    fn get_screen_handler_factory(
+        &self,
+        _args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        None
+    }
+
     fn use_with_item(&self, _args: UseWithItemArgs<'_>) -> BlockActionResult {
         BlockActionResult::PassToDefaultBlockAction
     }
@@ -467,6 +483,17 @@ pub trait BlockBehaviour: Send + Sync {
         block.rotate(state_id, rotation)
     }
 
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        match computation_type {
+            PathComputationType::Water => {
+                state.is_waterlogged()
+                    || Fluid::from_state_id(state.id)
+                        .is_some_and(|f| f.has_tag(&tag::Fluid::MINECRAFT_WATER))
+            }
+            PathComputationType::Land | PathComputationType::Air => !state.is_full_cube(),
+        }
+    }
+
     /// Vanilla `Block#getCloneItemStack` (creative pick-block). Returns an optional item stack
     /// to give the player when middle-clicking this block, overriding the block's registered
     /// item. The default (`None`) falls back to the block's `item_id`, matching vanilla's base
@@ -497,6 +524,15 @@ pub struct NormalUseArgs<'a> {
     pub position: &'a BlockPos,
     pub player: &'a Arc<Player>,
     pub hit: &'a BlockHitResult<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub struct GetScreenHandlerFactoryArgs<'a> {
+    pub server: &'a Server,
+    pub world: &'a Arc<World>,
+    pub block: &'a Block,
+    pub position: &'a BlockPos,
+    pub player: &'a Arc<Player>,
 }
 
 pub struct UseWithItemArgs<'a> {
@@ -761,11 +797,11 @@ pub fn drop_loot(
     block: &Block,
     pos: &BlockPos,
     experience: bool,
-    params: LootContextParameters,
+    params: &LootContextParameters,
 ) {
     // `LootContext.Builder.create` resolves named sequences with the server world seed
     // (`LootContext.java:138-142`; `MinecraftServer.java:1766-1767`).
-    let mut params = params;
+    let mut params = params.clone();
     params.world_seed = world.level.seed.0;
     // In 1.21 a tool's `block_experience` enchantment effects are folded over
     // the sampled amount, and Silk Touch is the only enchantment that defines

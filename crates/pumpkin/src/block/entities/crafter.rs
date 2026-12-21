@@ -1,7 +1,7 @@
 use crate::block::entities::{BlockEntity, PropertyDelegate};
 use crate::world::World;
 use pumpkin_data::BlockDirection;
-use pumpkin_data::block_properties::{BlockProperties, CrafterLikeProperties};
+use pumpkin_data::block_properties::CrafterLikeProperties;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_inventory::crafting::recipes::RecipeInputInventory;
 use pumpkin_nbt::compound::NbtCompound;
@@ -35,18 +35,13 @@ impl BlockEntity for CrafterBlockEntity {
             "crafting_ticks_remaining",
             self.crafting_ticks_remaining.load(Ordering::Relaxed),
         );
-        nbt.put_bool("triggered", self.triggered.load(Ordering::Relaxed));
-
-        let disabled_indices: Vec<i32> = self
-            .disabled_slots
-            .iter()
-            .enumerate()
-            .filter(|(_, disabled)| disabled.load(Ordering::Relaxed))
-            .map(|(slot, _)| slot as i32)
-            .collect();
-        if !disabled_indices.is_empty() {
-            nbt.put("disabled_slots", NbtTag::IntArray(disabled_indices));
-        }
+        // `addDisabledSlots` always writes the array, even when empty, and `addTriggered`
+        // writes an int (`CrafterBlockEntity.java:212-226`).
+        self.write_disabled_slots(nbt);
+        nbt.put_int(
+            "triggered",
+            i32::from(self.triggered.load(Ordering::Relaxed)),
+        );
     }
 
     fn from_nbt(nbt: &pumpkin_nbt::compound::NbtCompound, position: BlockPos) -> Self
@@ -71,7 +66,11 @@ impl BlockEntity for CrafterBlockEntity {
             crafting_ticks_remaining: AtomicI32::new(
                 nbt.get_int("crafting_ticks_remaining").unwrap_or(0),
             ),
-            triggered: AtomicBool::new(nbt.get_bool("triggered").unwrap_or(false)),
+            // Vanilla `getIntOr("triggered", 0)`; older Pumpkin saves wrote a boolean.
+            triggered: AtomicBool::new(
+                nbt.get_int("triggered")
+                    .map_or_else(|| nbt.get_bool("triggered").unwrap_or(false), |t| t == 1),
+            ),
             disabled_slots,
             dirty: AtomicBool::new(false),
         };
@@ -113,7 +112,7 @@ impl BlockEntity for CrafterBlockEntity {
         }
         let block = world.get_block(&self.position);
         let state = world.get_block_state(&self.position);
-        let mut props = CrafterLikeProperties::from_state_id(state.id, block);
+        let mut props = CrafterLikeProperties::from_state_id(state.id);
         if !props.crafting {
             return;
         }
@@ -157,7 +156,11 @@ impl BlockEntity for CrafterBlockEntity {
             "crafting_ticks_remaining",
             self.crafting_ticks_remaining.load(Ordering::Relaxed),
         );
-        nbt.put_bool("triggered", self.triggered.load(Ordering::Relaxed));
+        self.write_disabled_slots(&mut nbt);
+        nbt.put_int(
+            "triggered",
+            i32::from(self.triggered.load(Ordering::Relaxed)),
+        );
         Some(nbt)
     }
 
@@ -255,6 +258,41 @@ impl CrafterBlockEntity {
     pub fn set_crafting_ticks_remaining(&self, ticks: i32) {
         self.crafting_ticks_remaining
             .store(ticks, Ordering::Relaxed);
+    }
+
+    /// Vanilla `CrafterBlockEntity.isTriggered` (`CrafterBlockEntity.java:233-235`).
+    #[must_use]
+    pub fn is_triggered(&self) -> bool {
+        self.triggered.load(Ordering::Relaxed)
+    }
+
+    /// Vanilla `CrafterBlockEntity.getRedstoneSignal` (`CrafterBlockEntity.java:251-262`):
+    /// counts slots that hold an item or are disabled.
+    #[must_use]
+    pub fn get_redstone_signal(&self) -> u8 {
+        let items = self
+            .items
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut count = 0;
+        for (slot, stack) in items.iter().enumerate() {
+            if !stack.is_empty() || self.disabled_slots[slot].load(Ordering::Relaxed) {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Vanilla `CrafterBlockEntity.addDisabledSlots` (`CrafterBlockEntity.java:212-222`).
+    fn write_disabled_slots(&self, nbt: &mut NbtCompound) {
+        let disabled_indices: Vec<i32> = self
+            .disabled_slots
+            .iter()
+            .enumerate()
+            .filter(|(_, disabled)| disabled.load(Ordering::Relaxed))
+            .map(|(slot, _)| slot as i32)
+            .collect();
+        nbt.put("disabled_slots", NbtTag::IntArray(disabled_indices));
     }
 
     /// Vanilla `CrafterBlockEntity.isSlotDisabled`.
@@ -433,6 +471,24 @@ mod tests {
         }
         assert!(crafter.is_slot_disabled(8));
         assert!(match_crafting_recipe(&crafter, None).is_some());
+    }
+
+    /// `saveAdditional` writes `triggered` as an int and always writes `disabled_slots`
+    /// (`CrafterBlockEntity.java:138-148`, `212-226`).
+    #[test]
+    fn nbt_uses_vanilla_triggered_and_disabled_slots_shapes() {
+        use crate::block::entities::BlockEntity;
+        use pumpkin_nbt::compound::NbtCompound;
+
+        let crafter = crafter();
+        crafter.set_triggered(true);
+        let mut nbt = NbtCompound::new();
+        crafter.write_nbt(&mut nbt);
+        assert_eq!(nbt.get_int("triggered"), Some(1));
+        assert_eq!(nbt.get_int_array("disabled_slots"), Some(&[][..]));
+
+        let loaded = CrafterBlockEntity::from_nbt(&nbt, BlockPos::new(0, 0, 0));
+        assert!(loaded.is_triggered());
     }
 
     #[test]

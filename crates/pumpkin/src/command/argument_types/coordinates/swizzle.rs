@@ -1,15 +1,14 @@
 use pumpkin_data::translation;
-use pumpkin_util::math::vector3::Axis;
+use pumpkin_util::math::vector3::{Axis, Vector3};
 
-use crate::command::{
-    argument_types::argument_type::{ArgumentType, JavaClientArgumentType},
-    context::command_context::CommandContext,
-    errors::{command_syntax_error::CommandSyntaxError, error_types::CommandErrorType},
-    string_reader::StringReader,
-    suggestion::suggestions::{Suggestions, SuggestionsBuilder},
-};
+use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
+use crate::command::context::command_context::CommandContext;
+use crate::command::errors::command_syntax_error::CommandSyntaxError;
+use crate::command::errors::error_types::CommandErrorType;
+use crate::command::string_reader::StringReader;
+use crate::command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
 
-pub const INVALID_ERROR_TYPE: CommandErrorType<0> = CommandErrorType::new(
+pub const ERROR_INVALID_SWIZZLE: CommandErrorType<0> = CommandErrorType::new(
     translation::java::ARGUMENTS_SWIZZLE_INVALID,
     translation::java::ARGUMENTS_SWIZZLE_INVALID,
 );
@@ -18,14 +17,14 @@ pub const INVALID_ERROR_TYPE: CommandErrorType<0> = CommandErrorType::new(
 ///
 /// Mirrors vanilla's `EnumSet<Direction.Axis>` result
 /// (`net/minecraft/commands/arguments/coordinates/SwizzleArgument.java:15`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Axes {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Swizzle {
     pub x: bool,
     pub y: bool,
     pub z: bool,
 }
 
-impl Axes {
+impl Swizzle {
     /// Returns whether the given [`Axis`] is part of this set.
     #[must_use]
     pub const fn contains(&self, axis: Axis) -> bool {
@@ -44,6 +43,16 @@ impl Axes {
         }
         self
     }
+
+    /// Floors the selected axes of `pos`, as vanilla `Vec3.align(EnumSet<Axis>)` does.
+    #[must_use]
+    pub const fn align(&self, pos: Vector3<f64>) -> Vector3<f64> {
+        Vector3::new(
+            if self.x { pos.x.floor() } else { pos.x },
+            if self.y { pos.y.floor() } else { pos.y },
+            if self.z { pos.z.floor() } else { pos.z },
+        )
+    }
 }
 
 /// An argument type parsing a combination of axis letters (`x`, `y`, `z`), e.g. `xyz`.
@@ -54,34 +63,34 @@ impl Axes {
 pub struct SwizzleArgumentType;
 
 impl ArgumentType for SwizzleArgumentType {
-    type Item = Axes;
+    type Item = Swizzle;
 
     /// Vanilla `SwizzleArgument.parse`
     /// (`net/minecraft/commands/arguments/coordinates/SwizzleArgument.java:27-47`):
     /// reads axis characters until whitespace/end and rejects unknown or duplicate
-    /// axes with `arguments.swizzle.invalid`.
+    /// axes with `arguments.swizzle.invalid`. An empty set is accepted, as in vanilla.
     fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {
-        let mut axes = Axes::default();
+        let mut swizzle = Swizzle::default();
 
         while reader.can_read_char() && reader.peek() != Some(' ') {
             let axis = match reader.read() {
                 Some('x') => Axis::X,
                 Some('y') => Axis::Y,
                 Some('z') => Axis::Z,
-                _ => return Err(INVALID_ERROR_TYPE.create(reader)),
+                _ => return Err(ERROR_INVALID_SWIZZLE.create(reader)),
             };
 
-            if axes.contains(axis) {
-                return Err(INVALID_ERROR_TYPE.create(reader));
+            if swizzle.contains(axis) {
+                return Err(ERROR_INVALID_SWIZZLE.create(reader));
             }
 
-            axes = axes.with_axis(axis);
+            swizzle = swizzle.with_axis(axis);
         }
 
-        Ok(axes)
+        Ok(swizzle)
     }
 
-    fn client_side_parser(&'_ self) -> JavaClientArgumentType {
+    fn client_side_parser(&self) -> JavaClientArgumentType {
         JavaClientArgumentType::Swizzle
     }
 
@@ -98,15 +107,19 @@ impl ArgumentType for SwizzleArgumentType {
     }
 }
 
-impl_copy_get!(SwizzleArgumentType, Axes);
+impl SwizzleArgumentType {
+    pub fn get(context: &CommandContext, name: &str) -> Result<Swizzle, CommandSyntaxError> {
+        Ok(*context.get_argument::<Swizzle>(name)?)
+    }
+}
 
 #[cfg(test)]
 mod test {
-    use super::{Axes, INVALID_ERROR_TYPE, SwizzleArgumentType};
+    use super::{ERROR_INVALID_SWIZZLE, Swizzle, SwizzleArgumentType};
     use crate::command::{
         argument_types::argument_type::ArgumentType, string_reader::StringReader,
     };
-    use pumpkin_util::math::vector3::Axis;
+    use pumpkin_util::math::vector3::{Axis, Vector3};
 
     #[test]
     fn parse_swizzle() {
@@ -133,7 +146,7 @@ mod test {
         let mut reader = StringReader::new("xx");
         let error = ArgumentType::parse(&SwizzleArgumentType, &mut reader).unwrap_err();
         let expected: &'static dyn crate::command::errors::error_types::AnyCommandErrorType =
-            &INVALID_ERROR_TYPE;
+            &ERROR_INVALID_SWIZZLE;
         assert_eq!(error.error_type, expected);
 
         // Unknown letters are rejected (`SwizzleArgument.java:33-37`).
@@ -144,12 +157,23 @@ mod test {
     #[test]
     fn default_axes_are_empty() {
         assert_eq!(
-            Axes::default(),
-            Axes {
+            Swizzle::default(),
+            Swizzle {
                 x: false,
                 y: false,
                 z: false
             }
         );
+    }
+
+    #[test]
+    fn align_floors_only_selected_axes() {
+        let swizzle = Swizzle {
+            x: true,
+            y: false,
+            z: true,
+        };
+        let aligned = swizzle.align(Vector3::new(1.7, -2.3, -0.5));
+        assert_eq!(aligned, Vector3::new(1.0, -2.3, -1.0));
     }
 }

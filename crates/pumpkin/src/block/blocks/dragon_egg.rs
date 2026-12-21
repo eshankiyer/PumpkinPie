@@ -1,10 +1,11 @@
 use crate::block::blocks::falling::FallingBlock;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
-    AttackArgs, BlockBehaviour, GetStateForNeighborUpdateArgs, NormalUseArgs, PlacedArgs,
+    AttackArgs, BlockBehaviour, GetStateForNeighborUpdateArgs, NormalUseArgs, PathComputationType,
+    PlacedArgs,
 };
 use crate::world::World;
-use pumpkin_data::BlockStateId;
+use pumpkin_data::{BlockState, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;
@@ -105,6 +106,10 @@ impl BlockBehaviour for DragonEggBlock {
 
     fn on_scheduled_tick(&self, args: crate::block::OnScheduledTickArgs<'_>) {
         FallingBlock::on_scheduled_tick(&FallingBlock, args);
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 

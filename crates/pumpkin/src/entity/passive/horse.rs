@@ -11,7 +11,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::{Block, BlockState};
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use rand::RngExt;
 use uuid::Uuid;
 
@@ -122,14 +121,7 @@ impl HorseEntity {
         // Horse "Variant (Color & Style)" is index 19 on 26.x: Ageable Mob 16-17, Abstract
         // Horse's Byte bit mask 18. The per-entity table keys this off the `horse` module, so
         // it does not collide with `AbstractFish`'s same-named tracker at 17.
-        // 26.2 tables: https://minecraft.wiki/w/Java_Edition_protocol/Entity_metadata
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::horse::ID_TYPE_VARIANT,
-                VarInt(i32::from(self.variant_and_markings.load(Relaxed))),
-            )],
-            None,
-        );
+        // 26.2 tables: https://minecraft.wiki/w/Java_Edition_protocol/Entity_metadataself.mob_entity.living_entity.entity.set_synced_data(tracked_data::horse::ID_TYPE_VARIANT, VarInt(i32::from(self.variant_and_markings.load(Relaxed))));
     }
 }
 

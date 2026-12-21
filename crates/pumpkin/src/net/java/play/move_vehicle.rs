@@ -60,6 +60,18 @@ impl JavaClient {
                 pos.z - old_pos.z,
                 packet.on_ground,
             );
+            // `checkMovementStatistics` -> `checkRidingStatistics` awards the riding
+            // distance in centimetres (`ServerGamePacketListenerImpl.java:509`).
+            let distance = old_pos.squared_distance_to_vec(&pos).sqrt();
+            let cm = (distance * 100.0).round() as i32;
+            if cm > 0 {
+                let stat = player.get_movement_statistic();
+                player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    stat as i32,
+                    cm,
+                );
+            }
 
             drop(vehicle);
             entity.set_pos(pos);

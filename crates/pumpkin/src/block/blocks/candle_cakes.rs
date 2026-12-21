@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockStateId,
-    block_properties::{BlockProperties, RedstoneOreLikeProperties},
+    Block, BlockState, BlockStateId,
+    block_properties::RedstoneOreLikeProperties,
     game_event::GameEvent,
     item::Item,
     item_stack::ItemStack,
@@ -18,8 +18,8 @@ use pumpkin_world::{
 use crate::{
     block::{
         BlockBehaviour, GetCloneItemStackArgs, GetComparatorOutputArgs,
-        GetStateForNeighborUpdateArgs, NormalUseArgs, OnScheduledTickArgs, UseWithItemArgs,
-        blocks::cake::CakeBlock, registry::BlockActionResult,
+        GetStateForNeighborUpdateArgs, NormalUseArgs, OnScheduledTickArgs, PathComputationType,
+        UseWithItemArgs, blocks::cake::CakeBlock, registry::BlockActionResult,
     },
     entity::player::Player,
     world::World,
@@ -114,7 +114,6 @@ impl BlockBehaviour for CandleCakeBlock {
                 && candle_hit(args.hit.cursor_pos)
                 && RedstoneOreLikeProperties::from_state_id(
                     args.world.get_block_state_id(args.position),
-                    args.block,
                 )
                 .lit =>
             {
@@ -122,7 +121,6 @@ impl BlockBehaviour for CandleCakeBlock {
                 // lit cake only when an empty-hand hit is above the cake midpoint.
                 let mut properties = RedstoneOreLikeProperties::from_state_id(
                     args.world.get_block_state_id(args.position),
-                    args.block,
                 );
                 properties.lit = false;
                 args.world.set_block_state(
@@ -174,6 +172,10 @@ impl BlockBehaviour for CandleCakeBlock {
                 .schedule_block_tick(args.block, *args.position, 1, TickPriority::Normal);
         }
         args.state_id
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 

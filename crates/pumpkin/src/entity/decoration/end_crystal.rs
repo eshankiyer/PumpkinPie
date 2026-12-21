@@ -5,7 +5,6 @@ use crossbeam::atomic::AtomicCell;
 use crate::entity::{Entity, EntityBase, NBTStorage, living::LivingEntity};
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
@@ -28,12 +27,9 @@ impl EndCrystalEntity {
     /// Vanilla `EndCrystal.setBeamTarget` (`EndCrystal.java:124-126`).
     pub fn set_beam_target(&self, target: Option<BlockPos>) {
         self.beam_target.store(target);
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::end_crystal::DATA_BEAM_TARGET,
-                target,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::end_crystal::DATA_BEAM_TARGET,
+            target,
         );
     }
 
@@ -52,12 +48,9 @@ impl EndCrystalEntity {
     /// Vanilla `EndCrystal.setShowBottom` (`EndCrystal.java:132-134`).
     pub fn set_show_bottom(&self, show_bottom: bool) {
         self.show_bottom.store(show_bottom, Ordering::Relaxed);
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::end_crystal::SHOW_BOTTOM,
-                show_bottom,
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::end_crystal::SHOW_BOTTOM,
+            show_bottom,
         );
     }
 

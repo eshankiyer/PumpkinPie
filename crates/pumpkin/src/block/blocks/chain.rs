@@ -1,10 +1,10 @@
 use crate::block::blocks::copper_weathering;
-use crate::block::{BlockBehaviour, OnPlaceArgs, RandomTickArgs};
+use crate::block::{BlockBehaviour, OnPlaceArgs, PathComputationType, RandomTickArgs};
 use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
+use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::Axis;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_macros::pumpkin_block_from_tag;
 
 type ChainLikeProperties = pumpkin_data::block_properties::IronChainLikeProperties;
@@ -32,7 +32,7 @@ impl BlockBehaviour for ChainBlock {
         // No tag gate needed: the oxidation_stages table below only contains the
         // copper_chain family, so this is a no-op for iron_chain.
         let current_state_id = args.world.get_block_state_id(args.position);
-        let current_props = ChainLikeProperties::from_state_id(current_state_id, args.block);
+        let current_props = ChainLikeProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::COPPER_CHAIN,
@@ -53,5 +53,9 @@ impl BlockBehaviour for ChainBlock {
                 new_props.to_state_id(next_block)
             },
         );
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

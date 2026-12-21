@@ -10,7 +10,6 @@ use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::{BoundingBox, EntityDimensions};
 use pumpkin_util::math::position::BlockPos;
 use rand::RngExt;
@@ -262,12 +261,9 @@ impl SnifferEntity {
     pub fn set_state(&self, state: SnifferState) {
         self.state.store(state.id(), Ordering::Relaxed);
         self.refresh_dimensions();
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::sniffer::STATE,
-                VarInt(state.id()),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::sniffer::STATE,
+            VarInt(state.id()),
         );
     }
 
@@ -463,20 +459,11 @@ impl Mob for SnifferEntity {
     fn mob_init_data_tracker(&self) {
         let entity = &self.mob_entity.living_entity.entity;
         if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::sniffer::BABY_ID,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::sniffer::BABY_ID, true);
         }
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::sniffer::STATE,
-                VarInt(self.get_state().id()),
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::sniffer::STATE,
+            VarInt(self.get_state().id()),
         );
     }
 

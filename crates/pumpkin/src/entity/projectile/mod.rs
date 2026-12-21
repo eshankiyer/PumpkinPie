@@ -34,6 +34,8 @@ pub mod trident;
 pub mod wind_charge;
 pub mod wither_skull;
 
+use pumpkin_data::item_stack::ItemStack;
+
 #[must_use]
 pub fn is_projectile(entity_type: &EntityType) -> bool {
     *entity_type == EntityType::ARROW
@@ -388,6 +390,30 @@ fn is_wind_charge(caller: &dyn EntityBase) -> bool {
         .cast_any()
         .downcast_ref::<wind_charge::WindChargeEntity>()
         .is_some()
+}
+
+/// Helper to apply projectile spawned enchantment effects matching vanilla `Projectile::applyOnProjectileSpawned`.
+pub fn apply_on_projectile_spawned(
+    projectile_entity: &Entity,
+    pickup_item_stack: &ItemStack,
+    weapon: Option<&ItemStack>,
+    arrow: Option<&arrow::ArrowEntity>,
+) {
+    crate::enchantment::EnchantmentHelper::on_projectile_spawned(
+        pickup_item_stack,
+        projectile_entity,
+        arrow,
+    );
+    if let Some(weapon) = weapon
+        && weapon.item_count > 0
+        && weapon.item.id != pickup_item_stack.item.id
+    {
+        crate::enchantment::EnchantmentHelper::on_projectile_spawned(
+            weapon,
+            projectile_entity,
+            arrow,
+        );
+    }
 }
 
 pub struct ThrownItemEntity {

@@ -1,7 +1,7 @@
 use crate::{generation::proto_chunk::GenerationCache, world::WorldPortalExt};
 use pumpkin_data::{
     Block, BlockDirection, BlockId, BlockState,
-    block_properties::{BlockProperties, EnumVariants, SeaPickleLikeProperties},
+    block_properties::{EnumVariants, SeaPickleLikeProperties},
     tag,
 };
 use pumpkin_util::{
@@ -35,9 +35,10 @@ impl CoralFeature {
         pos: BlockPos,
     ) -> bool {
         let block = GenerationCache::get_block_state(chunk, &pos.0).to_block_id();
-        let above_block = GenerationCache::get_block_state(chunk, &pos.up().0).to_block_id();
+        let above_pos = pos.up();
+        let above_block = GenerationCache::get_block_state(chunk, &above_pos.0).to_block_id();
 
-        if block != BlockId::WATER && !block.has_tag(tag::Block::MINECRAFT_CORALS)
+        if (block != BlockId::WATER && !block.has_tag(tag::Block::MINECRAFT_CORALS))
             || above_block != BlockId::WATER
         {
             return false;
@@ -49,13 +50,13 @@ impl CoralFeature {
         if random.next_f32() < 0.25 {
             let block_to_place_state =
                 Self::get_random_tag_entry(tag::Block::MINECRAFT_CORALS, random);
-            chunk.set_block_state(&pos.up().0, block_to_place_state);
+            chunk.set_block_state(&above_pos.0, block_to_place_state);
         } else if random.next_f32() < 0.05 {
             let mut props = SeaPickleLikeProperties::default(&Block::SEA_PICKLE);
             props.pickles = (random.next_bounded_i32(4) as u8) + 1;
             let state_id = props.to_state_id(&Block::SEA_PICKLE);
             let block_state = BlockState::from_id(state_id);
-            chunk.set_block_state(&pos.up().0, block_state);
+            chunk.set_block_state(&above_pos.0, block_state);
         }
         for dir in BlockDirection::horizontal_worldgen() {
             let dir_pos = pos.offset(dir.to_offset());
@@ -70,7 +71,6 @@ impl CoralFeature {
                 continue;
             };
             let original_props = &properties.to_props();
-            // Set the right Axis
             let props: Vec<(&str, &str)> = original_props
                 .iter()
                 .map(|(key, value)| {

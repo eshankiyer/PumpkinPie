@@ -1,4 +1,7 @@
+use pumpkin_data::damage::DamageType;
+use pumpkin_data::tag;
 use pumpkin_util::math::vector3::Vector3;
+use std::sync::LazyLock;
 use std::{
     f64,
     sync::{
@@ -15,6 +18,7 @@ use crate::{
         projectile_deflection::ProjectileDeflectionType,
     },
     server::Server,
+    world::SimpleExplosionDamageCalculator,
 };
 
 // WindCharge.java RADIUS = 1.2F.
@@ -39,10 +43,7 @@ fn tick_deflect_cooldown(cooldown: &AtomicU8) {
 
 /// A kind to differentiate both types of wind charges from each other.
 enum WindChargeKind {
-    /// Represents a wind charge spawned by a player or dispenser.
-    /// This wind charge also has a deflect cooldown counter.
     Normal { deflect_cooldown: AtomicU8 },
-    /// Represents a wind charge spawned by a breeze.
     Breeze,
 }
 
@@ -50,10 +51,6 @@ pub struct WindChargeEntity {
     kind: WindChargeKind,
     pub thrown_item_entity: ThrownItemEntity,
 }
-
-use crate::world::SimpleExplosionDamageCalculator;
-use pumpkin_data::tag;
-use std::sync::LazyLock;
 
 pub static WIND_CHARGE_EXPLOSION_DAMAGE_CALCULATOR: LazyLock<Arc<SimpleExplosionDamageCalculator>> =
     LazyLock::new(|| {
@@ -151,13 +148,6 @@ impl WindChargeEntity {
         }
 
         deflection.deflect(self, deflector);
-
-        /* TODO: Does this need to be implemented?
-        if self.get_entity().world().is_client() {
-            self.set_owner();
-            self.on_Deflected(from_attack);
-        }
-         */
         true
     }
 }
@@ -165,6 +155,10 @@ impl WindChargeEntity {
 impl NBTStorage for WindChargeEntity {}
 
 impl EntityBase for WindChargeEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.thrown_item_entity.owner_id
+    }
+
     fn as_nbt_storage(&self) -> &dyn NBTStorage {
         self
     }
@@ -202,6 +196,7 @@ impl EntityBase for WindChargeEntity {
     fn get_living_entity(&self) -> Option<&LivingEntity> {
         None
     }
+
     fn cast_any(&self) -> &dyn std::any::Any {
         self
     }

@@ -67,14 +67,14 @@ impl PlaceOnGroundTreeDecorator {
         pos: BlockPos,
         random: &mut RandomGenerator,
     ) {
+        // Vanilla `PlaceOnGroundDecorator.attemptToPlaceBlockAbove`: the block above `pos` must be
+        // air or vine and `pos` itself must be solid; the decoration goes above `pos`.
         let state = GenerationCache::get_block_state(chunk, &pos.0);
         let up_pos = pos.up();
         let up_state = GenerationCache::get_block_state(chunk, &up_pos.0);
-        // TODO
         if (up_state.to_state().is_air() || up_state.to_block_id() == Block::VINE)
             && state.to_state().is_full_cube()
             && !state.to_block_id().has_tag(MINECRAFT_LEAVES)
-        // TODO: using heightmap seems not to work
         {
             let state = self
                 .block_state_provider

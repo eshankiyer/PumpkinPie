@@ -1,7 +1,10 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use crate::block::{GetComparatorOutputArgs, OnPlaceArgs, OnScheduledTickArgs, PlacedArgs};
+use crate::block::{
+    GetComparatorOutputArgs, GetScreenHandlerFactoryArgs, OnPlaceArgs, OnScheduledTickArgs,
+    PlacedArgs,
+};
 use crate::block::{
     registry::BlockActionResult,
     {BlockBehaviour, NormalUseArgs},
@@ -11,9 +14,9 @@ use crate::block::entities::barrel::BarrelBlockEntity;
 use crate::entity::EntityBase;
 use crate::entity::mob::piglin_shared;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BarrelLikeProperties, BlockProperties};
+use pumpkin_data::block_properties::BarrelLikeProperties;
 use pumpkin_data::translation;
-use pumpkin_inventory::generic_container_screen_handler::create_generic_9x3_for_opener;
+use pumpkin_inventory::generic_container_screen_handler::create_generic_9x3;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
@@ -23,18 +26,18 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::Inventory;
 use pumpkin_world::tick::TickPriority;
 
-/// Inventory plus whether the opener is a spectator (not counted as a viewer).
-struct BarrelScreenFactory(Arc<dyn Inventory>, bool);
+/// Spectator openers are not counted as viewers; the screen handler reads that from the
+/// opening `InventoryPlayer` (`BarrelBlockEntity.startOpen`, `BarrelBlockEntity.java:103-110`).
+struct BarrelScreenFactory(Arc<dyn Inventory>);
 
 impl ScreenHandlerFactory for BarrelScreenFactory {
     fn create_screen_handler(
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        _player: &dyn InventoryPlayer,
+        player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        let handler =
-            create_generic_9x3_for_opener(sync_id, player_inventory, self.0.clone(), self.1);
+        let handler = create_generic_9x3(sync_id, player_inventory, self.0.clone(), player);
         let concrete_arc = Arc::new(Mutex::new(handler));
 
         Some(concrete_arc as SharedScreenHandler)
@@ -59,24 +62,32 @@ impl BlockBehaviour for BarrelBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.clone().get_inventory()
-        {
+        if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+            server: args.server,
+            world: args.world,
+            block: args.block,
+            position: args.position,
+            player: args.player,
+        }) {
             // `BarrelBlockEntity.startOpen` schedules the first recheck only on the
             // zero-to-one transition (`BarrelBlockEntity.java:102-109`).
-            let was_empty = block_entity
-                .as_any()
-                .downcast_ref::<BarrelBlockEntity>()
-                .is_some_and(|barrel| barrel.viewer_count() == 0);
+            let was_empty =
+                args.world
+                    .get_block_entity(args.position)
+                    .is_some_and(|block_entity| {
+                        block_entity
+                            .as_any()
+                            .downcast_ref::<BarrelBlockEntity>()
+                            .is_some_and(|barrel| barrel.viewer_count() == 0)
+                    });
             args.player.increment_interaction_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,
                 pumpkin_data::statistic::CustomStatistic::OpenBarrel as i32,
                 1,
             );
-            let opened = args.player.open_handled_screen(
-                &BarrelScreenFactory(inventory, args.player.is_spectator()),
-                Some(*args.position),
-            );
+            let opened = args
+                .player
+                .open_handled_screen(factory.as_ref(), Some(*args.position));
             if opened.is_some() && was_empty && !args.player.is_spectator() {
                 // `ContainerOpenersCounter.incrementOpeners` schedules the opener recheck
                 // when the first viewer arrives (`ContainerOpenersCounter.java:28-38,100-102`).
@@ -93,6 +104,15 @@ impl BlockBehaviour for BarrelBlock {
         }
 
         BlockActionResult::Success
+    }
+
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        let block_entity = args.world.get_block_entity(args.position)?;
+        let inventory = block_entity.get_inventory()?;
+        Some(Box::new(BarrelScreenFactory(inventory)))
     }
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {

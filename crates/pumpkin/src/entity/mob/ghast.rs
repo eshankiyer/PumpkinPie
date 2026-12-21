@@ -7,7 +7,6 @@ use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
@@ -77,13 +76,10 @@ impl GhastEntity {
         if self.is_charging.swap(charging, Ordering::Relaxed) == charging {
             return;
         }
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::ghast::DATA_IS_CHARGING,
-                charging,
-            )],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::ghast::DATA_IS_CHARGING, charging);
     }
 
     #[must_use]
@@ -141,10 +137,10 @@ impl Mob for GhastEntity {
 
     fn mob_init_data_tracker(&self) {
         if self.is_charging() {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(tracked_data::ghast::DATA_IS_CHARGING, true)],
-                None,
-            );
+            self.mob_entity
+                .living_entity
+                .entity
+                .set_synced_data(tracked_data::ghast::DATA_IS_CHARGING, true);
         }
     }
 

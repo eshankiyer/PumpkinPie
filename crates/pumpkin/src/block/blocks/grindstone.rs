@@ -1,11 +1,18 @@
+use crate::block::GetScreenHandlerFactoryArgs;
+use crate::block::PathComputationType;
 use std::sync::Arc;
 
 use pumpkin_data::{
     Block, BlockDirection, BlockStateId, HorizontalFacingExt,
-    block_properties::{AttachFace, BlockProperties, GrindstoneLikeProperties},
+    block_properties::{AttachFace, GrindstoneLikeProperties},
 };
 use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
+use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
+use pumpkin_inventory::player::player_inventory::PlayerInventory;
+use pumpkin_inventory::screen_handler::{
+    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
+};
 use pumpkin_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
@@ -26,9 +33,35 @@ use super::abstract_wall_mounting::WallMountedBlock;
 pub struct GrindstoneBlock;
 
 impl BlockBehaviour for GrindstoneBlock {
+    fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
+        if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+            server: args.server,
+            world: args.world,
+            block: args.block,
+            position: args.position,
+            player: args.player,
+        }) {
+            args.player.increment_stat(
+                pumpkin_data::statistic::StatisticCategory::Custom,
+                pumpkin_data::statistic::CustomStatistic::InteractWithGrindstone as i32,
+                1,
+            );
+            args.player
+                .open_handled_screen(factory.as_ref(), Some(*args.position));
+        }
+
+        BlockActionResult::Success
+    }
+
+    fn get_screen_handler_factory(
+        &self,
+        _args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        Some(Box::new(GrindstoneScreenFactory))
+    }
+
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props =
-            GrindstoneLikeProperties::from_state_id(args.block.default_state.id, args.block);
+        let mut props = GrindstoneLikeProperties::from_state_id(args.block.default_state.id);
         (props.face, props.facing) =
             WallMountedBlock::get_placement_face(self, args.player, args.direction);
 
@@ -64,6 +97,10 @@ impl BlockBehaviour for GrindstoneBlock {
     ) -> BlockStateId {
         WallMountedBlock::get_state_for_neighbor_update(self, args)
     }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
 }
 
 impl WallMountedBlock for GrindstoneBlock {
@@ -76,8 +113,8 @@ impl WallMountedBlock for GrindstoneBlock {
         true
     }
 
-    fn get_direction(&self, state_id: BlockStateId, block: &Block) -> BlockDirection {
-        let props = GrindstoneLikeProperties::from_state_id(state_id, block);
+    fn get_direction(&self, state_id: BlockStateId, _block: &Block) -> BlockDirection {
+        let props = GrindstoneLikeProperties::from_state_id(state_id);
         match props.face {
             AttachFace::Floor => BlockDirection::Up,
             AttachFace::Ceiling => BlockDirection::Down,

@@ -1,6 +1,4 @@
-use pumpkin_data::{
-    Block, BlockDirection, BlockState, block_properties::HorizontalFacing, fluid::Fluid,
-};
+use pumpkin_data::{BlockDirection, BlockState, block_properties::HorizontalFacing, fluid::Fluid};
 use pumpkin_util::{
     math::{int_provider::IntProvider, position::BlockPos},
     random::{RandomGenerator, RandomImpl},
@@ -202,16 +200,8 @@ impl MangroveRootPlacer {
     // Vanilla `RootPlacer.getPotentiallyWaterloggedState` (`RootPlacer.java:78-85`) writes both
     // true and false outcomes when the provider state exposes the waterlogged property.
     fn set_waterlogged(state: &'static BlockState, waterlogged: bool) -> &'static BlockState {
-        let block = Block::from_state_id(state.id);
-        let Some(properties) = block.properties(state.id) else {
-            return state;
-        };
-        let mut properties = properties.to_props();
-        let Some(index) = properties.iter().position(|(key, _)| *key == "waterlogged") else {
-            return state;
-        };
-        properties[index] = ("waterlogged", if waterlogged { "true" } else { "false" });
-        BlockState::from_id(block.from_properties(&properties).to_state_id(block))
+        // `None` means the block has no waterlogged property or already has the wanted value.
+        state.set_waterlogged(waterlogged).unwrap_or(state)
     }
 }
 

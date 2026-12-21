@@ -21,7 +21,7 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::particle::Particle;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_protocol::IdOr;
-use pumpkin_protocol::java::client::play::{CEntityVelocity, CSoundEffect, Metadata};
+use pumpkin_protocol::java::client::play::{CEntityVelocity, CSoundEffect};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -78,6 +78,8 @@ pub struct ArrowEntity {
     /// arrow can notice when that block is replaced and fall.
     pub last_block_state_id: AtomicCell<Option<BlockStateId>>,
     pierced_entity_ids: Mutex<HashSet<i32>>,
+    /// Vanilla `AbstractArrow.firedFromWeapon`: the weapon whose enchantments apply on spawn.
+    pub weapon: RwLock<Option<ItemStack>>,
 }
 
 impl ArrowEntity {
@@ -121,6 +123,7 @@ impl ArrowEntity {
             last_block_pos: Arc::new(std::sync::RwLock::new(None)),
             last_block_state_id: AtomicCell::new(None),
             pierced_entity_ids: Mutex::new(HashSet::new()),
+            weapon: RwLock::new(None),
         }
     }
 
@@ -167,6 +170,7 @@ impl ArrowEntity {
             last_block_pos: Arc::new(std::sync::RwLock::new(None)),
             last_block_state_id: AtomicCell::new(None),
             pierced_entity_ids: Mutex::new(HashSet::new()),
+            weapon: RwLock::new(None),
         }
     }
 
@@ -241,13 +245,8 @@ impl ArrowEntity {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = item_stack;
         self.effect_color.store(color, Ordering::Relaxed);
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR,
-                color,
-            )],
-            None,
-        );
+        self.entity
+            .set_synced_data(pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR, color);
     }
 
     /// `Arrow.getDefaultPickupItem` (`Arrow.java:122-125`).
@@ -362,6 +361,65 @@ impl ArrowEntity {
         self.base_damage.store(damage);
     }
 
+    #[must_use]
+    pub fn get_base_damage(&self) -> f64 {
+        self.base_damage.load()
+    }
+
+    /// Vanilla `AbstractArrow(EntityType, LivingEntity, Level, ItemStack, ItemStack weapon)`:
+    /// a shot arrow that remembers the weapon it was fired from (`firedFromWeapon`).
+    pub fn new_shot_with_weapon(
+        entity: Entity,
+        shooter: &Entity,
+        item_stack: &ItemStack,
+        weapon: &ItemStack,
+        pickup: ArrowPickup,
+    ) -> Self {
+        let arrow = Self::new_shot(entity, shooter, item_stack, pickup);
+        *arrow
+            .weapon
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(weapon.copy_with_count(1));
+        arrow
+    }
+
+    #[must_use]
+    pub fn get_weapon_item(&self) -> Option<ItemStack> {
+        self.weapon
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Vanilla `Projectile.applyOnProjectileSpawned` for the pickup stack and fired weapon.
+    pub fn apply_on_projectile_spawned(&self, pickup_item_stack: &ItemStack) {
+        let weapon = self.get_weapon_item();
+        super::apply_on_projectile_spawned(
+            &self.entity,
+            pickup_item_stack,
+            weapon.as_ref(),
+            Some(self),
+        );
+    }
+
+    /// Vanilla `AbstractArrow.setBaseDamageFromMob` (`AbstractArrow.java:724-726`):
+    /// `power * 2.0 + random.triangle(difficulty * 0.11, 0.57425)`.
+    pub fn set_base_damage_from_mob(&self, power: f64, difficulty_id: i32) {
+        let mode = f64::from(difficulty_id) * 0.11;
+        let triangle = 0.57425f64.mul_add(rand::random::<f64>() - rand::random::<f64>(), mode);
+        self.set_base_damage(power.mul_add(2.0, triangle));
+    }
+
+    /// Flame enchantment / mob flaming arrows: `igniteForSeconds(100)` on the arrow.
+    pub fn set_flame(&self, flame: bool) {
+        self.is_flame.store(flame, Ordering::Relaxed);
+        if flame {
+            self.entity.set_on_fire_for(100.0);
+        } else {
+            self.entity.extinguish();
+        }
+    }
+
     #[allow(dead_code)]
     fn apply_inertia(&self, inertia: f64) {
         let velocity = self.entity.velocity.load();
@@ -437,14 +495,15 @@ impl NBTStorage for ArrowEntity {
 }
 
 impl EntityBase for ArrowEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.owner_id
+    }
+
     /// `Arrow.defineSynchedData` (`Arrow.java:68-72`).
     fn init_data_tracker(&self) {
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR,
-                self.effect_color.load(Ordering::Relaxed),
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR,
+            self.effect_color.load(Ordering::Relaxed),
         );
     }
 

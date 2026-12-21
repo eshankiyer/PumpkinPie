@@ -168,24 +168,18 @@ impl ItemFrameEntity {
     }
 
     fn sync_item(&self, stack: &ItemStack) {
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::item_frame::ITEM,
-                &ItemStackSerializer::from(stack.clone()),
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::item_frame::ITEM,
+            ItemStackSerializer::from(stack.clone()),
         );
     }
 
     fn sync_rotation(&self, rotation: u8) {
         // `EntityDataSerializers.INT` is `ByteBufCodecs.VAR_INT`, so this has to go out as a
         // VarInt rather than a fixed-width i32.
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::item_frame::ROTATION,
-                VarInt(i32::from(rotation)),
-            )],
-            None,
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::item_frame::ROTATION,
+            VarInt(i32::from(rotation)),
         );
     }
 

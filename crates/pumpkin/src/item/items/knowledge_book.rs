@@ -10,6 +10,7 @@ use crate::item::{ItemBehaviour, ItemMetadata};
 
 /// `KnowledgeBookItem` (`KnowledgeBookItem.java:19-54`).
 pub struct KnowledgeBookItem;
+pub struct DiscFragmentItem;
 
 impl ItemMetadata for KnowledgeBookItem {
     fn ids() -> Box<[u16]> {
@@ -75,6 +76,18 @@ impl ItemBehaviour for KnowledgeBookItem {
         player.increment_stat(StatisticCategory::Used, i32::from(item.id), 1);
     }
 
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl ItemMetadata for DiscFragmentItem {
+    fn ids() -> Box<[u16]> {
+        Box::new([Item::DISC_FRAGMENT_5.id])
+    }
+}
+
+impl ItemBehaviour for DiscFragmentItem {
     fn as_any(&self) -> &dyn Any {
         self
     }

@@ -155,12 +155,9 @@ impl Mob for EvokerEntity {
             .swap(celebrating, std::sync::atomic::Ordering::Relaxed)
             != celebrating
         {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[pumpkin_protocol::java::client::play::Metadata::new(
-                    pumpkin_data::tracked_data::evoker::IS_CELEBRATING,
-                    celebrating,
-                )],
-                None,
+            self.mob_entity.living_entity.entity.set_synced_data(
+                pumpkin_data::tracked_data::evoker::IS_CELEBRATING,
+                celebrating,
             );
         }
     }

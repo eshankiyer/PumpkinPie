@@ -33,7 +33,7 @@ fn distance_from_state(block: &'static Block, state_id: BlockStateId) -> Option<
     {
         return None;
     }
-    Some(LeavesProperties::from_state_id(state_id, block).distance)
+    Some(LeavesProperties::from_state_id(state_id).distance)
 }
 
 fn compute_distance(world: &World, position: &BlockPos) -> u8 {
@@ -107,7 +107,7 @@ impl BlockBehaviour for LeavesBlock {
     ) -> BlockStateId {
         // `LeavesBlock.updateShape` (`LeavesBlock.java:89-108`) schedules water for
         // waterlogged leaves and only schedules the leaf tick when its distance changes.
-        let props = LeavesProperties::from_state_id(args.state_id, args.block);
+        let props = LeavesProperties::from_state_id(args.state_id);
         if props.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
@@ -128,7 +128,7 @@ impl BlockBehaviour for LeavesBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = LeavesProperties::from_state_id(state_id, args.block);
+        let mut props = LeavesProperties::from_state_id(state_id);
         let distance = compute_distance(args.world, args.position);
         if props.distance != distance {
             props.distance = distance;
@@ -142,10 +142,29 @@ impl BlockBehaviour for LeavesBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = LeavesProperties::from_state_id(state_id, args.block);
+        let props = LeavesProperties::from_state_id(state_id);
         if !props.persistent && props.distance >= MAX_DISTANCE {
             args.world
                 .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
+        }
+    }
+
+    fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
+        args.block == &Block::MANGROVE_LEAVES
+            && args.world.get_block_state(&args.position.down()).is_air()
+    }
+
+    fn is_bonemeal_success(&self, args: BonemealArgs<'_>) -> bool {
+        args.block == &Block::MANGROVE_LEAVES
+    }
+
+    fn perform_bonemeal(&self, args: BonemealArgs<'_>) {
+        if args.block == &Block::MANGROVE_LEAVES {
+            args.world.set_block_state(
+                &args.position.down(),
+                MangrovePropaguleBlock::create_new_hanging_propagule(0),
+                BlockFlags::NOTIFY_ALL,
+            );
         }
     }
 }

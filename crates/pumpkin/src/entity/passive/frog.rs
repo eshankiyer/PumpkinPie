@@ -10,7 +10,6 @@ use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
@@ -169,12 +168,9 @@ impl FrogEntity {
     pub fn set_variant(&self, variant: FrogVariant) {
         self.variant.store(variant.id(), Ordering::Relaxed);
         let entity = self.get_entity();
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::frog::VARIANT,
-                VarInt(variant.id()),
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::frog::VARIANT,
+            VarInt(variant.id()),
         );
     }
 
@@ -307,13 +303,7 @@ impl Mob for FrogEntity {
         let entity = self.get_entity();
         let is_baby = entity.age.load(Ordering::Relaxed) < 0;
         if is_baby {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::frog::BABY_ID,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::frog::BABY_ID, true);
         }
         // `Frog.finalizeSpawn` (`Frog.java:265`): rolls the variant by biome via
         // `VariantUtils.selectVariantToSpawn`, backed by `FrogVariant.selectors()`
@@ -340,12 +330,9 @@ impl Mob for FrogEntity {
                 });
             self.set_variant(variant);
         }
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::frog::VARIANT,
-                VarInt(self.get_variant().id()),
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::frog::VARIANT,
+            VarInt(self.get_variant().id()),
         );
     }
 

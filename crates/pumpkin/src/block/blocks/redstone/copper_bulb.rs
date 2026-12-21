@@ -6,7 +6,6 @@ use crate::block::{
 };
 use pumpkin_data::BlockId;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_world::world::BlockFlags;
 
@@ -72,7 +71,7 @@ impl BlockBehaviour for CopperBulbBlock {
         ];
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let current_props = CopperBulbLikeProperties::from_state_id(current_state_id, args.block);
+        let current_props = CopperBulbLikeProperties::from_state_id(current_state_id);
 
         copper_weathering::try_oxidize_copper(
             args.world,
@@ -89,7 +88,7 @@ impl BlockBehaviour for CopperBulbBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = CopperBulbLikeProperties::from_state_id(args.state.id, args.block);
+        let props = CopperBulbLikeProperties::from_state_id(args.state.id);
         Some(if props.lit { 15 } else { 0 })
     }
 }
@@ -102,7 +101,7 @@ impl CopperBulbBlock {
         position: &pumpkin_util::math::position::BlockPos,
     ) {
         let state = world.get_block_state(position);
-        let mut props = CopperBulbLikeProperties::from_state_id(state.id, block);
+        let mut props = CopperBulbLikeProperties::from_state_id(state.id);
         let signal = block_receives_redstone_power(world, position);
         if props.powered == signal {
             return;
@@ -121,5 +120,10 @@ impl CopperBulbBlock {
         }
         props.powered = signal;
         world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
+    }
+
+    fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
+        let props = CopperBulbLikeProperties::from_state_id(args.state.id);
+        if props.lit { Some(15) } else { Some(0) }
     }
 }

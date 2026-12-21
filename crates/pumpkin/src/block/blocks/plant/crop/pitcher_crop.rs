@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{BlockProperties, DoubleBlockHalf, PitcherCropLikeProperties};
+use pumpkin_data::block_properties::{DoubleBlockHalf, PitcherCropLikeProperties};
 use pumpkin_data::{Block, BlockStateId, tag, tag::Taggable};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
@@ -55,7 +55,7 @@ fn sufficient_light(world: &World, pos: &BlockPos) -> bool {
 fn can_survive(accessor: &dyn BlockAccessor, pos: &BlockPos) -> bool {
     let (block, state) = accessor.get_block_and_state(pos);
     let half = if block == &Block::PITCHER_CROP {
-        PitcherCropProperties::from_state_id(state.id, block).half
+        PitcherCropProperties::from_state_id(state.id).half
     } else {
         DoubleBlockHalf::Lower
     };
@@ -91,7 +91,7 @@ fn lower_half(
     block: &Block,
     state_id: BlockStateId,
 ) -> Option<(BlockPos, BlockStateId)> {
-    let props = PitcherCropProperties::from_state_id(state_id, block);
+    let props = PitcherCropProperties::from_state_id(state_id);
     if is_lower(block, props.half) {
         return Some((*pos, state_id));
     }
@@ -99,7 +99,7 @@ fn lower_half(
     let lower_pos = pos.down();
     let (lower_block, lower_state_id) = world.get_block_and_state_id(&lower_pos);
     if lower_block == &Block::PITCHER_CROP {
-        let lower_props = PitcherCropProperties::from_state_id(lower_state_id, lower_block);
+        let lower_props = PitcherCropProperties::from_state_id(lower_state_id);
         if is_lower(lower_block, lower_props.half) {
             return Some((lower_pos, lower_state_id));
         }
@@ -109,7 +109,7 @@ fn lower_half(
 
 /// `PitcherCropBlock.grow`.
 fn grow(world: &Arc<World>, lower_pos: &BlockPos, lower_state_id: BlockStateId, increase: u8) {
-    let mut props = PitcherCropProperties::from_state_id(lower_state_id, &Block::PITCHER_CROP);
+    let mut props = PitcherCropProperties::from_state_id(lower_state_id);
     let new_age = (props.age + increase).min(4);
     if !can_grow(world, lower_pos, props.age, new_age) {
         return;
@@ -139,8 +139,7 @@ impl BlockBehaviour for PitcherCropBlock {
     fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
         lower_half(args.world, args.position, args.block, args.state_id).is_some_and(
             |(lower_pos, lower_state_id)| {
-                let lower_props =
-                    PitcherCropProperties::from_state_id(lower_state_id, &Block::PITCHER_CROP);
+                let lower_props = PitcherCropProperties::from_state_id(lower_state_id);
                 can_grow(args.world, &lower_pos, lower_props.age, lower_props.age + 1)
             },
         )
@@ -169,7 +168,7 @@ impl BlockBehaviour for PitcherCropBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = PitcherCropProperties::from_state_id(args.state_id, args.block);
+        let props = PitcherCropProperties::from_state_id(args.state_id);
         if is_double(props.age) {
             // Double-plant half consistency, same shape as `TallPlantBlock`.
             let other_pos = match props.half {
@@ -178,7 +177,7 @@ impl BlockBehaviour for PitcherCropBlock {
             };
             let (other_block, other_state_id) = args.world.get_block_and_state_id(&other_pos);
             if other_block == &Block::PITCHER_CROP {
-                let other_props = PitcherCropProperties::from_state_id(other_state_id, other_block);
+                let other_props = PitcherCropProperties::from_state_id(other_state_id);
                 let opposite_half = match props.half {
                     DoubleBlockHalf::Upper => DoubleBlockHalf::Lower,
                     DoubleBlockHalf::Lower => DoubleBlockHalf::Upper,
@@ -199,7 +198,7 @@ impl BlockBehaviour for PitcherCropBlock {
     fn broken(&self, args: BrokenArgs<'_>) {
         // Breaking either half removes the other, matching `DoublePlantBlock` behaviour
         // (already established for the generic tall-plant blocks in `tall_plant.rs`).
-        let props = PitcherCropProperties::from_state_id(args.state.id, args.block);
+        let props = PitcherCropProperties::from_state_id(args.state.id);
         if !is_double(props.age) {
             return;
         }
@@ -219,7 +218,7 @@ impl BlockBehaviour for PitcherCropBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let (block, state_id) = args.world.get_block_and_state_id(args.position);
-        let props = PitcherCropProperties::from_state_id(state_id, block);
+        let props = PitcherCropProperties::from_state_id(state_id);
         // Only the lower half is randomly ticking, and only while still growing.
         if !is_lower(block, props.half) || is_max_age(props.age) {
             return;

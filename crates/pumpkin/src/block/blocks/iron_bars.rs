@@ -1,11 +1,12 @@
 use crate::block::GetStateForNeighborUpdateArgs;
 use crate::block::OnPlaceArgs;
+use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 use pumpkin_data::BlockDirection;
+use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::HorizontalFacingExt;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::HorizontalFacing;
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, tag};
@@ -24,6 +25,10 @@ use crate::world::World;
 pub struct IronBarsBlock;
 
 impl BlockBehaviour for IronBarsBlock {
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
+
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut bars_props = IronBarsProperties::default(args.block);
         bars_props.waterlogged = args.replacing.water_source();
@@ -35,7 +40,7 @@ impl BlockBehaviour for IronBarsBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let bars_props = IronBarsProperties::from_state_id(args.state_id, args.block);
+        let bars_props = IronBarsProperties::from_state_id(args.state_id);
         compute_bars_state(bars_props, args.world, args.block, args.position)
     }
 
@@ -43,7 +48,7 @@ impl BlockBehaviour for IronBarsBlock {
         // No tag gate needed: the oxidation_stages table below only contains the
         // copper_bars family, so this is a no-op for iron_bars.
         let current_state_id = args.world.get_block_state_id(args.position);
-        let current_props = IronBarsProperties::from_state_id(current_state_id, args.block);
+        let current_props = IronBarsProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::COPPER_BARS,

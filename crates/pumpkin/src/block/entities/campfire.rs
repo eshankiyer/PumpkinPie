@@ -1,5 +1,5 @@
 use super::BlockEntity;
-use pumpkin_data::block_properties::{BlockProperties, CampfireLikeProperties};
+use pumpkin_data::block_properties::CampfireLikeProperties;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipes::CookingRecipeKind;
@@ -68,7 +68,7 @@ impl BlockEntity for CampfireBlockEntity {
 
     fn tick(&self, world: &Arc<crate::world::World>) {
         let (block, state) = world.get_block_and_state(&self.position);
-        if !CampfireLikeProperties::from_state_id(state.id, block).lit {
+        if !CampfireLikeProperties::from_state_id(state.id).lit {
             for slot in 0..self.items.len() {
                 let total_time = *self.cooking_total_times[slot]
                     .lock()

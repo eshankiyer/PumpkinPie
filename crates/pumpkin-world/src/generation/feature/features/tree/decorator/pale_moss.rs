@@ -1,6 +1,6 @@
 use pumpkin_data::{
     Block, BlockState,
-    block_properties::{BlockProperties, PaleHangingMossLikeProperties},
+    block_properties::PaleHangingMossLikeProperties,
 };
 use pumpkin_util::{
     math::position::BlockPos,

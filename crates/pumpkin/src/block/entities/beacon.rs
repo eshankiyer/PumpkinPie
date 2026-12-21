@@ -332,6 +332,7 @@ impl BlockEntity for BeaconBlockEntity {
         let levels = nbt.get_int("Levels").unwrap_or(0); // Vanilla uses capital L
         let custom_name = nbt
             .get_string("CustomName")
+            .or_else(|| nbt.get_string("custom_name"))
             .map(std::string::ToString::to_string);
         // Vanilla key is lowercase `lock`, and its value is a compound (`LockCode` codec); a
         // legacy string `Lock` from older saves is not a valid LockCode and is dropped.

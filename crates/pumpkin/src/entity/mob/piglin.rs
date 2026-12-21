@@ -42,7 +42,6 @@ use pumpkin_data::{
     sound::Sound,
 };
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 use rand::RngExt;
 
@@ -509,12 +508,9 @@ impl NBTStorage for PiglinEntity {
             nbt.get_bool("CannotHunt").unwrap_or(false),
             Ordering::Relaxed,
         );
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::piglin::DATA_IMMUNE_TO_ZOMBIFICATION,
-                self.zombification.is_immune(),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::piglin::DATA_IMMUNE_TO_ZOMBIFICATION,
+            self.zombification.is_immune(),
         );
     }
 }
@@ -547,12 +543,9 @@ impl Mob for PiglinEntity {
     /// `Piglin.setChargingCrossbow` (`Piglin.java:305-308`): a synced-data write.
     fn set_charging_crossbow(&self, charging: bool) {
         if self.is_charging_crossbow.swap(charging, Ordering::Relaxed) != charging {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::piglin::DATA_IS_CHARGING_CROSSBOW,
-                    charging,
-                )],
-                None,
+            self.mob_entity.living_entity.entity.set_synced_data(
+                pumpkin_data::tracked_data::piglin::DATA_IS_CHARGING_CROSSBOW,
+                charging,
             );
         }
     }

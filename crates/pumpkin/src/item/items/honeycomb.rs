@@ -66,7 +66,7 @@ impl ItemBehaviour for HoneyCombItem {
 
         // A double chest also notifies the other half (`ChestBlock.getConnectedBlockPos`).
         if block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS) {
-            let props = ChestLikeProperties::from_state_id(old_state_id, block);
+            let props = ChestLikeProperties::from_state_id(old_state_id);
             if props.r#type != ChestType::Single {
                 let neighbor_pos = location.offset(connected_direction(props).to_offset());
                 emit_game_event(
@@ -101,7 +101,7 @@ pub(crate) fn try_wax_block(
     let new_state_id = if block.has_tag(&tag::Block::MINECRAFT_DOORS) {
         // Carry the door state over to the waxed door.
         let door_information = world.get_block_state_id(&location);
-        let door_props = OakDoorLikeProperties::from_state_id(door_information, block);
+        let door_props = OakDoorLikeProperties::from_state_id(door_information);
         let mut new_door_properties = OakDoorLikeProperties::default(new_block);
         new_door_properties.facing = door_props.facing;
         new_door_properties.open = door_props.open;
@@ -212,7 +212,7 @@ const fn get_waxed_equivalent(id: BlockId) -> Option<BlockId> {
 }
 
 fn wax_trapdoor_state(state_id: BlockStateId, source: &Block, target: &Block) -> BlockStateId {
-    let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id, source);
+    let source_properties = OakTrapdoorLikeProperties::from_state_id(state_id);
     let mut target_properties = OakTrapdoorLikeProperties::default(target);
     target_properties.facing = source_properties.facing;
     target_properties.half = source_properties.half;
@@ -238,13 +238,13 @@ mod tests {
             .states
             .iter()
             .find(|state| {
-                let properties = OakTrapdoorLikeProperties::from_state_id(state.id, source);
+                let properties = OakTrapdoorLikeProperties::from_state_id(state.id);
                 properties.open && properties.waterlogged
             })
             .expect("copper trapdoor should expose an open waterlogged state");
-        let source_properties = OakTrapdoorLikeProperties::from_state_id(source_state.id, source);
+        let source_properties = OakTrapdoorLikeProperties::from_state_id(source_state.id);
         let target_state = BlockState::from_id(wax_trapdoor_state(source_state.id, source, target));
-        let target_properties = OakTrapdoorLikeProperties::from_state_id(target_state.id, target);
+        let target_properties = OakTrapdoorLikeProperties::from_state_id(target_state.id);
         assert_eq!(source_properties.facing, target_properties.facing);
         assert_eq!(source_properties.half, target_properties.half);
         assert_eq!(source_properties.open, target_properties.open);

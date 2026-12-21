@@ -14,7 +14,7 @@ use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{
     Block,
-    block_properties::{BlockProperties, NoteBlockLikeProperties},
+    block_properties::NoteBlockLikeProperties,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -95,7 +95,7 @@ impl NoteBlock {
     ) -> BlockStateId {
         let upper_instrument = world.get_block_state(&pos.up()).instrument;
 
-        let mut note_props = NoteBlockLikeProperties::from_state_id(state, block);
+        let mut note_props = NoteBlockLikeProperties::from_state_id(state);
         if !is_base_block(upper_instrument) {
             note_props.instrument = upper_instrument;
             return note_props.to_state_id(block);
@@ -113,7 +113,7 @@ impl NoteBlock {
 
 impl BlockBehaviour for NoteBlock {
     fn attack(&self, args: AttackArgs<'_>) {
-        let props = NoteBlockLikeProperties::from_state_id(args.state.id, args.block);
+        let props = NoteBlockLikeProperties::from_state_id(args.state.id);
         Self::play_note(
             &props,
             args.world,
@@ -129,7 +129,7 @@ impl BlockBehaviour for NoteBlock {
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let block_state = args.world.get_block_state(args.position);
-        let mut note_props = NoteBlockLikeProperties::from_state_id(block_state.id, args.block);
+        let mut note_props = NoteBlockLikeProperties::from_state_id(block_state.id);
         let powered = block_receives_redstone_power(args.world, args.position);
         // check if powered state changed
         if note_props.powered != powered {
@@ -152,7 +152,7 @@ impl BlockBehaviour for NoteBlock {
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         let block_state = args.world.get_block_state(args.position);
-        let mut note_props = NoteBlockLikeProperties::from_state_id(block_state.id, args.block);
+        let mut note_props = NoteBlockLikeProperties::from_state_id(block_state.id);
         note_props.note = (note_props.note + 1) % 25;
         args.world.set_block_state(
             args.position,
@@ -193,7 +193,7 @@ impl BlockBehaviour for NoteBlock {
 
     fn on_synced_block_event(&self, args: OnSyncedBlockEventArgs<'_>) -> bool {
         let block_state = args.world.get_block_state(args.position);
-        let note_props = NoteBlockLikeProperties::from_state_id(block_state.id, args.block);
+        let note_props = NoteBlockLikeProperties::from_state_id(block_state.id);
         let instrument = note_props.instrument;
         let pitch = if is_base_block(instrument) {
             // checks if can be pitched

@@ -11,9 +11,7 @@ use crate::{
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{
     Block, BlockDirection, BlockStateId,
-    block_properties::{
-        BlockProperties, PointedDripstoneLikeProperties, SpeleothemThickness, VerticalDirection,
-    },
+    block_properties::{PointedDripstoneLikeProperties, SpeleothemThickness, VerticalDirection},
 };
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
@@ -55,7 +53,7 @@ pub fn is_speleothem(block: &Block) -> bool {
 #[must_use]
 pub fn is_stalactite(block: &Block, state_id: BlockStateId) -> bool {
     is_speleothem(block)
-        && PointedDripstoneLikeProperties::from_state_id(state_id, block).vertical_direction
+        && PointedDripstoneLikeProperties::from_state_id(state_id).vertical_direction
             == VerticalDirection::Down
 }
 
@@ -84,7 +82,7 @@ fn spawn_falling_stalactite(world: &Arc<World>, position: &BlockPos) {
             break;
         }
         segments.push((current, state.id));
-        let props = PointedDripstoneLikeProperties::from_state_id(state.id, block);
+        let props = PointedDripstoneLikeProperties::from_state_id(state.id);
         if is_tip_thickness(props.thickness) {
             has_tip = true;
             break;
@@ -154,8 +152,7 @@ impl BlockBehaviour for DripstoneBlock {
         }
     }
     fn broken(&self, args: BrokenArgs<'_>) {
-        let broken_dripstone_props =
-            PointedDripstoneLikeProperties::from_state_id(args.state.id, args.block);
+        let broken_dripstone_props = PointedDripstoneLikeProperties::from_state_id(args.state.id);
         let new_tip_pos = match broken_dripstone_props.vertical_direction {
             VerticalDirection::Up => args.position.down(),
             VerticalDirection::Down => args.position.up(),
@@ -207,8 +204,7 @@ impl BlockBehaviour for DripstoneBlock {
             }
             return Block::AIR.default_state.id;
         }
-        let mut dripstone_props =
-            PointedDripstoneLikeProperties::from_state_id(args.state_id, args.block);
+        let mut dripstone_props = PointedDripstoneLikeProperties::from_state_id(args.state_id);
         if dripstone_props.thickness != SpeleothemThickness::TipMerge {
             return args.state_id;
         }
@@ -406,7 +402,7 @@ fn get_stalagmite_or_stalactice_len_and_dir_from_tip_pos(
     position: &BlockPos,
     block_state_id: BlockStateId,
 ) -> (u8, VerticalDirection) {
-    let props = PointedDripstoneLikeProperties::from_state_id(block_state_id, speleothem);
+    let props = PointedDripstoneLikeProperties::from_state_id(block_state_id);
 
     let mut dripstone_len = 1;
     let mut next_dripstone_pos = offset_pos_by_vertical_dir(position, props.vertical_direction);
@@ -459,7 +455,7 @@ fn get_support_block_vertical_direction(
         if block != speleothem {
             return None;
         }
-        let props = PointedDripstoneLikeProperties::from_state_id(state.id, block);
+        let props = PointedDripstoneLikeProperties::from_state_id(state.id);
         return Some(flip_dir(props.vertical_direction));
     };
     match block_direction_to_vertical_direction(placing_direction) {
@@ -534,8 +530,7 @@ fn modify_dripstone_thickness_to(
         //this shouldn't happen
         return;
     }
-    let mut support_props =
-        PointedDripstoneLikeProperties::from_state_id(support_block_state_id, block);
+    let mut support_props = PointedDripstoneLikeProperties::from_state_id(support_block_state_id);
     if support_props.thickness == new_thickness {
         return;
     }

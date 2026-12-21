@@ -43,6 +43,10 @@ impl SnowballEntity {
 impl NBTStorage for SnowballEntity {}
 
 impl EntityBase for SnowballEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.thrown.owner_id
+    }
+
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         self.thrown.process_tick(caller, server);
     }

@@ -3,8 +3,8 @@ use std::sync::Mutex;
 
 use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::{
-    GetComparatorOutputArgs, OnEntityCollisionArgs, OnNeighborUpdateArgs, OnPlaceArgs,
-    OnStateReplacedArgs, PlacedArgs,
+    GetComparatorOutputArgs, GetScreenHandlerFactoryArgs, OnEntityCollisionArgs,
+    OnNeighborUpdateArgs, OnPlaceArgs, OnStateReplacedArgs, PathComputationType, PlacedArgs,
 };
 use crate::block::{
     registry::BlockActionResult,
@@ -13,9 +13,8 @@ use crate::block::{
 use crate::world::World;
 
 use crate::block::entities::hopper::HopperBlockEntity;
-use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, FacingHopper};
-use pumpkin_data::{Block, BlockDirection, translation};
+use pumpkin_data::block_properties::FacingHopper;
+use pumpkin_data::{Block, BlockDirection, BlockState, BlockStateId, translation};
 use pumpkin_inventory::generic_container_screen_handler::create_hopper;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
@@ -35,9 +34,9 @@ impl ScreenHandlerFactory for HopperBlockScreenFactory {
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        _player: &dyn InventoryPlayer,
+        player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        let concrete_handler = create_hopper(sync_id, player_inventory, self.0.clone());
+        let concrete_handler = create_hopper(sync_id, player_inventory, self.0.clone(), player);
         let concrete_arc = Arc::new(Mutex::new(concrete_handler));
 
         Some(concrete_arc as SharedScreenHandler)
@@ -61,7 +60,7 @@ pub(crate) fn interaction_shapes_at(
     state_id: BlockStateId,
     position: &BlockPos,
 ) -> Vec<BoundingBox> {
-    let facing = HopperLikeProperties::from_state_id(state_id, &Block::HOPPER).facing;
+    let facing = HopperLikeProperties::from_state_id(state_id).facing;
     let inside = BoundingBox::new_array(
         [2.0 / 16.0, 11.0 / 16.0, 2.0 / 16.0],
         [14.0 / 16.0, 1.0, 14.0 / 16.0],
@@ -103,19 +102,32 @@ impl BlockBehaviour for HopperBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
+        if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+            server: args.server,
+            world: args.world,
+            block: args.block,
+            position: args.position,
+            player: args.player,
+        }) {
             args.player.increment_interaction_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,
                 pumpkin_data::statistic::CustomStatistic::InspectHopper as i32,
                 1,
             );
             args.player
-                .open_handled_screen(&HopperBlockScreenFactory(inventory), Some(*args.position));
+                .open_handled_screen(factory.as_ref(), Some(*args.position));
         }
 
         BlockActionResult::Success
+    }
+
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        let block_entity = args.world.get_block_entity(args.position)?;
+        let inventory = block_entity.get_inventory()?;
+        Some(Box::new(HopperBlockScreenFactory(inventory)))
     }
 
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
@@ -132,7 +144,7 @@ impl BlockBehaviour for HopperBlock {
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
-        let props = HopperLikeProperties::from_state_id(args.state_id, args.block);
+        let props = HopperLikeProperties::from_state_id(args.state_id);
         let hopper_block_entity = HopperBlockEntity::new(*args.position, props.facing);
         args.world.add_block_entity(Arc::new(hopper_block_entity));
         if Block::from_state_id(args.old_state_id) != Block::from_state_id(args.state_id) {
@@ -166,11 +178,15 @@ impl BlockBehaviour for HopperBlock {
             None
         }
     }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
 }
 
 fn check_powered_state(world: &Arc<World>, pos: &BlockPos, state_id: BlockStateId, block: &Block) {
     let signal = !block_receives_redstone_power(world, pos);
-    let mut state = HopperLikeProperties::from_state_id(state_id, block);
+    let mut state = HopperLikeProperties::from_state_id(state_id);
     if signal != state.enabled {
         state.enabled = signal;
         world.set_block_state(pos, state.to_state_id(block), BlockFlags::NOTIFY_LISTENERS);

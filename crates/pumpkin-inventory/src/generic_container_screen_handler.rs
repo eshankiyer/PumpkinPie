@@ -27,6 +27,7 @@ pub fn create_generic_9x3(
     sync_id: u8,
     player_inventory: &Arc<PlayerInventory>,
     inventory: Arc<dyn Inventory>,
+    player: &dyn InventoryPlayer,
 ) -> GenericContainerScreenHandler {
     GenericContainerScreenHandler::new(
         WindowType::Generic9x3,
@@ -35,26 +36,7 @@ pub fn create_generic_9x3(
         inventory,
         3,
         9,
-        true,
-    )
-}
-
-/// Creates a generic 9x3 container for an opener that may be a spectator; spectators are not
-/// counted as openers (`BarrelBlockEntity.startOpen`, `BarrelBlockEntity.java:103-110`).
-pub fn create_generic_9x3_for_opener(
-    sync_id: u8,
-    player_inventory: &Arc<PlayerInventory>,
-    inventory: Arc<dyn Inventory>,
-    is_spectator: bool,
-) -> GenericContainerScreenHandler {
-    GenericContainerScreenHandler::new(
-        WindowType::Generic9x3,
-        sync_id,
-        player_inventory,
-        inventory,
-        3,
-        9,
-        !is_spectator,
+        player.is_spectator(),
     )
 }
 
@@ -65,6 +47,7 @@ pub fn create_generic_9x6(
     sync_id: u8,
     player_inventory: &Arc<PlayerInventory>,
     inventory: Arc<dyn Inventory>,
+    player: &dyn InventoryPlayer,
 ) -> GenericContainerScreenHandler {
     GenericContainerScreenHandler::new(
         WindowType::Generic9x6,
@@ -73,7 +56,7 @@ pub fn create_generic_9x6(
         inventory,
         6,
         9,
-        true,
+        player.is_spectator(),
     )
 }
 
@@ -84,6 +67,7 @@ pub fn create_generic_3x3(
     sync_id: u8,
     player_inventory: &Arc<PlayerInventory>,
     inventory: Arc<dyn Inventory>,
+    player: &dyn InventoryPlayer,
 ) -> GenericContainerScreenHandler {
     GenericContainerScreenHandler::new(
         WindowType::Generic3x3,
@@ -92,7 +76,7 @@ pub fn create_generic_3x3(
         inventory,
         3,
         3,
-        true,
+        player.is_spectator(),
     )
 }
 
@@ -101,6 +85,7 @@ pub fn create_crafter_3x3(
     sync_id: u8,
     player_inventory: &Arc<PlayerInventory>,
     inventory: Arc<dyn Inventory>,
+    player: &dyn InventoryPlayer,
 ) -> GenericContainerScreenHandler {
     GenericContainerScreenHandler::new(
         WindowType::Crafter3x3,
@@ -109,7 +94,7 @@ pub fn create_crafter_3x3(
         inventory,
         3,
         3,
-        true,
+        player.is_spectator(),
     )
 }
 
@@ -120,6 +105,7 @@ pub fn create_hopper(
     sync_id: u8,
     player_inventory: &Arc<PlayerInventory>,
     inventory: Arc<dyn Inventory>,
+    player: &dyn InventoryPlayer,
 ) -> GenericContainerScreenHandler {
     GenericContainerScreenHandler::new(
         WindowType::Hopper,
@@ -128,7 +114,7 @@ pub fn create_hopper(
         inventory,
         1,
         5,
-        true,
+        player.is_spectator(),
     )
 }
 
@@ -143,9 +129,8 @@ pub struct GenericContainerScreenHandler {
     pub rows: u8,
     /// Number of columns in the container grid.
     pub columns: u8,
-    /// False for a spectator opener, which vanilla `startOpen`/`stopOpen` skip; keeps the
-    /// viewer count symmetric even if the gamemode changes while the menu is open.
-    counts_as_opener: bool,
+    /// Whether the opener is in spectator mode.
+    pub is_spectator: bool,
     /// Core screen handler behavior (slots, sync ID, listeners).
     behaviour: ScreenHandlerBehaviour,
 }
@@ -160,6 +145,7 @@ impl GenericContainerScreenHandler {
     /// - `inventory` - The container's inventory
     /// - `rows` - Number of rows in the container
     /// - `columns` - Number of columns in the container
+    /// - `is_spectator` - Whether the opener is a spectator
     fn new(
         screen_type: WindowType,
         sync_id: u8,
@@ -167,19 +153,19 @@ impl GenericContainerScreenHandler {
         inventory: Arc<dyn Inventory>,
         rows: u8,
         columns: u8,
-        counts_as_opener: bool,
+        is_spectator: bool,
     ) -> Self {
         let mut handler = Self {
             inventory,
             rows,
             columns,
-            counts_as_opener,
+            is_spectator,
             behaviour: ScreenHandlerBehaviour::new(sync_id, Some(screen_type)),
         };
 
         // `BarrelBlockEntity.startOpen` / `ChestBlockEntity.startOpen` ignore spectators
         // (`BarrelBlockEntity.java:103-110`), so they never count as an opener.
-        if counts_as_opener {
+        if !is_spectator {
             handler.inventory.on_open();
         }
 
@@ -239,7 +225,9 @@ impl ScreenHandler for GenericContainerScreenHandler {
 
     fn on_closed(&mut self, player: &dyn InventoryPlayer) {
         self.default_on_closed(player);
-        if self.counts_as_opener {
+        // `ChestBlockEntity.stopOpen` / `BarrelBlockEntity.stopOpen` skip spectators
+        // (`BarrelBlockEntity.java:112-117`), matching the `startOpen` gate in `new`.
+        if !self.is_spectator && !player.is_spectator() {
             self.inventory.on_close();
         }
     }
@@ -293,8 +281,6 @@ impl ScreenHandler for GenericContainerScreenHandler {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use pumpkin_data::statistic::StatisticCategory;
     use pumpkin_data::{data_component_impl::EquipmentSlot, item::Item, sound::Sound};
     use pumpkin_protocol::java::client::play::{
@@ -379,7 +365,7 @@ mod tests {
     fn player_inventory() -> Arc<PlayerInventory> {
         Arc::new(PlayerInventory::new(
             Arc::new(Mutex::new(EntityEquipment::new())),
-            Arc::new(HashMap::new()),
+            Arc::new(crate::build_equipment_slots()),
         ))
     }
 
@@ -404,7 +390,7 @@ mod tests {
                 )),
                 rows,
                 columns,
-                true,
+                false,
             );
             assert_eq!(handler.container_slot_count(), expected);
             assert_eq!(
@@ -435,7 +421,7 @@ mod tests {
             inventory.clone(),
             rows,
             columns,
-            true,
+            false,
         );
         let player = TestPlayer {
             inventory: player_inventory,

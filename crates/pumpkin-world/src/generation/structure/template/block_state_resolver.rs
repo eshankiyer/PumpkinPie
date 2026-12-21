@@ -280,4 +280,64 @@ mod tests {
             expect_state("minecraft:rail", &[("shape", "east_west")]).id
         );
     }
+
+    // StairBlock#mirror: mirror first (north -> south, inner_left -> inner_right),
+    // then rotate clockwise (south -> west).
+    #[test]
+    fn stairs_mirror_and_rotate_resolves_expected_state() {
+        let source = entry(
+            "minecraft:oak_stairs",
+            &[
+                ("facing", "north"),
+                ("half", "bottom"),
+                ("shape", "inner_left"),
+                ("waterlogged", "false"),
+            ],
+        );
+        let got =
+            BlockStateResolver::resolve(&source, Rotation::Clockwise90, Mirror::LeftRight).unwrap();
+        assert_eq!(
+            got.id,
+            expect_state(
+                "minecraft:oak_stairs",
+                &[
+                    ("facing", "west"),
+                    ("half", "bottom"),
+                    ("shape", "inner_right"),
+                    ("waterlogged", "false"),
+                ],
+            )
+            .id
+        );
+    }
+
+    // DoorBlock.java:257-259: FrontBack flips east -> west and cycles the hinge.
+    #[test]
+    fn door_mirror_front_back_flips_facing_and_hinge() {
+        let source = entry(
+            "minecraft:oak_door",
+            &[
+                ("facing", "east"),
+                ("half", "lower"),
+                ("hinge", "left"),
+                ("open", "false"),
+                ("powered", "false"),
+            ],
+        );
+        let got = BlockStateResolver::resolve(&source, Rotation::None, Mirror::FrontBack).unwrap();
+        assert_eq!(
+            got.id,
+            expect_state(
+                "minecraft:oak_door",
+                &[
+                    ("facing", "west"),
+                    ("half", "lower"),
+                    ("hinge", "right"),
+                    ("open", "false"),
+                    ("powered", "false"),
+                ],
+            )
+            .id
+        );
+    }
 }

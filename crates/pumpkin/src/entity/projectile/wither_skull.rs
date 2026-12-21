@@ -18,7 +18,6 @@ use pumpkin_data::potion::Effect;
 use pumpkin_data::tracked_data;
 use pumpkin_data::{Block, tag::Taggable};
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::Difficulty;
 
 /// `WitherSkull.getBlockExplosionResistance` (`WitherSkull.java:50-55`): a "dangerous"
@@ -121,13 +120,9 @@ impl WitherSkullEntity {
     /// `DATA_DANGEROUS` entry so clients render the blue charged skull.
     pub fn set_dangerous(&self, value: bool) {
         self.dangerous.store(value, Ordering::Relaxed);
-        self.thrown.entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::wither_skull::DATA_DANGEROUS,
-                value,
-            )],
-            None,
-        );
+        self.thrown
+            .entity
+            .set_synced_data(tracked_data::wither_skull::DATA_DANGEROUS, value);
     }
 }
 
@@ -142,13 +137,14 @@ impl NBTStorage for WitherSkullEntity {
 }
 
 impl EntityBase for WitherSkullEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.thrown.owner_id
+    }
+
     fn init_data_tracker(&self) {
-        self.get_entity().send_meta_data(
-            &[Metadata::new(
-                tracked_data::wither_skull::DATA_DANGEROUS,
-                self.is_dangerous(),
-            )],
-            None,
+        self.get_entity().set_synced_data(
+            tracked_data::wither_skull::DATA_DANGEROUS,
+            self.is_dangerous(),
         );
     }
 

@@ -16,10 +16,7 @@ use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, GameEventListener, PositionSource};
 use pumpkin_data::game_event::GameEvent;
-use pumpkin_data::{
-    BlockId, BlockStateId,
-    block_properties::{BlockProperties, SculkShriekerLikeProperties},
-};
+use pumpkin_data::{BlockId, BlockStateId, block_properties::SculkShriekerLikeProperties};
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -89,7 +86,7 @@ impl GameEventListener for ShriekerListener {
             return false;
         }
         // `canReceiveVibration` (lines 198-201).
-        if SculkShriekerLikeProperties::from_state_id(state.id, block).shrieking {
+        if SculkShriekerLikeProperties::from_state_id(state.id).shrieking {
             return false;
         }
         let Some(entity) = context.source_entity.as_ref() else {
@@ -201,7 +198,7 @@ impl BlockBehaviour for SculkShriekerBlock {
     /// `tick` (lines 71-77): the shriek ends and the shrieker responds.
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = SculkShriekerLikeProperties::from_state_id(state.id, args.block);
+        let mut props = SculkShriekerLikeProperties::from_state_id(state.id);
         if !props.shrieking {
             return;
         }

@@ -3,12 +3,10 @@ use std::sync::Arc;
 use crate::block::entities::BlockEntity;
 use crate::block::entities::chest::ChestBlockEntity;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{
-    BlockProperties, ChestLikeProperties, ChestType, HorizontalFacing,
-};
-use pumpkin_data::chest_loot_table::get_chest_loot_table;
+use pumpkin_data::block_properties::{ChestLikeProperties, ChestType, HorizontalFacing};
 use pumpkin_data::entity::{EntityPose, EntityType};
 use pumpkin_data::fluid::Fluid;
+use pumpkin_data::loot_table::get_loot_table;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockDirection, BlockId, HorizontalFacingExt, tag, translation};
@@ -31,18 +29,17 @@ use std::sync::Mutex;
 
 use crate::block::blocks::copper_weathering;
 use crate::block::{
-    BrokenArgs, EmitsRedstonePowerArgs, GetComparatorOutputArgs, GetRedstonePowerArgs,
-    GetStateForNeighborUpdateArgs, NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs,
-    OnSyncedBlockEventArgs, PlacedArgs, PlayerPlacedArgs, RandomTickArgs,
+    BlockBehaviour, BrokenArgs, EmitsRedstonePowerArgs, GetComparatorOutputArgs,
+    GetRedstonePowerArgs, GetScreenHandlerFactoryArgs, GetStateForNeighborUpdateArgs,
+    NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PathComputationType,
+    PlacedArgs, PlayerPlacedArgs, RandomTickArgs, registry::BlockActionResult,
 };
 use crate::entity::EntityBase;
 use crate::entity::mob::piglin_shared;
+use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::loot::fill_chest_inventory;
-use crate::{
-    block::{BlockBehaviour, registry::BlockActionResult},
-    entity::player::Player,
-};
+use pumpkin_data::BlockState;
 
 struct ChestScreenFactory(Arc<dyn Inventory>);
 
@@ -51,12 +48,12 @@ impl ScreenHandlerFactory for ChestScreenFactory {
         &self,
         sync_id: u8,
         player_inventory: &Arc<PlayerInventory>,
-        _player: &dyn InventoryPlayer,
+        player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
         let concrete_handler = if self.0.size() > 27 {
-            create_generic_9x6(sync_id, player_inventory, self.0.clone())
+            create_generic_9x6(sync_id, player_inventory, self.0.clone(), player)
         } else {
-            create_generic_9x3(sync_id, player_inventory, self.0.clone())
+            create_generic_9x3(sync_id, player_inventory, self.0.clone(), player)
         };
 
         let concrete_arc = Arc::new(Mutex::new(concrete_handler));
@@ -145,7 +142,7 @@ fn least_oxidized_copper_state(
     block: &Block,
     state_id: BlockStateId,
 ) -> BlockStateId {
-    let props = ChestLikeProperties::from_state_id(state_id, block);
+    let props = ChestLikeProperties::from_state_id(state_id);
     let connected_direction = match props.r#type {
         ChestType::Single => return state_id,
         ChestType::Left => props.facing.rotate_clockwise(),
@@ -216,7 +213,7 @@ fn placed_chest_impl<E: BlockEntity + 'static>(
         args.world.add_block_entity(Arc::new(chest));
     }
 
-    let chest_props = ChestLikeProperties::from_state_id(args.state_id, args.block);
+    let chest_props = ChestLikeProperties::from_state_id(args.state_id);
     let connected_towards = match chest_props.r#type {
         ChestType::Single => return,
         ChestType::Left => chest_props.facing.rotate_clockwise(),
@@ -269,7 +266,7 @@ fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8>
     let first_chest = args.world.get_block_entity(args.position);
     let first_inventory = first_chest.and_then(BlockEntity::get_inventory)?;
 
-    let chest_props = ChestLikeProperties::from_state_id(state, args.block);
+    let chest_props = ChestLikeProperties::from_state_id(state);
     let connected_towards = match chest_props.r#type {
         ChestType::Single => None,
         ChestType::Left => Some(chest_props.facing.rotate_clockwise()),
@@ -300,7 +297,7 @@ fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8>
 
 fn unpack_chest_loot(entity: &Arc<dyn BlockEntity>) {
     if let Some((loot_key, seed)) = entity.take_loot_table()
-        && let Some(table) = get_chest_loot_table(&loot_key)
+        && let Some(table) = get_loot_table(&loot_key)
         && let Some(inventory) = entity.clone().get_inventory()
     {
         fill_chest_inventory(&inventory, table, seed);
@@ -308,10 +305,12 @@ fn unpack_chest_loot(entity: &Arc<dyn BlockEntity>) {
     }
 }
 
-fn normal_use_chest_impl(
-    args: &NormalUseArgs<'_>,
-    open_stat: pumpkin_data::statistic::CustomStatistic,
-) -> BlockActionResult {
+/// `ChestBlock.getMenuProvider` (`ChestBlock.java:98-102`): `None` when a half is blocked or
+/// the opener is a spectator and a half still has a deferred loot table
+/// (`RandomizableContainerBlockEntity.canOpen`).
+fn get_chest_screen_handler_factory(
+    args: GetScreenHandlerFactoryArgs<'_>,
+) -> Option<Box<dyn ScreenHandlerFactory>> {
     let state = args.world.get_block_state_id(args.position);
     let first_chest = args.world.get_block_entity(args.position);
 
@@ -322,10 +321,10 @@ fn normal_use_chest_impl(
         && let Some(ref entity) = first_chest
         && entity.has_loot_table()
     {
-        return BlockActionResult::Success;
+        return None;
     }
 
-    let chest_props = ChestLikeProperties::from_state_id(state, args.block);
+    let chest_props = ChestLikeProperties::from_state_id(state);
     let connected_towards = match chest_props.r#type {
         ChestType::Single => None,
         ChestType::Left => Some(chest_props.facing.rotate_clockwise()),
@@ -342,30 +341,26 @@ fn normal_use_chest_impl(
             .get_block_entity(&args.position.offset(direction.to_offset()))
         && second_entity.has_loot_table()
     {
-        return BlockActionResult::Success;
+        return None;
     }
 
     if is_chest_blocked(args.world, args.position) {
-        return BlockActionResult::Success;
+        return None;
     }
 
     if let Some(direction) = connected_towards {
         let neighbor_pos = args.position.offset(direction.to_offset());
         if is_chest_blocked(args.world, &neighbor_pos) {
-            return BlockActionResult::Success;
+            return None;
         }
     }
 
-    let Some(first_chest) = first_chest else {
-        return BlockActionResult::Fail;
-    };
+    let first_chest = first_chest?;
 
     // Vanilla's double-chest menu provider unpacks both halves only after both
     // halves are allowed to open (ChestBlock.java:98-102).
     unpack_chest_loot(&first_chest);
-    let Some(first_inventory) = first_chest.clone().get_inventory() else {
-        return BlockActionResult::Fail;
-    };
+    let first_inventory = first_chest.clone().get_inventory()?;
 
     let second_entity = connected_towards.and_then(|direction| {
         args.world
@@ -388,19 +383,31 @@ fn normal_use_chest_impl(
         first_inventory
     };
 
-    args.player
-        .open_handled_screen(&ChestScreenFactory(inventory), Some(*args.position));
+    Some(Box::new(ChestScreenFactory(inventory)))
+}
 
-    // Vanilla ChestBlock.useWithoutItem (ChestBlock.java:255-268) awards the
-    // open statistic and angers nearby piglins after a menu is opened.
-    if !player_is_spectator {
-        args.player.increment_stat(
+fn normal_use_chest_impl(
+    args: &NormalUseArgs<'_>,
+    open_stat: pumpkin_data::statistic::CustomStatistic,
+) -> BlockActionResult {
+    // Vanilla ChestBlock.useWithoutItem (ChestBlock.java:255-268) opens the menu provider and,
+    // only when one exists, awards the open statistic and angers nearby piglins.
+    if let Some(factory) = get_chest_screen_handler_factory(GetScreenHandlerFactoryArgs {
+        server: args.server,
+        world: args.world,
+        block: args.block,
+        position: args.position,
+        player: args.player,
+    }) {
+        args.player
+            .open_handled_screen(factory.as_ref(), Some(*args.position));
+        args.player.increment_interaction_stat(
             pumpkin_data::statistic::StatisticCategory::Custom,
             open_stat as i32,
             1,
         );
+        piglin_shared::anger_nearby_piglins(args.world, args.player);
     }
-    piglin_shared::anger_nearby_piglins(args.world, args.player);
 
     BlockActionResult::Success
 }
@@ -411,7 +418,7 @@ fn get_state_for_neighbor_update_chest_impl(
     args: &GetStateForNeighborUpdateArgs<'_>,
     copper: bool,
 ) -> BlockStateId {
-    let props = ChestLikeProperties::from_state_id(args.state_id, args.block);
+    let props = ChestLikeProperties::from_state_id(args.state_id);
     if props.waterlogged {
         args.world.schedule_fluid_tick(
             &Fluid::WATER,
@@ -428,8 +435,7 @@ fn get_state_for_neighbor_update_chest_impl(
     if args.direction.to_horizontal_facing().is_some()
         && can_connect_chests(args.block, neighbor_block, copper)
     {
-        let neighbor_props =
-            ChestLikeProperties::from_state_id(args.neighbor_state_id, neighbor_block);
+        let neighbor_props = ChestLikeProperties::from_state_id(args.neighbor_state_id);
         if let Some(r#type) = combined_chest_type(props, neighbor_props, args.direction) {
             result_props.r#type = r#type;
         }
@@ -485,7 +491,7 @@ fn combined_chest_type(
 }
 
 fn broken_chest_impl(args: &BrokenArgs<'_>, copper: bool) {
-    let chest_props = ChestLikeProperties::from_state_id(args.state.id, args.block);
+    let chest_props = ChestLikeProperties::from_state_id(args.state.id);
     let connected_towards = match chest_props.r#type {
         ChestType::Single => return,
         ChestType::Left => chest_props.facing.rotate_clockwise(),
@@ -550,6 +556,13 @@ impl BlockBehaviour for ChestBlock {
         get_state_for_neighbor_update_chest_impl(&args, false)
     }
 
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        get_chest_screen_handler_factory(args)
+    }
+
     fn broken(&self, args: BrokenArgs<'_>) {
         broken_chest_impl(&args, false);
     }
@@ -561,6 +574,10 @@ impl BlockBehaviour for ChestBlock {
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 
@@ -596,6 +613,13 @@ impl BlockBehaviour for CopperChestBlock {
         get_state_for_neighbor_update_chest_impl(&args, true)
     }
 
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        get_chest_screen_handler_factory(args)
+    }
+
     fn broken(&self, args: BrokenArgs<'_>) {
         broken_chest_impl(&args, true);
     }
@@ -607,7 +631,7 @@ impl BlockBehaviour for CopperChestBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let current_state_id = args.world.get_block_state_id(args.position);
-        let chest_props = ChestLikeProperties::from_state_id(current_state_id, args.block);
+        let chest_props = ChestLikeProperties::from_state_id(current_state_id);
 
         // Only oxidize LEFT or SINGLE chests (not RIGHT) to prevent double oxidation
         if chest_props.r#type == ChestType::Right {
@@ -641,6 +665,10 @@ impl BlockBehaviour for CopperChestBlock {
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 
@@ -680,6 +708,13 @@ impl BlockBehaviour for TrappedChestBlock {
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
         get_state_for_neighbor_update_chest_impl(&args, false)
+    }
+
+    fn get_screen_handler_factory(
+        &self,
+        args: GetScreenHandlerFactoryArgs<'_>,
+    ) -> Option<Box<dyn ScreenHandlerFactory>> {
+        get_chest_screen_handler_factory(args)
     }
 
     fn broken(&self, args: BrokenArgs<'_>) {
@@ -725,6 +760,10 @@ impl BlockBehaviour for TrappedChestBlock {
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
     }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
 }
 
 fn compute_chest_props(
@@ -747,8 +786,7 @@ fn compute_chest_props(
             world.get_block_and_state_id(&block_pos.offset(face.to_offset()));
 
         if can_connect_chests(block, clicked_block, copper) {
-            let clicked_props =
-                ChestLikeProperties::from_state_id(clicked_block_state, clicked_block);
+            let clicked_props = ChestLikeProperties::from_state_id(clicked_block_state);
 
             if clicked_props.r#type != ChestType::Single {
                 return (ChestType::Single, chest_facing);
@@ -809,7 +847,7 @@ fn get_chest_properties_if_can_connect(
         return None;
     }
 
-    let neighbor_props = ChestLikeProperties::from_state_id(neighbor_block_state, neighbor_block);
+    let neighbor_props = ChestLikeProperties::from_state_id(neighbor_block_state);
     if neighbor_props.facing == facing && neighbor_props.r#type == wanted_type {
         return Some(neighbor_props);
     }

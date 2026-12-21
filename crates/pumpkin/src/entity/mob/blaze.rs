@@ -4,7 +4,6 @@ use std::sync::{Arc, Weak};
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::tracked_data::blaze;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
@@ -107,7 +106,7 @@ impl BlazeEntity {
         self.entity
             .living_entity
             .entity
-            .send_meta_data(&[Metadata::new(blaze::FLAGS_ID, i8::from(charged))], None);
+            .set_synced_data(blaze::FLAGS_ID, i8::from(charged));
         // `BLAZE_FLAGS` is absent from the generated v26.x protocol mapping. Keep the
         // same client-visible fire state on those versions while retaining the vanilla
         // Blaze-specific flag for versions where it is present.
@@ -184,10 +183,10 @@ impl Mob for BlazeEntity {
     }
 
     fn mob_init_data_tracker(&self) {
-        self.entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(blaze::FLAGS_ID, i8::from(self.is_charged()))],
-            None,
-        );
+        self.entity
+            .living_entity
+            .entity
+            .set_synced_data(blaze::FLAGS_ID, i8::from(self.is_charged()));
     }
 }
 

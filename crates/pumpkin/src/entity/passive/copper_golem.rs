@@ -18,7 +18,6 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
@@ -246,12 +245,9 @@ impl CopperGolemEntity {
 
     pub(crate) fn set_weather_state(&self, state: CopperWeatherState) {
         self.weather_state.store(state);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::copper_golem::WEATHER_STATE,
-                VarInt(state.id()),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::copper_golem::WEATHER_STATE,
+            VarInt(state.id()),
         );
     }
 
@@ -262,12 +258,9 @@ impl CopperGolemEntity {
 
     pub fn set_state(&self, state: CopperGolemState) {
         self.state.store(state.id(), Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::copper_golem::COPPER_GOLEM_STATE,
-                VarInt(state.id()),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::copper_golem::COPPER_GOLEM_STATE,
+            VarInt(state.id()),
         );
     }
 
@@ -294,9 +287,8 @@ impl CopperGolemEntity {
         }
 
         let world = self.mob_entity.living_entity.entity.world.load();
-        let block = world.get_block(&opened_chest_pos);
         let properties =
-            ChestLikeProperties::from_state_id(world.get_block_state_id(&opened_chest_pos), block);
+            ChestLikeProperties::from_state_id(world.get_block_state_id(&opened_chest_pos));
         let connected_direction = match properties.r#type {
             ChestType::Single => return false,
             ChestType::Left => properties.facing.rotate_clockwise(),
@@ -514,18 +506,13 @@ impl Mob for CopperGolemEntity {
     }
 
     fn mob_init_data_tracker(&self) {
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[
-                Metadata::new(
-                    pumpkin_data::tracked_data::copper_golem::WEATHER_STATE,
-                    VarInt(self.weather_state().id()),
-                ),
-                Metadata::new(
-                    pumpkin_data::tracked_data::copper_golem::COPPER_GOLEM_STATE,
-                    VarInt(self.get_state().id()),
-                ),
-            ],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::copper_golem::WEATHER_STATE,
+            VarInt(self.weather_state().id()),
+        );
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::copper_golem::COPPER_GOLEM_STATE,
+            VarInt(self.get_state().id()),
         );
     }
 

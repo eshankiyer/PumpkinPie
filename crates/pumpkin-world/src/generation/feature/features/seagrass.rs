@@ -1,7 +1,7 @@
 use crate::generation::proto_chunk::GenerationCache;
 use pumpkin_data::{
     Block, BlockDirection, BlockState,
-    block_properties::{BlockProperties, DoubleBlockHalf, TallSeagrassLikeProperties},
+    block_properties::{DoubleBlockHalf, TallSeagrassLikeProperties},
     fluid::Fluid,
     tag::{Block as BlockTag, Taggable},
 };

@@ -14,9 +14,7 @@ use crate::world::game_event::{GameEventContext, GameEventListener, PositionSour
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{
-    BlockId, BlockStateId,
-    block_properties::{BlockProperties, SculkCatalystLikeProperties},
-    particle::Particle,
+    BlockId, BlockStateId, block_properties::SculkCatalystLikeProperties, particle::Particle,
 };
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -74,7 +72,7 @@ impl BlockBehaviour for SculkCatalystBlock {
     /// `SculkCatalystBlock.tick` (lines 43-48): clear `PULSE` once the bloom expires.
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = SculkCatalystLikeProperties::from_state_id(state.id, args.block);
+        let mut props = SculkCatalystLikeProperties::from_state_id(state.id);
         if props.bloom {
             props.bloom = false;
             args.world.set_block_state(
@@ -191,7 +189,7 @@ fn bloom(world: &Arc<World>, pos: BlockPos) {
         return;
     }
     let state = world.get_block_state(&pos);
-    let mut props = SculkCatalystLikeProperties::from_state_id(state.id, block);
+    let mut props = SculkCatalystLikeProperties::from_state_id(state.id);
     props.bloom = true;
     world.set_block_state(&pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
     world.schedule_block_tick(block, pos, PULSE_TICKS, TickPriority::Normal);

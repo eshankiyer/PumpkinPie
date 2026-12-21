@@ -1,6 +1,5 @@
 use pumpkin_data::block_properties::{
-    Axis, BlockProperties, CreakingHeartLikeProperties, CreakingHeartState,
-    PaleOakWoodLikeProperties,
+    Axis, CreakingHeartLikeProperties, CreakingHeartState, PaleOakWoodLikeProperties,
 };
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::tag;
@@ -51,7 +50,7 @@ pub fn has_required_logs(world: &World, pos: &BlockPos, axis: Axis) -> bool {
             return false;
         }
         // Read the axis through the log's own property type, not the heart's.
-        let props = PaleOakWoodLikeProperties::from_state_id(state.id, block);
+        let props = PaleOakWoodLikeProperties::from_state_id(state.id);
         if props.axis != axis {
             return false;
         }
@@ -96,7 +95,7 @@ impl BlockBehaviour for CreakingHeartBlock {
             heart.remove_protector(args.world, Some(DamageType::PLAYER_ATTACK));
         }
 
-        let properties = CreakingHeartLikeProperties::from_state_id(args.state.id, args.block);
+        let properties = CreakingHeartLikeProperties::from_state_id(args.state.id);
         if let Some(block_entity) = args.world.get_block_entity(args.position)
             && let Some(heart) = block_entity
                 .as_any()
@@ -163,7 +162,7 @@ impl BlockBehaviour for CreakingHeartBlock {
     /// `CreakingHeartBlock.tick`: re-runs `updateState` and writes it back if it changed.
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = CreakingHeartLikeProperties::from_state_id(state.id, args.block);
+        let mut props = CreakingHeartLikeProperties::from_state_id(state.id);
         if update_state(args.world, args.position, &mut props) {
             args.world.set_block_state(
                 args.position,
@@ -175,7 +174,7 @@ impl BlockBehaviour for CreakingHeartBlock {
 
     /// `getAnalogOutputSignal`: 0 while UPROOTED, else the block entity's cached signal.
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = CreakingHeartLikeProperties::from_state_id(args.state.id, args.block);
+        let props = CreakingHeartLikeProperties::from_state_id(args.state.id);
         if props.creaking_heart_state == CreakingHeartState::Uprooted {
             return Some(0);
         }

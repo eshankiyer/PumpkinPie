@@ -1,7 +1,7 @@
 use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
+use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::SlabType;
 use pumpkin_data::tag::Taggable;
 use pumpkin_macros::pumpkin_block_from_tag;
@@ -10,6 +10,7 @@ use crate::block::BlockBehaviour;
 use crate::block::BlockIsReplacing;
 use crate::block::CanUpdateAtArgs;
 use crate::block::OnPlaceArgs;
+use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 
@@ -22,13 +23,13 @@ pub struct SlabBlock;
 /// double slab while allowing water into the other slab states.
 pub(crate) fn can_place_liquid(block: &Block, state_id: BlockStateId) -> bool {
     !block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_SLABS)
-        || SlabProperties::from_state_id(state_id, block).r#type != SlabType::Double
+        || SlabProperties::from_state_id(state_id).r#type != SlabType::Double
 }
 
 impl BlockBehaviour for SlabBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         if let BlockIsReplacing::Itself(state_id) = args.replacing {
-            let mut slab_props = SlabProperties::from_state_id(state_id, args.block);
+            let mut slab_props = SlabProperties::from_state_id(state_id);
             slab_props.r#type = SlabType::Double;
             slab_props.waterlogged = false;
             return slab_props.to_state_id(args.block);
@@ -49,7 +50,7 @@ impl BlockBehaviour for SlabBlock {
     }
 
     fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
-        let slab_props = SlabProperties::from_state_id(args.state_id, args.block);
+        let slab_props = SlabProperties::from_state_id(args.state_id);
 
         slab_props.r#type
             == match args.direction {
@@ -67,7 +68,7 @@ impl BlockBehaviour for SlabBlock {
         // cut copper slab family, so this is a no-op for every other slab type.
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let slab_props = SlabProperties::from_state_id(current_state_id, args.block);
+        let slab_props = SlabProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::CUT_COPPER_SLAB,
@@ -88,5 +89,12 @@ impl BlockBehaviour for SlabBlock {
                 new_props.to_state_id(next_block)
             },
         );
+    }
+
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        match computation_type {
+            PathComputationType::Water => state.is_waterlogged(),
+            PathComputationType::Land | PathComputationType::Air => false,
+        }
     }
 }

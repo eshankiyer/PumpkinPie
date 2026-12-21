@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, VaultLikeProperties, VaultState};
+use pumpkin_data::block_properties::{VaultLikeProperties, VaultState};
 use pumpkin_macros::pumpkin_block;
 
 use crate::block::entities::vault::VaultBlockEntity;
@@ -33,10 +33,8 @@ impl BlockBehaviour for VaultBlock {
 
     // VaultBlock.java:45-68
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
-        let props = VaultLikeProperties::from_state_id(
-            args.world.get_block_state_id(args.position),
-            args.block,
-        );
+        let props =
+            VaultLikeProperties::from_state_id(args.world.get_block_state_id(args.position));
         if props.vault_state != VaultState::Active {
             return BlockActionResult::Pass;
         }

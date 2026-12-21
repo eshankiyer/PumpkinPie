@@ -252,7 +252,7 @@ impl ScreenHandler for StonecutterScreenHandler {
                 if slot_stack.is_empty() {
                     slot.set_stack(ItemStack::EMPTY.clone());
                 } else {
-                    slot.set_stack(slot_stack);
+                    slot.set_stack(slot_stack.clone());
                 }
 
                 if slot_index == 1 {

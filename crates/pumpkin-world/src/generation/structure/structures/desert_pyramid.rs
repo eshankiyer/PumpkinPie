@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pumpkin_data::{
     Block, BlockState,
-    block_properties::{BlockProperties, HorizontalFacing, OakStairsLikeProperties},
+    block_properties::{HorizontalFacing, OakStairsLikeProperties},
 };
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
@@ -492,12 +492,72 @@ impl DesertPyramidPiece {
         self.piece.add_block(chunk, chiseled, x, -2, z - 4, bb);
     }
 
-    /// Returns the sand positions collected for the structure archaeology pass. Not yet
-    /// consumed: vanilla's structure-level `afterPlace` step samples this list (plus
-    /// [`Self::get_random_collapsed_roof_pos`]) to convert a subset into `suspicious_sand`
-    /// with archaeology loot; no caller here does that conversion yet, so desert pyramids
-    /// currently generate with plain sand and no archaeology loot, same as before this data
-    /// was collected.
+    /// Vanilla `DesertPyramidStructure.afterPlace`: the collapsed-roof position always becomes
+    /// suspicious sand, then the de-duplicated candidate list is shuffled and the first
+    /// `min(list.size(), nextInt(5, 8))` entries become suspicious sand while the rest are
+    /// reset to plain sand. The count uses the size of the list *before* de-duplication, as
+    /// vanilla does (the piece keeps appending across chunk placements).
+    fn place_suspicious_sand(
+        &self,
+        chunk: &mut ProtoChunk,
+        bb: &BlockBox,
+        random: &mut RandomGenerator,
+    ) {
+        Self::place_suspicious_sand_at(chunk, bb, self.random_collapsed_roof_pos);
+
+        let all = &self.potential_suspicious_sand_world_positions;
+        let mut distinct: Vec<BlockPos> = Vec::with_capacity(all.len());
+        for pos in all {
+            if !distinct.contains(pos) {
+                distinct.push(*pos);
+            }
+        }
+
+        // `Util.shuffle(List, RandomSource)`
+        for i in (2..=distinct.len()).rev() {
+            let j = random.next_bounded_i32(i as i32) as usize;
+            distinct.swap(i - 1, j);
+        }
+
+        // `RandomSource.nextInt(5, 8)` is `5 + nextInt(3)`.
+        let mut remaining = (all.len() as i32).min(5 + random.next_bounded_i32(3));
+        for pos in distinct {
+            if remaining > 0 {
+                remaining -= 1;
+                Self::place_suspicious_sand_at(chunk, bb, pos);
+            } else if bb.contains_pos(&pos.0) {
+                chunk.set_block_state(pos.0.x, pos.0.y, pos.0.z, Block::SAND.default_state);
+            }
+        }
+    }
+
+    /// Vanilla `DesertPyramidStructure.placeSuspiciousSand`: suspicious sand with the
+    /// `archaeology/desert_pyramid` loot table seeded by `pos.asLong()`.
+    fn place_suspicious_sand_at(chunk: &mut ProtoChunk, bb: &BlockBox, pos: BlockPos) {
+        if !bb.contains_pos(&pos.0) {
+            return;
+        }
+        chunk.set_block_state(
+            pos.0.x,
+            pos.0.y,
+            pos.0.z,
+            Block::SUSPICIOUS_SAND.default_state,
+        );
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("id", "minecraft:brushable_block".to_string());
+        nbt.put_int("x", pos.0.x);
+        nbt.put_int("y", pos.0.y);
+        nbt.put_int("z", pos.0.z);
+        nbt.put_string(
+            "LootTable",
+            "minecraft:archaeology/desert_pyramid".to_string(),
+        );
+        nbt.put_long("LootTableSeed", pos.as_long());
+        chunk.add_block_entity(nbt);
+    }
+
+    /// Returns the sand positions collected for the structure archaeology pass
+    /// (consumed by [`Self::place_suspicious_sand`]).
     ///
     /// Vanilla `DesertPyramidPiece.getPotentialSuspiciousSandWorldPositions` returns this list
     /// (`DesertPyramidPiece.java:428-430`).
@@ -506,8 +566,8 @@ impl DesertPyramidPiece {
         &self.potential_suspicious_sand_world_positions
     }
 
-    /// Returns the positional-random collapsed-roof sand position. See the not-yet-consumed
-    /// note on [`Self::get_potential_suspicious_sand_world_positions`].
+    /// Returns the positional-random collapsed-roof sand position (always turned into
+    /// suspicious sand by [`Self::place_suspicious_sand`]).
     ///
     /// Vanilla `DesertPyramidPiece.getRandomCollapsedRoofPos` returns this position
     /// (`DesertPyramidPiece.java:432-434`).
@@ -862,5 +922,10 @@ impl StructurePieceBase for DesertPyramidPiece {
         }
 
         self.add_cellar(chunk, bb, &mut level_random, seed);
+
+        // This structure has exactly one piece, so running the structure-level archaeology
+        // pass here with the chunk random (which vanilla hands to `afterPlace` once the pieces
+        // are placed) matches `DesertPyramidStructure.afterPlace`.
+        self.place_suspicious_sand(chunk, bb, random);
     }
 }

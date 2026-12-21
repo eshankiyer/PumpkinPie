@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use pumpkin_data::BlockDirection;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{
-    Axis, BlockProperties, LightWeightedPressurePlateLikeProperties,
-};
+use pumpkin_data::block_properties::{Axis, LightWeightedPressurePlateLikeProperties};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -50,7 +48,7 @@ impl TargetBlock {
             return power;
         }
 
-        let mut props = TargetProperties::from_state_id(state_id, block);
+        let mut props = TargetProperties::from_state_id(state_id);
         props.power = power;
         world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
         world.schedule_block_tick(block, *position, delay, TickPriority::Normal);
@@ -80,7 +78,7 @@ impl BlockBehaviour for TargetBlock {
         // Vanilla resets a carried-over nonzero OUTPUT_POWER when the block
         // identity at this position changes (TargetBlock.onPlace).
         let mut props = if let BlockIsReplacing::Itself(old_state_id) = args.replacing {
-            TargetProperties::from_state_id(old_state_id, args.block)
+            TargetProperties::from_state_id(old_state_id)
         } else {
             TargetProperties::default(args.block)
         };
@@ -93,7 +91,7 @@ impl BlockBehaviour for TargetBlock {
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        TargetProperties::from_state_id(args.state.id, args.block).power
+        TargetProperties::from_state_id(args.state.id).power
     }
 
     // Vanilla only overrides `getWeakRedstonePower` for the target block, so strong power
@@ -107,7 +105,7 @@ impl BlockBehaviour for TargetBlock {
         if pumpkin_data::Block::from_state_id(args.old_state_id) == args.block {
             return;
         }
-        let mut props = TargetProperties::from_state_id(args.state_id, args.block);
+        let mut props = TargetProperties::from_state_id(args.state_id);
         if props.power > 0
             && !args
                 .world
@@ -124,7 +122,7 @@ impl BlockBehaviour for TargetBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = TargetProperties::from_state_id(state.id, args.block);
+        let mut props = TargetProperties::from_state_id(state.id);
         if props.power != 0 {
             props.power = 0;
             args.world.set_block_state(

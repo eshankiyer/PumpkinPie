@@ -3,8 +3,7 @@ use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{
     Block, BlockDirection, BlockState,
     block_properties::{
-        BlockProperties, DoubleBlockHalf, GrassBlockLikeProperties, SnowLikeProperties,
-        TallSeagrassLikeProperties,
+        DoubleBlockHalf, GrassBlockLikeProperties, SnowLikeProperties, TallSeagrassLikeProperties,
     },
     tag::{self, Taggable},
 };
@@ -37,8 +36,13 @@ const MIN_SPREAD_BRIGHTNESS: u8 = 9;
 /// How many spread attempts vanilla makes per random tick.
 const SPREAD_ATTEMPTS: u8 = 4;
 
-#[pumpkin_block("minecraft:grass_block")]
 pub struct GrassBlock;
+
+impl BlockMetadata for GrassBlock {
+    fn ids() -> Box<[BlockId]> {
+        [BlockId::GRASS_BLOCK, BlockId::MYCELIUM, BlockId::PODZOL].into()
+    }
+}
 
 impl BlockBehaviour for GrassBlock {
     /// `SpreadingSnowyDirtBlock#randomTick`: grass that is covered turns back into dirt, otherwise
@@ -83,6 +87,9 @@ impl BlockBehaviour for GrassBlock {
     }
 
     fn is_valid_bonemeal_target(&self, args: crate::block::BonemealArgs<'_>) -> bool {
+        if args.block != &Block::GRASS_BLOCK {
+            return false;
+        }
         let above = args.position.up();
         args.world.is_in_height_limit(above.0.y)
             && args.world.is_loaded(&above)
@@ -93,6 +100,10 @@ impl BlockBehaviour for GrassBlock {
         const SPREAD_ATTEMPTS: i32 = 128;
         const ATTEMPTS_PER_STEP: i32 = 16;
         const FLOWER_CHANCE: i32 = 8;
+
+        if args.block != &Block::GRASS_BLOCK {
+            return;
+        }
 
         let origin = args.position.up();
         for attempt in 0..SPREAD_ATTEMPTS {
@@ -178,14 +189,12 @@ impl BlockBehaviour for GrassBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id, &Block::GRASS_BLOCK);
+        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id);
         let should_be_snowy = is_snowy_setting(args.world, args.position);
         if props.snowy == should_be_snowy {
             return args.state_id;
         }
-        props.snowy = should_be_snowy;
-
-        props.to_state_id(&Block::GRASS_BLOCK)
+        args.state_id
     }
 }
 
@@ -210,7 +219,7 @@ fn can_be_grass(world: &World, position: &BlockPos) -> bool {
     // Handle the snow layers explicitly, since that is the one case the raw
     // opacity gets wrong that vanilla calls out by name.
     if above_block == &Block::SNOW {
-        return SnowLikeProperties::from_state_id(above_state.id, above_block).layers <= 1;
+        return SnowLikeProperties::from_state_id(above_state.id).layers <= 1;
     }
 
     light_dampening_into(
@@ -261,7 +270,7 @@ fn place_tall_grass_upper(
     position: BlockPos,
     lower_state: BlockStateId,
 ) {
-    let mut props = TallSeagrassLikeProperties::from_state_id(lower_state, &Block::TALL_GRASS);
+    let mut props = TallSeagrassLikeProperties::from_state_id(lower_state);
     props.half = DoubleBlockHalf::Upper;
     world.set_block_state(
         &position.up(),

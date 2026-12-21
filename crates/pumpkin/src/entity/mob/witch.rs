@@ -17,7 +17,6 @@ use pumpkin_data::potion::Potion;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
-use pumpkin_protocol::java::client::play::Metadata;
 
 use crate::entity::attributes::{AttributeInstance, Modifier, ModifierOperation};
 use crate::entity::{
@@ -119,10 +118,10 @@ impl WitchEntity {
     /// `DATA_USING_ITEM` flag clients read to draw the witch drinking. The server-side state
     /// itself lives in `drink_ticks_remaining`.
     fn set_using_item(&self, using: bool) {
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::witch::DATA_USING_ITEM, using)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::witch::DATA_USING_ITEM, using);
     }
 
     /// Vanilla `Witch.getDamageAfterMagicAbsorb`'s `damageSource.getEntity() == this`
@@ -307,12 +306,9 @@ impl Mob for WitchEntity {
             .swap(celebrating, std::sync::atomic::Ordering::Relaxed)
             != celebrating
         {
-            self.mob_entity.living_entity.entity.send_meta_data(
-                &[pumpkin_protocol::java::client::play::Metadata::new(
-                    pumpkin_data::tracked_data::witch::IS_CELEBRATING,
-                    celebrating,
-                )],
-                None,
+            self.mob_entity.living_entity.entity.set_synced_data(
+                pumpkin_data::tracked_data::witch::IS_CELEBRATING,
+                celebrating,
             );
         }
     }

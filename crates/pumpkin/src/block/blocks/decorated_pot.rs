@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, DecoratedPotLikeProperties};
+use pumpkin_data::block_properties::DecoratedPotLikeProperties;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{DataComponentImpl, PotDecorationsImpl};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::Taggable;
+use pumpkin_data::{BlockState, BlockStateId};
 use pumpkin_data::{Enchantment, tag};
 use pumpkin_macros::pumpkin_block;
 
@@ -15,8 +15,8 @@ use crate::block::entities::decorated_pot::{DecoratedPotBlockEntity, WobbleStyle
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BrokenArgs, GetCloneItemStackArgs, GetComparatorOutputArgs, NormalUseArgs,
-    OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs, PlayerWillDestroyArgs,
-    UseWithItemArgs,
+    OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PathComputationType, PlacedArgs,
+    PlayerWillDestroyArgs, UseWithItemArgs,
 };
 use pumpkin_world::world::BlockFlags;
 
@@ -25,8 +25,7 @@ pub struct DecoratedPotBlock;
 
 impl BlockBehaviour for DecoratedPotBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props =
-            DecoratedPotLikeProperties::from_state_id(args.block.default_state.id, args.block);
+        let mut props = DecoratedPotLikeProperties::from_state_id(args.block.default_state.id);
         props.facing = args
             .player
             .living_entity
@@ -145,7 +144,7 @@ impl BlockBehaviour for DecoratedPotBlock {
             .has_tag(&tag::Item::MINECRAFT_BREAKS_DECORATED_POTS)
             && tool.get_enchantment_level(&Enchantment::SILK_TOUCH) == 0
         {
-            let mut props = DecoratedPotLikeProperties::from_state_id(args.state.id, args.block);
+            let mut props = DecoratedPotLikeProperties::from_state_id(args.state.id);
             props.cracked = true;
             args.world.set_block_state(
                 args.position,
@@ -169,5 +168,9 @@ impl BlockBehaviour for DecoratedPotBlock {
                 Some(Box::new(PotDecorationsImpl { decorations }).to_dyn()),
             )],
         ))
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }

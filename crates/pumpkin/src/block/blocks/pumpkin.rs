@@ -4,7 +4,7 @@ use crate::entity::Entity;
 use crate::entity::item::ItemEntity;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::Block;
-use pumpkin_data::block_properties::{BlockProperties, WallTorchLikeProperties};
+use pumpkin_data::block_properties::WallTorchLikeProperties;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;

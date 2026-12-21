@@ -1,5 +1,4 @@
 use crate::entity::EntityBase;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::block_properties::Half;
 use pumpkin_data::block_properties::HorizontalAxis;
 use pumpkin_data::block_properties::HorizontalFacing;
@@ -13,6 +12,7 @@ use pumpkin_world::world::BlockFlags;
 use crate::block::BlockBehaviour;
 use crate::block::OnNeighborUpdateArgs;
 use crate::block::OnPlaceArgs;
+use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::block::blocks::copper_weathering;
 use crate::world::World;
@@ -53,7 +53,7 @@ impl BlockBehaviour for StairBlock {
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         {
             let state_id = args.world.get_block_state_id(args.position);
-            let mut stair_props = StairsProperties::from_state_id(state_id, args.block);
+            let mut stair_props = StairsProperties::from_state_id(state_id);
 
             let new_shape = compute_stair_shape(
                 args.world,
@@ -78,7 +78,7 @@ impl BlockBehaviour for StairBlock {
         // cut copper stair family, so this is a no-op for every other stair type.
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let stair_props = StairsProperties::from_state_id(current_state_id, args.block);
+        let stair_props = StairsProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::CUT_COPPER_STAIRS,
@@ -109,13 +109,17 @@ impl BlockBehaviour for StairBlock {
         state_id: BlockStateId,
         rotation: Rotation,
     ) -> &'static BlockState {
-        let stair = StairsProperties::from_state_id(state_id, block);
+        let stair = StairsProperties::from_state_id(state_id);
         BlockState::from_id(rotate_stairs(stair, rotation).to_state_id(block))
     }
 
     fn mirror(&self, block: &Block, state_id: BlockStateId, mirror: Mirror) -> &'static BlockState {
-        let stair = StairsProperties::from_state_id(state_id, block);
+        let stair = StairsProperties::from_state_id(state_id);
         BlockState::from_id(mirror_stairs(stair, mirror).to_state_id(block))
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 
@@ -174,7 +178,7 @@ fn get_stair_properties_if_exists(world: &World, block_pos: &BlockPos) -> Option
     let (block, block_state) = world.get_block_and_state_id(block_pos);
     block
         .has_tag(&tag::Block::MINECRAFT_STAIRS)
-        .then(|| StairsProperties::from_state_id(block_state, block))
+        .then(|| StairsProperties::from_state_id(block_state))
 }
 
 const fn rotate_facing(facing: HorizontalFacing, rotation: Rotation) -> HorizontalFacing {

@@ -38,6 +38,10 @@ impl SmallFireballEntity {
 impl NBTStorage for SmallFireballEntity {}
 
 impl EntityBase for SmallFireballEntity {
+    fn get_owner_id(&self) -> Option<i32> {
+        self.thrown.owner_id
+    }
+
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         self.thrown.process_tick(caller, server);
     }

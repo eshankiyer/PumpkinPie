@@ -1,7 +1,6 @@
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId,
-    block_properties::{BlockProperties, ScaffoldingLikeProperties},
+    Block, BlockDirection, BlockStateId, block_properties::ScaffoldingLikeProperties,
 };
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -41,7 +40,7 @@ impl ScaffoldingBlock {
         descending: bool,
     ) -> Vec<BoundingBox> {
         let state = pumpkin_data::BlockState::from_id(state_id);
-        let props = ScaffoldingLikeProperties::from_state_id(state_id, &Block::SCAFFOLDING);
+        let props = ScaffoldingLikeProperties::from_state_id(state_id);
 
         if above_block && !descending {
             return state.get_block_collision_shapes().collect();
@@ -65,8 +64,7 @@ impl ScaffoldingBlock {
 
         let mut distance = MAX_DISTANCE;
         if below_block == &Block::SCAFFOLDING {
-            distance =
-                ScaffoldingLikeProperties::from_state_id(below_state.id, below_block).r#distance;
+            distance = ScaffoldingLikeProperties::from_state_id(below_state.id).r#distance;
         } else if below_state.is_side_solid(BlockDirection::Up) {
             return 0;
         }
@@ -81,8 +79,7 @@ impl ScaffoldingBlock {
             let (neighbor_block, neighbor_state) = accessor.get_block_and_state(&neighbor_pos);
             if neighbor_block == &Block::SCAFFOLDING {
                 let neighbor_distance =
-                    ScaffoldingLikeProperties::from_state_id(neighbor_state.id, neighbor_block)
-                        .r#distance;
+                    ScaffoldingLikeProperties::from_state_id(neighbor_state.id).r#distance;
                 distance = distance.min(neighbor_distance.saturating_add(1));
                 if distance == 1 {
                     break;
@@ -132,7 +129,7 @@ impl BlockBehaviour for ScaffoldingBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = ScaffoldingLikeProperties::from_state_id(args.state_id, args.block);
+        let props = ScaffoldingLikeProperties::from_state_id(args.state_id);
         if props.r#waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
@@ -151,7 +148,7 @@ impl BlockBehaviour for ScaffoldingBlock {
     /// destroy-no-entity and fall-as-entity paths have different drop semantics.
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let old_state_id = args.world.get_block_state_id(args.position);
-        let old_props = ScaffoldingLikeProperties::from_state_id(old_state_id, args.block);
+        let old_props = ScaffoldingLikeProperties::from_state_id(old_state_id);
 
         let new_distance = Self::get_distance(args.world.as_ref(), args.position);
         let mut new_props = old_props;

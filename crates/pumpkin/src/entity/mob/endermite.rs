@@ -102,6 +102,8 @@ impl Mob for EndermiteEntity {
     /// increments `life` each tick and discards the endermite once it reaches `MAX_LIFE`.
     fn mob_tick(&self, caller: &dyn EntityBase) {
         let entity = &self.mob_entity.living_entity.entity;
+        // Vanilla `Endermite.tick` (`Endermite.java:93-96`) pins `yBodyRot` to `getYRot()`.
+        entity.body_yaw.store(entity.yaw.load());
         if entity.custom_name.load().is_none() {
             self.life.fetch_add(1, Ordering::Relaxed);
         }

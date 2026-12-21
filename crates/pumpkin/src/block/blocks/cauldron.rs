@@ -4,18 +4,21 @@ use std::sync::atomic::Ordering;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, HandlePrecipitationArgs,
-    OnEntityCollisionArgs, Precipitation, UseWithItemArgs,
+    OnEntityCollisionArgs, PathComputationType, Precipitation, UseWithItemArgs,
 };
+use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::Block;
-use pumpkin_data::BlockId;
-use pumpkin_data::block_properties::{BlockProperties, WaterCauldronLikeProperties};
+use pumpkin_data::block_properties::WaterCauldronLikeProperties;
 use pumpkin_data::damage::DamageType;
+use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_impl::{BannerPatternsImpl, DyedColorImpl};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::{Block, BlockId, BlockState};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
@@ -121,6 +124,12 @@ impl BlockBehaviour for CauldronBlock {
                 args.player
                     .inventory
                     .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::FillCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             } else if item_id == Item::LAVA_BUCKET.id {
                 args.world.set_block_state(
@@ -137,6 +146,12 @@ impl BlockBehaviour for CauldronBlock {
                 args.player
                     .inventory
                     .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::FillCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             } else if item_id == Item::POWDER_SNOW_BUCKET.id {
                 let state_id = Block::POWDER_SNOW_CAULDRON
@@ -153,6 +168,12 @@ impl BlockBehaviour for CauldronBlock {
                 args.player
                     .inventory
                     .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::FillCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             } else if item_id == Item::POTION.id {
                 let state_id = Block::WATER_CAULDRON
@@ -170,6 +191,12 @@ impl BlockBehaviour for CauldronBlock {
                     ItemStack::new(1, &Item::GLASS_BOTTLE),
                     args.player.as_ref(),
                 );
+                // Water bottle interactions award `Stats.USE_CAULDRON` (`CauldronInteractions`).
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             }
         }
@@ -178,7 +205,7 @@ impl BlockBehaviour for CauldronBlock {
         if item_id == Item::BUCKET.id {
             let state_id = args.world.get_block_state_id(args.position);
             let (filled_item, sound) = if block_id == BlockId::WATER_CAULDRON {
-                let props = WaterCauldronLikeProperties::from_state_id(state_id, args.block);
+                let props = WaterCauldronLikeProperties::from_state_id(state_id);
                 if props.level == 3 {
                     (Some(&Item::WATER_BUCKET), Sound::ItemBucketFill)
                 } else {
@@ -187,7 +214,7 @@ impl BlockBehaviour for CauldronBlock {
             } else if block_id == BlockId::LAVA_CAULDRON {
                 (Some(&Item::LAVA_BUCKET), Sound::ItemBucketFillLava)
             } else if block_id == BlockId::POWDER_SNOW_CAULDRON {
-                let props = WaterCauldronLikeProperties::from_state_id(state_id, args.block);
+                let props = WaterCauldronLikeProperties::from_state_id(state_id);
                 if props.level == 3 {
                     (
                         Some(&Item::POWDER_SNOW_BUCKET),
@@ -212,6 +239,12 @@ impl BlockBehaviour for CauldronBlock {
                 args.player
                     .inventory
                     .offer_or_drop_stack(ItemStack::new(1, result_item), args.player.as_ref());
+                // `CauldronInteractions.fillBucket` awards `Stats.USE_CAULDRON`.
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             }
         }
@@ -219,7 +252,7 @@ impl BlockBehaviour for CauldronBlock {
         // Adding water bottle to non-full water cauldron
         if block_id == BlockId::WATER_CAULDRON && item_id == Item::POTION.id {
             let state_id = args.world.get_block_state_id(args.position);
-            let props = WaterCauldronLikeProperties::from_state_id(state_id, args.block);
+            let props = WaterCauldronLikeProperties::from_state_id(state_id);
             if props.level < 3 {
                 let next_level_str = match props.level {
                     1 => "2",
@@ -240,8 +273,20 @@ impl BlockBehaviour for CauldronBlock {
                     ItemStack::new(1, &Item::GLASS_BOTTLE),
                     args.player.as_ref(),
                 );
+                // Water bottle interactions award `Stats.USE_CAULDRON` (`CauldronInteractions`).
+                args.player.increment_stat(
+                    pumpkin_data::statistic::StatisticCategory::Custom,
+                    pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
+                    1,
+                );
                 return BlockActionResult::Success;
             }
+        }
+
+        if block_id == BlockId::WATER_CAULDRON
+            && let Some(result) = clean_in_water_cauldron(args)
+        {
+            return result;
         }
 
         BlockActionResult::PassToDefaultBlockAction
@@ -251,7 +296,7 @@ impl BlockBehaviour for CauldronBlock {
         match args.block.id {
             BlockId::WATER_CAULDRON | BlockId::POWDER_SNOW_CAULDRON => {
                 let state_id = args.world.get_block_state_id(args.position);
-                let props = WaterCauldronLikeProperties::from_state_id(state_id, args.block);
+                let props = WaterCauldronLikeProperties::from_state_id(state_id);
                 Some(props.level)
             }
             BlockId::LAVA_CAULDRON => Some(3),
@@ -271,8 +316,7 @@ impl BlockBehaviour for CauldronBlock {
             }
             (BlockId::WATER_CAULDRON, Precipitation::Rain)
             | (BlockId::POWDER_SNOW_CAULDRON, Precipitation::Snow) => {
-                let mut props =
-                    WaterCauldronLikeProperties::from_state_id(args.state_id, args.block);
+                let mut props = WaterCauldronLikeProperties::from_state_id(args.state_id);
                 if props.level >= 3 {
                     return;
                 }
@@ -291,6 +335,92 @@ impl BlockBehaviour for CauldronBlock {
             &GameEventContext::none(),
         );
     }
+
+    /// `AbstractCauldronBlock.isPathfindable` returns `false`.
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
+    }
+}
+
+/// The water-cauldron cleaning interactions from `CauldronInteractions`: dyed shulker boxes
+/// (`shulkerBoxInteraction`), banners (`bannerInteraction`) and items in
+/// `#cauldron_can_remove_dye` (`dyedItemIteration`). Each lowers the fill level through
+/// `LayeredCauldronBlock.lowerFillLevel`. Returns `None` when the held item has no cleaning
+/// interaction, so the default item/block path runs (`TRY_WITH_EMPTY_HAND`).
+fn clean_in_water_cauldron(args: UseWithItemArgs<'_>) -> Option<BlockActionResult> {
+    let item = args.item_stack.item;
+    if item.has_tag(&tag::Item::MINECRAFT_SHULKER_BOXES) && item.id != Item::SHULKER_BOX.id {
+        // `itemInHand.transmuteCopy(Blocks.SHULKER_BOX, 1)`.
+        let mut cleaned = args.item_stack.transmute_copy(&Item::SHULKER_BOX);
+        cleaned.set_count(1);
+        replace_with_filled_result(args.item_stack, args.player, cleaned);
+        args.player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::CleanShulkerBox as i32,
+            1,
+        );
+        lower_fill_level(args.world, args.position, args.block);
+        return Some(BlockActionResult::Success);
+    }
+
+    if item.has_tag(&tag::Item::MINECRAFT_BANNERS) {
+        let layers = args
+            .item_stack
+            .get_data_component::<BannerPatternsImpl>()
+            .map(|patterns| patterns.layers.clone())
+            .unwrap_or_default();
+        if layers.is_empty() {
+            return None;
+        }
+        // `BannerPatternLayers.removeLast` drops only the top-most layer.
+        let mut remaining = layers;
+        remaining.pop();
+        let mut cleaned = args.item_stack.copy_with_count(1);
+        cleaned.set_data_component(BannerPatternsImpl { layers: remaining });
+        replace_with_filled_result(args.item_stack, args.player, cleaned);
+        args.player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::CleanBanner as i32,
+            1,
+        );
+        lower_fill_level(args.world, args.position, args.block);
+        return Some(BlockActionResult::Success);
+    }
+
+    if item.has_tag(&tag::Item::MINECRAFT_CAULDRON_CAN_REMOVE_DYE) {
+        if args
+            .item_stack
+            .get_data_component::<DyedColorImpl>()
+            .is_none()
+        {
+            return None;
+        }
+        args.item_stack
+            .remove_data_component(DataComponent::DyedColor);
+        args.player.increment_stat(
+            pumpkin_data::statistic::StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::CleanArmor as i32,
+            1,
+        );
+        lower_fill_level(args.world, args.position, args.block);
+        return Some(BlockActionResult::Success);
+    }
+
+    None
+}
+
+/// `ItemUtils.createFilledResult(itemInHand, player, result, false)` (`ItemUtils.java:27-34`):
+/// consume one held item unless the player has infinite materials; an emptied hand takes the
+/// result directly, otherwise the result goes to the inventory or is dropped.
+fn replace_with_filled_result(held: &mut ItemStack, player: &Arc<Player>, result: ItemStack) {
+    held.decrement_unless_creative(player.gamemode.load(), 1);
+    if held.is_empty() {
+        *held = result;
+    } else {
+        player
+            .inventory
+            .offer_or_drop_stack(result, player.as_ref());
+    }
 }
 
 fn should_handle_precipitation(precipitation: Precipitation) -> bool {
@@ -302,7 +432,7 @@ fn should_handle_precipitation(precipitation: Precipitation) -> bool {
 
 fn lower_fill_level(world: &Arc<World>, position: &BlockPos, block: &Block) {
     let state_id = world.get_block_state_id(position);
-    let level = WaterCauldronLikeProperties::from_state_id(state_id, block).level;
+    let level = WaterCauldronLikeProperties::from_state_id(state_id).level;
 
     let new_state_id = if level <= 1 {
         Block::CAULDRON.default_state.id

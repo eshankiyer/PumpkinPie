@@ -8,7 +8,7 @@ use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::block_properties::{BlockProperties, Half, HorizontalFacing};
+use pumpkin_data::block_properties::{Half, HorizontalFacing};
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -23,7 +23,7 @@ type TrapDoorProperties = pumpkin_data::block_properties::OakTrapdoorLikePropert
 
 fn toggle_trapdoor(player: Option<&Arc<Player>>, world: &Arc<World>, block_pos: &BlockPos) {
     let (block, block_state) = world.get_block_and_state_id(block_pos);
-    let mut trapdoor_props = TrapDoorProperties::from_state_id(block_state, block);
+    let mut trapdoor_props = TrapDoorProperties::from_state_id(block_state);
     trapdoor_props.open = !trapdoor_props.open;
 
     if let Some(player) = player {
@@ -124,7 +124,7 @@ impl BlockBehaviour for TrapDoorBlock {
         }
 
         let state = args.world.get_block_state(args.position);
-        let props = TrapDoorProperties::from_state_id(state.id, args.block);
+        let props = TrapDoorProperties::from_state_id(state.id);
         if props.powered || !can_open_trapdoor(args.block) {
             return;
         }
@@ -164,7 +164,7 @@ impl BlockBehaviour for TrapDoorBlock {
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let block_state = args.world.get_block_state(args.position);
-        let mut trapdoor_props = TrapDoorProperties::from_state_id(block_state.id, args.block);
+        let mut trapdoor_props = TrapDoorProperties::from_state_id(block_state.id);
         let powered = block_receives_redstone_power(args.world, args.position);
 
         if powered != trapdoor_props.powered {
@@ -206,7 +206,7 @@ impl BlockBehaviour for TrapDoorBlock {
         // copper trapdoor family, so this is a no-op for every other trapdoor type.
 
         let current_state_id = args.world.get_block_state_id(args.position);
-        let trapdoor_props = TrapDoorProperties::from_state_id(current_state_id, args.block);
+        let trapdoor_props = TrapDoorProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::COPPER_TRAPDOOR,
@@ -251,5 +251,13 @@ mod tests {
             placement_facing(BlockDirection::East, HorizontalFacing::North),
             HorizontalFacing::East
         );
+    }
+
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        let props = TrapDoorProperties::from_state_id(state.id);
+        match computation_type {
+            PathComputationType::Land | PathComputationType::Air => props.open,
+            PathComputationType::Water => props.waterlogged,
+        }
     }
 }

@@ -42,7 +42,7 @@ impl ClientPacket for CPlaceGhostRecipe<'_> {
         mut write: impl Write,
         version: &JavaMinecraftVersion,
     ) -> Result<(), WritingError> {
-        write.write_var_int(&self.sync_id)?;
+        write.write_container_id(&self.sync_id, version)?;
 
         let crafting_table = Item::from_registry_key("crafting_table")
             .ok_or_else(|| WritingError::Message("crafting_table item must exist".into()))?;

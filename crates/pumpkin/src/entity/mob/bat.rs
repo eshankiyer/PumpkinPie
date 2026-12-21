@@ -7,7 +7,6 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::chunk::ChunkHeightmapType;
@@ -85,10 +84,10 @@ impl BatEntity {
 
     fn set_roosting_metadata(&self, roosting: bool) {
         let flags: u8 = if roosting { ROOSTING_FLAG } else { 0 };
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(tracked_data::bat::DATA_ID_FLAGS, flags)],
-            None,
-        );
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(tracked_data::bat::DATA_ID_FLAGS, flags);
     }
 
     fn stop_roosting_with_event(&self, world: &World, position: BlockPos) {

@@ -1,7 +1,17 @@
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item::Item;
+use pumpkin_data::sound::SoundCategory;
+use pumpkin_data::translation;
+use pumpkin_macros::pumpkin_block;
+use pumpkin_util::GameMode;
+use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::text::TextComponent;
+use pumpkin_world::world::BlockFlags;
+use rand::RngExt;
 use std::sync::Arc;
 
+use super::redstone::block_receives_redstone_power;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, ExplodeArgs, OnNeighborUpdateArgs, PlacedArgs, PlayerWillDestroyArgs,
@@ -12,7 +22,7 @@ use crate::entity::tnt::TNTEntity;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{BlockProperties, TntLikeProperties};
+use pumpkin_data::block_properties::TntLikeProperties;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::SoundCategory;
@@ -27,6 +37,9 @@ use super::redstone::block_receives_redstone_power;
 
 #[pumpkin_block("minecraft:tnt")]
 pub struct TNTBlock;
+
+const DEFAULT_FUSE: u32 = 80;
+const DEFAULT_POWER: f32 = 4.0;
 
 impl TNTBlock {
     pub fn prime(world: &Arc<World>, location: &BlockPos) -> bool {
@@ -46,7 +59,12 @@ impl TNTBlock {
             return false;
         }
 
-        let entity = Entity::new(world.clone(), location.to_f64(), &EntityType::TNT);
+        let spawn_pos = Vector3::new(
+            location.0.x as f64 + 0.5,
+            location.0.y as f64,
+            location.0.z as f64 + 0.5,
+        );
+        let entity = Entity::new(world.clone(), spawn_pos, &EntityType::TNT);
         let mut prime_event =
             crate::plugin::api::events::entity::explosion_prime::ExplosionPrimeEvent::new(
                 entity.entity_id,
@@ -62,13 +80,12 @@ impl TNTBlock {
             return false;
         }
 
-        let pos = entity.pos.load();
         let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, DEFAULT_FUSE));
         world.spawn_entity(tnt);
         world.play_sound(
             pumpkin_data::sound::Sound::EntityTntPrimed,
             SoundCategory::Blocks,
-            &pos,
+            &spawn_pos,
         );
         // TntBlock.java:92 (`prime`): fires PRIME_FUSE with no source entity for every
         // priming path pumpkin routes through this function (flint & steel/fire charge,
@@ -78,9 +95,6 @@ impl TNTBlock {
         true
     }
 }
-
-const DEFAULT_FUSE: u32 = 80;
-const DEFAULT_POWER: f32 = 4.0;
 
 impl BlockBehaviour for TNTBlock {
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
@@ -144,7 +158,7 @@ impl BlockBehaviour for TNTBlock {
     fn player_will_destroy(&self, args: PlayerWillDestroyArgs<'_>) {
         // TntBlock.java:65-72: playerWillDestroy runs before removal, so unstable TNT can
         // still be primed from the original block state.
-        let props = TntLikeProperties::from_state_id(args.state.id, args.block);
+        let props = TntLikeProperties::from_state_id(args.state.id);
         if props.r#unstable && args.player.gamemode.load() != GameMode::Creative {
             Self::prime(args.world, args.position);
         }
@@ -159,6 +173,21 @@ impl BlockBehaviour for TNTBlock {
         let entity = Entity::new(args.world.clone(), args.position.to_f64(), &EntityType::TNT);
         let angle = rand::random::<f64>() * std::f64::consts::TAU;
         entity.set_velocity(Vector3::new(-angle.sin() * 0.02, 0.2, -angle.cos() * 0.02));
+        let fuse = rand::rng().random_range(0..DEFAULT_FUSE / 4) + DEFAULT_FUSE / 8;
+        let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, fuse));
+        args.world.spawn_entity(tnt);
+    }
+
+    fn explode(&self, args: ExplodeArgs<'_>) {
+        if !args.world.level_info.load().game_rules.tnt_explodes {
+            return;
+        }
+        let spawn_pos = Vector3::new(
+            args.position.0.x as f64 + 0.5,
+            args.position.0.y as f64,
+            args.position.0.z as f64 + 0.5,
+        );
+        let entity = Entity::new(args.world.clone(), spawn_pos, &EntityType::TNT);
         let fuse = rand::rng().random_range(0..DEFAULT_FUSE / 4) + DEFAULT_FUSE / 8;
         let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, fuse));
         args.world.spawn_entity(tnt);

@@ -8,7 +8,6 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use rand::RngExt;
@@ -17,10 +16,10 @@ use crate::entity::{
     Entity, NBTStorage,
     ageable::{AgeableData, AgeableMob},
     ai::goal::{
-        breed::BreedGoal, follow_parent::FollowParentGoal, goat_ram::GoatRamGoal,
-        long_jump_to_random_pos::LongJumpToRandomPosGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, swim::SwimGoal, tempt::TemptGoal,
-        wander_around::WanderAroundGoal,
+        breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_parent::FollowParentGoal,
+        goat_ram::GoatRamGoal, long_jump_to_random_pos::LongJumpToRandomPosGoal,
+        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal, swim::SwimGoal,
+        tempt::TemptGoal, wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
     player::Player,
@@ -60,6 +59,35 @@ fn goat_long_jump_sound(mob: &dyn Mob) -> Sound {
 const GOAT_SCREAMING_CHANCE: f64 = 0.02;
 /// `Goat.UNIHORN_CHANCE` (`Goat.java:77`).
 const UNIHORN_CHANCE: f32 = 0.1;
+
+/// `ItemUtils.createFilledResult(heldStack, player, filled, true)` (`ItemUtils.java:16-37`)
+/// specialised to milking: `Goat.mobInteract` (`Goat.java:217-224`) and
+/// `AbstractCow.mobInteract` (`AbstractCow.java:90-100`, cows and mooshrooms) fill a bucket
+/// with milk.
+///
+/// `item_stack` is the player's held stack, which `EntityBase::interact`'s caller writes
+/// back into the held slot (`net/java/play/interact.rs:122-129`), so the empty-bucket half
+/// of the swap is done by mutating it in place.
+pub(crate) fn fill_bucket_with_milk(player: &Arc<Player>, item_stack: &mut ItemStack) {
+    let filled = ItemStack::new(1, &Item::MILK_BUCKET);
+
+    // `limitCreativeStackSize` is `true` for this call site, so a creative player keeps the
+    // bucket and only gains a milk bucket if they do not already have one.
+    if player.gamemode.load() == GameMode::Creative {
+        if !player.inventory.contains_item(&Item::MILK_BUCKET) {
+            let mut filled = filled;
+            player.inventory.insert_stack_anywhere(&mut filled);
+        }
+        return;
+    }
+
+    item_stack.decrement(1);
+    if item_stack.is_empty() {
+        *item_stack = filled;
+    } else {
+        player.inventory.offer_or_drop_stack(filled, &**player);
+    }
+}
 
 /// Represents a Goat, a neutral mob that can jump high and ram players or other mobs.
 ///
@@ -142,6 +170,8 @@ impl GoatEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
+            // `GoatAi.initCoreActivity` (`GoatAi.java:70-76`) runs `AnimalPanic(2.0F)`.
+            goal_selector.add_goal(1, EscapeDangerGoal::new(2.0));
             goal_selector.add_goal(1, Box::new(GoatRamGoal::new()));
             // `GoatAi.initLongJumpActivity` (`GoatAi.java:109-122`). Vanilla runs the long-jump
             // activity above IDLE and below RAM, which is what priority 2 buys here.
@@ -179,12 +209,9 @@ impl GoatEntity {
     /// `Goat.setScreamingGoat`.
     pub fn set_screaming_goat(&self, screaming: bool) {
         self.is_screaming.store(screaming, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::goat::IS_SCREAMING_GOAT,
-                screaming,
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::goat::IS_SCREAMING_GOAT,
+            screaming,
         );
     }
 
@@ -215,33 +242,6 @@ impl GoatEntity {
             Sound::EntityGoatScreamingEat
         } else {
             Sound::EntityGoatEat
-        }
-    }
-
-    /// `ItemUtils.createFilledResult(heldStack, player, filled, true)` (`ItemUtils.java:16-37`)
-    /// specialised to the one caller here: `Goat.mobInteract` fills a bucket with milk.
-    ///
-    /// `item_stack` is the player's held stack, which `EntityBase::interact`'s caller writes
-    /// back into the held slot (`net/java/play/interact.rs:122-129`), so the empty-bucket half
-    /// of the swap is done by mutating it in place.
-    fn fill_bucket_with_milk(player: &Arc<Player>, item_stack: &mut ItemStack) {
-        let filled = ItemStack::new(1, &Item::MILK_BUCKET);
-
-        // `limitCreativeStackSize` is `true` for this call site, so a creative player keeps the
-        // bucket and only gains a milk bucket if they do not already have one.
-        if player.gamemode.load() == GameMode::Creative {
-            if !player.inventory.contains_item(&Item::MILK_BUCKET) {
-                let mut filled = filled;
-                player.inventory.insert_stack_anywhere(&mut filled);
-            }
-            return;
-        }
-
-        item_stack.decrement(1);
-        if item_stack.is_empty() {
-            *item_stack = filled;
-        } else {
-            player.inventory.offer_or_drop_stack(filled, &**player);
         }
     }
 }
@@ -308,6 +308,11 @@ impl Mob for GoatEntity {
         &self.mob_entity
     }
 
+    /// `AgeableMob.aiStep` (`AgeableMob.java:196-216`) advances the age clock every tick.
+    fn mob_tick(&self, _caller: &dyn crate::entity::EntityBase) {
+        self.ageable_ai_step();
+    }
+
     /// `Goat.calculateFallDamage` (`Goat.java:123-125`): goats take 10 less fall damage.
     fn mob_calculate_fall_damage(&self, fall_distance: f64, damage_modifier: f32) -> i32 {
         self.mob_entity
@@ -321,22 +326,17 @@ impl Mob for GoatEntity {
     }
 
     fn mob_init_data_tracker(&self) {
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[
-                Metadata::new(
-                    pumpkin_data::tracked_data::goat::IS_SCREAMING_GOAT,
-                    self.is_screaming_goat(),
-                ),
-                Metadata::new(
-                    pumpkin_data::tracked_data::goat::HAS_LEFT_HORN,
-                    self.has_left_horn(),
-                ),
-                Metadata::new(
-                    pumpkin_data::tracked_data::goat::HAS_RIGHT_HORN,
-                    self.has_right_horn(),
-                ),
-            ],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::goat::IS_SCREAMING_GOAT,
+            self.is_screaming_goat(),
+        );
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::goat::HAS_LEFT_HORN,
+            self.has_left_horn(),
+        );
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::goat::HAS_RIGHT_HORN,
+            self.has_right_horn(),
         );
     }
 
@@ -355,7 +355,7 @@ impl Mob for GoatEntity {
                 SoundCategory::Neutral,
                 &entity.pos.load(),
             );
-            Self::fill_bucket_with_milk(player, item_stack);
+            fill_bucket_with_milk(player, item_stack);
             return true;
         }
 

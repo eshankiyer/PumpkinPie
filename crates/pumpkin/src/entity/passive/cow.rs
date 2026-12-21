@@ -7,7 +7,6 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::Metadata;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use rand::RngExt;
 
@@ -125,12 +124,9 @@ impl CowEntity {
     /// `CatEntity::set_variant` does for cats.
     pub fn set_variant(&self, variant: u8) {
         self.variant.store(variant, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::cow::VARIANT,
-                VarInt(i32::from(self.get_variant())),
-            )],
-            None,
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::cow::VARIANT,
+            VarInt(i32::from(self.get_variant())),
         );
     }
 
@@ -234,22 +230,13 @@ impl Mob for CowEntity {
             self.variant.store(variant, Ordering::Relaxed);
         }
 
-        entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::cow::VARIANT,
-                VarInt(i32::from(self.get_variant())),
-            )],
-            None,
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::cow::VARIANT,
+            VarInt(i32::from(self.get_variant())),
         );
 
         if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.send_meta_data(
-                &[Metadata::new(
-                    pumpkin_data::tracked_data::ageable_mob::DATA_BABY_ID,
-                    true,
-                )],
-                None,
-            );
+            entity.set_synced_data(pumpkin_data::tracked_data::ageable_mob::DATA_BABY_ID, true);
         }
     }
 
@@ -287,7 +274,20 @@ impl Mob for CowEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        use super::animal::Animal;
+        // `AbstractCow.mobInteract` (`AbstractCow.java:90-100`): an empty bucket on a
+        // non-baby cow becomes a milk bucket via `ItemUtils.createFilledResult`; anything else
+        // falls through to `Animal.mobInteract`.
+        if item_stack.get_item() == &Item::BUCKET && !self.is_baby() {
+            let entity = &self.mob_entity.living_entity.entity;
+            let world = entity.world.load();
+            world.play_sound(
+                Sound::EntityCowMilk,
+                pumpkin_data::sound::SoundCategory::Neutral,
+                &entity.pos.load(),
+            );
+            super::goat::fill_bucket_with_milk(player, item_stack);
+            return true;
+        }
         self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
     }
 }

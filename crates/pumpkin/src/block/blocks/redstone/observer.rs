@@ -5,10 +5,7 @@ use crate::block::{
     OnScheduledTickArgs, OnStateReplacedArgs, PlacedArgs,
 };
 use crate::entity::EntityBase;
-use pumpkin_data::{
-    Block, BlockStateId, FacingExt,
-    block_properties::{BlockProperties, ObserverLikeProperties},
-};
+use pumpkin_data::{Block, BlockStateId, FacingExt, block_properties::ObserverLikeProperties};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::{tick::TickPriority, world::BlockFlags};
@@ -27,7 +24,7 @@ impl BlockBehaviour for ObserverBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let mut props = ObserverLikeProperties::from_state_id(state.id, args.block);
+        let mut props = ObserverLikeProperties::from_state_id(state.id);
 
         if props.powered {
             props.powered = false;
@@ -57,7 +54,7 @@ impl BlockBehaviour for ObserverBlock {
         if Block::from_state_id(args.old_state_id) == args.block {
             return;
         }
-        let mut props = ObserverLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = ObserverLikeProperties::from_state_id(args.state_id);
         if props.powered
             && !args
                 .world
@@ -77,7 +74,7 @@ impl BlockBehaviour for ObserverBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = ObserverLikeProperties::from_state_id(args.state_id, args.block);
+        let props = ObserverLikeProperties::from_state_id(args.state_id);
 
         if props.facing.to_block_direction() == args.direction
             && !props.powered
@@ -96,7 +93,7 @@ impl BlockBehaviour for ObserverBlock {
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {
-        let props = ObserverLikeProperties::from_state_id(args.state.id, args.block);
+        let props = ObserverLikeProperties::from_state_id(args.state.id);
         if props.facing.to_block_direction() == args.direction && props.powered {
             15
         } else {
@@ -112,7 +109,7 @@ impl BlockBehaviour for ObserverBlock {
         // `ObserverBlock.affectNeighborsAfterRemoval` ignores whether a piston moved the
         // block, unlike `DiodeBlock`'s: an observer removed mid-pulse still has to clear the
         // neighbour in front, or that neighbour keeps a stale powered reading.
-        let mut props = ObserverLikeProperties::from_state_id(args.old_state_id, args.block);
+        let mut props = ObserverLikeProperties::from_state_id(args.old_state_id);
         if props.powered
             && args
                 .world

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     block::{
         BlockBehaviour, GetComparatorOutputArgs, NormalUseArgs, OnScheduledTickArgs,
-        UseWithItemArgs, registry::BlockActionResult,
+        PathComputationType, UseWithItemArgs, registry::BlockActionResult,
     },
     entity::{Entity, EntityBase, item::ItemEntity},
     world::{
@@ -12,8 +12,8 @@ use crate::{
     },
 };
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId,
-    block_properties::{BlockProperties, ComposterLikeProperties},
+    Block, BlockDirection, BlockState, BlockStateId,
+    block_properties::ComposterLikeProperties,
     composter_increase_chance::get_composter_increase_chance_from_item_id,
     entity::EntityType,
     game_event::GameEvent,
@@ -37,7 +37,7 @@ pub struct ComposterBlock;
 impl BlockBehaviour for ComposterBlock {
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = ComposterLikeProperties::from_state_id(state_id, args.block);
+        let props = ComposterLikeProperties::from_state_id(state_id);
         if props.level == 8 {
             self.clear_composter_with_source(
                 args.world,
@@ -56,7 +56,7 @@ impl BlockBehaviour for ComposterBlock {
 
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = ComposterLikeProperties::from_state_id(state_id, args.block);
+        let props = ComposterLikeProperties::from_state_id(state_id);
         let level = props.level;
 
         let item_stack = &mut *args.item_stack;
@@ -116,7 +116,7 @@ impl BlockBehaviour for ComposterBlock {
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = ComposterLikeProperties::from_state_id(state_id, args.block);
+        let props = ComposterLikeProperties::from_state_id(state_id);
         let level = props.level;
         if level == 7 {
             self.update_level_composter(args.world, args.position, state_id, args.block, level + 1);
@@ -129,8 +129,12 @@ impl BlockBehaviour for ComposterBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = ComposterLikeProperties::from_state_id(args.state.id, args.block);
+        let props = ComposterLikeProperties::from_state_id(args.state.id);
         Some(props.level)
+    }
+
+    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
+        false
     }
 }
 
@@ -148,7 +152,7 @@ impl ComposterBlock {
             return false;
         }
 
-        let level = ComposterLikeProperties::from_state_id(state_id, block).level;
+        let level = ComposterLikeProperties::from_state_id(state_id).level;
         if level >= 7 {
             return false;
         }
@@ -181,7 +185,7 @@ impl ComposterBlock {
         block: &Block,
         level: u8,
     ) {
-        let mut props = ComposterLikeProperties::from_state_id(state_id, block);
+        let mut props = ComposterLikeProperties::from_state_id(state_id);
         props.level = level;
         world.set_block_state(location, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
         if level == 7 {
@@ -272,7 +276,7 @@ pub fn hopper_insert_item(
     if block != &Block::COMPOSTER {
         return false;
     }
-    let level = ComposterLikeProperties::from_state_id(state_id, block).level;
+    let level = ComposterLikeProperties::from_state_id(state_id).level;
     if level >= 7 {
         return false;
     }
@@ -305,7 +309,7 @@ pub fn hopper_output_ready(world: &Arc<World>, position: &BlockPos, face: BlockD
     }
     let (block, state_id) = world.get_block_and_state_id(position);
     block == &Block::COMPOSTER
-        && ComposterLikeProperties::from_state_id(state_id, block).level == COMPOSTER_READY
+        && ComposterLikeProperties::from_state_id(state_id).level == COMPOSTER_READY
 }
 
 /// `ComposterBlock.OutputContainer.setChanged` (`ComposterBlock.java:475-477`).

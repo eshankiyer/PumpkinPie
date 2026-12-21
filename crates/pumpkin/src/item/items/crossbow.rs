@@ -406,12 +406,16 @@ impl CrossbowItem {
                             ArrowPickup::Allowed
                         };
 
-                        let arrow = ArrowEntity::new_shot(
+                        // Vanilla `AbstractArrow(..., ItemStack weapon)` records `firedFromWeapon`
+                        // and runs `EnchantmentHelper.onProjectileSpawned` for it.
+                        let arrow = ArrowEntity::new_shot_with_weapon(
                             arrow_entity,
                             player.get_entity(),
                             &projectile,
+                            &held,
                             pickup,
                         );
+                        arrow.apply_on_projectile_spawned(&projectile);
                         // Vanilla `CrossbowItem#createProjectile` assigns CROSSBOW_HIT to arrows
                         // (`CrossbowItem.java:150-163`); `AbstractArrow` plays that event on entity
                         // hit (`AbstractArrow.java:425-426,502-503`).

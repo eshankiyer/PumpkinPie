@@ -4,19 +4,17 @@ use crate::block::blocks::redstone::block_receives_redstone_power;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, ExplodeArgs, GetStateForNeighborUpdateArgs, NormalUseArgs,
-    OnNeighborUpdateArgs, OnPlaceArgs,
+    OnNeighborUpdateArgs, OnPlaceArgs, PathComputationType,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::Block;
-use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::BlockProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag;
 use pumpkin_data::tag::Taggable;
+use pumpkin_data::{Block, BlockState, BlockStateId};
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
@@ -47,7 +45,7 @@ pub fn toggle_fence_gate(
 ) -> BlockStateId {
     let (block, state) = world.get_block_and_state_id(block_pos);
 
-    let mut fence_gate_props = FenceGateProperties::from_state_id(state, block);
+    let mut fence_gate_props = FenceGateProperties::from_state_id(state);
     if fence_gate_props.open {
         fence_gate_props.open = false;
     } else {
@@ -109,7 +107,7 @@ impl BlockBehaviour for FenceGateBlock {
             return;
         }
 
-        let mut properties = FenceGateProperties::from_state_id(state.id, args.block);
+        let mut properties = FenceGateProperties::from_state_id(state.id);
         let Some(open) = explosion_open_value(properties.open, properties.powered, true) else {
             return;
         };
@@ -183,7 +181,7 @@ impl BlockBehaviour for FenceGateBlock {
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
         let block_state = args.world.get_block_state(args.position);
-        let mut fence_gate_props = FenceGateProperties::from_state_id(block_state.id, args.block);
+        let mut fence_gate_props = FenceGateProperties::from_state_id(block_state.id);
         let powered = block_receives_redstone_power(args.world, args.position);
 
         if powered == fence_gate_props.powered {
@@ -231,10 +229,19 @@ const fn explosion_open_value(open: bool, powered: bool, eligible: bool) -> Opti
     } else {
         None
     }
+
+    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
+        match computation_type {
+            PathComputationType::Land | PathComputationType::Air => {
+                FenceGateProperties::from_state_id(state.id).open
+            }
+            PathComputationType::Water => false,
+        }
+    }
 }
 
 fn is_in_wall(args: &GetStateForNeighborUpdateArgs<'_>) -> FenceGateProperties {
-    let mut fence_props = FenceGateProperties::from_state_id(args.state_id, args.block);
+    let mut fence_props = FenceGateProperties::from_state_id(args.state_id);
 
     let side_offset_left = args
         .position

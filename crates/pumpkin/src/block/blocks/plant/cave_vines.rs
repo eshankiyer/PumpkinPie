@@ -1,19 +1,18 @@
 use std::sync::Arc;
 
-use pumpkin_data::block_properties::{
-    BlockProperties, CaveVinesLikeProperties, CaveVinesPlantLikeProperties,
-};
+use pumpkin_data::block_properties::{CaveVinesLikeProperties, CaveVinesPlantLikeProperties};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
-use pumpkin_data::{Block, BlockId, BlockStateId};
+use pumpkin_data::{Block, BlockDirection, BlockId, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_world::world::BlockFlags;
+use pumpkin_world::tick::TickPriority;
+use pumpkin_world::world::{BlockAccessor, BlockFlags};
 use rand::RngExt;
 
 use crate::block::{
-    BlockBehaviour, BlockMetadata, BonemealArgs, NormalUseArgs, RandomTickArgs,
-    registry::BlockActionResult,
+    BlockBehaviour, BlockMetadata, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
+    NormalUseArgs, OnScheduledTickArgs, RandomTickArgs, registry::BlockActionResult,
 };
 use crate::world::World;
 
@@ -42,7 +41,69 @@ impl BlockMetadata for CaveVinesBlock {
     }
 }
 
+impl CaveVinesBlock {
+    /// `GrowingPlantBlock.canSurvive` (`GrowingPlantBlock.java:47-55`) with cave vines'
+    /// `growthDirection = DOWN`: the block above must be a cave-vine head/body or have a
+    /// sturdy bottom face (`canAttachTo` is the default `true`).
+    #[must_use]
+    pub fn can_survive(world: &dyn BlockAccessor, pos: &BlockPos) -> bool {
+        let support_pos = pos.up();
+        let (support_block, support_state) = world.get_block_and_state(&support_pos);
+        is_cave_vines(support_block) || support_state.is_side_solid(BlockDirection::Down)
+    }
+}
+
+const fn is_cave_vines(block: &Block) -> bool {
+    block.id == Block::CAVE_VINES.id || block.id == Block::CAVE_VINES_PLANT.id
+}
+
 impl BlockBehaviour for CaveVinesBlock {
+    fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
+        Self::can_survive(args.block_accessor, args.position)
+    }
+
+    /// `GrowingPlantHeadBlock.updateShape` (head) and `GrowingPlantBodyBlock.updateShape`
+    /// (body): losing support schedules a 1-tick destroy; a head that gains a vine below it
+    /// becomes a body (`CaveVinesBlock.updateBodyAfterConvertedFromHead` keeps BERRIES), and a
+    /// body that loses its vine below becomes a head with a random age
+    /// (`GrowingPlantHeadBlock.getStateForPlacement(RandomSource)`,
+    /// `CaveVinesPlantBlock.updateHeadAfterConvertedFromBody` keeps BERRIES).
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        if args.direction == BlockDirection::Up && !Self::can_survive(args.world, args.position) {
+            args.world
+                .schedule_block_tick(args.block, *args.position, 1, TickPriority::Normal);
+        }
+        if args.direction != BlockDirection::Down {
+            return args.state_id;
+        }
+        let neighbor_is_vine = is_cave_vines(Block::from_state_id(args.neighbor_state_id));
+        if args.block == &Block::CAVE_VINES && neighbor_is_vine {
+            let berries = CaveVinesLikeProperties::from_state_id(args.state_id).berries;
+            return CaveVinesPlantLikeProperties { berries }.to_state_id(&Block::CAVE_VINES_PLANT);
+        }
+        if args.block == &Block::CAVE_VINES_PLANT && !neighbor_is_vine {
+            let berries = CaveVinesPlantLikeProperties::from_state_id(args.state_id).berries;
+            return CaveVinesLikeProperties {
+                age: rand::rng().random_range(0..MAX_AGE),
+                berries,
+            }
+            .to_state_id(&Block::CAVE_VINES);
+        }
+        args.state_id
+    }
+
+    /// `GrowingPlantBlock.tick` (`GrowingPlantBlock.java:58-62`): an unsupported vine is
+    /// destroyed with drops.
+    fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
+        if !Self::can_survive(args.world.as_ref(), args.position) {
+            args.world
+                .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
+        }
+    }
+
     /// `CaveVinesBlock.isValidBonemealTarget` uses the inherited head-growth target check
     /// (`GrowingPlantHeadBlock.java:113-117`), while the body only checks BERRIES
     /// (`CaveVinesPlantBlock.java:59-62`).
@@ -74,7 +135,7 @@ impl BlockBehaviour for CaveVinesBlock {
                 return;
             }
 
-            let props = CaveVinesLikeProperties::from_state_id(args.state_id, args.block);
+            let props = CaveVinesLikeProperties::from_state_id(args.state_id);
             let new_head = CaveVinesLikeProperties {
                 age: bonemeal_age(props.age),
                 berries: props.berries,
@@ -156,9 +217,9 @@ impl BlockBehaviour for CaveVinesBlock {
 
 fn has_berries(block: &Block, state_id: BlockStateId) -> Option<bool> {
     if block == &Block::CAVE_VINES {
-        Some(CaveVinesLikeProperties::from_state_id(state_id, block).berries)
+        Some(CaveVinesLikeProperties::from_state_id(state_id).berries)
     } else if block == &Block::CAVE_VINES_PLANT {
-        Some(CaveVinesPlantLikeProperties::from_state_id(state_id, block).berries)
+        Some(CaveVinesPlantLikeProperties::from_state_id(state_id).berries)
     } else {
         None
     }
@@ -166,7 +227,7 @@ fn has_berries(block: &Block, state_id: BlockStateId) -> Option<bool> {
 
 fn set_berries(block: &Block, state_id: BlockStateId, berries: bool) -> BlockStateId {
     if block == &Block::CAVE_VINES {
-        let mut props = CaveVinesLikeProperties::from_state_id(state_id, block);
+        let mut props = CaveVinesLikeProperties::from_state_id(state_id);
         props.berries = berries;
         props.to_state_id(block)
     } else if block == &Block::CAVE_VINES_PLANT {
@@ -197,7 +258,7 @@ fn grow(world: &Arc<World>, pos: &BlockPos) {
     if block != &Block::CAVE_VINES {
         return;
     }
-    let props = CaveVinesLikeProperties::from_state_id(state_id, block);
+    let props = CaveVinesLikeProperties::from_state_id(state_id);
     if !should_attempt_growth(props.age, rand::rng().random::<f64>()) {
         return;
     }
