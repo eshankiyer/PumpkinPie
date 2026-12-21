@@ -1525,8 +1525,9 @@ fn potion_item(
     let mut stack = pumpkin_data::item_stack::ItemStack::new(1, item);
     if let Some(potion) = pumpkin_data::potion::Potion::from_name(potion_name) {
         // `SetPotionFunction.run` (`SetPotionFunction.java:32`) updates the stack's current
-        // POTION_CONTENTS via `PotionContents.withPotion`. A fresh stack only carries the plain
-        // `PotionItem` water default, so replacing (not appending) that entry is equivalent.
+        // POTION_CONTENTS via `PotionContents.withPotion`. A fresh stack's contents carry no
+        // colour, effects or name (POTION's water patch from `ItemStack::new`, or the item's
+        // `PotionContents.EMPTY` default), so replacing (not appending) that entry is equivalent.
         stack.set_data_component(PotionContentsImpl {
             potion_id: Some(potion.id as i32),
             custom_color: None,
