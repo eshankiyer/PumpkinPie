@@ -1,8 +1,6 @@
-use pumpkin_data::block_properties::{
-    BlockProperties, CocoaLikeProperties, Facing, HorizontalFacing,
-};
+use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties, HorizontalFacing};
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId, FacingExt, HorizontalFacingExt,
+    Block, BlockDirection, BlockStateId, HorizontalFacingExt,
     tag::{self, Taggable},
 };
 use pumpkin_macros::pumpkin_block;
@@ -10,11 +8,13 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
 use rand::RngExt;
 
+use crate::block::blocks::vine::get_nearest_looking_directions;
 use crate::block::{
     BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
     RandomTickArgs,
 };
-use crate::entity::EntityBase;
+use crate::entity::player::Player;
+use pumpkin_protocol::java::server::play::SUseItemOn;
 
 /// `CocoaBlock` (`net/minecraft/world/level/block/CocoaBlock.java:28`).
 ///
@@ -44,12 +44,27 @@ fn can_survive(world: &dyn BlockAccessor, position: &BlockPos, facing: BlockDire
 fn placement_facing(
     world: &dyn BlockAccessor,
     position: &BlockPos,
-    looking_order: impl IntoIterator<Item = Facing>,
+    looking_order: impl IntoIterator<Item = BlockDirection>,
 ) -> Option<HorizontalFacing> {
     looking_order
         .into_iter()
-        .filter_map(|facing| facing.to_horizontal_facing())
+        .filter_map(|direction| direction.to_horizontal_facing())
         .find(|facing| can_survive(world, position, facing.to_block_direction()))
+}
+
+/// `BlockPlaceContext.getNearestLookingDirections` for a player placement. `toward_clicked` is
+/// the direction Pumpkin hands placement hooks: from the placed position toward the clicked block,
+/// i.e. the opposite of the clicked face. Vanilla moves exactly that direction to the front unless
+/// the clicked block itself is being replaced (`replaceClicked`), which is the case when the
+/// placement position is the clicked position.
+fn player_looking_order(
+    player: &Player,
+    position: &BlockPos,
+    toward_clicked: BlockDirection,
+    use_item_on: &SUseItemOn,
+) -> [BlockDirection; 6] {
+    let replace_clicked = *position == use_item_on.position;
+    get_nearest_looking_directions(player, replace_clicked, toward_clicked.opposite())
 }
 
 fn facing_of(state_id: BlockStateId) -> BlockDirection {
@@ -60,10 +75,13 @@ fn facing_of(state_id: BlockStateId) -> BlockDirection {
 
 impl BlockBehaviour for CocoaBlock {
     /// `CocoaBlock#getStateForPlacement` (CocoaBlock.java:72-88): `FACING` is the first
-    /// horizontal direction in `context.getNearestLookingDirections()` that can support the pod,
-    /// not the clicked face. `can_place_at` has already rejected placements where none can.
+    /// horizontal direction in `context.getNearestLookingDirections()` that can support the pod.
+    /// That order starts with the side the player clicked, so a pod placed against a log attaches
+    /// to that log even when another log is nearer the player's look direction.
+    /// `can_place_at` has already rejected placements where no direction works.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let looking_order = args.player.get_entity().get_entity_facing_order();
+        let looking_order =
+            player_looking_order(args.player, args.position, args.direction, args.use_item_on);
         let Some(facing) = placement_facing(args.world, args.position, looking_order) else {
             return BlockStateId::AIR;
         };
@@ -75,8 +93,10 @@ impl BlockBehaviour for CocoaBlock {
     /// A player placement succeeds exactly when `getStateForPlacement` finds a facing; any other
     /// caller checks `canSurvive` (CocoaBlock.java:61-65) against the state's own `FACING`.
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
-        if let Some(player) = args.player {
-            let looking_order = player.get_entity().get_entity_facing_order();
+        if let (Some(player), Some(direction), Some(use_item_on)) =
+            (args.player, args.direction, args.use_item_on)
+        {
+            let looking_order = player_looking_order(player, args.position, direction, use_item_on);
             return placement_facing(args.block_accessor, args.position, looking_order).is_some();
         }
         can_survive(args.block_accessor, args.position, facing_of(args.state.id))
@@ -143,9 +163,8 @@ impl BlockBehaviour for CocoaBlock {
 #[cfg(test)]
 mod test {
     use super::{MAX_AGE, facing_of, placement_facing};
-    use pumpkin_data::block_properties::{
-        BlockProperties, CocoaLikeProperties, Facing, HorizontalFacing,
-    };
+    use crate::block::blocks::vine::nearest_looking_directions;
+    use pumpkin_data::block_properties::{BlockProperties, CocoaLikeProperties, HorizontalFacing};
     use pumpkin_data::fluid::Fluid;
     use pumpkin_data::{
         Block, BlockDirection, BlockState, BlockStateId,
@@ -206,12 +225,12 @@ mod test {
         );
 
         let looking = [
-            Facing::Down,
-            Facing::North,
-            Facing::West,
-            Facing::East,
-            Facing::South,
-            Facing::Up,
+            BlockDirection::Down,
+            BlockDirection::North,
+            BlockDirection::West,
+            BlockDirection::East,
+            BlockDirection::South,
+            BlockDirection::Up,
         ];
         assert_eq!(
             placement_facing(&world, &pos, looking),
@@ -225,6 +244,46 @@ mod test {
             &Block::JUNGLE_LOG,
         );
         assert_eq!(placement_facing(&below_only, &pos, looking), None);
+    }
+
+    /// `BlockPlaceContext.getNearestLookingDirections` puts the opposite of the clicked face
+    /// first, so with logs on two sides the pod attaches to the log that was clicked, not the
+    /// one nearest the player's look direction.
+    #[test]
+    fn placement_prefers_the_clicked_log() {
+        let pos = BlockPos::new(0, 64, 0);
+        let mut world = MockAccessor::default();
+        world.blocks.insert(
+            pos.offset(BlockDirection::East.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+        world.blocks.insert(
+            pos.offset(BlockDirection::West.to_offset()),
+            &Block::JUNGLE_LOG,
+        );
+
+        // Player looks mostly west; they clicked the WEST face of the east log.
+        let facing_order = [
+            BlockDirection::West,
+            BlockDirection::Down,
+            BlockDirection::North,
+            BlockDirection::South,
+            BlockDirection::Up,
+            BlockDirection::East,
+        ];
+        let looking = nearest_looking_directions(facing_order, false, BlockDirection::West);
+        assert_eq!(looking[0], BlockDirection::East);
+        assert_eq!(
+            placement_facing(&world, &pos, looking),
+            Some(HorizontalFacing::East)
+        );
+
+        // When the clicked block itself is replaced, no reordering happens.
+        let looking = nearest_looking_directions(facing_order, true, BlockDirection::West);
+        assert_eq!(
+            placement_facing(&world, &pos, looking),
+            Some(HorizontalFacing::West)
+        );
     }
 
     /// `AGE_2` gives three ages and `FACING` four horizontals: twelve states

@@ -48,6 +48,8 @@ impl CommandExecutor for TeamMsgCommandExecutor {
         let message_component = TextComponent::text(message_text);
 
         let online_players = world.players.load();
+        // Vanilla TeamMsgCommand returns the number of receivers.
+        let mut sent_count = 0;
 
         for player in online_players.iter() {
             if team.players.contains(&player.gameprofile.name) {
@@ -74,10 +76,11 @@ impl CommandExecutor for TeamMsgCommandExecutor {
                 };
 
                 player.send_system_message(&msg);
+                sent_count += 1;
             }
         }
 
-        Ok(1)
+        Ok(sent_count)
     }
 }
 

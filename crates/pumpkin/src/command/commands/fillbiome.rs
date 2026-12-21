@@ -130,7 +130,8 @@ impl CommandExecutor for FillBiomeExecutor {
         );
         context.source.send_feedback(msg, true);
 
-        Ok(1)
+        // Vanilla FillBiomeCommand returns the number of changed biome cells.
+        Ok(changed_count)
     }
 }
 

@@ -245,18 +245,23 @@ pub fn get_nearest_looking_directions(
     replace_clicked: bool,
     clicked_face: BlockDirection,
 ) -> [BlockDirection; 6] {
-    let mut directions: [BlockDirection; 6] = {
-        let fs = player.get_entity().get_entity_facing_order();
-        [
-            fs[0].to_block_direction(),
-            fs[1].to_block_direction(),
-            fs[2].to_block_direction(),
-            fs[3].to_block_direction(),
-            fs[4].to_block_direction(),
-            fs[5].to_block_direction(),
-        ]
-    };
+    let fs = player.get_entity().get_entity_facing_order();
+    nearest_looking_directions(
+        fs.map(|facing| facing.to_block_direction()),
+        replace_clicked,
+        clicked_face,
+    )
+}
 
+/// The ordering step of `BlockPlaceContext.getNearestLookingDirections`, given the placer's
+/// `Direction.orderedByNearest` facing order. `clicked_face` is the face of the clicked block
+/// that was hit (`hitResult.getDirection()`), not the direction from the placed block toward it.
+#[must_use]
+pub fn nearest_looking_directions(
+    mut directions: [BlockDirection; 6],
+    replace_clicked: bool,
+    clicked_face: BlockDirection,
+) -> [BlockDirection; 6] {
     if !replace_clicked {
         let target = clicked_face.opposite();
         let mut index = 0;

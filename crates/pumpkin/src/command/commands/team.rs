@@ -220,7 +220,7 @@ impl CommandExecutor for TeamEmptyExecutor {
             true,
         );
 
-        Ok(1)
+        Ok(players_to_remove.len() as i32)
     }
 }
 
@@ -378,7 +378,8 @@ impl CommandExecutor for TeamListExecutor {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(team_name) = team_name {
+        // Vanilla returns the number of listed members / teams (TeamCommand.listMembers / listTeams).
+        let listed = if let Some(team_name) = team_name {
             let Some(team) = scoreboard.get_teams().get(&team_name) else {
                 return Err(
                     TEAM_NOT_FOUND_ERROR.create_without_context(TextComponent::text(team_name))
@@ -416,6 +417,7 @@ impl CommandExecutor for TeamListExecutor {
                     false,
                 );
             }
+            team.players.len()
         } else {
             let teams = scoreboard.get_teams();
             if teams.is_empty() {
@@ -445,9 +447,10 @@ impl CommandExecutor for TeamListExecutor {
                     false,
                 );
             }
-        }
+            teams.len()
+        };
 
-        Ok(1)
+        Ok(listed as i32)
     }
 }
 
