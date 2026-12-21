@@ -77,7 +77,12 @@ jobs:
     name: Build project and test
     runs-on: ${{ matrix.os }}
     needs: [clippy_debug, clippy_release]
+    env:
+      # rustc overflows its default 8 MiB stack compiling the generated pumpkin-data crate on Windows.
+      RUST_MIN_STACK: 67108864
     strategy:
+      # Report every platform instead of cancelling the rest at the first failure.
+      fail-fast: false
       matrix:
         os:
           [

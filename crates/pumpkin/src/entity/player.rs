@@ -2419,14 +2419,9 @@ impl Player {
         let abilities = self.abilities.lock().await;
         // Vanilla `ItemStack.canBreakBlockInAdventureMode` (`ItemStack.java:1042-1045`) owns
         // the held-stack predicate check used by the block-break path.
-        if gamemode == GameMode::Adventure
+        !(gamemode == GameMode::Adventure
             && !abilities.allow_modify_world
-            && !held.can_break_block_in_adventure_mode(block, state)
-        {
-            return false;
-        }
-
-        true
+            && !held.can_break_block_in_adventure_mode(block, state))
     }
 
     /// Matches DedicatedServer.isUnderSpawnProtection for the overworld.

@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(data.action_type.0, 0);
         assert_eq!(data.item_in_hand.id.0, 0);
         assert_eq!(data.block_face, 3);
-        assert!(reader.is_empty());
+        assert_eq!(reader.len(), 0);
     }
 
     #[test]
@@ -280,6 +280,6 @@ mod tests {
         assert_eq!(data.item_in_hand.id.0, 58);
         assert_eq!(data.item_in_hand.stack_size, 1);
         assert_eq!(data.item_in_hand.block_runtime_id.0, 11_517);
-        assert!(reader.is_empty());
+        assert_eq!(reader.len(), 0);
     }
 }

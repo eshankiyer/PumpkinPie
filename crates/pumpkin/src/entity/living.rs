@@ -9196,7 +9196,7 @@ mod attribute_nbt_tests {
             ),
         );
 
-        assert!(pack_attributes(&saved, &defaults()).is_empty());
+        assert_eq!(pack_attributes(&saved, &defaults()).len(), 0);
     }
 
     #[test]

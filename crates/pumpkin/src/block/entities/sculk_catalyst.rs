@@ -186,6 +186,6 @@ mod tests {
     #[tokio::test]
     async fn a_fresh_catalyst_has_no_cursors() {
         let entity = SculkCatalystBlockEntity::new(BlockPos::new(0, 0, 0));
-        assert!(entity.spreader.lock().await.cursors().is_empty());
+        assert_eq!(entity.spreader.lock().await.cursors().len(), 0);
     }
 }

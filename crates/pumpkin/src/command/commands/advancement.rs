@@ -110,7 +110,6 @@ impl Action {
                 for criterion in criteria {
                     guard.award(advancement, &criterion);
                 }
-                true
             }
             Self::Revoke => {
                 if !progress.is_done() {
@@ -120,9 +119,9 @@ impl Action {
                 for criterion in criteria {
                     guard.revoke(advancement, &criterion);
                 }
-                true
             }
         }
+        true
     }
 
     /// Performs the action (grant or revoke) on multiple advancements for a single player.
