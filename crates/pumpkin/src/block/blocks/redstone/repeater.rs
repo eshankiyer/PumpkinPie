@@ -108,7 +108,10 @@ impl BlockBehaviour for RepeaterBlock {
         let props = RepeaterProperties::from_state_id(state.id, args.block);
         Self::on_use(props, args.world, *args.position, args.block);
 
-        BlockActionResult::SuccessServer
+        // Vanilla `RepeaterBlock.useWithoutItem` (RepeaterBlock.java:40-49) returns
+        // `InteractionResult.SUCCESS`, whose swing source is the client, so the server must not
+        // broadcast its own arm swing (ServerGamePacketListenerImpl.java:1421).
+        BlockActionResult::Success
     }
 
     fn get_weak_redstone_power(&self, args: GetRedstonePowerArgs<'_>) -> u8 {

@@ -92,16 +92,17 @@ impl PortalType {
 
                         let platform_pos = BlockPos::new(100, 49, 0);
 
-                        // Ensure chunks covering the platform are loaded/generated
+                        // Ensure every chunk covering the 5x5 platform is loaded/generated:
+                        // vanilla `EndPlatformFeature.createEndPlatform` (EndPlatformFeature.java:21-37)
+                        // sets all blocks via `ServerLevel.setBlock`, which loads chunks, while our
+                        // sync `set_block_state` silently drops writes to unloaded chunks. The
+                        // platform at z = -2..=2 spans chunks (6,-1) and (6,0).
                         if let Ok(handle) = tokio::runtime::Handle::try_current() {
                             tokio::task::block_in_place(|| {
                                 handle.block_on(async {
-                                    let center_chunk =
-                                        Vector2::new(platform_pos.0.x >> 4, platform_pos.0.z >> 4);
-                                    dest_world
-                                        .level
-                                        .get_or_fetch_chunk(center_chunk, |_| ())
-                                        .await;
+                                    for chunk in end_platform_chunks(platform_pos) {
+                                        dest_world.level.get_or_fetch_chunk(chunk, |_| ()).await;
+                                    }
                                 });
                             });
                         }
@@ -403,13 +404,34 @@ impl PortalProcessor {
     }
 }
 
+/// Chunk coordinates covered by the 5x5 End platform centred on `center`
+/// (EndPlatformFeature.java:24-25, dx/dz in -2..=2).
+fn end_platform_chunks(center: BlockPos) -> Vec<Vector2<i32>> {
+    let mut chunks = Vec::new();
+    for cx in (center.0.x - 2) >> 4..=(center.0.x + 2) >> 4 {
+        for cz in (center.0.z - 2) >> 4..=(center.0.z + 2) >> 4 {
+            chunks.push(Vector2::new(cx, cz));
+        }
+    }
+    chunks
+}
+
 const fn portal_tick_step(portal_time: u32, transition_time: u32) -> (bool, u32) {
     (portal_time >= transition_time, portal_time + 1)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::portal_tick_step;
+    use super::{end_platform_chunks, portal_tick_step};
+    use pumpkin_util::math::{position::BlockPos, vector2::Vector2};
+
+    // EndPlatformFeature.java:24-25: the platform at (100,49,0) spans z = -2..=2, i.e. both
+    // chunk (6,-1) and chunk (6,0).
+    #[test]
+    fn end_platform_covers_both_chunks() {
+        let chunks = end_platform_chunks(BlockPos::new(100, 49, 0));
+        assert_eq!(chunks, vec![Vector2::new(6, -1), Vector2::new(6, 0)]);
+    }
 
     #[test]
     fn not_ready_before_transition_time_elapsed() {

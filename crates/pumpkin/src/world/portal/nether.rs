@@ -6,7 +6,9 @@ use pumpkin_data::{
     tag,
     tag::Taggable,
 };
-use pumpkin_util::math::{boundingbox::EntityDimensions, position::BlockPos, vector3::Vector3};
+use pumpkin_util::math::{
+    boundingbox::EntityDimensions, position::BlockPos, vector2::Vector2, vector3::Vector3,
+};
 use pumpkin_world::{chunk::ChunkHeightmapType, world::BlockFlags};
 use std::sync::Arc;
 
@@ -529,6 +531,32 @@ impl NetherPortal {
             poi_storage.get_in_square(target_pos, search_radius, Some(poi::POI_TYPE_NETHER_PORTAL))
         };
 
+        // Filter by world border first so the border lock is released before chunks are fetched.
+        let portal_positions: Vec<BlockPos> = portal_positions
+            .into_iter()
+            .filter(|pos| worldborder.contains_block(pos.0.x, pos.0.z))
+            .collect();
+        drop(worldborder);
+
+        // Vanilla `PortalForcer.findClosestPortalPosition` (PortalForcer.java:43) calls
+        // `PoiManager.ensureLoadedAndValid` (PoiManager.java:281-289), which loads every chunk in
+        // the search radius, and `ServerLevel.getBlockState` also loads chunks. Our sync block
+        // reads return AIR for unloaded chunks, so load the chunks covering each candidate (and
+        // its frame) first, or an existing portal in an unloaded chunk would be skipped and a
+        // duplicate portal built.
+        let chunks = Self::chunks_covering_candidates(&portal_positions);
+        if !chunks.is_empty()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        {
+            tokio::task::block_in_place(|| {
+                handle.block_on(async {
+                    for chunk in chunks {
+                        world.level.get_or_fetch_chunk(chunk, |_| ()).await;
+                    }
+                });
+            });
+        }
+
         let mut best: Option<(PortalSearchResult, f64, i32)> = None;
 
         // Vanilla `PortalForcer.findClosestPortalPosition` (PortalForcer.java:41-50) filters POI
@@ -540,10 +568,6 @@ impl NetherPortal {
         // height invisible to this search, causing a duplicate portal to be created instead of
         // linking to it.
         for pos in portal_positions {
-            if !worldborder.contains_block(pos.0.x, pos.0.z) {
-                continue;
-            }
-
             let (block, state) = world.get_block_and_state(&pos);
             if block != &Block::NETHER_PORTAL {
                 continue;
@@ -582,6 +606,23 @@ impl NetherPortal {
         }
 
         best.map(|(result, _, _)| result)
+    }
+
+    /// Distinct chunk coordinates covering each candidate portal block and its one-block frame
+    /// ring (the frame may sit in a neighbouring chunk), in first-seen order.
+    fn chunks_covering_candidates(positions: &[BlockPos]) -> Vec<Vector2<i32>> {
+        let mut chunks: Vec<Vector2<i32>> = Vec::new();
+        for pos in positions {
+            for cx in (pos.0.x - 1) >> 4..=(pos.0.x + 1) >> 4 {
+                for cz in (pos.0.z - 1) >> 4..=(pos.0.z + 1) >> 4 {
+                    let chunk = Vector2::new(cx, cz);
+                    if !chunks.contains(&chunk) {
+                        chunks.push(chunk);
+                    }
+                }
+            }
+        }
+        chunks
     }
 
     #[allow(clippy::too_many_lines)]
@@ -914,6 +955,26 @@ mod tests {
 
         let dest = result_with_axis(HorizontalAxis::X);
         assert_eq!(dest.calculate_teleport_yaw(10.0, None), 10.0);
+    }
+
+    // PortalForcer.java:43 `ensureLoadedAndValid` loads candidate chunks before reading them.
+    #[test]
+    fn candidate_chunks_cover_portal_and_frame() {
+        // Interior of chunk (0,0): only that chunk.
+        assert_eq!(
+            NetherPortal::chunks_covering_candidates(&[BlockPos::new(8, 64, 8)]),
+            vec![Vector2::new(0, 0)]
+        );
+        // On a chunk corner: the frame may lie in the three neighbouring chunks too.
+        let chunks = NetherPortal::chunks_covering_candidates(&[
+            BlockPos::new(0, 64, 0),
+            BlockPos::new(0, 65, 0),
+        ]);
+        assert_eq!(chunks.len(), 4);
+        for c in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+            assert!(chunks.contains(&Vector2::new(c.0, c.1)));
+        }
+        assert_eq!(NetherPortal::chunks_covering_candidates(&[]), Vec::new());
     }
 
     #[test]

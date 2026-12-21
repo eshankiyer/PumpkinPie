@@ -545,7 +545,9 @@ impl Goal for ShulkerAttackGoal {
                 target_pos,
                 self.shulker.get_attach_face().axis_of(),
             );
-            world.spawn_entity_non_save(Arc::new(bullet));
+            // Vanilla `Shulker.java:630` spawns the bullet via `addFreshEntity`, the normal
+            // spawn path (fires the spawn event, like every other projectile).
+            world.spawn_entity(Arc::new(bullet));
 
             // Shoot sound (random pitch)
             let pitch =

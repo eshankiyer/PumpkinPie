@@ -85,12 +85,11 @@ impl ItemBehaviour for GlassBottleItem {
                 &check_pos.to_f64(),
             );
 
-            let mut water_bottle = ItemStack::new(1, &Item::POTION);
+            // Vanilla `ItemUtils.createFilledResult` (ItemUtils.java:27-34): add to the
+            // inventory, otherwise `player.drop(stack, false)` (thrown by the player).
+            let water_bottle = ItemStack::new(1, &Item::POTION);
             item.decrement_unless_creative(player.gamemode.load(), 1);
-            let was_added = player.inventory.insert_stack_anywhere(&mut water_bottle);
-            if !was_added && !water_bottle.is_empty() {
-                world.drop_stack(&player.position().to_block_pos(), water_bottle);
-            }
+            player.inventory.offer_or_drop_stack(water_bottle, player);
         }
     }
 

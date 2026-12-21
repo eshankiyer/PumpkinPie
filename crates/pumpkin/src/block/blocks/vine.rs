@@ -47,16 +47,21 @@ impl BlockBehaviour for VineBlock {
             VineLikeProperties::default(args.block)
         };
 
+        // `args.direction` points from the placed block toward the clicked block (the opposite
+        // of `hitResult.getDirection()`); `replaceClicked` holds when the placement position is
+        // the clicked position (`BlockPlaceContext.java:30,52`).
+        let replace_clicked = *args.position == args.use_item_on.position;
         let nearest_directions =
-            get_nearest_looking_directions(args.player, clicked_is_vine, args.direction);
+            get_nearest_looking_directions(args.player, replace_clicked, args.direction.opposite());
 
-        for direction in nearest_directions {
-            if direction != BlockDirection::Down {
-                let face_occupied = clicked_is_vine && face(result, direction);
-                if !face_occupied && can_support_at_face(args.world, args.position, direction) {
-                    return with_face(result, direction, true).to_state_id(args.block);
-                }
-            }
+        if let Some(direction) = first_supported_face(
+            args.world,
+            args.position,
+            result,
+            clicked_is_vine,
+            nearest_directions,
+        ) {
+            return with_face(result, direction, true).to_state_id(args.block);
         }
 
         if clicked_is_vine && count_faces(result) > 0 {
@@ -91,9 +96,10 @@ impl BlockBehaviour for VineBlock {
                         BlockDirection::Up,
                         BlockDirection::Down,
                     ],
+                    // `click_dir` already points toward the clicked block, so it goes first.
                     |click_dir| {
                         [
-                            click_dir.opposite(),
+                            click_dir,
                             BlockDirection::Up,
                             BlockDirection::North,
                             BlockDirection::South,
@@ -104,23 +110,33 @@ impl BlockBehaviour for VineBlock {
                 )
             },
             |player| {
-                let click_dir = args.direction.unwrap_or(BlockDirection::Down);
-                get_nearest_looking_directions(player, clicked_is_vine, click_dir)
+                // `click_dir` points toward the clicked block; the helper wants the hit face.
+                args.direction.map_or_else(
+                    || get_nearest_looking_directions(player, true, BlockDirection::Down),
+                    |click_dir| {
+                        let replace_clicked =
+                            args.use_item_on.map_or(clicked_is_vine, |use_item_on| {
+                                *args.position == use_item_on.position
+                            });
+                        get_nearest_looking_directions(
+                            player,
+                            replace_clicked,
+                            click_dir.opposite(),
+                        )
+                    },
+                )
             },
         );
 
-        for direction in nearest_directions {
-            if direction != BlockDirection::Down {
-                let face_occupied = clicked_is_vine && face(result, direction);
-                if !face_occupied
-                    && can_support_at_face(args.block_accessor, args.position, direction)
-                {
-                    return true;
-                }
-            }
-        }
-
-        clicked_is_vine && count_faces(result) > 0
+        first_supported_face(
+            args.block_accessor,
+            args.position,
+            result,
+            clicked_is_vine,
+            nearest_directions,
+        )
+        .is_some()
+            || (clicked_is_vine && count_faces(result) > 0)
     }
 
     /// `VineBlock.updateShape` (`VineBlock.java:150-165`).
@@ -253,9 +269,11 @@ pub fn get_nearest_looking_directions(
     )
 }
 
-/// The ordering step of `BlockPlaceContext.getNearestLookingDirections`, given the placer's
-/// `Direction.orderedByNearest` facing order. `clicked_face` is the face of the clicked block
-/// that was hit (`hitResult.getDirection()`), not the direction from the placed block toward it.
+/// The ordering step of `BlockPlaceContext.getNearestLookingDirections`.
+///
+/// `directions` is the placer's `Direction.orderedByNearest` facing order. `clicked_face` is the
+/// face of the clicked block that was hit (`hitResult.getDirection()`), not the direction from the
+/// placed block toward it.
 #[must_use]
 pub fn nearest_looking_directions(
     mut directions: [BlockDirection; 6],
@@ -275,6 +293,23 @@ pub fn nearest_looking_directions(
         }
     }
     directions
+}
+
+/// The direction loop of `VineBlock.getStateForPlacement` (`VineBlock.java:289-305`): the first
+/// non-`DOWN` direction in `order` that the existing vine (if any) does not already carry and
+/// that can support a face.
+fn first_supported_face(
+    accessor: &dyn BlockAccessor,
+    pos: &BlockPos,
+    existing: VineLikeProperties,
+    is_existing_vine: bool,
+    order: [BlockDirection; 6],
+) -> Option<BlockDirection> {
+    order.into_iter().find(|&direction| {
+        direction != BlockDirection::Down
+            && !(is_existing_vine && face(existing, direction))
+            && can_support_at_face(accessor, pos, direction)
+    })
 }
 
 /// `VineBlock.countFaces`.
@@ -562,11 +597,116 @@ fn place_vine(world: &std::sync::Arc<World>, pos: &BlockPos, direction: BlockDir
 
 #[cfg(test)]
 mod tests {
-    use super::{face, has_horizontal_connection, with_face};
-    use pumpkin_data::{
-        Block, BlockDirection,
-        block_properties::{BlockProperties, VineLikeProperties},
+    use super::{
+        face, first_supported_face, has_horizontal_connection, nearest_looking_directions,
+        with_face,
     };
+    use pumpkin_data::{
+        Block, BlockDirection, BlockState, BlockStateId,
+        block_properties::{BlockProperties, VineLikeProperties},
+        fluid::Fluid,
+    };
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_world::world::BlockAccessor;
+    use std::collections::HashMap;
+
+    /// Minimal `BlockAccessor` mock. Unlisted positions are air.
+    #[derive(Default)]
+    struct MockAccessor {
+        blocks: HashMap<BlockPos, &'static Block>,
+    }
+
+    impl BlockAccessor for MockAccessor {
+        fn get_block(&self, position: &BlockPos) -> &'static Block {
+            self.blocks.get(position).copied().unwrap_or(&Block::AIR)
+        }
+
+        fn get_block_state(&self, position: &BlockPos) -> &'static BlockState {
+            self.get_block(position).default_state
+        }
+
+        fn get_block_state_id(&self, position: &BlockPos) -> BlockStateId {
+            self.get_block(position).default_state.id
+        }
+
+        fn get_block_and_state(
+            &self,
+            position: &BlockPos,
+        ) -> (&'static Block, &'static BlockState) {
+            (self.get_block(position), self.get_block_state(position))
+        }
+
+        fn get_fluid(&self, _position: &BlockPos) -> Fluid {
+            Fluid::EMPTY
+        }
+    }
+
+    /// A vine placed in a one-block gap between two walls by clicking the EAST face of the west
+    /// wall attaches to that clicked wall: `BlockPlaceContext.getNearestLookingDirections` moves
+    /// the opposite of the hit face (WEST) to the front (`BlockPlaceContext.java:71-90`), and
+    /// `VineBlock.getStateForPlacement` takes the first supported direction (`VineBlock.java:294`).
+    #[test]
+    fn placement_attaches_to_clicked_wall() {
+        let pos = BlockPos::new(1, 64, 0);
+        let mut world = MockAccessor::default();
+        world.blocks.insert(BlockPos::new(0, 64, 0), &Block::STONE);
+        world.blocks.insert(BlockPos::new(2, 64, 0), &Block::STONE);
+
+        // Player looks mostly east, so EAST precedes WEST in the facing order.
+        let facing_order = [
+            BlockDirection::East,
+            BlockDirection::Down,
+            BlockDirection::North,
+            BlockDirection::South,
+            BlockDirection::Up,
+            BlockDirection::West,
+        ];
+        // Pumpkin hands placement hooks the direction toward the clicked block (WEST); the
+        // ordering helper wants the hit face, i.e. its opposite.
+        let toward_clicked = BlockDirection::West;
+        let order = nearest_looking_directions(facing_order, false, toward_clicked.opposite());
+        assert_eq!(order[0], BlockDirection::West);
+
+        let empty = VineLikeProperties::default(&Block::VINE);
+        assert_eq!(
+            first_supported_face(&world, &pos, empty, false, order),
+            Some(BlockDirection::West)
+        );
+
+        // When the clicked block is itself replaced, the plain facing order is used.
+        let order = nearest_looking_directions(facing_order, true, toward_clicked.opposite());
+        assert_eq!(
+            first_supported_face(&world, &pos, empty, false, order),
+            Some(BlockDirection::East)
+        );
+    }
+
+    /// Faces an existing vine already carries are skipped (`VineBlock.java:297`).
+    #[test]
+    fn placement_skips_occupied_face() {
+        let pos = BlockPos::new(1, 64, 0);
+        let mut world = MockAccessor::default();
+        world.blocks.insert(BlockPos::new(0, 64, 0), &Block::STONE);
+        world.blocks.insert(BlockPos::new(2, 64, 0), &Block::STONE);
+
+        let existing = with_face(
+            VineLikeProperties::default(&Block::VINE),
+            BlockDirection::West,
+            true,
+        );
+        let order = [
+            BlockDirection::West,
+            BlockDirection::Down,
+            BlockDirection::East,
+            BlockDirection::North,
+            BlockDirection::South,
+            BlockDirection::Up,
+        ];
+        assert_eq!(
+            first_supported_face(&world, &pos, existing, true, order),
+            Some(BlockDirection::East)
+        );
+    }
 
     #[test]
     fn down_has_no_face_property() {

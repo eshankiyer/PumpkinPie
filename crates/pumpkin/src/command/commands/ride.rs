@@ -107,10 +107,12 @@ impl CommandExecutor for RideMountExecutor {
                     ));
                     continue;
                 }
-                // Dismount first
+                // Dismount first: `startRiding(vehicle, true, true)` calls the full
+                // `stopRiding()` on the old vehicle (RideCommand.java:71), so use the
+                // repositioning dismount path rather than the disconnect-only one.
                 curr_veh
                     .get_entity()
-                    .remove_passenger_sync(target.get_entity().entity_id);
+                    .remove_passenger(target.get_entity().entity_id);
             }
 
             vehicle
@@ -158,7 +160,9 @@ impl CommandExecutor for RideDismountExecutor {
                 .clone();
             if let Some(vehicle) = current_vehicle {
                 let target_id = target.get_entity().entity_id;
-                vehicle.get_entity().remove_passenger_sync(target_id);
+                // RideCommand.java:85 `target.stopRiding()`: full dismount (events,
+                // DismountHelper repositioning, cooldown, ENTITY_DISMOUNT game event).
+                vehicle.get_entity().remove_passenger(target_id);
                 success_count += 1;
 
                 let msg = TextComponent::translate_cross(

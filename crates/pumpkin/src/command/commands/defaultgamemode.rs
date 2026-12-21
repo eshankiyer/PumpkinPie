@@ -33,8 +33,9 @@ impl CommandExecutor for DefaultGamemodeExecutor {
         let mut successful_changes: i32 = 0;
         if server.basic_config.force_gamemode {
             for player in server.get_all_players() {
-                if player.gamemode.load() != gamemode {
-                    player.set_gamemode(gamemode);
+                // Vanilla `MinecraftServer.enforceGameTypeForPlayers` (MinecraftServer.java:1400-1403)
+                // only counts players whose `setGameMode` returned true (e.g. not cancelled).
+                if player.set_gamemode(gamemode) {
                     successful_changes += 1;
                 }
             }

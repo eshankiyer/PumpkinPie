@@ -567,8 +567,12 @@ impl DragonFight {
         }
     }
 
+    /// Vanilla `EnderDragonFight.setDragonKilled` (EnderDragonFight.java:399-416): only the
+    /// tracked dragon counts. A fight without a tracked dragon (`dragonUUID == null`)
+    /// ignores every death, so a `/summon`ed dragon dying after the fight does not
+    /// re-activate the portal or spawn another gateway.
     pub fn set_dragon_killed(&mut self, world: &Arc<World>, killed_uuid: Uuid) {
-        if self.dragon_uuid.is_some() && Some(killed_uuid) != self.dragon_uuid {
+        if !Self::is_tracked_dragon(self.dragon_uuid, killed_uuid) {
             return;
         }
 
@@ -588,13 +592,19 @@ impl DragonFight {
             world.set_block_state(
                 &egg_pos,
                 Block::DRAGON_EGG.default_state.id,
-                BlockFlags::NOTIFY_LISTENERS,
+                // Vanilla `setBlockAndUpdate` (EnderDragonFight.java:406-409) = flag 3.
+                BlockFlags::NOTIFY_ALL,
             );
         }
 
         self.previously_killed = true;
         self.dragon_killed = true;
         self.dragon_uuid = None;
+    }
+
+    /// `dragon.getUUID().equals(this.dragonUUID)`: never true when no dragon is tracked.
+    fn is_tracked_dragon(tracked: Option<Uuid>, killed: Uuid) -> bool {
+        tracked == Some(killed)
     }
 
     /// Vanilla `EnderDragonFight.updateCrystalCount` (EnderDragonFight.java:388-396): only
@@ -976,16 +986,10 @@ impl DragonFight {
         self.gateways.clear();
     }
 
+    /// Vanilla `EnderDragonFight.spawnNewGateway` (EnderDragonFight.java:425-433): once all
+    /// 20 gateways are used nothing more spawns. The list is only refilled by `init` when
+    /// it is empty at load time (EnderDragonFight.java:157-162), as vanilla does.
     pub fn spawn_new_gateway(&mut self, world: &Arc<World>) {
-        use rand::seq::SliceRandom;
-
-        if self.gateways.is_empty() {
-            let mut new_gateways: Vec<i32> = (0..(GATEWAY_COUNT as i32)).collect();
-            let mut rng = rand::rng();
-            new_gateways.shuffle(&mut rng);
-            self.gateways = new_gateways;
-        }
-
         if let Some(gateway) = self.gateways.pop() {
             let angle =
                 2.0 * (-std::f64::consts::PI + (std::f64::consts::PI / 20.0) * gateway as f64);
@@ -1064,7 +1068,9 @@ impl DragonFight {
                 &EntityType::END_CRYSTAL,
             );
             let crystal = Arc::new(EndCrystalEntity::new(crystal_entity));
-            crystal.set_show_bottom(spike.guarded);
+            // Vanilla EndSpikeFeature.java:110-113 never calls setShowBottom, so spike
+            // crystals keep the default `DATA_SHOW_BOTTOM = true` (EndCrystal.java:50).
+            crystal.set_show_bottom(true);
             crystal.set_invulnerable(false);
             world.spawn_entity(crystal);
         }
@@ -1072,19 +1078,21 @@ impl DragonFight {
 
     // ── Exit portal ───────────────────────────────────────────────────────────
 
+    /// Vanilla `EnderDragonFight.spawnExitPortal` (EnderDragonFight.java:441-455): the
+    /// location is the top block of the podium column, walked down through bedrock while
+    /// `y > 63`, then clamped to `minY + 1`.
+    ///
+    /// The top block comes from `World::get_top_block` (`WORLD_SURFACE` heightmap) rather
+    /// than vanilla's `MOTION_BLOCKING_NO_LEAVES`; the two agree on the podium column
+    /// (end stone / bedrock pillar / dragon egg are all motion-blocking).
     pub fn spawn_exit_portal(&mut self, world: &Arc<World>, active: bool) {
         if self.exit_portal_location.is_none() {
-            let mut portal_y = 65;
-            for y in (50..=100).rev() {
-                let b = world.get_block(&BlockPos::new(self.origin.0.x, y, self.origin.0.z));
-                if b == &Block::END_STONE || b == &Block::BEDROCK {
-                    portal_y = y;
-                    break;
-                }
-            }
-
-            self.exit_portal_location =
-                Some(BlockPos::new(self.origin.0.x, portal_y, self.origin.0.z));
+            let (ox, oz) = (self.origin.0.x, self.origin.0.z);
+            let top_y = world.get_top_block(Vector2::new(ox, oz));
+            let portal_y = Self::walk_down_exit_portal_y(top_y, world.min_y, |y| {
+                world.get_block(&BlockPos::new(ox, y, oz)) == &Block::BEDROCK
+            });
+            self.exit_portal_location = Some(BlockPos::new(ox, portal_y, oz));
         }
 
         if let Some(loc) = self.exit_portal_location {
@@ -1092,7 +1100,18 @@ impl DragonFight {
         }
     }
 
+    /// The y walk of `spawnExitPortal` (EnderDragonFight.java:446-450).
+    fn walk_down_exit_portal_y(top_y: i32, min_y: i32, is_bedrock: impl Fn(i32) -> bool) -> i32 {
+        let mut y = top_y;
+        while y > 63 && is_bedrock(y) {
+            y -= 1;
+        }
+        y.max(min_y + 1)
+    }
+
     // ── Boss-bar management ───────────────────────────────────────────────────
+
+    const BOSSBAR_FLAGS: BossbarFlags = BossbarFlags::DRAGON_BAR.union(BossbarFlags::CREATE_FOG);
 
     fn make_bossbar(&self) -> Bossbar {
         Bossbar {
@@ -1104,7 +1123,9 @@ impl DragonFight {
             health: 1.0,
             color: BossbarColor::Pink,
             division: BossbarDivisions::NoDivision,
-            flags: BossbarFlags::DRAGON_BAR | BossbarFlags::CREATE_FOG | BossbarFlags::DARKEN_SKY,
+            // Vanilla EnderDragonFight.java:155: `setPlayBossMusic(true).setCreateWorldFog(true)`,
+            // no `setDarkenScreen`.
+            flags: Self::BOSSBAR_FLAGS,
         }
     }
 
@@ -1207,6 +1228,43 @@ mod tests {
     use super::{DeferCrystalDestructions, DragonFight};
     use std::sync::Mutex;
     use uuid::Uuid;
+
+    #[test]
+    fn only_the_tracked_dragon_counts_as_killed() {
+        let dragon = Uuid::from_u128(7);
+        assert!(DragonFight::is_tracked_dragon(Some(dragon), dragon));
+        assert!(!DragonFight::is_tracked_dragon(
+            Some(dragon),
+            Uuid::from_u128(8)
+        ));
+        // After the fight (dragon_uuid cleared) no dragon death is the tracked one.
+        assert!(!DragonFight::is_tracked_dragon(None, dragon));
+    }
+
+    #[test]
+    fn dragon_bossbar_has_music_and_fog_but_no_darken() {
+        use crate::world::bossbar::BossbarFlags;
+        assert_eq!(
+            DragonFight::BOSSBAR_FLAGS,
+            BossbarFlags::DRAGON_BAR | BossbarFlags::CREATE_FOG
+        );
+        assert!(!DragonFight::BOSSBAR_FLAGS.contains(BossbarFlags::DARKEN_SKY));
+    }
+
+    #[test]
+    fn exit_portal_y_walks_down_bedrock_and_clamps() {
+        // Existing podium: bedrock pillar 64..=67 on top of end stone at 63.
+        assert_eq!(
+            DragonFight::walk_down_exit_portal_y(67, 0, |y| (64..=67).contains(&y)),
+            63
+        );
+        // Walk stops at y == 63 even if bedrock continues below.
+        assert_eq!(DragonFight::walk_down_exit_portal_y(70, 0, |_| true), 63);
+        // Non-bedrock top block is used as is, even above 100.
+        assert_eq!(DragonFight::walk_down_exit_portal_y(120, 0, |_| false), 120);
+        // Empty column clamps to minY + 1.
+        assert_eq!(DragonFight::walk_down_exit_portal_y(0, 0, |_| false), 1);
+    }
 
     #[test]
     fn crystal_destruction_is_deferred_only_while_that_fight_ticks() {

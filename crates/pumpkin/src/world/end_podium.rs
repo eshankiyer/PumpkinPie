@@ -29,8 +29,10 @@ pub const fn get_location(offset: BlockPos) -> BlockPos {
     )
 }
 
+/// Vanilla `Feature.setBlock` (Feature.java:175-177) uses `level.setBlock(pos, state, 3)`,
+/// i.e. `NOTIFY_ALL`.
 fn set_block(world: &Arc<World>, pos: &BlockPos, block: &Block) {
-    world.set_block_state(pos, block.default_state.id, BlockFlags::NOTIFY_LISTENERS);
+    world.set_block_state(pos, block.default_state.id, BlockFlags::NOTIFY_ALL);
 }
 
 fn drop_previous_and_set_block(world: &Arc<World>, pos: &BlockPos, block: &Block) {
@@ -42,7 +44,7 @@ fn drop_previous_and_set_block(world: &Arc<World>, pos: &BlockPos, block: &Block
 /// Place the podium structure centred on `origin` into `world`.
 pub fn place(world: &Arc<World>, origin: BlockPos, active: bool) {
     let ox = origin.0.x;
-    let oy = if origin.0.y < 50 { 65 } else { origin.0.y };
+    let oy = origin.0.y;
     let oz = origin.0.z;
 
     for y in (oy - 1)..=(oy + 32) {
@@ -100,7 +102,7 @@ pub fn place(world: &Arc<World>, origin: BlockPos, active: bool) {
         world.set_block_state(
             &BlockPos::new(ox + dx, center_of_pillar_y, oz + dz),
             state_id,
-            BlockFlags::NOTIFY_LISTENERS,
+            BlockFlags::NOTIFY_ALL,
         );
     }
 }

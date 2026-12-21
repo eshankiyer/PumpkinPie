@@ -148,28 +148,11 @@ impl TickExecutor {
                     TextComponent::text(nanos_to_millis_string(p50)),
                     TextComponent::text(nanos_to_millis_string(p95)),
                     TextComponent::text(nanos_to_millis_string(p99)),
+                    // Vanilla `TickCommand.java:95` passes the sample count as the 4th arg.
+                    TextComponent::text(slice.len().to_string()),
                 ],
             ),
             false,
-        );
-    }
-
-    fn send_sprint_report(source: &CommandSource, ticks: i32) {
-        source.send_feedback(
-            TextComponent::translate_cross(
-                translation::java::COMMANDS_TICK_SPRINT_REPORT,
-                translation::java::COMMANDS_TICK_SPRINT_REPORT,
-                [TextComponent::text(ticks.to_string())],
-            ),
-            true,
-        );
-        source.send_feedback(
-            TextComponent::translate_cross(
-                translation::java::COMMANDS_TICK_STATUS_SPRINTING,
-                translation::java::COMMANDS_TICK_STATUS_SPRINTING,
-                [],
-            ),
-            true,
         );
     }
 
@@ -223,7 +206,6 @@ impl CommandExecutor for TickExecutor {
                         ),
                         true,
                     );
-                    Ok(1)
                 } else {
                     source.send_error(
                         TextComponent::translate_cross(
@@ -233,8 +215,9 @@ impl CommandExecutor for TickExecutor {
                         )
                         .color(Color::Named(NamedColor::Red)),
                     );
-                    Ok(0)
                 }
+                // Vanilla `TickCommand.step` (TickCommand.java:131-140) returns 1 even on failure.
+                Ok(1)
             }
             SubCommand::StepTimed => {
                 let ticks = TimeArgumentType::get(context, "time")?;
@@ -247,7 +230,6 @@ impl CommandExecutor for TickExecutor {
                         ),
                         true,
                     );
-                    Ok(1)
                 } else {
                     source.send_error(
                         TextComponent::translate_cross(
@@ -257,8 +239,9 @@ impl CommandExecutor for TickExecutor {
                         )
                         .color(Color::Named(NamedColor::Red)),
                     );
-                    Ok(0)
                 }
+                // Vanilla `TickCommand.step` (TickCommand.java:131-140) returns 1 even on failure.
+                Ok(1)
             }
             SubCommand::StepStop => {
                 if manager.stop_stepping(server) {
@@ -285,8 +268,27 @@ impl CommandExecutor for TickExecutor {
             }
             SubCommand::SprintTimed => {
                 let ticks = TimeArgumentType::get(context, "time")?;
-                manager.request_game_to_sprint(server, ticks as i64);
-                Self::send_sprint_report(source, ticks);
+                // Vanilla `TickCommand.sprint` (TickCommand.java:99-106): report an
+                // interrupted sprint, then the sprinting status. The completion report
+                // is sent by the tick rate manager when the sprint finishes.
+                if manager.request_game_to_sprint(server, i64::from(ticks)) {
+                    source.send_feedback(
+                        TextComponent::translate_cross(
+                            translation::java::COMMANDS_TICK_SPRINT_STOP_SUCCESS,
+                            translation::java::COMMANDS_TICK_SPRINT_STOP_SUCCESS,
+                            [],
+                        ),
+                        true,
+                    );
+                }
+                source.send_feedback(
+                    TextComponent::translate_cross(
+                        translation::java::COMMANDS_TICK_STATUS_SPRINTING,
+                        translation::java::COMMANDS_TICK_STATUS_SPRINTING,
+                        [],
+                    ),
+                    true,
+                );
                 Ok(1)
             }
             SubCommand::SprintStop => {

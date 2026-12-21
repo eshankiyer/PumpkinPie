@@ -365,7 +365,8 @@ impl CommandExecutor for SetExecutor {
                     ],
                 ));
 
-                Ok(0)
+                // Vanilla BossBarCommands.setMax returns the new max (BossBarCommands.java:233).
+                Ok(max_value)
             }
             CommandValueSet::Name => {
                 let name = TextComponentArgConsumer::find_arg(args, ARG_NAME)?;

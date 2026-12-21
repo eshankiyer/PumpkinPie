@@ -524,8 +524,11 @@ pub struct ChunkManager {
 }
 
 impl ChunkManager {
-    pub const NOTCHIAN_BATCHES_WITHOUT_ACK_UNTIL_PAUSE: u8 = 16;
-    const ACK_STALL_FALLBACK_DELAY: Duration = Duration::from_millis(100);
+    /// Vanilla `PlayerChunkSender.MAX_UNACKNOWLEDGED_BATCHES` (PlayerChunkSender.java:28).
+    pub const NOTCHIAN_BATCHES_WITHOUT_ACK_UNTIL_PAUSE: u8 = 10;
+    /// Pumpkin-only stall fallback (vanilla has none); kept conservative so it rarely
+    /// bypasses the vanilla ack window.
+    const ACK_STALL_FALLBACK_DELAY: Duration = Duration::from_millis(250);
 
     #[must_use]
     pub fn new(
@@ -10052,6 +10055,16 @@ mod tests {
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::math::vector3::Vector3;
     use uuid::Uuid;
+
+    /// Vanilla `PlayerChunkSender.MAX_UNACKNOWLEDGED_BATCHES` (`PlayerChunkSender.java:28`)
+    /// caps unacknowledged chunk batches at 10.
+    #[test]
+    fn chunk_batch_ack_window_matches_vanilla() {
+        assert_eq!(
+            super::ChunkManager::NOTCHIAN_BATCHES_WITHOUT_ACK_UNTIL_PAUSE,
+            10
+        );
+    }
 
     /// `ServerPlayer.RespawnConfig.CODEC` (`ServerPlayer.java:2289-2297`) stores the respawn
     /// point as `dimension`/`pos`/`yaw`/`pitch` with an optional `forced`; the yaw survives a

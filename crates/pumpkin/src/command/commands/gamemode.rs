@@ -49,8 +49,10 @@ impl CommandExecutor for TargetExecutor {
 
         let mut succeeded: i32 = 0;
         for target in targets {
-            if target.gamemode.load() != gamemode {
-                target.set_gamemode(gamemode);
+            // Vanilla `GameModeCommand.setGameMode` (GameModeCommand.java:59,72) only counts and
+            // reports success when `player.setGameMode` returns true; `set_gamemode` returns false
+            // for an unchanged gamemode or a cancelled `PlayerGamemodeChangeEvent`.
+            if target.set_gamemode(gamemode) {
                 succeeded += 1;
                 let gamemode_string = format!("{gamemode:?}").to_lowercase();
                 let gamemode_string = format!("gameMode.{gamemode_string}");
