@@ -101,7 +101,7 @@ impl ScreenHandlerFactory for NautilusScreenFactory {
         _player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
         let inventory: Arc<dyn Inventory> = self.0.clone();
-        let handler = create_generic_3x3(sync_id, player_inventory, inventory);
+        let handler = create_generic_3x3(sync_id, player_inventory, inventory, _player);
         Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 

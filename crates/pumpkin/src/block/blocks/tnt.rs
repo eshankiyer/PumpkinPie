@@ -1,12 +1,17 @@
+use pumpkin_data::Block;
+use pumpkin_data::BlockStateId;
+use pumpkin_data::block_properties::TntLikeProperties;
 use pumpkin_data::data_component_impl::EquipmentSlot;
+use pumpkin_data::entity::EntityType;
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::sound::SoundCategory;
 use pumpkin_data::translation;
 use pumpkin_macros::pumpkin_block;
-use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
+use pumpkin_util::{GameMode, Hand};
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 use std::sync::Arc;
@@ -14,26 +19,13 @@ use std::sync::Arc;
 use super::redstone::block_receives_redstone_power;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
-    BlockBehaviour, ExplodeArgs, OnNeighborUpdateArgs, PlacedArgs, PlayerWillDestroyArgs,
-    UseWithItemArgs,
+    BlockBehaviour, ExplodeArgs, OnNeighborUpdateArgs, OnProjectileHitArgs, PlacedArgs,
+    PlayerWillDestroyArgs, UseWithItemArgs,
 };
 use crate::entity::Entity;
 use crate::entity::tnt::TNTEntity;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::TntLikeProperties;
-use pumpkin_data::entity::EntityType;
-use pumpkin_data::game_event::GameEvent;
-use pumpkin_data::sound::SoundCategory;
-use pumpkin_macros::pumpkin_block;
-use pumpkin_util::math::position::BlockPos;
-use pumpkin_util::math::vector3::Vector3;
-use pumpkin_util::{GameMode, Hand};
-use pumpkin_world::world::BlockFlags;
-use rand::RngExt;
-
-use super::redstone::block_receives_redstone_power;
 
 #[pumpkin_block("minecraft:tnt")]
 pub struct TNTBlock;
@@ -91,7 +83,12 @@ impl TNTBlock {
         // priming path pumpkin routes through this function (flint & steel/fire charge,
         // initial redstone power, post-place redstone power, and fire spreading onto the
         // block in fire.rs).
-        emit_game_event(world, &GameEvent::PrimeFuse, pos, &GameEventContext::none());
+        emit_game_event(
+            world,
+            &GameEvent::PrimeFuse,
+            spawn_pos,
+            &GameEventContext::none(),
+        );
         true
     }
 }
@@ -106,6 +103,13 @@ impl BlockBehaviour for TNTBlock {
         // TntBlock.java:100-128: consume the flint-and-steel durability or fire charge
         // only after prime succeeds; a disabled TNT gamerule leaves the action unhandled.
         if !Self::prime(&world, args.position) {
+            // TntBlock.java:124-127: with TNT_EXPLODES off the player gets the overlay message.
+            if !world.level_info.load().game_rules.tnt_explodes {
+                args.player.send_system_message_raw(
+                    &TextComponent::translate(translation::java::BLOCK_MINECRAFT_TNT_DISABLED, []),
+                    true,
+                );
+            }
             return BlockActionResult::Pass;
         }
         // TntBlock.java:113-120: useItemOn removes the block after prime succeeds.
@@ -136,7 +140,9 @@ impl BlockBehaviour for TNTBlock {
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
-        if block_receives_redstone_power(args.world, args.position)
+        // TntBlock.java:46-53: onPlace only primes when the block itself changed.
+        if args.block != Block::from_state_id(args.old_state_id)
+            && block_receives_redstone_power(args.world, args.position)
             && Self::prime(args.world, args.position)
         {
             // TntBlock.java:48-52: onPlace removes the TNT after a successful prime.
@@ -164,21 +170,18 @@ impl BlockBehaviour for TNTBlock {
         }
     }
 
-    fn explode(&self, args: ExplodeArgs<'_>) {
-        // TntBlock.java:75-83 (`wasExploded`): only spawns the TNT entity when the
-        // `tntExplodes` game rule is enabled.
-        if !args.world.level_info.load().game_rules.tnt_explodes {
-            return;
+    fn on_projectile_hit(&self, args: OnProjectileHitArgs<'_>) {
+        // TntBlock.java:153-163: a burning projectile primes the TNT, which is then removed.
+        if args.projectile.get_entity().is_on_fire() && Self::prime(args.world, args.position) {
+            args.world
+                .set_block_state(args.position, BlockStateId::AIR, BlockFlags::NOTIFY_ALL);
         }
-        let entity = Entity::new(args.world.clone(), args.position.to_f64(), &EntityType::TNT);
-        let angle = rand::random::<f64>() * std::f64::consts::TAU;
-        entity.set_velocity(Vector3::new(-angle.sin() * 0.02, 0.2, -angle.cos() * 0.02));
-        let fuse = rand::rng().random_range(0..DEFAULT_FUSE / 4) + DEFAULT_FUSE / 8;
-        let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, fuse));
-        args.world.spawn_entity(tnt);
     }
 
     fn explode(&self, args: ExplodeArgs<'_>) {
+        // TntBlock.java:75-83 (`wasExploded`): only spawns the TNT entity when the
+        // `tntExplodes` game rule is enabled. The PrimedTnt constructor's random kick is
+        // applied by `TNTEntity::init_data_tracker`.
         if !args.world.level_info.load().game_rules.tnt_explodes {
             return;
         }

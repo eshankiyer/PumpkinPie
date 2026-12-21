@@ -108,8 +108,4 @@ impl BlockBehaviour for BrewingStandBlock {
             None
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

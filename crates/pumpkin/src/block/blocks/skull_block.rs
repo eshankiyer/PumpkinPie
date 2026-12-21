@@ -56,10 +56,6 @@ impl BlockBehaviour for SkullBlock {
             }
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 type SkeletonWallSkullLikeProperties =

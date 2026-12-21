@@ -135,10 +135,6 @@ impl BlockBehaviour for BambooBlock {
         }
         update_leaves_and_grow(args.world, args.position);
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 fn update_leaves_and_grow(world: &Arc<World>, position: &BlockPos) {

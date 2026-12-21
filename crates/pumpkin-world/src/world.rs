@@ -108,4 +108,13 @@ pub trait BlockAccessor: Send + Sync {
     fn get_raw_brightness(&self, _position: &BlockPos, _ambient_darkness: u8) -> Option<u8> {
         None
     }
+
+    /// Vanilla `LevelReader.getBiome(pos)`, read by `MatchingBiomesPredicate.test`
+    /// (`MatchingBiomesPredicate.java:22-24`).
+    ///
+    /// `None` means this accessor has no biome data behind it; the predicate then does not
+    /// match, since it has nothing to compare against.
+    fn get_biome(&self, _position: &BlockPos) -> Option<&'static Biome> {
+        None
+    }
 }

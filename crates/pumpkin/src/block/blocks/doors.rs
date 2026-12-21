@@ -516,15 +516,6 @@ impl BlockBehaviour for DoorBlock {
             },
         );
     }
-
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        match computation_type {
-            PathComputationType::Land | PathComputationType::Air => {
-                DoorProperties::from_state_id(state.id).open
-            }
-            PathComputationType::Water => false,
-        }
-    }
 }
 
 fn has_support(world: &dyn BlockAccessor, block_pos: &BlockPos) -> bool {

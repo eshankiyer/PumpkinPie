@@ -1693,14 +1693,7 @@ impl BlockRegistry {
         computation_type: PathComputationType,
     ) -> bool {
         self.get_pumpkin_block(block.id).map_or_else(
-            || match computation_type {
-                PathComputationType::Water => {
-                    state.is_waterlogged()
-                        || Fluid::from_state_id(state.id)
-                            .is_some_and(|f| f.has_tag(&tag::Fluid::MINECRAFT_WATER))
-                }
-                PathComputationType::Land | PathComputationType::Air => !state.is_full_cube(),
-            },
+            || super::pathfindable::is_pathfindable(state, computation_type),
             |pumpkin_block| pumpkin_block.is_pathfindable(state, computation_type),
         )
     }

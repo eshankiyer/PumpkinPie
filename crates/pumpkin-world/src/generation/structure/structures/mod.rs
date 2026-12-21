@@ -3,9 +3,7 @@ use std::sync::{Arc, Mutex};
 use pumpkin_data::Block;
 use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
-use pumpkin_data::block_properties::{
-    BlockProperties, DispenserLikeProperties, Facing, HorizontalFacing,
-};
+use pumpkin_data::block_properties::{DispenserLikeProperties, Facing, HorizontalFacing};
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{Mirror, Rotation};
 use pumpkin_util::HeightMap;
@@ -977,7 +975,7 @@ fn with_facing(
 
 #[cfg(test)]
 mod reorient_tests {
-    use pumpkin_data::block_properties::{BlockProperties, ChestLikeProperties, HorizontalFacing};
+    use pumpkin_data::block_properties::{ChestLikeProperties, HorizontalFacing};
     use pumpkin_data::{Block, BlockState, Mirror, Rotation};
     use pumpkin_util::math::block_box::BlockBox;
     use pumpkin_util::math::vector3::Vector3;

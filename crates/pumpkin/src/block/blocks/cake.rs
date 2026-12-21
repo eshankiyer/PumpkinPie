@@ -171,10 +171,6 @@ impl BlockBehaviour for CakeBlock {
             }
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 // CakeBlock.java:102 -- `player.gameEvent(GameEvent.EAT)` on every bite, including the one

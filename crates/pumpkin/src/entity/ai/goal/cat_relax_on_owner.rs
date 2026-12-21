@@ -101,7 +101,7 @@ impl CatRelaxOnOwnerGoal {
         if !block.has_tag(&tag::Block::MINECRAFT_BEDS) {
             return None;
         }
-        let facing = WhiteBedLikeProperties::from_state_id(state_id, block).facing;
+        let facing = WhiteBedLikeProperties::from_state_id(state_id).facing;
         Some(owner_pos.offset(facing.opposite().to_offset()))
     }
 }

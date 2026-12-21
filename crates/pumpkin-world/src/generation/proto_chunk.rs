@@ -125,9 +125,6 @@ pub trait ProtoChunkCache: GenerationCache {
         chunk_x: i32,
         chunk_z: i32,
     ) -> Option<&crate::generation::blender::blending_data::BlendingData>;
-    fn get_sea_level(&self) -> i32 {
-        63
-    }
 }
 
 const AIR_BLOCK: Block = Block::AIR;
@@ -459,11 +456,6 @@ impl TerrainCache {
 }
 
 impl ProtoChunk {
-    #[must_use]
-    pub const fn get_sea_level(&self) -> i32 {
-        63
-    }
-
     #[cfg(test)]
     pub(crate) fn has_structure(&self, key: StructureKeys) -> bool {
         self.structure_starts.contains_key(&key)
@@ -2482,8 +2474,5 @@ pub mod test_cache {
         pub fn put(&mut self, x: i32, y: i32, z: i32, state: &BlockState) {
             self.blocks.insert((x, y, z), state.id);
         }
-    }
-    fn get_sea_level(&self) -> i32 {
-        Self::get_sea_level(self)
     }
 }

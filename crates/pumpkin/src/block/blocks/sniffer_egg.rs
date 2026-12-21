@@ -150,8 +150,4 @@ impl BlockBehaviour for SnifferEggBlock {
         args.world
             .drop_stack(args.position, ItemStack::new(1, &Item::SNIFFER_EGG));
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

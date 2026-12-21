@@ -908,7 +908,7 @@ impl ChunkData {
                     if (has_random_ticks(new_state_id) || has_random_ticking_fluid(new_state_id))
                         && random_tick_sections_guard.is_none()
                     {
-                        let new_cache = vec![RandomTickSectionCache::default(); self.section.count]
+                        let new_cache = vec![RandomTickSectionCache::default(); sections.len()]
                             .into_boxed_slice();
                         *random_tick_sections_guard = Some(new_cache);
                     }

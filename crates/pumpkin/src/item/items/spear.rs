@@ -12,8 +12,8 @@ use crate::world::World;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::data_component_impl::{
-    AttackRangeImpl, AttributeModifiersImpl, EnchantmentsImpl, EquipmentSlot,
-    KineticConditionImpl, KineticWeaponImpl, Operation, PiercingWeaponImpl, WeaponImpl,
+    AttackRangeImpl, AttributeModifiersImpl, EnchantmentsImpl, EquipmentSlot, KineticConditionImpl,
+    KineticWeaponImpl, Operation, PiercingWeaponImpl, WeaponImpl,
 };
 use pumpkin_data::entity::{EntityStatus, EntityType};
 use pumpkin_data::item::Item;
@@ -333,24 +333,24 @@ impl SpearItem {
                     .as_ref()
                     .is_some_and(|condition| {
                         condition_test(
-                        condition,
-                        ticks_used,
-                        attacker_speed,
-                        relative_speed,
-                        PLAYER_ACTION_FACTOR,
-                    )
+                            condition,
+                            ticks_used,
+                            attacker_speed,
+                            relative_speed,
+                            PLAYER_ACTION_FACTOR,
+                        )
                     }),
                 dismount: weapon
                     .dismount_conditions
                     .as_ref()
                     .is_some_and(|condition| {
                         condition_test(
-                        condition,
-                        ticks_used,
-                        attacker_speed,
-                        relative_speed,
-                        PLAYER_ACTION_FACTOR,
-                    )
+                            condition,
+                            ticks_used,
+                            attacker_speed,
+                            relative_speed,
+                            PLAYER_ACTION_FACTOR,
+                        )
                     }),
             };
             if !effects.damage && !effects.knockback && !effects.dismount {

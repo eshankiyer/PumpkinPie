@@ -335,11 +335,6 @@ impl BlockBehaviour for CauldronBlock {
             &GameEventContext::none(),
         );
     }
-
-    /// `AbstractCauldronBlock.isPathfindable` returns `false`.
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 /// The water-cauldron cleaning interactions from `CauldronInteractions`: dyed shulker boxes

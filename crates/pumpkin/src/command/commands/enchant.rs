@@ -173,8 +173,11 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                 argument("enchantment", ENCHANTMENT_ARGUMENT.clone())
                     .executes(EnchantExecutor { has_level: false })
                     .then(
-                        argument("level", IntegerArgumentType::with_min(MIN_ENCHANTMENT_LEVEL))
-                            .executes(EnchantExecutor { has_level: true }),
+                        argument(
+                            "level",
+                            IntegerArgumentType::with_min(MIN_ENCHANTMENT_LEVEL),
+                        )
+                        .executes(EnchantExecutor { has_level: true }),
                     ),
             ),
         ),

@@ -84,9 +84,8 @@ fn read_components(reader: &mut StringReader) -> Result<ComponentPatch, CommandS
         }
         let component = read_component_type(reader)?;
         if patch.iter().any(|(existing, _)| *existing == component) {
-            return Err(ERROR_REPEATED_COMPONENT.create_without_context(TextComponent::text(
-                component.to_name().to_string(),
-            )));
+            return Err(ERROR_REPEATED_COMPONENT
+                .create_without_context(TextComponent::text(component.to_name().to_string())));
         }
 
         if removed {
@@ -181,7 +180,10 @@ impl ItemStackArgumentType {
 
     /// Vanilla `ItemInput.createItemStack` (`ItemInput.java:21-28`) constructs the
     /// requested count, rejects overstacked results, and validates component data.
-    pub fn create_item_stack(stack: &ItemStack, count: i32) -> Result<ItemStack, CommandSyntaxError> {
+    pub fn create_item_stack(
+        stack: &ItemStack,
+        count: i32,
+    ) -> Result<ItemStack, CommandSyntaxError> {
         let max_stack_size = i32::from(stack.get_max_stack_size());
         if count > max_stack_size {
             return Err(ERROR_STACK_TOO_BIG.create_without_context(
@@ -208,7 +210,9 @@ mod test {
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
 
-    fn parse(input: &str) -> Result<ItemStack, crate::command::errors::command_syntax_error::CommandSyntaxError> {
+    fn parse(
+        input: &str,
+    ) -> Result<ItemStack, crate::command::errors::command_syntax_error::CommandSyntaxError> {
         let mut reader = StringReader::new(input);
         ItemStackArgumentType.parse(&mut reader)
     }

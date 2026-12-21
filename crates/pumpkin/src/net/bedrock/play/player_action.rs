@@ -126,7 +126,12 @@ impl BedrockClient {
                                         state.id,
                                     );
                                 crate::block::blocks::note::NoteBlock::play_note(
-                                    &props, &world, &location,
+                                    &props,
+                                    &world,
+                                    &location,
+                                    &crate::world::game_event::GameEventContext::of_entity(
+                                        player.clone() as Arc<dyn crate::entity::EntityBase>,
+                                    ),
                                 );
                                 player.increment_stat(
                                     pumpkin_data::statistic::StatisticCategory::Custom,

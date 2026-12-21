@@ -575,7 +575,8 @@ pub fn serialize_java_packet(
         ClientboundPacket::CProjectilePower(data) => {
             let p = pumpkin_protocol::java::client::play::CProjectilePower {
                 entity_id: VarInt(data.entity_id),
-                acceleration_power: data.acceleration_power.try_into().unwrap(),
+                // The wit record keeps upstream's three power fields; vanilla sends one.
+                acceleration_power: data.y_power,
             };
             let mut buf = Vec::new();
             crate::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();
@@ -1276,7 +1277,6 @@ pub fn deserialize_java_serverbound_packet(
             let p = <pumpkin_protocol::java::server::play::SSetPlayerGround as pumpkin_protocol::ServerPacket>::read(&mut payload, &version).ok()?;
             Some(ServerboundPacket::SSetPlayerGround(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::SSetPlayerGround {
                 on_ground: p.on_ground.try_into().unwrap(),
-                horizontal_collision: p.horizontal_collision.try_into().unwrap(),
             }))
         }
         id if id == pumpkin_protocol::java::server::play::SPlayerInput::to_id(version) => {
@@ -1313,7 +1313,6 @@ pub fn deserialize_java_serverbound_packet(
                 yaw: p.yaw.try_into().unwrap(),
                 pitch: p.pitch.try_into().unwrap(),
                 ground: p.ground.try_into().unwrap(),
-                horizontal_collision: p.horizontal_collision.try_into().unwrap(),
             }))
         }
         id if id == pumpkin_protocol::java::server::play::SPlayerSession::to_id(version) => {
@@ -2009,7 +2008,9 @@ impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CProjectileP
     fn to_wit(&self) -> ClientboundPacket {
         ClientboundPacket::CProjectilePower(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::CProjectilePower {
                 entity_id: self.entity_id.0.try_into().unwrap(),
-                acceleration_power: self.acceleration_power.try_into().unwrap(),
+                x_power: self.acceleration_power,
+                y_power: self.acceleration_power,
+                z_power: self.acceleration_power,
         })
     }
 }

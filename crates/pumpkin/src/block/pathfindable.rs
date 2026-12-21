@@ -220,18 +220,18 @@ pub fn is_pathfindable(state: &BlockState, kind: PathComputationType) -> bool {
     // SnowLayerBlock:42
     if id == BlockId::SNOW {
         return kind == PathComputationType::Land
-            && SnowLikeProperties::from_state_id(state.id, block).layers < 5;
+            && SnowLikeProperties::from_state_id(state.id).layers < 5;
     }
 
     // DoorBlock:131 - LAND/AIR follow OPEN, WATER is always false.
     if block.has_tag(&tag::Block::MINECRAFT_DOORS) {
         return kind != PathComputationType::Water
-            && OakDoorLikeProperties::from_state_id(state.id, block).open;
+            && OakDoorLikeProperties::from_state_id(state.id).open;
     }
 
     // TrapDoorBlock:76 - LAND/AIR follow OPEN, WATER follows WATERLOGGED.
     if block.has_tag(&tag::Block::MINECRAFT_TRAPDOORS) {
-        let props = OakTrapdoorLikeProperties::from_state_id(state.id, block);
+        let props = OakTrapdoorLikeProperties::from_state_id(state.id);
         return if kind == PathComputationType::Water {
             props.waterlogged
         } else {
@@ -242,7 +242,7 @@ pub fn is_pathfindable(state: &BlockState, kind: PathComputationType) -> bool {
     // FenceGateBlock:117 - LAND/AIR follow OPEN, WATER is always false.
     if block.has_tag(&tag::Block::MINECRAFT_FENCE_GATES) {
         return kind != PathComputationType::Water
-            && OakFenceGateLikeProperties::from_state_id(state.id, block).open;
+            && OakFenceGateLikeProperties::from_state_id(state.id).open;
     }
 
     // `VegetationBlock:55` returns true for AIR on collision-less plants, which is what the
@@ -320,10 +320,7 @@ mod tests {
 
     #[test]
     fn doors_follow_the_open_property() {
-        let closed = OakDoorLikeProperties::from_state_id(
-            Block::OAK_DOOR.default_state.id,
-            &Block::OAK_DOOR,
-        );
+        let closed = OakDoorLikeProperties::from_state_id(Block::OAK_DOOR.default_state.id);
         assert!(!closed.open);
         assert!(!is_pathfindable(
             default_state(&Block::OAK_DOOR),
@@ -342,10 +339,8 @@ mod tests {
 
     #[test]
     fn trapdoors_use_open_for_land_and_waterlogged_for_water() {
-        let mut props = OakTrapdoorLikeProperties::from_state_id(
-            Block::OAK_TRAPDOOR.default_state.id,
-            &Block::OAK_TRAPDOOR,
-        );
+        let mut props =
+            OakTrapdoorLikeProperties::from_state_id(Block::OAK_TRAPDOOR.default_state.id);
         props.open = false;
         props.waterlogged = true;
         let state = BlockState::from_id(props.to_state_id(&Block::OAK_TRAPDOOR));
@@ -361,10 +356,8 @@ mod tests {
 
     #[test]
     fn fence_gates_follow_the_open_property() {
-        let mut props = OakFenceGateLikeProperties::from_state_id(
-            Block::OAK_FENCE_GATE.default_state.id,
-            &Block::OAK_FENCE_GATE,
-        );
+        let mut props =
+            OakFenceGateLikeProperties::from_state_id(Block::OAK_FENCE_GATE.default_state.id);
         props.open = true;
         let state = BlockState::from_id(props.to_state_id(&Block::OAK_FENCE_GATE));
         assert!(is_pathfindable(state, PathComputationType::Land));

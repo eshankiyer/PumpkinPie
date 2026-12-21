@@ -94,10 +94,6 @@ impl BlockBehaviour for AnvilBlock {
     ) -> BlockStateId {
         FallingBlock::get_state_for_neighbor_update(&FallingBlock, args)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 struct AnvilScreenFactory;

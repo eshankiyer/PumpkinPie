@@ -614,6 +614,8 @@ mod tests {
             self
         }
 
+        fn play_sound(&self, _sound: pumpkin_data::sound::Sound) {}
+
         fn drop_item(&self, _item: ItemStack, _retain_ownership: bool) {}
 
         fn is_creative(&self) -> bool {

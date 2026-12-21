@@ -230,6 +230,12 @@ impl BlockState {
             .map(BlockStateId::to_state)
     }
 
+    /// [`Block::with_waterlogged`] for this state.
+    #[must_use]
+    pub fn with_waterlogged(&self) -> Option<&'static BlockState> {
+        Block::from_state_id(self.id).with_waterlogged(self.id)
+    }
+
     pub fn get_block_collision_shapes(&self) -> impl Iterator<Item = BoundingBox> + '_ {
         self.collision_shapes
             .iter()

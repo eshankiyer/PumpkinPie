@@ -503,12 +503,6 @@ impl BlockBehaviour for ShelfBlock {
         }
         Some(signal)
     }
-
-    /// `ShelfBlock.isPathfindable` (`ShelfBlock.java`): only water pathing through a
-    /// waterlogged shelf.
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        computation_type == PathComputationType::Water && state.is_waterlogged()
-    }
 }
 
 /// `SelectableSlotContainer.getHitSlot` (`SelectableSlotContainer.java:15-22`) with the shelf's

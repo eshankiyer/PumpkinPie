@@ -188,8 +188,4 @@ pub fn check_spawn(world: &Arc<crate::world::World>, pos: &BlockPos) {
             return;
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

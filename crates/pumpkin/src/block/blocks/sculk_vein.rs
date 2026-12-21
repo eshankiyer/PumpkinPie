@@ -73,13 +73,13 @@ impl MultifaceBlockBase for SculkVeinBlock {}
 /// guards before treating a state as carrying face data.
 pub(crate) fn existing_vein_faces(state: &BlockState) -> Option<FaceSet> {
     (Block::from_state_id(state.id) == &Block::SCULK_VEIN)
-        .then(|| GlowLichenLikeProperties::from_state_id(state.id, &Block::SCULK_VEIN).faces())
+        .then(|| GlowLichenLikeProperties::from_state_id(state.id).faces())
 }
 
 /// `existingState.is(Blocks.WATER) && existingState.getFluidState().isSource()`.
 fn is_water_source(state: &BlockState) -> bool {
     let block = Block::from_state_id(state.id);
-    block == &Block::WATER && WaterLikeProperties::from_state_id(state.id, block).level == 0
+    block == &Block::WATER && WaterLikeProperties::from_state_id(state.id).level == 0
 }
 
 /// `MultifaceSpreader.DefaultSpreaderConfig.stateCanBeReplaced`.
@@ -171,7 +171,7 @@ fn compute_spread_placement_state(
     )?;
 
     let mut props = if existing_faces.is_some() {
-        GlowLichenLikeProperties::from_state_id(existing_state.id, &Block::SCULK_VEIN)
+        GlowLichenLikeProperties::from_state_id(existing_state.id)
     } else {
         let mut default_props = GlowLichenLikeProperties::default(&Block::SCULK_VEIN);
         default_props.r#waterlogged = is_water_source(existing_state);
@@ -224,7 +224,7 @@ impl BlockBehaviour for SculkVeinBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let existing_faces = match args.replacing {
             BlockIsReplacing::Itself(state_id) => {
-                Some(GlowLichenLikeProperties::from_state_id(state_id, args.block).faces())
+                Some(GlowLichenLikeProperties::from_state_id(state_id).faces())
             }
             _ => None,
         };
@@ -248,7 +248,6 @@ impl BlockBehaviour for SculkVeinBlock {
                 let mut props = if existing_faces.is_some() {
                     GlowLichenLikeProperties::from_state_id(
                         args.world.get_block_state_id(args.position),
-                        args.block,
                     )
                 } else {
                     let mut default_props = GlowLichenLikeProperties::default(args.block);
@@ -290,8 +289,7 @@ impl BlockBehaviour for SculkVeinBlock {
         // direction-based gate here would be call-site-dependent rather than matching
         // vanilla. `on_place` (which walks the full facing order) is what actually picks
         // a workable face.
-        let existing_faces =
-            GlowLichenLikeProperties::from_state_id(args.state_id, args.block).faces();
+        let existing_faces = GlowLichenLikeProperties::from_state_id(args.state_id).faces();
         has_any_vacant_face(existing_faces)
     }
 
@@ -299,7 +297,7 @@ impl BlockBehaviour for SculkVeinBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut props = GlowLichenLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = GlowLichenLikeProperties::from_state_id(args.state_id);
         if props.r#waterlogged {
             args.world.schedule_fluid_tick(
                 &pumpkin_data::fluid::Fluid::WATER,
@@ -491,8 +489,7 @@ impl SculkBehaviour for SculkVeinBlock {
                 Block::WATER.default_state.id
             }
         } else {
-            let mut props =
-                GlowLichenLikeProperties::from_state_id(existing_state.id, &Block::SCULK_VEIN);
+            let mut props = GlowLichenLikeProperties::from_state_id(existing_state.id);
             props.set_faces(faces);
             props.to_state_id(&Block::SCULK_VEIN)
         };

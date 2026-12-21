@@ -53,7 +53,7 @@ impl InteractWithDoorGoal {
     /// Checks if the door at the given position is currently open
     pub(crate) fn is_door_open(world: &World, pos: &BlockPos) -> bool {
         let (block, state_id) = world.get_block_and_state_id(pos);
-        let door_props = OakDoorLikeProperties::from_state_id(state_id, block);
+        let door_props = OakDoorLikeProperties::from_state_id(state_id);
         door_props.open
     }
 }

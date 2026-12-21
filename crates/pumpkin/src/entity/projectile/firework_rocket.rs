@@ -341,9 +341,10 @@ impl EntityBase for FireworkRocketEntity {
     }
 
     fn init_data_tracker(&self) {
+        let item = ItemStackSerializer::from(self.item_stack.clone());
         self.get_entity().set_synced_data(
             pumpkin_data::tracked_data::firework_rocket::ID_FIREWORKS_ITEM,
-            &ItemStackSerializer::from(self.item_stack.clone()),
+            item,
         );
     }
 
@@ -471,11 +472,6 @@ impl EntityBase for FireworkRocketEntity {
 
     fn cast_any(&self) -> &dyn std::any::Any {
         self
-    }
-
-    fn on_hit(&self, _hit: crate::entity::projectile::ProjectileHit) {
-        let world = self.get_entity().world.load();
-        self.explode_and_remove(&world);
     }
 }
 

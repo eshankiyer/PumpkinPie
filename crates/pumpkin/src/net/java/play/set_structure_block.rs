@@ -97,7 +97,7 @@ impl JavaClient {
         let block = world.get_block(&packet.location);
         if block.id == Block::STRUCTURE_BLOCK.id {
             let state_id = world.get_block_state_id(&packet.location);
-            let mut properties = StructureBlockLikeProperties::from_state_id(state_id, block);
+            let mut properties = StructureBlockLikeProperties::from_state_id(state_id);
             properties.r#mode = state_mode;
             let new_state_id = properties.to_state_id(block);
             if new_state_id != state_id {

@@ -65,7 +65,7 @@ impl BlockBehaviour for FrostedIceBlock {
             };
 
             let (block, state) = args.world.get_block_and_state(args.position);
-            let age = i32::from(FrostedIceProperties::from_state_id(state.id, block).age);
+            let age = i32::from(FrostedIceProperties::from_state_id(state.id).age);
             let threshold = (11 - age - i32::from(state.opacity)).max(0) as u8;
 
             if brightness > threshold && slightly_melt(args.world, args.position, block, state.id) {
@@ -119,7 +119,7 @@ fn slightly_melt(
     block: &'static Block,
     state_id: BlockStateId,
 ) -> bool {
-    let mut props = FrostedIceProperties::from_state_id(state_id, block);
+    let mut props = FrostedIceProperties::from_state_id(state_id);
     if props.age < MAX_AGE {
         props.age += 1;
         // `level.setBlock(pos, state, 2)`: listener notification only, no neighbor update -

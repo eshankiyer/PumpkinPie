@@ -5278,7 +5278,10 @@ impl Entity {
         };
 
         let version = java.version.load();
-        let Some(buf) = self.synched_data.get_non_default_values_for_version(&version) else {
+        let Some(buf) = self
+            .synched_data
+            .get_non_default_values_for_version(&version)
+        else {
             // Nothing published yet, or every stored field is absent in this
             // client's protocol version.
             return;

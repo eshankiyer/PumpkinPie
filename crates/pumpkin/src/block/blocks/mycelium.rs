@@ -88,7 +88,7 @@ impl BlockBehaviour for MyceliumBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id, &Block::MYCELIUM);
+        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id);
         let should_be_snowy = is_snowy_setting(args.world, args.position);
         if props.snowy == should_be_snowy {
             return args.state_id;
@@ -123,7 +123,7 @@ fn can_stay_alive(world: &World, position: &BlockPos) -> bool {
 
 fn ceiling_kills_mycelium(above_block: &Block, above_state: &'static BlockState) -> bool {
     if above_block == &Block::SNOW {
-        return SnowLikeProperties::from_state_id(above_state.id, above_block).layers > 1;
+        return SnowLikeProperties::from_state_id(above_state.id).layers > 1;
     }
 
     light_dampening_into(

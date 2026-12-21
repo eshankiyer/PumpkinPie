@@ -281,6 +281,9 @@ mod tests {
         assert!(!can_smelt_item(&Item::BEEF, WindowType::BlastFurnace));
 
         assert!(!can_smelt_item(&Item::DIAMOND_SWORD, WindowType::Furnace));
-        assert!(!can_smelt_item(&Item::DIAMOND_SWORD, WindowType::BlastFurnace));
+        assert!(!can_smelt_item(
+            &Item::DIAMOND_SWORD,
+            WindowType::BlastFurnace
+        ));
     }
 }

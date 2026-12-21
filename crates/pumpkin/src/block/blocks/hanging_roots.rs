@@ -69,10 +69,8 @@ mod test {
     #[test]
     fn hanging_roots_is_waterloggable_and_defaults_dry() {
         assert_eq!(Block::HANGING_ROOTS.states.len(), 2);
-        let props = MangroveRootsLikeProperties::from_state_id(
-            Block::HANGING_ROOTS.default_state.id,
-            &Block::HANGING_ROOTS,
-        );
+        let props =
+            MangroveRootsLikeProperties::from_state_id(Block::HANGING_ROOTS.default_state.id);
         assert!(!props.waterlogged);
     }
 }

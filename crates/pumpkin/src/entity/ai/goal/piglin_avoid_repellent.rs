@@ -61,7 +61,7 @@ impl PiglinAvoidRepellentGoal {
             return false;
         }
         if block.id == Block::SOUL_CAMPFIRE.id {
-            return CampfireLikeProperties::from_state_id(state.id, block).lit;
+            return CampfireLikeProperties::from_state_id(state.id).lit;
         }
         true
     }

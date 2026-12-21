@@ -46,8 +46,7 @@ impl Goal for MoveTowardsRestrictionGoal {
             f64::from(home.0.y),
             f64::from(home.0.z) + 0.5,
         );
-        let Some(pos) =
-            default_get_pos_towards(mob, 16, 7, towards, std::f64::consts::FRAC_PI_2)
+        let Some(pos) = default_get_pos_towards(mob, 16, 7, towards, std::f64::consts::FRAC_PI_2)
         else {
             return false;
         };

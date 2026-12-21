@@ -138,10 +138,6 @@ impl BlockBehaviour for PistonBlock {
         let block = Block::from_id(block_id);
         Self::handle_synced_block_event(block, args.world, args.position, args.r#type, args.data)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 impl PistonBlock {

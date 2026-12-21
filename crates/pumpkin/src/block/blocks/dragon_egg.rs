@@ -107,10 +107,6 @@ impl BlockBehaviour for DragonEggBlock {
     fn on_scheduled_tick(&self, args: crate::block::OnScheduledTickArgs<'_>) {
         FallingBlock::on_scheduled_tick(&FallingBlock, args);
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

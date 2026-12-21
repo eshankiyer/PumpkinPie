@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use pumpkin_data::BlockDirection as DataDirection;
 use pumpkin_data::block_properties::{
-    BlockProperties, HorizontalFacing, OakFenceLikeProperties, RailLikeProperties, RailShape,
+    HorizontalFacing, OakFenceLikeProperties, RailLikeProperties, RailShape,
     WallTorchLikeProperties,
 };
 use pumpkin_data::{Block, BlockState};

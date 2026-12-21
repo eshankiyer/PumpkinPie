@@ -60,6 +60,7 @@ impl BlockPredicate {
         match self {
             Self::MatchingBlocks(predicate) => predicate.test_world(world, pos),
             Self::MatchingBlockTag(predicate) => predicate.test_world(world, pos),
+            Self::MatchingBiomes(predicate) => predicate.test_world(world, pos),
             Self::MatchingFluids(predicate) => predicate.test_world(world, pos),
             Self::HasSturdyFace(predicate) => predicate.test_world(world, pos),
             Self::Solid(predicate) => predicate.test_world(world, pos),
@@ -90,7 +91,17 @@ impl MatchingBiomesBlockPredicate {
     /// This ports `MatchingBiomesPredicate.test` from
     /// `net/minecraft/world/level/levelgen/blockpredicates/MatchingBiomesPredicate.java:22-24`.
     pub fn test<T: GenerationCache>(&self, chunk: &T, pos: &BlockPos) -> bool {
-        let biome = chunk.get_biome_for_terrain_gen(pos.0.x, pos.0.y, pos.0.z);
+        self.matches(chunk.get_biome_for_terrain_gen(pos.0.x, pos.0.y, pos.0.z))
+    }
+
+    /// [`Self::test`] against a live world, for runtime feature placement.
+    pub fn test_world(&self, world: &dyn BlockAccessor, pos: &BlockPos) -> bool {
+        world
+            .get_biome(pos)
+            .is_some_and(|biome| self.matches(biome))
+    }
+
+    fn matches(&self, biome: &'static Biome) -> bool {
         match &self.biomes {
             MatchingBiomesWrapper::Single(expected) => biome == *expected,
             MatchingBiomesWrapper::Multiple(expected) => expected.contains(&biome),

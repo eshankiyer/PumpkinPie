@@ -134,8 +134,4 @@ impl BlockBehaviour for PistonHeadBlock {
                 .break_block(&base_pos, None, BlockFlags::NOTIFY_NEIGHBORS);
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

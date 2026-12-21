@@ -59,7 +59,7 @@ impl FoxEatBerriesGoal {
     fn is_berry_block(world: &Arc<World>, pos: &BlockPos) -> bool {
         let (block, state_id) = world.get_block_and_state_id(pos);
         if block == &Block::SWEET_BERRY_BUSH {
-            let props = NetherWartLikeProperties::from_state_id(state_id, block);
+            let props = NetherWartLikeProperties::from_state_id(state_id);
             return props.age >= MIN_BERRY_AGE;
         }
         Self::has_glow_berries(block, state_id)
@@ -68,9 +68,9 @@ impl FoxEatBerriesGoal {
     /// `CaveVines.hasGlowBerries` (`CaveVines.java:48-50`).
     fn has_glow_berries(block: &Block, state_id: BlockStateId) -> bool {
         if block == &Block::CAVE_VINES {
-            CaveVinesLikeProperties::from_state_id(state_id, block).berries
+            CaveVinesLikeProperties::from_state_id(state_id).berries
         } else if block == &Block::CAVE_VINES_PLANT {
-            CaveVinesPlantLikeProperties::from_state_id(state_id, block).berries
+            CaveVinesPlantLikeProperties::from_state_id(state_id).berries
         } else {
             false
         }
@@ -99,7 +99,7 @@ impl FoxEatBerriesGoal {
         pos: BlockPos,
         state_id: BlockStateId,
     ) {
-        let props = NetherWartLikeProperties::from_state_id(state_id, &Block::SWEET_BERRY_BUSH);
+        let props = NetherWartLikeProperties::from_state_id(state_id);
         let age = props.age;
         let mut count = 1 + mob.get_random().random_range(0..2) + i32::from(age == 3);
 
@@ -139,7 +139,7 @@ impl FoxEatBerriesGoal {
         state_id: BlockStateId,
     ) {
         let picked_state = if block == &Block::CAVE_VINES {
-            let props = CaveVinesLikeProperties::from_state_id(state_id, block);
+            let props = CaveVinesLikeProperties::from_state_id(state_id);
             CaveVinesLikeProperties {
                 age: props.age,
                 berries: false,

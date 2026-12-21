@@ -81,10 +81,6 @@ impl BlockBehaviour for EnchantingTableBlock {
             seed,
         }))
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 impl EnchantingTableBlock {

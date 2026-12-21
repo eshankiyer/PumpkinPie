@@ -116,7 +116,7 @@ pub(super) fn bonemeal_grow_plant_head(
     use pumpkin_world::world::BlockFlags;
 
     let state_id = world.get_block_state_id(&head_pos);
-    let state = KelpLikeProperties::from_state_id(state_id, head);
+    let state = KelpLikeProperties::from_state_id(state_id);
     let mut forward_pos = head_pos.offset(growth_direction.to_offset());
     let blocks_to_grow = nether_vines_blocks_to_grow();
     let mut next_age = state.age.saturating_add(1).min(MAX_PLANT_HEAD_AGE);
@@ -173,7 +173,7 @@ pub(super) fn grow_plant_head(
     if block != head {
         return;
     }
-    let age = KelpLikeProperties::from_state_id(state_id, block).age;
+    let age = KelpLikeProperties::from_state_id(state_id).age;
     if !should_grow_plant_head(age, rand::rng().random::<f64>(), grow_per_tick_probability) {
         return;
     }

@@ -252,10 +252,6 @@ impl BlockBehaviour for CampfireBlock {
             );
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 fn is_signal_fire_base_block(block: &Block) -> bool {

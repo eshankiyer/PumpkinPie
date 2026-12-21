@@ -6,7 +6,7 @@ use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::{ChestLikeProperties, ChestType, HorizontalFacing};
 use pumpkin_data::entity::{EntityPose, EntityType};
 use pumpkin_data::fluid::Fluid;
-use pumpkin_data::loot_table::get_loot_table;
+use pumpkin_data::loot_table::get_chest_loot_table;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockDirection, BlockId, HorizontalFacingExt, tag, translation};
@@ -297,7 +297,7 @@ fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8>
 
 fn unpack_chest_loot(entity: &Arc<dyn BlockEntity>) {
     if let Some((loot_key, seed)) = entity.take_loot_table()
-        && let Some(table) = get_loot_table(&loot_key)
+        && let Some(table) = get_chest_loot_table(&loot_key)
         && let Some(inventory) = entity.clone().get_inventory()
     {
         fill_chest_inventory(&inventory, table, seed);
@@ -575,10 +575,6 @@ impl BlockBehaviour for ChestBlock {
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 /// Copper chests have the same behavior as wooden chests but also oxidize over time.
@@ -665,10 +661,6 @@ impl BlockBehaviour for CopperChestBlock {
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
-    }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
     }
 }
 
@@ -759,10 +751,6 @@ impl BlockBehaviour for TrappedChestBlock {
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         get_chest_comparator_output(&args)
-    }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
     }
 }
 

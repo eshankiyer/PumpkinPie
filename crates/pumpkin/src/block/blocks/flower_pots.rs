@@ -134,8 +134,4 @@ impl BlockBehaviour for FlowerPotBlock {
             );
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

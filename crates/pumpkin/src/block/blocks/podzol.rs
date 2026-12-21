@@ -34,7 +34,7 @@ impl BlockBehaviour for PodzolBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id, &Block::PODZOL);
+        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id);
         let should_be_snowy = is_snowy_setting(args.world, args.position);
         if props.snowy == should_be_snowy {
             return args.state_id;
@@ -73,8 +73,7 @@ mod test {
     /// (SnowyBlock.java:57-60), and its default state is the un-snowy one (SnowyBlock.java:28).
     #[test]
     fn podzol_has_a_snowy_property_defaulting_to_false() {
-        let props =
-            GrassBlockLikeProperties::from_state_id(Block::PODZOL.default_state.id, &Block::PODZOL);
+        let props = GrassBlockLikeProperties::from_state_id(Block::PODZOL.default_state.id);
         assert!(!props.snowy);
 
         let mut snowy = GrassBlockLikeProperties::default(&Block::PODZOL);

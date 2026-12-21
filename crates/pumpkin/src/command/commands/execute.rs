@@ -438,7 +438,9 @@ fn execute_if_biome_modifier(
     let biome_arg = context.get_argument::<ResourceOrTag>("biome")?.clone();
 
     if let Some(ref world) = context.source.world {
-        let biome = world.get_biome(&pos);
+        let Some(biome) = world.get_biome(&pos) else {
+            return Ok(vec![]);
+        };
         let targets: FxHashSet<u8> = match &biome_arg {
             ResourceOrTag::Resource(id) => Biome::from_name(id.path())
                 .map(|b| b.id)
@@ -468,7 +470,9 @@ fn execute_unless_biome_modifier(
     let biome_arg = context.get_argument::<ResourceOrTag>("biome")?.clone();
 
     if let Some(ref world) = context.source.world {
-        let biome = world.get_biome(&pos);
+        let Some(biome) = world.get_biome(&pos) else {
+            return Ok(vec![context.source.clone()]);
+        };
         let targets: FxHashSet<u8> = match &biome_arg {
             ResourceOrTag::Resource(id) => Biome::from_name(id.path())
                 .map(|b| b.id)

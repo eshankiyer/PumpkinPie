@@ -58,7 +58,7 @@ impl BlockBehaviour for PaleHangingMossBlock {
             args.world
                 .schedule_block_tick(args.block, *args.position, 1, TickPriority::Normal);
         }
-        let mut props = PaleHangingMossLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = PaleHangingMossLikeProperties::from_state_id(args.state_id);
         props.tip = args.world.get_block(&args.position.down()) != &Block::PALE_HANGING_MOSS;
         props.to_state_id(args.block)
     }
@@ -91,7 +91,7 @@ impl BlockBehaviour for PaleHangingMossBlock {
         if !args.world.get_block_state(&grow_pos).is_air() {
             return;
         }
-        let mut props = PaleHangingMossLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = PaleHangingMossLikeProperties::from_state_id(args.state_id);
         props.tip = true;
         args.world.set_block_state(
             &grow_pos,
@@ -158,10 +158,8 @@ mod tests {
     #[test]
     fn pale_hanging_moss_has_only_tip_and_defaults_true() {
         assert_eq!(Block::PALE_HANGING_MOSS.states.len(), 2);
-        let props = PaleHangingMossLikeProperties::from_state_id(
-            Block::PALE_HANGING_MOSS.default_state.id,
-            &Block::PALE_HANGING_MOSS,
-        );
+        let props =
+            PaleHangingMossLikeProperties::from_state_id(Block::PALE_HANGING_MOSS.default_state.id);
         assert!(props.tip);
     }
 

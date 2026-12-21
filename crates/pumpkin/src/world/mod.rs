@@ -187,7 +187,6 @@ pub mod natural_spawner;
 pub mod raid;
 pub mod scoreboard;
 pub mod spawn_finder;
-pub mod stopwatch;
 pub mod village_poi;
 pub mod weather;
 
@@ -9119,6 +9118,9 @@ impl BlockAccessor for World {
     /// replaced by the real `LevelReader.getRawBrightness` value.
     fn get_raw_brightness(&self, position: &BlockPos, ambient_darkness: u8) -> Option<u8> {
         Some(Self::get_raw_brightness(self, position, ambient_darkness))
+    }
+    fn get_biome(&self, position: &BlockPos) -> Option<&'static Biome> {
+        Self::get_biome(self, position)
     }
 }
 

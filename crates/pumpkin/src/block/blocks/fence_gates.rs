@@ -229,15 +229,6 @@ const fn explosion_open_value(open: bool, powered: bool, eligible: bool) -> Opti
     } else {
         None
     }
-
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        match computation_type {
-            PathComputationType::Land | PathComputationType::Air => {
-                FenceGateProperties::from_state_id(state.id).open
-            }
-            PathComputationType::Water => false,
-        }
-    }
 }
 
 fn is_in_wall(args: &GetStateForNeighborUpdateArgs<'_>) -> FenceGateProperties {

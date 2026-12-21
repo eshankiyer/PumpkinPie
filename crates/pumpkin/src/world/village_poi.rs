@@ -149,7 +149,7 @@ impl Occupancy {
 pub fn classify_block(block: &Block, state_id: BlockStateId) -> Option<&'static str> {
     if block.has_tag(&BlockTag::MINECRAFT_BEDS) {
         // Vanilla only registers the HEAD half as a POI - see module docs.
-        let props = WhiteBedLikeProperties::from_state_id(state_id, block);
+        let props = WhiteBedLikeProperties::from_state_id(state_id);
         (props.part == BedPart::Head).then_some(POI_TYPE_HOME)
     } else if *block == Block::BELL {
         Some(POI_TYPE_MEETING)

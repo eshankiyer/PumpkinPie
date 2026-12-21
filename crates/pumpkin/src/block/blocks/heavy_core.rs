@@ -33,7 +33,7 @@ impl BlockBehaviour for HeavyCoreBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = HeavyCoreProperties::from_state_id(args.state_id, args.block);
+        let props = HeavyCoreProperties::from_state_id(args.state_id);
         if props.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,

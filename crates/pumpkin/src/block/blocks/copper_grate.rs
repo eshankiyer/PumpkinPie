@@ -39,7 +39,7 @@ impl BlockBehaviour for CopperGrateBlock {
 
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let current_state_id = args.world.get_block_state_id(args.position);
-        let current_props = CopperGrateProperties::from_state_id(current_state_id, args.block);
+        let current_props = CopperGrateProperties::from_state_id(current_state_id);
 
         let oxidation_stages = [
             &Block::COPPER_GRATE,

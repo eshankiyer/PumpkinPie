@@ -19,7 +19,7 @@ use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 
-use crate::block::{BlockBehaviour, GetStateForNeighborUpdateArgs, RandomTickArgs};
+use crate::block::{BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs, RandomTickArgs};
 use crate::world::World;
 
 /// `LevelReader#getMaxLightLevel` in vanilla. A covering block that dims light by at least this
@@ -36,15 +36,17 @@ const MIN_SPREAD_BRIGHTNESS: u8 = 9;
 /// How many spread attempts vanilla makes per random tick.
 const SPREAD_ATTEMPTS: u8 = 4;
 
+#[pumpkin_block("minecraft:grass_block")]
 pub struct GrassBlock;
 
-impl BlockMetadata for GrassBlock {
-    fn ids() -> Box<[BlockId]> {
-        [BlockId::GRASS_BLOCK, BlockId::MYCELIUM, BlockId::PODZOL].into()
-    }
-}
-
 impl BlockBehaviour for GrassBlock {
+    /// `SnowyBlock#getStateForPlacement`: the `snowy` property follows the block covering it.
+    fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
+        let mut props = GrassBlockLikeProperties::default(args.block);
+        props.snowy = is_snowy_setting(args.world, args.position);
+        props.to_state_id(args.block)
+    }
+
     /// `SpreadingSnowyDirtBlock#randomTick`: grass that is covered turns back into dirt, otherwise
     /// it makes four attempts to spread onto nearby dirt.
     fn random_tick(&self, args: RandomTickArgs<'_>) {
@@ -87,9 +89,6 @@ impl BlockBehaviour for GrassBlock {
     }
 
     fn is_valid_bonemeal_target(&self, args: crate::block::BonemealArgs<'_>) -> bool {
-        if args.block != &Block::GRASS_BLOCK {
-            return false;
-        }
         let above = args.position.up();
         args.world.is_in_height_limit(above.0.y)
             && args.world.is_loaded(&above)
@@ -100,10 +99,6 @@ impl BlockBehaviour for GrassBlock {
         const SPREAD_ATTEMPTS: i32 = 128;
         const ATTEMPTS_PER_STEP: i32 = 16;
         const FLOWER_CHANCE: i32 = 8;
-
-        if args.block != &Block::GRASS_BLOCK {
-            return;
-        }
 
         let origin = args.position.up();
         for attempt in 0..SPREAD_ATTEMPTS {
@@ -189,12 +184,17 @@ impl BlockBehaviour for GrassBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
+        // `SnowyBlock#updateShape`: only the neighbour above affects `snowy`.
+        if args.direction != BlockDirection::Up {
+            return args.state_id;
+        }
         let mut props = GrassBlockLikeProperties::from_state_id(args.state_id);
         let should_be_snowy = is_snowy_setting(args.world, args.position);
         if props.snowy == should_be_snowy {
             return args.state_id;
         }
-        args.state_id
+        props.snowy = should_be_snowy;
+        props.to_state_id(args.block)
     }
 }
 

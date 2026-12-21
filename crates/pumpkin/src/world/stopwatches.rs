@@ -166,3 +166,58 @@ impl Stopwatches {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elapsed_accumulates_from_creation() {
+        let start = 1_000;
+        let stopwatch = Stopwatch::new(start);
+        let later = start + 1_500;
+        assert_eq!(stopwatch.elapsed_milliseconds(later), 1_500);
+        assert!((stopwatch.elapsed_seconds(later) - 1.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn add_refuses_duplicate_ids() {
+        let mut stopwatches = Stopwatches::default();
+        let now = Stopwatches::current_time();
+        assert!(stopwatches.add("minecraft:a".to_string(), Stopwatch::new(now)));
+        assert!(!stopwatches.add("minecraft:a".to_string(), Stopwatch::new(now)));
+        assert_eq!(stopwatches.ids().len(), 1);
+    }
+
+    #[test]
+    fn update_and_remove_report_missing_ids() {
+        let mut stopwatches = Stopwatches::default();
+        let now = Stopwatches::current_time();
+        assert!(!stopwatches.update("minecraft:a", |s| *s));
+        assert!(!stopwatches.remove("minecraft:a"));
+
+        assert!(stopwatches.add("minecraft:a".to_string(), Stopwatch::new(now)));
+        assert!(stopwatches.update("minecraft:a", |_| Stopwatch::new(now)));
+        assert!(stopwatches.remove("minecraft:a"));
+        assert!(stopwatches.get("minecraft:a").is_none());
+    }
+
+    #[test]
+    fn restart_drops_accumulated_time() {
+        let start = 5_000;
+        let mut stopwatches = Stopwatches::default();
+        assert!(stopwatches.add("minecraft:a".to_string(), Stopwatch::new(start)));
+
+        let restart_at = start + 10_000;
+        assert!(stopwatches.update("minecraft:a", |_| Stopwatch::new(restart_at)));
+
+        let query_at = restart_at + 2_000;
+        assert_eq!(
+            stopwatches
+                .get("minecraft:a")
+                .unwrap()
+                .elapsed_milliseconds(query_at),
+            2_000
+        );
+    }
+}

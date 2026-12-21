@@ -18,7 +18,7 @@ use super::get_redstone_power_no_dust;
 type RedstoneWireProps = RedstoneWireLikeProperties;
 
 fn unwrap_wire(state: &BlockState) -> RedstoneWireProps {
-    RedstoneWireProps::from_state_id(state.id, &Block::REDSTONE_WIRE)
+    RedstoneWireProps::from_state_id(state.id)
 }
 
 #[derive(Clone, Copy)]

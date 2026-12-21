@@ -68,7 +68,7 @@ fn player_looking_order(
 }
 
 fn facing_of(state_id: BlockStateId) -> BlockDirection {
-    CocoaLikeProperties::from_state_id(state_id, &Block::COCOA)
+    CocoaLikeProperties::from_state_id(state_id)
         .facing
         .to_block_direction()
 }
@@ -109,7 +109,7 @@ impl BlockBehaviour for CocoaBlock {
             return;
         }
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = CocoaLikeProperties::from_state_id(state_id, args.block);
+        let mut props = CocoaLikeProperties::from_state_id(state_id);
         if props.age >= MAX_AGE {
             return;
         }
@@ -136,7 +136,7 @@ impl BlockBehaviour for CocoaBlock {
 
     /// `CocoaBlock#isValidBonemealTarget` (CocoaBlock.java:106-109).
     fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
-        CocoaLikeProperties::from_state_id(args.state_id, args.block).age < MAX_AGE
+        CocoaLikeProperties::from_state_id(args.state_id).age < MAX_AGE
     }
 
     /// `CocoaBlock#isBonemealSuccess` (CocoaBlock.java:111-114) is unconditionally true.
@@ -147,7 +147,7 @@ impl BlockBehaviour for CocoaBlock {
     /// `CocoaBlock#performBonemeal` (CocoaBlock.java:116-119) advances one age step, with no
     /// feature placement, so it is fully portable.
     fn perform_bonemeal(&self, args: BonemealArgs<'_>) {
-        let mut props = CocoaLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = CocoaLikeProperties::from_state_id(args.state_id);
         if props.age >= MAX_AGE {
             return;
         }

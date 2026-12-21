@@ -203,25 +203,33 @@ impl BlockBehaviour for LecternBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
+        let props =
+            LecternLikeProperties::from_state_id(args.world.get_block_state(args.position).id);
+        if !props.has_book {
+            // `LecternBlock.useWithoutItem` consumes an empty lectern interaction
+            // (`LecternBlock.java:230-241`).
+            return BlockActionResult::Consume;
+        }
+
+        // `useWithoutItem` returns SUCCESS after `openScreen`, even when its
+        // `instanceof LecternBlockEntity` check finds no entity or no menu can open
+        // (`LecternBlock.java:233-241,249-253`).
+        if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
             server: args.server,
             world: args.world,
             block: args.block,
             position: args.position,
             player: args.player,
-        })
-        .map_or(BlockActionResult::Pass, |factory| {
-            args.player.increment_stat(
+        }) {
+            args.player.increment_interaction_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,
                 pumpkin_data::statistic::CustomStatistic::InteractWithLectern as i32,
                 1,
             );
-
             args.player
                 .open_handled_screen(factory.as_ref(), Some(*args.position));
-
-            BlockActionResult::Success
-        })
+        }
+        BlockActionResult::Success
     }
 
     fn get_screen_handler_factory(
@@ -231,28 +239,11 @@ impl BlockBehaviour for LecternBlock {
         let props =
             LecternLikeProperties::from_state_id(args.world.get_block_state(args.position).id);
         if !props.has_book {
-            // `LecternBlock.useWithoutItem` consumes an empty lectern interaction
-            // (`LecternBlock.java:230-241`).
-            return BlockActionResult::Consume;
+            return None;
         }
 
-        let Some(block_entity) = args.world.get_block_entity(args.position) else {
-            // `useWithoutItem` returns SUCCESS after `openScreen`, even when its
-            // `instanceof LecternBlockEntity` check finds no entity
-            // (`LecternBlock.java:233-241,249-253`).
-            return BlockActionResult::Success;
-        };
-        let Some(inventory) = block_entity.get_inventory() else {
-            // The outer `useWithoutItem` result remains SUCCESS when `openScreen` cannot
-            // open a menu (`LecternBlock.java:233-241,249-253`).
-            return BlockActionResult::Success;
-        };
-
-        args.player.increment_interaction_stat(
-            pumpkin_data::statistic::StatisticCategory::Custom,
-            pumpkin_data::statistic::CustomStatistic::InteractWithLectern as i32,
-            1,
-        );
+        let block_entity = args.world.get_block_entity(args.position)?;
+        let inventory = block_entity.get_inventory()?;
 
         let controller = Arc::new(LecternPageController {
             world: args.world.clone(),
@@ -399,10 +390,6 @@ impl BlockBehaviour for LecternBlock {
         } else {
             Some(0)
         }
-    }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
     }
 }
 

@@ -59,7 +59,7 @@ impl BlockBehaviour for HugeMushroomBlock {
         if neighbor_block != args.block {
             return args.state_id;
         }
-        let mut props = MushroomProperties::from_state_id(args.state_id, args.block);
+        let mut props = MushroomProperties::from_state_id(args.state_id);
         set_face(&mut props, args.direction, false);
         props.to_state_id(args.block)
     }

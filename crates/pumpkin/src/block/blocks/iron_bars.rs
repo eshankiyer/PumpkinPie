@@ -25,10 +25,6 @@ use crate::world::World;
 pub struct IronBarsBlock;
 
 impl BlockBehaviour for IronBarsBlock {
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
-
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut bars_props = IronBarsProperties::default(args.block);
         bars_props.waterlogged = args.replacing.water_source();

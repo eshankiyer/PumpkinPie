@@ -289,8 +289,7 @@ impl GrindstoneScreenHandler {
             1
         } else {
             // `ItemStack.isSameItemSameComponents` (GrindstoneMenu.java:155).
-            if input.get_max_stack_size() < 2 || !input.are_items_and_components_equal(additional)
-            {
+            if input.get_max_stack_size() < 2 || !input.are_items_and_components_equal(additional) {
                 return ItemStack::EMPTY.clone();
             }
             2
@@ -466,12 +465,7 @@ impl ScreenHandler for GrindstoneScreenHandler {
                         return ItemStack::EMPTY.clone();
                     }
                 } else if (Self::USE_ROW_SLOT_START..Self::USE_ROW_SLOT_END).contains(&slot_index)
-                    && !self.insert_item(
-                        &mut item,
-                        Self::INV_SLOT_START,
-                        Self::INV_SLOT_END,
-                        false,
-                    )
+                    && !self.insert_item(&mut item, Self::INV_SLOT_START, Self::INV_SLOT_END, false)
                 {
                     return ItemStack::EMPTY.clone();
                 }

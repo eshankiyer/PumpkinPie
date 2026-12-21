@@ -246,18 +246,14 @@ impl EntityBase for OminousItemSpawnerEntity {
     }
 
     fn init_data_tracker(&self) {
-        self.entity.send_meta_data(
-            &[Metadata::new(
-                pumpkin_data::tracked_data::ominous_item_spawner::ITEM,
-                &ItemStackSerializer::from(
-                    self.item
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .clone(),
-                ),
-            )],
-            None,
+        let item = ItemStackSerializer::from(
+            self.item
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
         );
+        self.entity
+            .set_synced_data(pumpkin_data::tracked_data::ominous_item_spawner::ITEM, item);
     }
 
     /// `Entity.kill` (`Entity.java:405-408`): remove, then fire

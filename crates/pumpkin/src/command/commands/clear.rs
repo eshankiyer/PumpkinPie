@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::translation;
+use pumpkin_inventory::screen_handler::ScreenHandler;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
-use pumpkin_inventory::screen_handler::ScreenHandler;
 use pumpkin_util::text::TextComponent;
 use pumpkin_world::inventory::Inventory;
 

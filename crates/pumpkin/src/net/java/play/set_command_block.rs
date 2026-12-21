@@ -57,7 +57,7 @@ impl JavaClient {
                 return;
             };
 
-            let _block = player.world().get_block(&pos);
+            let block = player.world().get_block(&pos);
             let old_state_id = player.world().get_block_state_id(&pos);
             let mut props = CommandBlockLikeProperties::from_state_id(old_state_id);
 

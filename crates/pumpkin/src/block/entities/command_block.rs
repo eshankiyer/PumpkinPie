@@ -69,7 +69,7 @@ impl CommandBlockEntity {
     pub fn mark_condition_met(&self, world: &World) -> bool {
         let position = self.position.load();
         let (block, state_id) = world.get_block_and_state_id(&position);
-        let properties = CommandBlockLikeProperties::from_state_id(state_id, block);
+        let properties = CommandBlockLikeProperties::from_state_id(state_id);
         let condition_met = !properties.conditional || {
             let relative = position.offset(
                 properties

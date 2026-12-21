@@ -173,10 +173,6 @@ impl BlockBehaviour for CandleCakeBlock {
         }
         args.state_id
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 fn can_place_at(world: &dyn BlockAccessor, position: &BlockPos) -> bool {

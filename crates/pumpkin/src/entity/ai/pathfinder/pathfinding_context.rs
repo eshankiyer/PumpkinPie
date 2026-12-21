@@ -161,7 +161,7 @@ impl PathfindingContext {
         // `CampfireBlock.isLitCampfire(state)`, so an extinguished campfire is not a
         // fire hazard and must not poison the surrounding nodes with `DangerFire`.
         if (block.id == Block::CAMPFIRE.id || block.id == Block::SOUL_CAMPFIRE.id)
-            && CampfireLikeProperties::from_state_id(state_id, block).lit
+            && CampfireLikeProperties::from_state_id(state_id).lit
         {
             return PathType::DamageFire;
         }

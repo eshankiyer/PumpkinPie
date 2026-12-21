@@ -133,10 +133,6 @@ impl BlockBehaviour for SeaPickleBlock {
             args.state_id,
         )
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 impl PlantBlockBase for SeaPickleBlock {}

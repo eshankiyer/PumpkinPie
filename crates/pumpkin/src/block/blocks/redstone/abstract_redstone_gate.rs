@@ -258,7 +258,7 @@ pub fn get_power_on_side(
     } else if side_block == &Block::REDSTONE_BLOCK {
         return 15;
     } else if side_block == &Block::REDSTONE_WIRE {
-        return RedstoneWireLikeProperties::from_state_id(side_state.id, side_block).power;
+        return RedstoneWireLikeProperties::from_state_id(side_state.id).power;
     }
 
     world.block_registry.get_strong_redstone_power(

@@ -39,7 +39,7 @@ impl BlockBehaviour for FlowerbedBlock {
     /// `FlowerBedBlock.performBonemeal` (`FlowerBedBlock.java:94-102`) adds one segment up to
     /// four, then drops one flower-bed item when the block is already full.
     fn perform_bonemeal(&self, args: BonemealArgs<'_>) {
-        let mut props = PinkPetalsLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = PinkPetalsLikeProperties::from_state_id(args.state_id);
         if props.flower_amount < 4 {
             props.flower_amount += 1;
             args.world.set_block_state(

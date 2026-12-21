@@ -599,7 +599,7 @@ impl Mob for EndermanEntity {
                 Block::from_state_id(block_state),
                 &block_pos,
                 false,
-                params,
+                &params,
             );
         }
 

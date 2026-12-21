@@ -92,11 +92,6 @@ impl BlockBehaviour for LayeredSnowBlock {
         }
         args.state_id
     }
-
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        computation_type == PathComputationType::Land
-            && SnowLikeProperties::from_state_id(state.id).layers < 5
-    }
 }
 
 pub(crate) fn can_place_at(block_accessor: &dyn BlockAccessor, position: &BlockPos) -> bool {

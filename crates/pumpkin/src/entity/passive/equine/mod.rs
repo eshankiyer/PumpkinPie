@@ -527,7 +527,7 @@ impl ScreenHandlerFactory for HorseChestScreenFactory {
         player_inventory: &Arc<PlayerInventory>,
         _player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        let handler = create_generic_9x3(sync_id, player_inventory, self.0.clone());
+        let handler = create_generic_9x3(sync_id, player_inventory, self.0.clone(), _player);
         Some(Arc::new(std::sync::Mutex::new(handler)) as SharedScreenHandler)
     }
 

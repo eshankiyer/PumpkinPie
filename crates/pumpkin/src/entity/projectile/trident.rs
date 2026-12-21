@@ -120,10 +120,6 @@ impl TridentEntity {
     }
 
     /// Applies projectile-spawned enchantment effects matching vanilla `Projectile::applyOnProjectileSpawned`.
-    pub fn apply_on_projectile_spawned(&self, pickup_item_stack: &ItemStack) {
-        super::apply_on_projectile_spawned(self.get_entity(), pickup_item_stack, None, None);
-    }
-
     pub fn set_velocity_from_rotation(
         &self,
         pitch: f32,

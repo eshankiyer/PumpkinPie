@@ -132,10 +132,6 @@ impl BlockBehaviour for ComposterBlock {
         let props = ComposterLikeProperties::from_state_id(args.state.id);
         Some(props.level)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 impl ComposterBlock {

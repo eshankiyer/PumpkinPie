@@ -1208,9 +1208,13 @@ impl LivingEntity {
                 (Attributes::ATTACK_SPEED, speed_modifiers),
                 (Attributes::ATTACK_DAMAGE, damage_modifiers),
             ] {
-                let instance = attributes
-                    .entry(attribute.id)
-                    .or_insert_with(|| AttributeInstance::new(attribute.default_value));
+                let instance = attributes.entry(attribute.id).or_insert_with(|| {
+                    AttributeInstance::new(
+                        attribute.default_value,
+                        attribute.min_value,
+                        attribute.max_value,
+                    )
+                });
                 if instance.modifiers == modifiers {
                     continue;
                 }

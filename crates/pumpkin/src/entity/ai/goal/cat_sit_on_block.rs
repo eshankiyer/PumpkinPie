@@ -73,11 +73,11 @@ impl CatSitOnBlockGoal {
                 < 1;
         }
         if block.id == Block::FURNACE.id {
-            return FurnaceLikeProperties::from_state_id(state_id, block).lit;
+            return FurnaceLikeProperties::from_state_id(state_id).lit;
         }
         // `isValidTarget` line 56: any bed whose `PART` is not `HEAD`.
         block.has_tag(&tag::Block::MINECRAFT_BEDS)
-            && WhiteBedLikeProperties::from_state_id(state_id, block).part != BedPart::Head
+            && WhiteBedLikeProperties::from_state_id(state_id).part != BedPart::Head
     }
 }
 

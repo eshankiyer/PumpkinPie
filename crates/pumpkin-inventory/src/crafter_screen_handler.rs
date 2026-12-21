@@ -524,7 +524,7 @@ mod tests {
     ) {
         let player_inventory = Arc::new(PlayerInventory::new(
             Arc::new(Mutex::new(EntityEquipment::new())),
-            Arc::new(HashMap::new()),
+            Arc::new(rustc_hash::FxHashMap::default()),
         ));
         let inventory = Arc::new(SimpleInventory::new(CRAFTER_SLOT_COUNT));
         let result = Arc::new(SimpleInventory::new(1));

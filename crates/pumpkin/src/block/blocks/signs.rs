@@ -735,18 +735,8 @@ impl BlockBehaviour for SignBlock {
             &args.player.gameprofile.id,
             args.world,
             args.position,
-        ) && args.player.may_build()
-            && has_editable_text(text)
-        {
-            open_text_edit(
-                args.player,
-                sign_entity.currently_editing_player(),
-                args.position,
-                is_front_text,
-            );
-            BlockActionResult::SuccessServer
-        } else {
-            BlockActionResult::Pass
+        ) {
+            return BlockActionResult::Pass;
         }
 
         let is_facing_front_text =
@@ -894,43 +884,16 @@ impl BlockBehaviour for SignBlock {
                 .downcast_ref::<crate::item::items::glowing_ink_sac::GlowingInkSacItem>()
                 .is_some()
             {
-                honeycomb_item.apply_to_sign(&args, &block_entity, &sign_entity)
-            } else if let Some(g_ink_sac_item) =
-                pumpkin_item.as_any().downcast_ref::<GlowingInkSacItem>()
-            {
-                g_ink_sac_item.apply_to_sign(&args, &block_entity, text)
-            } else if let Some(ink_sac_item) = pumpkin_item.as_any().downcast_ref::<InkSacItem>() {
-                ink_sac_item.apply_to_sign(&args, &block_entity, text)
-            } else if let Some(dye) = pumpkin_item.as_any().downcast_ref::<DyeItem>() {
-                let color_name = args
-                    .item_stack
-                    .item
-                    .registry_key
-                    .strip_suffix("_dye")
-                    .unwrap_or(args.item_stack.item.registry_key);
-                dye.apply_to_sign(&args, &block_entity, text, color_name)
-            } else {
-                BlockActionResult::PassToDefaultBlockAction
-            };
-
-            if result == BlockActionResult::Success {
-                execute_click_commands_if_present(args.world, args.player, args.position, text);
-                if pumpkin_item.as_any().is::<GlowingInkSacItem>() {
-                    args.player.trigger_advancement(
-                        crate::entity::player::advancement::trigger::AdvancementTrigger::GlowedSign,
-                    );
-                }
-                if !args.player.has_infinite_materials() {
-                    args.item_stack.decrement(1);
-                }
-                return BlockActionResult::Success;
+                args.player.trigger_advancement(
+                    crate::entity::player::advancement::trigger::AdvancementTrigger::GlowedSign,
+                );
             }
             if !args.player.has_infinite_materials() {
                 args.item_stack.decrement(1);
             }
         }
 
-        BlockActionResult::PassToDefaultBlockAction
+        result
     }
 }
 

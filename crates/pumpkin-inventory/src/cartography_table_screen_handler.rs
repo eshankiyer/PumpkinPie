@@ -121,9 +121,9 @@ fn craft_result(
         result
     };
     if additional.item == &Item::PAPER && !locked && scale < 4 {
-        Some(marked(MapPostProcessing::Scale))
+        Some(marked(Some(MapPostProcessing::Scale)))
     } else if additional.item == &Item::GLASS_PANE && !locked {
-        Some(marked(MapPostProcessing::Lock))
+        Some(marked(Some(MapPostProcessing::Lock)))
     } else if additional.item == &Item::MAP {
         Some(map.copy_with_count(2))
     } else {
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(
             result
                 .get_data_component::<MapPostProcessingImpl>()
-                .map(|value| value.processing),
+                .and_then(|value| value.processing),
             Some(MapPostProcessing::Scale)
         );
         let result = craft_result(
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(
             result
                 .get_data_component::<MapPostProcessingImpl>()
-                .map(|value| value.processing),
+                .and_then(|value| value.processing),
             Some(MapPostProcessing::Lock)
         );
     }

@@ -137,8 +137,4 @@ impl BlockBehaviour for PowderSnowBlock {
 
         entity.extinguish();
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        true
-    }
 }

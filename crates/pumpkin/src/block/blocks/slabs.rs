@@ -90,11 +90,4 @@ impl BlockBehaviour for SlabBlock {
             },
         );
     }
-
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        match computation_type {
-            PathComputationType::Water => state.is_waterlogged(),
-            PathComputationType::Land | PathComputationType::Air => false,
-        }
-    }
 }

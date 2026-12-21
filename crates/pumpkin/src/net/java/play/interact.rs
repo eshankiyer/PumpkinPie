@@ -168,7 +168,7 @@ impl JavaClient {
                                     );
                                     player.world().send_entity_status(
                                         player.get_entity(),
-                                        equipment_break_status(&EquipmentSlot::MAIN_HAND),
+                                        crate::entity::equipment_break_status(&EquipmentSlot::MAIN_HAND),
                                         None,
                                     );
                                 }

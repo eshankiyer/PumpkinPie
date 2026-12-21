@@ -22,8 +22,4 @@ impl BlockBehaviour for ConduitBlock {
             args.world.add_block_entity(Arc::new(entity));
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

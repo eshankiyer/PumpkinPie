@@ -66,10 +66,6 @@ impl BlockBehaviour for ChorusPlantBlock {
                 .break_block(args.position, None, BlockFlags::empty());
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 #[must_use]

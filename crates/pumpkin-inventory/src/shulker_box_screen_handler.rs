@@ -213,7 +213,7 @@ mod tests {
     fn handler() -> (ShulkerBoxScreenHandler, Arc<SimpleInventory>) {
         let player_inventory = Arc::new(PlayerInventory::new(
             Arc::new(Mutex::new(EntityEquipment::new())),
-            Arc::new(HashMap::new()),
+            Arc::new(rustc_hash::FxHashMap::default()),
         ));
         let inventory = Arc::new(SimpleInventory::new(SHULKER_BOX_SIZE));
         let handler = ShulkerBoxScreenHandler::new(0, &player_inventory, inventory.clone(), false);
@@ -280,7 +280,7 @@ mod tests {
         // `quick_move` ignores the player argument for this handler.
         let player_inventory = Arc::new(PlayerInventory::new(
             Arc::new(Mutex::new(EntityEquipment::new())),
-            Arc::new(HashMap::new()),
+            Arc::new(rustc_hash::FxHashMap::default()),
         ));
         let player = crate::shulker_box_screen_handler::tests::TestPlayer {
             inventory: player_inventory,
@@ -304,7 +304,7 @@ mod tests {
 
         let player_inventory = Arc::new(PlayerInventory::new(
             Arc::new(Mutex::new(EntityEquipment::new())),
-            Arc::new(HashMap::new()),
+            Arc::new(rustc_hash::FxHashMap::default()),
         ));
         let player = crate::shulker_box_screen_handler::tests::TestPlayer {
             inventory: player_inventory,

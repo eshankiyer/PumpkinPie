@@ -313,6 +313,16 @@ impl Block {
         })
     }
 
+    /// The state for `id` with `waterlogged=true`: `id` itself when it is already
+    /// waterlogged, `None` when the block has no `waterlogged` property.
+    #[must_use]
+    pub fn with_waterlogged(&self, id: BlockStateId) -> Option<&'static BlockState> {
+        if self.is_waterlogged(id) {
+            return Some(BlockState::from_id(id));
+        }
+        self.set_waterlogged(id, true).map(BlockState::from_id)
+    }
+
     /// Returns whether this block is solid (based on default state)
     #[must_use]
     pub const fn is_solid(&self) -> bool {

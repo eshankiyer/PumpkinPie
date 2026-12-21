@@ -53,7 +53,7 @@ impl CaveVinesBlock {
     }
 }
 
-const fn is_cave_vines(block: &Block) -> bool {
+fn is_cave_vines(block: &Block) -> bool {
     block.id == Block::CAVE_VINES.id || block.id == Block::CAVE_VINES_PLANT.id
 }
 

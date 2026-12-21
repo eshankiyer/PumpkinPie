@@ -117,10 +117,6 @@ impl BlockBehaviour for StairBlock {
         let stair = StairsProperties::from_state_id(state_id);
         BlockState::from_id(mirror_stairs(stair, mirror).to_state_id(block))
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 fn compute_stair_shape(

@@ -2,6 +2,7 @@ use crossbeam::atomic::AtomicCell;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::entity::Entity;
+use crate::world::loot::{LootContextParameters, LootTableExt};
 
 use crate::entity::EntityBase;
 use pumpkin_protocol::codec::var_int::VarInt;

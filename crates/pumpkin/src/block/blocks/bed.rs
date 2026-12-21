@@ -203,10 +203,6 @@ impl BlockBehaviour for BedBlock {
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         Self::use_bed(args.world, args.player, args.block, args.position)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 impl BedBlock {

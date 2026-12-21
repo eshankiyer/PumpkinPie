@@ -25,8 +25,4 @@ impl BlockBehaviour for EndRodBlock {
 
         props.to_state_id(args.block)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

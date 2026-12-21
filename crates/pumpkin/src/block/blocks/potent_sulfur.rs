@@ -85,7 +85,7 @@ pub fn valid_block_state(
     block: &Block,
     state_id: BlockStateId,
 ) -> BlockStateId {
-    let mut props = PotentSulfurLikeProperties::from_state_id(state_id, block);
+    let mut props = PotentSulfurLikeProperties::from_state_id(state_id);
 
     if !is_water_source(world, &pos.up()) {
         props.potent_sulfur_state = PotentSulfurState::Dry;

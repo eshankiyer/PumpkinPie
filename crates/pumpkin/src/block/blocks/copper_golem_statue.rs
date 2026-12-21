@@ -78,7 +78,7 @@ impl CopperGolemStatueBlock {
             *position,
         );
 
-        let mut props = CopperGolemStatueLikeProperties::from_state_id(state_id, block);
+        let mut props = CopperGolemStatueLikeProperties::from_state_id(state_id);
         props.copper_golem_pose = next_pose(props.copper_golem_pose);
         world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
 
@@ -148,7 +148,7 @@ impl BlockBehaviour for CopperGolemStatueBlock {
             }
 
             let state = args.world.get_block_state(args.position);
-            let props = CopperGolemStatueLikeProperties::from_state_id(state.id, args.block);
+            let props = CopperGolemStatueLikeProperties::from_state_id(state.id);
 
             // The block entity is created on placement (`block/entities/mod.rs`), but a
             // statue restored from an older world may predate that, and vanilla's own
@@ -192,7 +192,7 @@ impl BlockBehaviour for CopperGolemStatueBlock {
 
     /// `getAnalogOutputSignal`: `POSE.ordinal() + 1`, i.e. 1..=4.
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = CopperGolemStatueLikeProperties::from_state_id(args.state.id, args.block);
+        let props = CopperGolemStatueLikeProperties::from_state_id(args.state.id);
         let ordinal = match props.copper_golem_pose {
             CopperGolemPose::Standing => 0,
             CopperGolemPose::Sitting => 1,
@@ -215,7 +215,7 @@ impl BlockBehaviour for CopperGolemStatueBlock {
             .as_any()
             .downcast_ref::<CopperGolemStatueBlockEntity>()?;
         let state = args.world.get_block_state(args.position);
-        let props = CopperGolemStatueLikeProperties::from_state_id(state.id, args.block);
+        let props = CopperGolemStatueLikeProperties::from_state_id(state.id);
         let mut stack =
             pumpkin_data::item_stack::ItemStack::new(1, Item::from_id(args.block.item_id)?);
         stack.patch.push((
@@ -234,7 +234,7 @@ impl BlockBehaviour for CopperGolemStatueBlock {
     /// and FACING/POSE/WATERLOGGED carry over to the next oxidation stage.
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let state = args.world.get_block_state(args.position);
-        let props = CopperGolemStatueLikeProperties::from_state_id(state.id, args.block);
+        let props = CopperGolemStatueLikeProperties::from_state_id(state.id);
         copper_weathering::try_oxidize_copper(
             args.world,
             args.position,

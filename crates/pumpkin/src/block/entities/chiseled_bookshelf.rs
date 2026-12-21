@@ -131,7 +131,7 @@ impl ChiseledBookshelfBlockEntity {
             if block != &Block::CHISELED_BOOKSHELF {
                 return;
             }
-            let mut properties = ChiseledBookshelfLikeProperties::from_state_id(state_id, block);
+            let mut properties = ChiseledBookshelfLikeProperties::from_state_id(state_id);
             let occupied: [bool; Self::INVENTORY_SIZE] = {
                 let items = self
                     .items

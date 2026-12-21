@@ -1,7 +1,4 @@
-use pumpkin_data::{
-    Block, BlockDirection, BlockState,
-    block_properties::CocoaLikeProperties,
-};
+use pumpkin_data::{Block, BlockDirection, BlockState, block_properties::CocoaLikeProperties};
 use pumpkin_util::{
     math::{position::BlockPos, vector3::Vector3},
     random::{RandomGenerator, RandomImpl},

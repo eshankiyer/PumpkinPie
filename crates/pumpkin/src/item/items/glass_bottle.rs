@@ -7,12 +7,12 @@ use crate::server::Server;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::game_event::GameEvent;
-use pumpkin_data::statistic::StatisticCategory;
-use pumpkin_util::Hand;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::statistic::StatisticCategory;
 use pumpkin_data::{Block, BlockDirection};
+use pumpkin_util::Hand;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
@@ -107,7 +107,7 @@ impl ItemBehaviour for GlassBottleItem {
             SoundCategory::Neutral,
             &player.position(),
         );
-        if let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) {
+        if let Some(player_arc) = world.get_player_by_id(player.entity_id()) {
             emit_game_event(
                 &world,
                 &GameEvent::FluidPickup,

@@ -252,12 +252,4 @@ mod tests {
             HorizontalFacing::East
         );
     }
-
-    fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        let props = TrapDoorProperties::from_state_id(state.id);
-        match computation_type {
-            PathComputationType::Land | PathComputationType::Air => props.open,
-            PathComputationType::Water => props.waterlogged,
-        }
-    }
 }

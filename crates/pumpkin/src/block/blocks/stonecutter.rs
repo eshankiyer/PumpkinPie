@@ -57,10 +57,6 @@ impl BlockBehaviour for StonecutterBlock {
     ) -> Option<Box<dyn ScreenHandlerFactory>> {
         Some(Box::new(StonecutterScreenFactory))
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 struct StonecutterScreenFactory;

@@ -40,10 +40,6 @@ impl BlockBehaviour for FenceBlock {
         let fence_props = FenceProperties::from_state_id(args.state_id);
         compute_fence_state(fence_props, args.world, args.block, args.position)
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 pub fn compute_fence_state(

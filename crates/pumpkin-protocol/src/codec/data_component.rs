@@ -1257,8 +1257,13 @@ impl DataComponentCodec<Self> for MapPostProcessingImpl {
     // `MapPostProcessing.java:13-22` uses the enum id mapper for the network codec.
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
         let id = match self.processing {
-            MapPostProcessing::Lock => 0,
-            MapPostProcessing::Scale => 1,
+            Some(MapPostProcessing::Lock) => 0,
+            Some(MapPostProcessing::Scale) => 1,
+            None => {
+                return Err(WritingError::Message(
+                    "map_post_processing component has no value".to_string(),
+                ));
+            }
         };
         seq.write_var_int(&VarInt(id))
     }
@@ -1273,7 +1278,9 @@ impl DataComponentCodec<Self> for MapPostProcessingImpl {
                 )));
             }
         };
-        Ok(Self { processing })
+        Ok(Self {
+            processing: Some(processing),
+        })
     }
 }
 
@@ -1974,14 +1981,15 @@ impl DataComponentCodec<Self> for ToolImpl {
 impl DataComponentCodec<Self> for WeaponImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
         seq.write_var_int(&VarInt::from(self.item_damage_per_attack as i32))?;
-        seq.write_f32(0.0)
+        seq.write_f32(self.disable_blocking_for_seconds)
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
         let item_damage_per_attack = seq.get_var_int()?.0 as u32;
-        let _disable_blocking_for_seconds = seq.get_f32()?;
+        let disable_blocking_for_seconds = seq.get_f32()?;
         Ok(Self {
             item_damage_per_attack,
+            disable_blocking_for_seconds,
         })
     }
 }
@@ -2408,7 +2416,7 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
         seq.write_string(&self.title)?;
         seq.write_bool(false)?;
         seq.write_string(&self.author)?;
-        seq.write_var_int(&VarInt(0))?;
+        seq.write_var_int(&VarInt(self.generation))?;
         seq.write_var_int(&VarInt::from(self.pages.len() as i32))?;
         for page in &self.pages {
             let comp = pumpkin_util::text::TextComponent::text(page.clone());
@@ -2424,7 +2432,7 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
             let _ = seq.get_str()?;
         }
         let author = seq.get_str()?.to_string();
-        let _generation = seq.get_var_int()?.0;
+        let generation = seq.get_var_int()?.0;
         let pages_len = seq.get_var_int()?.0 as usize;
         let mut pages = Vec::with_capacity(pages_len);
         for _ in 0..pages_len {
@@ -2443,6 +2451,7 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
             title,
             author,
             pages,
+            generation,
         })
     }
 }
@@ -2457,8 +2466,8 @@ impl DataComponentCodec<Self> for TrimImpl {
         let _material = seq.get_var_int()?;
         let _pattern = seq.get_var_int()?;
         Ok(Self {
-            material: NbtTag::String("minecraft:quartz".into()),
-            pattern: NbtTag::String("minecraft:coast".into()),
+            material: pumpkin_data::trim::TrimMaterial::Quartz,
+            pattern: pumpkin_data::trim::TrimPattern::Coast,
         })
     }
 }
@@ -2753,16 +2762,38 @@ impl DataComponentCodec<Self> for BannerPatternsImpl {
 }
 
 impl DataComponentCodec<Self> for PotDecorationsImpl {
+    // `PotDecorations.STREAM_CODEC` (`PotDecorations.java`): `ordered()` - the four sides, each an
+    // item registry id - written as a list of at most 4, read back with brick filling the gaps.
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        seq.write_var_int(&VarInt(self.decorations.len() as i32))?;
+        for key in &self.decorations {
+            let item = pumpkin_data::item::Item::from_registry_key(
+                key.strip_prefix("minecraft:").unwrap_or(key),
+            )
+            .ok_or_else(|| WritingError::Message(format!("unknown pot decoration item {key}")))?;
+            seq.write_var_int(&VarInt::from(i32::from(item.id)))?;
+        }
+        Ok(())
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
-        for _ in 0..len {
-            let _ = seq.get_var_int()?;
+        let len = seq.get_var_int()?.0;
+        if !(0..=4).contains(&len) {
+            return Err(ReadingError::Message(format!(
+                "pot decorations list has {len} elements, at most 4 allowed"
+            )));
         }
-        Ok(Self)
+        let mut decorations: [Cow<'static, str>; 4] =
+            std::array::from_fn(|_| Cow::Borrowed("minecraft:brick"));
+        for slot in decorations.iter_mut().take(len as usize) {
+            let id = seq.get_var_int()?.0;
+            let item = u16::try_from(id)
+                .ok()
+                .and_then(pumpkin_data::item::Item::from_id)
+                .ok_or_else(|| ReadingError::Message(format!("unknown item id {id}")))?;
+            *slot = Cow::Owned(format!("minecraft:{}", item.registry_key));
+        }
+        Ok(Self { decorations })
     }
 }
 
@@ -2802,7 +2833,9 @@ impl DataComponentCodec<Self> for BeesImpl {
             let _ticks = seq.get_var_int()?;
             let _min_ticks = seq.get_var_int()?;
         }
-        Ok(Self)
+        Ok(Self {
+            bees: Cow::Borrowed(&[]),
+        })
     }
 }
 
@@ -2853,6 +2886,8 @@ impl DataComponentCodec<Self> for BreakSoundImpl {
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
         let _ = seq.get_var_int()?;
         Ok(Self)
+    }
+}
 
 #[cfg(test)]
 mod tests {

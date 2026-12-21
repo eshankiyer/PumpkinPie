@@ -57,7 +57,7 @@ impl MultifaceBlockBase for MultifaceGrowthBlock {}
 /// (`MultifaceSpreader.DefaultSpreaderConfig#stateCanBeReplaced`, MultifaceSpreader.java:134).
 fn is_water_source(state: &BlockState) -> bool {
     let block = Block::from_state_id(state.id);
-    block == &Block::WATER && WaterLikeProperties::from_state_id(state.id, block).level == 0
+    block == &Block::WATER && WaterLikeProperties::from_state_id(state.id).level == 0
 }
 
 /// `MultifaceSpreader.DefaultSpreaderConfig` (MultifaceSpreader.java:117-143), bound to one
@@ -94,7 +94,7 @@ impl SpreadConfig for DefaultSpreaderConfig {
 /// Vanilla's repeated `oldState.is(this)` guard before reading face properties off a state.
 fn existing_faces(state: &BlockState, block: &'static Block) -> Option<FaceSet> {
     (Block::from_state_id(state.id) == block)
-        .then(|| GlowLichenLikeProperties::from_state_id(state.id, block).faces())
+        .then(|| GlowLichenLikeProperties::from_state_id(state.id).faces())
 }
 
 /// `MultifaceBlock#getStateForPlacement(BlockState, BlockGetter, BlockPos, Direction)`
@@ -115,7 +115,7 @@ fn state_for_placement(
     )?;
 
     let mut props = if old_faces.is_some() {
-        GlowLichenLikeProperties::from_state_id(old_state.id, block)
+        GlowLichenLikeProperties::from_state_id(old_state.id)
     } else {
         let mut default_props = GlowLichenLikeProperties::default(block);
         default_props.r#waterlogged = is_water_source(old_state);
@@ -162,7 +162,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
         let old_state = args.world.get_block_state(args.position);
         let existing = match args.replacing {
             BlockIsReplacing::Itself(state_id) => {
-                Some(GlowLichenLikeProperties::from_state_id(state_id, args.block).faces())
+                Some(GlowLichenLikeProperties::from_state_id(state_id).faces())
             }
             _ => None,
         };
@@ -184,7 +184,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
                 self.faces_for_placement(args.world, existing, args.position, direction)
             {
                 let mut props = if existing.is_some() {
-                    GlowLichenLikeProperties::from_state_id(old_state.id, args.block)
+                    GlowLichenLikeProperties::from_state_id(old_state.id)
                 } else {
                     let mut default_props = GlowLichenLikeProperties::default(args.block);
                     default_props.r#waterlogged = args.replacing.water_source();
@@ -219,7 +219,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
     /// the clicked block already is this block, so the `!itemInHand.is(this)` half is always
     /// true here and it reduces to a vacant-face check - same reasoning as `sculk_vein.rs`.
     fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
-        let faces = GlowLichenLikeProperties::from_state_id(args.state_id, args.block).faces();
+        let faces = GlowLichenLikeProperties::from_state_id(args.state_id).faces();
         has_any_vacant_face(faces)
     }
 
@@ -228,7 +228,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let mut props = GlowLichenLikeProperties::from_state_id(args.state_id, args.block);
+        let mut props = GlowLichenLikeProperties::from_state_id(args.state_id);
         if props.r#waterlogged {
             args.world.schedule_fluid_tick(
                 &pumpkin_data::fluid::Fluid::WATER,
@@ -253,7 +253,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
         if args.block != &Block::GLOW_LICHEN {
             return false;
         }
-        let faces = GlowLichenLikeProperties::from_state_id(args.state_id, args.block).faces();
+        let faces = GlowLichenLikeProperties::from_state_id(args.state_id).faces();
         let config = DefaultSpreaderConfig {
             block: &Block::GLOW_LICHEN,
         };
@@ -274,7 +274,7 @@ impl BlockBehaviour for MultifaceGrowthBlock {
         if args.block != &Block::GLOW_LICHEN {
             return;
         }
-        let faces = GlowLichenLikeProperties::from_state_id(args.state_id, args.block).faces();
+        let faces = GlowLichenLikeProperties::from_state_id(args.state_id).faces();
         let config = DefaultSpreaderConfig {
             block: &Block::GLOW_LICHEN,
         };

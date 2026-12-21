@@ -48,7 +48,7 @@ impl BlockBehaviour for DriedGhastBlock {
         &self,
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
-        let props = DriedGhastLikeProperties::from_state_id(args.state_id, args.block);
+        let props = DriedGhastLikeProperties::from_state_id(args.state_id);
         if props.waterlogged {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
@@ -64,7 +64,7 @@ impl BlockBehaviour for DriedGhastBlock {
     /// never stack a second one on top of a pending tick.
     fn random_tick(&self, args: RandomTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let props = DriedGhastLikeProperties::from_state_id(state_id, args.block);
+        let props = DriedGhastLikeProperties::from_state_id(state_id);
         if (props.waterlogged || props.hydration > 0)
             && !args
                 .world
@@ -82,7 +82,7 @@ impl BlockBehaviour for DriedGhastBlock {
     /// `DriedGhastBlock.tick` (`DriedGhastBlock.java:92-113`).
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = DriedGhastLikeProperties::from_state_id(state_id, args.block);
+        let mut props = DriedGhastLikeProperties::from_state_id(state_id);
 
         if !props.waterlogged {
             // Out of water the block dries back out one hydration level at a time.
@@ -166,7 +166,7 @@ impl BlockBehaviour for DriedGhastBlock {
 
     /// `DriedGhastBlock.setPlacedBy` (`DriedGhastBlock.java:195-201`).
     fn player_placed(&self, args: PlayerPlacedArgs<'_>) {
-        let props = DriedGhastLikeProperties::from_state_id(args.state_id, args.block);
+        let props = DriedGhastLikeProperties::from_state_id(args.state_id);
         let sound = if props.waterlogged {
             Sound::BlockDriedGhastPlaceInWater
         } else {

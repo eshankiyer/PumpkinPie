@@ -89,14 +89,14 @@ fn dowse_fire(
     {
         // `AbstractCandleBlock.isLit` + `extinguish(null, ...)` (`AbstractCandleBlock.java:83-96`).
         let new_state = if block.has_tag(&tag::Block::MINECRAFT_CANDLES) {
-            let mut props = CandleLikeProperties::from_state_id(state_id, block);
+            let mut props = CandleLikeProperties::from_state_id(state_id);
             if !props.lit {
                 return;
             }
             props.lit = false;
             props.to_state_id(block)
         } else {
-            let mut props = RedstoneOreLikeProperties::from_state_id(state_id, block);
+            let mut props = RedstoneOreLikeProperties::from_state_id(state_id);
             if !props.lit {
                 return;
             }
@@ -117,7 +117,7 @@ fn dowse_fire(
         );
     } else if block.has_tag(&tag::Block::MINECRAFT_CAMPFIRES) {
         // `CampfireBlock.isLitCampfire` then `dowse(owner, ...)`; the particles are client side.
-        let mut props = CampfireLikeProperties::from_state_id(state_id, block);
+        let mut props = CampfireLikeProperties::from_state_id(state_id);
         if !props.lit {
             return;
         }

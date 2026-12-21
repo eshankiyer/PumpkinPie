@@ -1,5 +1,5 @@
-use pumpkin_data::sound::Sound;
 use pumpkin_data::fluid::Fluid;
+use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockId, BlockState};
 
@@ -36,12 +36,7 @@ use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathComputationType {
-    Land,
-    Water,
-    Air,
-}
+pub use pathfindable::PathComputationType;
 
 pub trait BlockMetadata {
     fn ids() -> Box<[BlockId]>;
@@ -483,15 +478,10 @@ pub trait BlockBehaviour: Send + Sync {
         block.rotate(state_id, rotation)
     }
 
+    /// Vanilla `BlockBehaviour.isPathfindable`. Every 26.2 block-class override is ported in
+    /// one place, [`pathfindable::is_pathfindable`], so blocks do not override this.
     fn is_pathfindable(&self, state: &BlockState, computation_type: PathComputationType) -> bool {
-        match computation_type {
-            PathComputationType::Water => {
-                state.is_waterlogged()
-                    || Fluid::from_state_id(state.id)
-                        .is_some_and(|f| f.has_tag(&tag::Fluid::MINECRAFT_WATER))
-            }
-            PathComputationType::Land | PathComputationType::Air => !state.is_full_cube(),
-        }
+        pathfindable::is_pathfindable(state, computation_type)
     }
 
     /// Vanilla `Block#getCloneItemStack` (creative pick-block). Returns an optional item stack

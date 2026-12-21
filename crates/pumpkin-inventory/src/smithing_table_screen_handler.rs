@@ -14,7 +14,7 @@ use pumpkin_data::recipes::{
 };
 use pumpkin_data::screen::WindowType;
 use pumpkin_data::statistic::StatisticCategory;
-use pumpkin_nbt::tag::NbtTag;
+use pumpkin_data::trim::{TrimMaterial, TrimPattern};
 use pumpkin_protocol::java::server::play::SlotActionType;
 use pumpkin_world::inventory::Inventory;
 use pumpkin_world::inventory::SimpleInventory;
@@ -91,28 +91,27 @@ impl SmithingTableScreenHandler {
         if let Some(recipe) =
             get_smithing_trim_recipe(template_stack.item, base_stack.item, addition_stack.item)
             && let Some(material) = get_trim_material_for_item(addition_stack.item)
+            && let Some(material) = TrimMaterial::from_registry_key(
+                material.strip_prefix("minecraft:").unwrap_or(material),
+            )
+            && let Some(pattern) = TrimPattern::from_registry_key(
+                recipe
+                    .pattern
+                    .strip_prefix("minecraft:")
+                    .unwrap_or(recipe.pattern),
+            )
         {
-            if let Some(trim) = base_stack.get_data_component::<TrimImpl>() {
-                let curr_mat = match &trim.material {
-                    NbtTag::String(s) => s.as_ref(),
-                    _ => "",
-                };
-                let curr_pat = match &trim.pattern {
-                    NbtTag::String(s) => s.as_ref(),
-                    _ => "",
-                };
-                if curr_mat == material && curr_pat == recipe.pattern {
-                    self.output_inventory.set_stack(0, ItemStack::EMPTY.clone());
-                    return;
-                }
+            if let Some(trim) = base_stack.get_data_component::<TrimImpl>()
+                && trim.material == material
+                && trim.pattern == pattern
+            {
+                self.output_inventory.set_stack(0, ItemStack::EMPTY.clone());
+                return;
             }
 
             let mut result = base_stack.clone();
             result.item_count = 1;
-            result.set_data_component(TrimImpl {
-                material: NbtTag::String(material.into()),
-                pattern: NbtTag::String(recipe.pattern.into()),
-            });
+            result.set_data_component(TrimImpl { material, pattern });
 
             self.output_inventory.set_stack(0, result);
             return;

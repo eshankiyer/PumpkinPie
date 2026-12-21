@@ -81,8 +81,9 @@ pub fn process_crafted_map(stack: &mut ItemStack, world: &Arc<World>) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let new_data = match processing {
-        MapPostProcessing::Lock => source.locked_copy(),
-        MapPostProcessing::Scale => source.scaled(),
+        Some(MapPostProcessing::Lock) => source.locked_copy(),
+        Some(MapPostProcessing::Scale) => source.scaled(),
+        None => return,
     };
     drop(source);
 

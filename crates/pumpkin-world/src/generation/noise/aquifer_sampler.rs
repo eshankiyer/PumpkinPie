@@ -207,7 +207,7 @@ pub struct WorldAquiferSampler {
 // Vanilla Aquifer.java's flowing-update similarity constant (vanilla misspells the field name):
 // `similarity(square(10), square(12))`, where `similarity(a, b) = 1.0 - (b - a) / 25.0`,
 // i.e. `1.0 - (144 - 100) / 25.0 = -0.76`.
-const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - (144.0 - 100.0) / 25.0;
+const FLOWING_UPDATE_SIMILARITY: f32 = 1.0 - (144.0 - 100.0) / 25.0;
 
 impl WorldAquiferSampler {
     const CHUNK_POS_OFFSETS: [(i8, i8); 13] = [
@@ -713,7 +713,7 @@ impl WorldAquiferSampler {
         let block_state = fluid_level2.get_block(sample_y);
         let sim12 = Self::max_distance(nearest[0].1, nearest[1].1);
 
-        if sim12 <= 0f64 {
+        if sim12 <= 0.0 {
             let should_schedule = if sim12 >= FLOWING_UPDATE_SIMILARITY {
                 let fluid_level3 =
                     self.get_water_level(nearest[1].0, router, height_estimator, sample_options);

@@ -395,8 +395,10 @@ impl CombatRules {
         if breach_level > 0 {
             // Vanilla `EnchantmentHelper.modifyArmorEffectiveness`: Breach's
             // `armor_effectiveness` value effect is additive, not multiplicative.
-            armor_fraction =
-                breach_armor_fraction(armor_fraction, i32::try_from(breach_level).unwrap_or(i32::MAX));
+            armor_fraction = breach_armor_fraction(
+                armor_fraction,
+                i32::try_from(breach_level).unwrap_or(i32::MAX),
+            );
         }
 
         let damage_multiplier = 1.0 - armor_fraction;

@@ -107,9 +107,9 @@ pub mod grass_block;
 pub mod ice;
 pub mod infested;
 pub mod moss;
+pub mod mud;
 pub mod mycelium;
 pub mod netherrack;
-pub mod mud;
 pub mod nylium;
 pub mod podzol;
 pub mod potent_sulfur;
@@ -144,7 +144,6 @@ pub mod multiface_spreader;
 
 pub mod beacon;
 pub mod heavy_core;
-pub mod honey;
 pub mod huge_mushroom;
 
 // Copper oxidation/weathering (shared utility)

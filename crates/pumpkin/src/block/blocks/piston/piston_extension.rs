@@ -25,8 +25,4 @@ impl BlockBehaviour for PistonExtensionBlock {
             }
         }
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

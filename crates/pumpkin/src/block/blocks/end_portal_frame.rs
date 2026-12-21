@@ -23,8 +23,4 @@ impl BlockBehaviour for EndPortalFrameBlock {
         let props = EndPortalFrameProperties::from_state_id(args.state.id);
         Some(if props.eye { 15 } else { 0 })
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }

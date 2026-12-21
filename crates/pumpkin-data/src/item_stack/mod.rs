@@ -645,7 +645,6 @@ impl ItemStack {
         self.set_data_component(crate::data_component_impl::RepairCostImpl { cost });
     }
 
-
     #[must_use]
     pub fn get_swing_animation(&self) -> SwingAnimationImpl {
         self.get_data_component::<SwingAnimationImpl>()

@@ -501,7 +501,7 @@ impl OceanRuinPiece {
                     position.x,
                     position.y,
                     position.z,
-                    if position.y > chunk.get_sea_level() {
+                    if position.y > chunk.sea_level() {
                         Block::AIR.default_state
                     } else {
                         Block::WATER.default_state

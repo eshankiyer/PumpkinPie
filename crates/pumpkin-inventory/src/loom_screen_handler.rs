@@ -644,7 +644,9 @@ mod tests {
             .set_stack(2, ItemStack::new(1, &Item::FLOWER_BANNER_PATTERN));
         handler.slots_changed();
         assert_eq!(
-            handler.selected_banner_pattern_index.load(Ordering::Relaxed),
+            handler
+                .selected_banner_pattern_index
+                .load(Ordering::Relaxed),
             0
         );
         assert!(!handler.output_inventory.get_stack(0).is_empty());
@@ -662,7 +664,9 @@ mod tests {
         handler.input_inventory.set_stack(0, full);
         handler.slots_changed();
         assert_eq!(
-            handler.selected_banner_pattern_index.load(Ordering::Relaxed),
+            handler
+                .selected_banner_pattern_index
+                .load(Ordering::Relaxed),
             LoomScreenHandler::PATTERN_NOT_SET
         );
         assert!(handler.output_inventory.get_stack(0).is_empty());

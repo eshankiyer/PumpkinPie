@@ -10,9 +10,6 @@ use crate::block::PathComputationType;
 use crate::block::RandomTickArgs;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use pumpkin_data::Block;
-use pumpkin_data::BlockDirection;
-use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::FarmlandLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::tag;
@@ -144,10 +141,6 @@ impl BlockBehaviour for FarmlandBlock {
 
             turn_to_dirt(args.world, args.position);
         }
-    }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
     }
 }
 

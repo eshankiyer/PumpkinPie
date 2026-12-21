@@ -33,7 +33,7 @@ impl BlockBehaviour for SmallDripleafBlock {
         // upper half to its fluid's legacy block and grows a big dripleaf column of
         // random height in its place; bone-mealing the upper half re-runs against the
         // lower half.
-        let props = SmallDripleafLikeProperties::from_state_id(args.state_id, args.block);
+        let props = SmallDripleafLikeProperties::from_state_id(args.state_id);
         if props.half != DoubleBlockHalf::Lower {
             let below_pos = args.position.down();
             let (below_block, below_state_id) = args.world.get_block_and_state_id(&below_pos);

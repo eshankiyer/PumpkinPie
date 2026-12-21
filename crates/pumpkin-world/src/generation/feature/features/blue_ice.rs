@@ -14,7 +14,7 @@ impl BlueIceFeature {
         random: &mut RandomGenerator,
         pos: BlockPos,
     ) -> bool {
-        if pos.0.y > chunk.get_sea_level() - 1 {
+        if pos.0.y > chunk.sea_level() - 1 {
             return false;
         }
 

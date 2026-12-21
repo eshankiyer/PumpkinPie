@@ -336,8 +336,7 @@ mod tests {
             } else if block == &Block::SCULK_SHRIEKER {
                 saw_shrieker = true;
                 assert_eq!(sound, Sound::BlockSculkShriekerPlace);
-                let props =
-                    SculkShriekerLikeProperties::from_state_id(state_id, &Block::SCULK_SHRIEKER);
+                let props = SculkShriekerLikeProperties::from_state_id(state_id);
                 assert!(!props.r#can_summon);
             }
         }
@@ -356,15 +355,9 @@ mod tests {
         let (state_id, _) = roll_growth_state(&accessor, pos, &mut random, false);
         let block = Block::from_state_id(state_id);
         if block == &Block::SCULK_SENSOR {
-            assert!(
-                SculkSensorLikeProperties::from_state_id(state_id, &Block::SCULK_SENSOR)
-                    .r#waterlogged
-            );
+            assert!(SculkSensorLikeProperties::from_state_id(state_id).r#waterlogged);
         } else {
-            assert!(
-                SculkShriekerLikeProperties::from_state_id(state_id, &Block::SCULK_SHRIEKER)
-                    .r#waterlogged
-            );
+            assert!(SculkShriekerLikeProperties::from_state_id(state_id).r#waterlogged);
         }
     }
 
@@ -378,8 +371,7 @@ mod tests {
             let (state_id, _) = roll_growth_state(&accessor, pos, &mut random, true);
             let block = Block::from_state_id(state_id);
             if block == &Block::SCULK_SHRIEKER {
-                let props =
-                    SculkShriekerLikeProperties::from_state_id(state_id, &Block::SCULK_SHRIEKER);
+                let props = SculkShriekerLikeProperties::from_state_id(state_id);
                 assert!(props.r#can_summon);
                 return;
             }

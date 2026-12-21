@@ -112,7 +112,7 @@ impl Goal for RaidGardenGoal {
         let (block, state_id) = world.get_block_and_state_id(&crops_pos);
 
         if self.can_raid.load(Ordering::Relaxed) && block == &Block::CARROTS {
-            let props = WheatLikeProperties::from_state_id(state_id, block);
+            let props = WheatLikeProperties::from_state_id(state_id);
             if props.age == 0 {
                 world.break_block(&crops_pos, None, BlockFlags::NOTIFY_ALL);
             } else {
@@ -175,7 +175,7 @@ impl MoveToTargetPos for RaidGardenGoal {
         let above_pos = block_pos.up();
         let (above_block, above_state_id) = world.get_block_and_state_id(&above_pos);
         if above_block == &Block::CARROTS {
-            let props = WheatLikeProperties::from_state_id(above_state_id, above_block);
+            let props = WheatLikeProperties::from_state_id(above_state_id);
             if props.age == 7 {
                 self.can_raid.store(true, Ordering::Relaxed);
                 return true;

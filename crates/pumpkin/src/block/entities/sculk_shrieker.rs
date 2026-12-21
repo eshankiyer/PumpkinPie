@@ -319,7 +319,7 @@ impl SculkShriekerBlockEntity {
     fn shrieking_at(world: &Arc<World>, position: &BlockPos) -> bool {
         let (block, state) = world.get_block_and_state(position);
         block.id == BlockId::SCULK_SHRIEKER
-            && SculkShriekerLikeProperties::from_state_id(state.id, block).shrieking
+            && SculkShriekerLikeProperties::from_state_id(state.id).shrieking
     }
 
     /// `canRespond` (lines 127-131). Falls back to the cached `can_summon` when the block
@@ -327,7 +327,7 @@ impl SculkShriekerBlockEntity {
     fn can_respond(&self, world: &Arc<World>) -> bool {
         let (block, state) = world.get_block_and_state(&self.position);
         let can_summon = if block.id == BlockId::SCULK_SHRIEKER {
-            let can_summon = SculkShriekerLikeProperties::from_state_id(state.id, block).can_summon;
+            let can_summon = SculkShriekerLikeProperties::from_state_id(state.id).can_summon;
             self.can_summon_flag.store(can_summon, Ordering::Release);
             can_summon
         } else {
@@ -377,7 +377,7 @@ impl SculkShriekerBlockEntity {
         if block.id != BlockId::SCULK_SHRIEKER {
             return;
         }
-        let mut props = SculkShriekerLikeProperties::from_state_id(state.id, block);
+        let mut props = SculkShriekerLikeProperties::from_state_id(state.id);
         props.shrieking = true;
         self.shrieking_flag.store(true, Ordering::Release);
         world.set_block_state(

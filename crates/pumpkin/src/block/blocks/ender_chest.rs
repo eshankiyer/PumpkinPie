@@ -163,10 +163,6 @@ impl BlockBehaviour for EnderChestBlock {
         let block_entity = EnderChestBlockEntity::new(*args.position);
         args.world.add_block_entity(Arc::new(block_entity));
     }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
-    }
 }
 
 fn is_chest_blocked(world: &World, block_pos: &BlockPos) -> bool {

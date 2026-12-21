@@ -2628,7 +2628,7 @@ impl Player {
         // anchor works even at 0 charges without consuming one. Only a natural (non-forced)
         // respawn spends a charge.
         if block == &Block::RESPAWN_ANCHOR {
-            let anchor_props = AnchorProperties::from_state_id(state_id, block);
+            let anchor_props = AnchorProperties::from_state_id(state_id);
             if respawn_anchor_route_applies(forced, anchor_props.charges)
                 && world.dimension == Dimension::THE_NETHER
             {
@@ -3114,7 +3114,7 @@ impl Player {
 
         let (bed, bed_state) = world.get_block_and_state_id(&respawn_point.position);
         let bed_properties =
-            pumpkin_data::block_properties::WhiteBedLikeProperties::from_state_id(bed_state, bed);
+            pumpkin_data::block_properties::WhiteBedLikeProperties::from_state_id(bed_state);
         let stand_up_position = BedBlock::find_stand_up_position(
             &world,
             &respawn_point.position,
@@ -4679,11 +4679,6 @@ impl Player {
         } else {
             client_suggestions::send_c_commands_packet(self, server, command_dispatcher);
         }
-    }
-
-    pub fn can_use_game_master_blocks(&self) -> bool {
-        self.gamemode.load() == GameMode::Creative
-            && self.permission_lvl.load() >= PermissionLvl::Two
     }
 
     /// Sends the world time to only this player.
@@ -7239,7 +7234,7 @@ impl Player {
             .as_any_mut()
             .downcast_mut::<pumpkin_inventory::anvil::AnvilScreenHandler>()
         {
-            anvil_handler.update_item_name(packet.item_name.to_string(), self.as_ref());
+            anvil_handler.set_item_name(&packet.item_name, self.has_infinite_materials());
         }
     }
 

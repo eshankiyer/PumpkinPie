@@ -3,16 +3,11 @@ use crate::block::PathComputationType;
 use std::sync::Arc;
 
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId, HorizontalFacingExt,
+    Block, BlockDirection, BlockState, BlockStateId, HorizontalFacingExt,
     block_properties::{AttachFace, GrindstoneLikeProperties},
 };
 use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
-use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
-use pumpkin_inventory::player::player_inventory::PlayerInventory;
-use pumpkin_inventory::screen_handler::{
-    InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
-};
 use pumpkin_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
@@ -33,6 +28,8 @@ use super::abstract_wall_mounting::WallMountedBlock;
 pub struct GrindstoneBlock;
 
 impl BlockBehaviour for GrindstoneBlock {
+    // useWithoutItem (GrindstoneBlock.java:73-83): opens the repair/disenchant menu and awards
+    // the interaction stat.
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         if let Some(factory) = self.get_screen_handler_factory(GetScreenHandlerFactoryArgs {
             server: args.server,
@@ -41,7 +38,7 @@ impl BlockBehaviour for GrindstoneBlock {
             position: args.position,
             player: args.player,
         }) {
-            args.player.increment_stat(
+            args.player.increment_interaction_stat(
                 pumpkin_data::statistic::StatisticCategory::Custom,
                 pumpkin_data::statistic::CustomStatistic::InteractWithGrindstone as i32,
                 1,
@@ -68,20 +65,6 @@ impl BlockBehaviour for GrindstoneBlock {
         props.to_state_id(args.block)
     }
 
-    // useWithoutItem (GrindstoneBlock.java:73-83): opens the repair/disenchant menu and awards
-    // the interaction stat.
-    fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        args.player.increment_interaction_stat(
-            pumpkin_data::statistic::StatisticCategory::Custom,
-            pumpkin_data::statistic::CustomStatistic::InteractWithGrindstone as i32,
-            1,
-        );
-        args.player
-            .open_handled_screen(&GrindstoneScreenFactory, Some(*args.position));
-
-        BlockActionResult::Success
-    }
-
     fn can_place_at(&self, args: CanPlaceAtArgs<'_>) -> bool {
         // Use the provided direction, or fallback to the current state's direction if missing
         let direction = args
@@ -96,10 +79,6 @@ impl BlockBehaviour for GrindstoneBlock {
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
         WallMountedBlock::get_state_for_neighbor_update(self, args)
-    }
-
-    fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {
-        false
     }
 }
 
@@ -132,9 +111,11 @@ impl ScreenHandlerFactory for GrindstoneScreenFactory {
         player_inventory: &Arc<PlayerInventory>,
         _player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
+        let inventory = Arc::new(pumpkin_world::inventory::SimpleInventory::new(3));
         let handler: SharedScreenHandler = Arc::new(Mutex::new(GrindstoneScreenHandler::new(
             sync_id,
             player_inventory,
+            inventory,
         )));
         Some(handler)
     }
