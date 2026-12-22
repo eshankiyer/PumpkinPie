@@ -16,8 +16,10 @@ impl Carver for CaveCarver {
         _chunk_pos: &Vector2<i32>,
         carver_chunk_pos: &Vector2<i32>,
     ) {
-        let CarverAdditionalConfig::Cave(ref cave_config) = config.additional else {
-            return;
+        let (is_nether, cave_config) = match config.additional {
+            CarverAdditionalConfig::Cave(ref c) => (false, c),
+            CarverAdditionalConfig::NetherCave(ref c) => (true, c),
+            CarverAdditionalConfig::Canyon(_) => return,
         };
 
         let min_y = run.chunk.generation_bottom_y() as i32;
@@ -25,7 +27,7 @@ impl Carver for CaveCarver {
 
         let max_distance = (4 * 2 - 1) << 4;
 
-        let cave_count = cave_config.count.get(random);
+        let cave_count = Self::cave_count(random, is_nether);
 
         for _ in 0..cave_count {
             let x = (carver_chunk_pos.x << 4) + random.next_bounded_i32(16);
@@ -40,8 +42,7 @@ impl Carver for CaveCarver {
 
             let mut tunnels = 1;
             if random.next_bounded_i32(4) == 0 {
-                let room_vertical_radius_multiplier =
-                    cave_config.room_vertical_radius_multiplier.get(random) as f64;
+                let y_scale = config.y_scale.get(random) as f64;
                 let thickness = 1.0 + random.next_f32() * 6.0;
                 Self::create_room(
                     run,
@@ -49,9 +50,10 @@ impl Carver for CaveCarver {
                     y,
                     z as f64,
                     thickness,
-                    room_vertical_radius_multiplier,
+                    y_scale,
                     config,
                     floor_level,
+                    is_nether,
                 );
                 tunnels += random.next_bounded_i32(4);
             }
@@ -59,13 +61,8 @@ impl Carver for CaveCarver {
             for _ in 0..tunnels {
                 let horizontal_rotation = random.next_f32() * PI * 2.0;
                 let vertical_rotation = (random.next_f32() - 0.5) / 4.0;
-                let mut thickness = cave_config.thickness.get(random);
-                if cave_config.weird_thickness_bias && random.next_bounded_i32(10) == 0 {
-                    thickness *= random.next_f32() * random.next_f32() * 3.0 + 1.0;
-                }
+                let thickness = Self::get_thickness(random, is_nether);
                 let distance = max_distance - random.next_bounded_i32(max_distance / 4);
-                let start_vertical_radius_multiplier =
-                    cave_config.start_vertical_radius_multiplier.get(random) as f64;
 
                 Self::create_tunnel(
                     config,
@@ -81,8 +78,9 @@ impl Carver for CaveCarver {
                     vertical_rotation,
                     0,
                     distance,
-                    start_vertical_radius_multiplier,
+                    if is_nether { 5.0 } else { 1.0 }, // this.getYScale()
                     floor_level,
+                    is_nether,
                 );
             }
         }
@@ -90,6 +88,27 @@ impl Carver for CaveCarver {
 }
 
 impl CaveCarver {
+    /// Vanilla `CaveWorldCarver.carve`: three nested `nextInt` draws bounded by
+    /// `getCaveBound()` (15, or 10 for `NetherWorldCarver`), biasing the count towards zero.
+    fn cave_count(random: &mut RandomGenerator, is_nether: bool) -> i32 {
+        let bound = if is_nether { 10 } else { 15 };
+        let c1 = random.next_bounded_i32(bound);
+        let c2 = random.next_bounded_i32(c1 + 1);
+        random.next_bounded_i32(c2 + 1)
+    }
+
+    fn get_thickness(random: &mut RandomGenerator, is_nether: bool) -> f32 {
+        if is_nether {
+            (random.next_f32() * 2.0 + random.next_f32()) * 2.0
+        } else {
+            let mut thickness = random.next_f32() * 2.0 + random.next_f32();
+            if random.next_bounded_i32(10) == 0 {
+                thickness *= random.next_f32() * random.next_f32() * 3.0 + 1.0;
+            }
+            thickness
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn create_room(
         run: &mut CarveRun,
@@ -100,6 +119,7 @@ impl CaveCarver {
         y_scale: f64,
         config: &CarverConfig,
         floor_level: f64,
+        is_nether: bool,
     ) {
         let horizontal_radius =
             1.5 + f64::from(pumpkin_util::math::sin(std::f32::consts::FRAC_PI_2) * thickness);
@@ -113,6 +133,7 @@ impl CaveCarver {
             horizontal_radius,
             vertical_radius,
             floor_level,
+            is_nether,
         );
     }
 
@@ -133,6 +154,7 @@ impl CaveCarver {
         dist: i32,
         y_scale: f64,
         floor_level: f64,
+        is_nether: bool,
     ) {
         let mut random = super::new_carver_random(tunnel_seed as u64);
         let split_point = random.next_bounded_i32(dist / 2) + dist / 4;
@@ -175,6 +197,7 @@ impl CaveCarver {
                     dist,
                     1.0,
                     floor_level,
+                    is_nether,
                 );
                 Self::create_tunnel(
                     config,
@@ -192,6 +215,7 @@ impl CaveCarver {
                     dist,
                     1.0,
                     floor_level,
+                    is_nether,
                 );
                 return;
             }
@@ -215,9 +239,10 @@ impl CaveCarver {
                     x,
                     y,
                     z,
-                    horizontal_radius * horizontal_radius_multiplier,
+                    horizontal_radius as f64 * horizontal_radius_multiplier,
                     vertical_radius * vertical_radius_multiplier,
                     floor_level,
+                    is_nether,
                 );
             }
         }
@@ -252,32 +277,27 @@ impl CaveCarver {
         horizontal_radius: f64,
         vertical_radius: f64,
         floor_level: f64,
+        is_nether: bool,
     ) {
-        let chunk_min_x = run.chunk.x << 4;
-        let chunk_min_z = run.chunk.z << 4;
+        let center_x = (run.chunk.x << 4) as f64 + 8.0;
+        let center_z = (run.chunk.z << 4) as f64 + 8.0;
+        let max_delta = 16.0 + horizontal_radius * 2.0;
 
-        if !Self::in_chunk_range(
-            chunk_min_x,
-            chunk_min_z,
-            x,
-            z,
-            horizontal_radius,
-            horizontal_radius,
-        ) {
+        if (x - center_x).abs() > max_delta || (z - center_z).abs() > max_delta {
             return;
         }
 
-        let min_y = 1.max((y - vertical_radius).floor() as i32 - 1);
-        let max_y = (run.chunk.generation_height() as i32 - 1)
-            .min((y + vertical_radius).floor() as i32 + 1);
+        let chunk_min_x = run.chunk.x << 4;
+        let chunk_min_z = run.chunk.z << 4;
 
         let x_index_min = ((x - horizontal_radius).floor() as i32 - chunk_min_x - 1).max(0);
         let x_index_max = ((x + horizontal_radius).floor() as i32 - chunk_min_x).min(15);
 
-        let is_overworld = run.ctx.carver_aquifer.is_some();
-        let protected_blocks_on_top = i32::from(!is_overworld);
-        let max_y = max_y.min(
-            (run.chunk.generation_bottom_y() as i32 + run.chunk.generation_height() as i32)
+        let min_y = ((y - vertical_radius).floor() as i32 - 1)
+            .max(run.chunk.generation_bottom_y() as i32 + 1);
+        let protected_blocks_on_top = 7;
+        let max_y = ((y + vertical_radius).floor() as i32 + 1).min(
+            run.chunk.generation_bottom_y() as i32 + run.chunk.generation_height() as i32
                 - 1
                 - protected_blocks_on_top,
         );
@@ -309,6 +329,7 @@ impl CaveCarver {
                                 world_x,
                                 world_y,
                                 world_z,
+                                is_nether,
                                 &mut has_grass,
                             );
                         }
@@ -326,12 +347,14 @@ impl CaveCarver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn carve_block(
         run: &mut CarveRun,
-        _config: &CarverConfig,
+        config: &CarverConfig,
         x: i32,
         y: i32,
         z: i32,
+        is_nether: bool,
         has_grass: &mut bool,
     ) -> bool {
         let state = run.chunk.get_block_state(&Vector3::new(x, y, z));
@@ -343,12 +366,23 @@ impl CaveCarver {
             *has_grass = true;
         }
 
-        let Some((state, should_schedule_fluid_update)) = overworld_carve_state(run, x, y, z)
-        else {
+        if !block.id.has_tag(config.replaceable) {
             return false;
-        };
+        }
 
-        let overworld = run.ctx.carver_aquifer.is_some();
+        let (state, should_schedule_fluid_update) = if is_nether {
+            let state = if y <= run.chunk.generation_bottom_y() as i32 + 31 {
+                run.ids.lava
+            } else {
+                run.ids.cave_air
+            };
+            (state, false)
+        } else {
+            let Some(state) = overworld_carve_state(run, config, x, y, z) else {
+                return false;
+            };
+            state
+        };
 
         place_carved_block(
             run,
@@ -356,24 +390,10 @@ impl CaveCarver {
             state,
             should_schedule_fluid_update,
             *has_grass,
-            overworld,
+            !is_nether,
         );
 
         true
-    }
-
-    fn in_chunk_range(
-        chunk_min_x: i32,
-        chunk_min_z: i32,
-        x: f64,
-        z: f64,
-        horizontal_radius_x: f64,
-        horizontal_radius_z: f64,
-    ) -> bool {
-        x >= (chunk_min_x as f64 - 16.0 - horizontal_radius_x * 2.0)
-            && z >= (chunk_min_z as f64 - 16.0 - horizontal_radius_z * 2.0)
-            && x <= (chunk_min_x as f64 + 16.0 + 16.0 + horizontal_radius_x * 2.0)
-            && z <= (chunk_min_z as f64 + 16.0 + 16.0 + horizontal_radius_z * 2.0)
     }
 }
 
@@ -422,7 +442,7 @@ pub fn get_height(p: &HeightProvider, random: &mut RandomGenerator, min_y: i8, h
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pumpkin_data::carver::CAVE;
+    use pumpkin_data::carver::{CANYON, CAVE, NETHER_CAVE};
     use pumpkin_data::{Block, BlockStateId, dimension::Dimension};
 
     type Run<'a, 'b> = super::super::CarveRun<'a, 'b>;
@@ -430,7 +450,7 @@ mod tests {
     #[test]
     fn carves_at_world_y() {
         super::super::with_carve_run(Dimension::OVERWORLD, |run| {
-            let expected = super::super::overworld_carve_state(run, 5, 20, 6)
+            let expected = super::super::overworld_carve_state(run, &CAVE, 5, 20, 6)
                 .expect("test position should carve")
                 .0
                 .id;
@@ -460,6 +480,167 @@ mod tests {
         });
     }
 
+    /// Vanilla `WorldCarver.canReplaceBlock`: only blocks in the configured `replaceable`
+    /// tag are carved, so bedrock (and anything else outside the tag) survives.
+    #[test]
+    fn carve_block_skips_non_replaceable() {
+        let bedrock = Block::BEDROCK.default_state;
+        super::super::with_carve_run(Dimension::OVERWORLD, |run| {
+            let mut has_grass = false;
+            run.chunk.set_block_state(3, -40, 3, bedrock);
+            assert!(!CaveCarver::carve_block(
+                run,
+                &CAVE,
+                3,
+                -40,
+                3,
+                false,
+                &mut has_grass
+            ));
+            assert_eq!(block_id(run, 3, -40, 3), bedrock.id);
+
+            run.chunk.set_block_state(4, -40, 4, bedrock);
+            assert!(!super::super::canyon::CanyonCarver::carve_block(
+                run,
+                &CANYON,
+                4,
+                -40,
+                4,
+                &mut has_grass
+            ));
+            assert_eq!(block_id(run, 4, -40, 4), bedrock.id);
+        });
+        super::super::with_carve_run_options(Dimension::THE_NETHER, None, false, |run| {
+            let mut has_grass = false;
+            for y in [3, 125] {
+                run.chunk.set_block_state(3, y, 3, bedrock);
+                assert!(!CaveCarver::carve_block(
+                    run,
+                    &NETHER_CAVE,
+                    3,
+                    y,
+                    3,
+                    true,
+                    &mut has_grass
+                ));
+                assert_eq!(block_id(run, 3, y, 3), bedrock.id);
+            }
+        });
+    }
+
+    /// Vanilla `NetherWorldCarver.carveBlock`: lava at or below `minGenY + 31`, cave air
+    /// above, and no fluid tick is scheduled.
+    #[test]
+    fn nether_carve_states() {
+        super::super::with_carve_run_options(Dimension::THE_NETHER, None, false, |run| {
+            let netherrack = Block::NETHERRACK.default_state;
+            let mut has_grass = false;
+            let ticks = run.chunk.fluid_ticks.len();
+            for (y, expected) in [
+                (31, Block::LAVA.default_state.id),
+                (32, Block::CAVE_AIR.default_state.id),
+            ] {
+                run.chunk.set_block_state(5, y, 5, netherrack);
+                assert!(CaveCarver::carve_block(
+                    run,
+                    &NETHER_CAVE,
+                    5,
+                    y,
+                    5,
+                    true,
+                    &mut has_grass
+                ));
+                assert_eq!(block_id(run, 5, y, 5), expected);
+            }
+            assert_eq!(run.chunk.fluid_ticks.len(), ticks);
+        });
+    }
+
+    /// Vanilla `CaveWorldCarver.carveEllipsoid`: the lowest carved y is `minGenY + 2`
+    /// (loop runs while `y > max(floor(y - r) - 1, minGenY + 1)`), and the top 7 blocks of
+    /// the generation range are never carved.
+    #[test]
+    fn ellipsoid_vertical_bounds() {
+        super::super::with_carve_run(Dimension::OVERWORLD, |run| {
+            let stone = Block::STONE.default_state;
+            for y in -64..=-40 {
+                run.chunk.set_block_state(8, y, 8, stone);
+            }
+            CaveCarver::carve_ellipsoid(run, &CAVE, 8.5, -61.0, 8.5, 6.0, 12.0, -1.0, false);
+            assert_eq!(block_id(run, 8, -62, 8), Block::LAVA.default_state.id);
+            assert_eq!(block_id(run, 8, -63, 8), stone.id);
+            assert_eq!(block_id(run, 8, -64, 8), stone.id);
+        });
+        super::super::with_carve_run_options(Dimension::THE_NETHER, None, false, |run| {
+            let netherrack = Block::NETHERRACK.default_state;
+            let bedrock = Block::BEDROCK.default_state;
+            for y in 100..127 {
+                run.chunk.set_block_state(8, y, 8, netherrack);
+            }
+            run.chunk.set_block_state(8, 127, 8, bedrock);
+            CaveCarver::carve_ellipsoid(run, &NETHER_CAVE, 8.5, 124.0, 8.5, 6.0, 12.0, -1.0, true);
+            assert_eq!(block_id(run, 8, 120, 8), Block::CAVE_AIR.default_state.id);
+            for y in 121..127 {
+                assert_eq!(block_id(run, 8, y, 8), netherrack.id, "y={y}");
+            }
+            assert_eq!(block_id(run, 8, 127, 8), bedrock.id);
+        });
+    }
+
+    /// Vanilla `WorldCarver.getCarveState`: at or below `lava_level` (`above_bottom: 8` = -56)
+    /// the carver places lava before consulting the aquifer.
+    #[test]
+    fn lava_level_forced() {
+        super::super::with_carve_run_options(Dimension::OVERWORLD, None, false, |run| {
+            let lava = Block::LAVA.default_state.id;
+            let air = Block::AIR.default_state.id;
+            let state = |run: &mut Run, y| {
+                super::super::overworld_carve_state(run, &CAVE, 2, y, 2)
+                    .expect("no aquifer always yields a state")
+                    .0
+                    .id
+            };
+            assert_eq!(state(run, -56), lava);
+            assert_eq!(state(run, -55), air);
+
+            let stone = Block::STONE.default_state;
+            let mut has_grass = false;
+            for (y, expected) in [(-56, lava), (-55, air)] {
+                run.chunk.set_block_state(6, y, 6, stone);
+                assert!(super::super::canyon::CanyonCarver::carve_block(
+                    run,
+                    &CANYON,
+                    6,
+                    y,
+                    6,
+                    &mut has_grass
+                ));
+                assert_eq!(block_id(run, 6, y, 6), expected);
+            }
+        });
+    }
+
+    /// Vanilla `CaveWorldCarver.carve` draws the cave count as
+    /// `nextInt(nextInt(nextInt(bound) + 1) + 1)` with bound 15 (10 in the nether).
+    #[test]
+    fn cave_count_matches_vanilla_rng() {
+        for (is_nether, bound) in [(false, 15), (true, 10)] {
+            let mut max_seen = 0;
+            for seed in 0..2000u64 {
+                let mut ours = super::super::new_carver_random(seed);
+                let mut reference = super::super::new_carver_random(seed);
+                let count = CaveCarver::cave_count(&mut ours, is_nether);
+                let a = reference.next_bounded_i32(bound);
+                let b = reference.next_bounded_i32(a + 1);
+                let expected = reference.next_bounded_i32(b + 1);
+                assert_eq!(count, expected, "seed {seed}");
+                assert_eq!(ours.next_i32(), reference.next_i32(), "seed {seed}");
+                max_seen = max_seen.max(count);
+            }
+            assert!(max_seen < bound);
+        }
+    }
+
     fn assert_world_y(run: &mut Run, x: i32, y: i32, z: i32, expected: BlockStateId) {
         let old_wrong_y = y - run.chunk.bottom_y() as i32;
         let stone = Block::STONE.default_state;
@@ -481,7 +662,7 @@ mod tests {
         let mut has_grass = false;
 
         run.chunk.set_block_state(x, y, z, initial_state);
-        let carved = CaveCarver::carve_block(run, &CAVE, x, y, z, &mut has_grass);
+        let carved = CaveCarver::carve_block(run, &CAVE, x, y, z, false, &mut has_grass);
         assert!(carved);
         assert_eq!(block_id(run, x, y, z), expected);
     }
@@ -494,11 +675,16 @@ mod tests {
         run: &mut Run,
         predicate: impl Fn(&'static pumpkin_data::BlockState, bool) -> bool,
     ) -> Option<(i32, i32, i32, &'static pumpkin_data::BlockState)> {
-        for y in -64..=63 {
+        let lava_y = CAVE.lava_level.get_y(
+            run.chunk.generation_bottom_y() as i16,
+            run.chunk.generation_height(),
+        );
+
+        for y in (lava_y + 1)..=63 {
             for x in 0..16 {
                 for z in 0..16 {
                     let Some((state, should_schedule)) =
-                        super::super::overworld_carve_state(run, x, y, z)
+                        super::super::overworld_carve_state(run, &CAVE, x, y, z)
                     else {
                         continue;
                     };

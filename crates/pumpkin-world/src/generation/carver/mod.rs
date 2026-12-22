@@ -197,7 +197,7 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
 
                 if should_carve(config, &mut carver_random) {
                     match config.additional {
-                        CarverAdditionalConfig::Cave(_) => {
+                        CarverAdditionalConfig::Cave(_) | CarverAdditionalConfig::NetherCave(_) => {
                             cave_carver.carve(
                                 config,
                                 &mut run,
@@ -291,20 +291,28 @@ fn carve_top_material(
 
 fn overworld_carve_state(
     run: &mut CarveRun,
+    config: &CarverConfig,
     x: i32,
     y: i32,
     z: i32,
 ) -> Option<(&'static BlockState, bool)> {
-    if let Some(aquifer) = run.ctx.carver_aquifer.as_mut() {
-        let result = aquifer.compute(&Vector3::new(x, y, z), 0.0);
-        result
-            .state
-            .map(|state| (state, result.should_schedule_fluid_update))
-    } else if y < run.ctx.sea_level {
-        Some((run.ids.lava, false))
-    } else {
-        Some((run.ids.air, false))
+    let lava_y = config.lava_level.get_y(
+        run.chunk.generation_bottom_y() as i16,
+        run.chunk.generation_height(),
+    );
+
+    if y <= lava_y {
+        return Some((run.ids.lava, false));
     }
+
+    let Some(aquifer) = run.ctx.carver_aquifer.as_mut() else {
+        return Some((run.ids.air, false));
+    };
+
+    let result = aquifer.compute(&Vector3::new(x, y, z), 0.0);
+    result
+        .state
+        .map(|state| (state, result.should_schedule_fluid_update))
 }
 
 fn place_carved_block(
