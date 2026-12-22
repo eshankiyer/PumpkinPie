@@ -147,17 +147,21 @@ pub const fn seed_slime_chunk(x: i32, z: i32, seed: u64, salt: u64) -> u64 {
         ^ salt
 }
 
-/// Generates a carver seed for cave and ravine generation.
+/// Vanilla `WorldgenRandom.setDecorationSeed` (`WorldgenRandom.java:44-51`):
+/// `(x * (nextLong() | 1) + z * (nextLong() | 1)) ^ seed`.
 ///
-/// Carver seeds are used for terrain carving features like caves and ravines.
+/// Despite the (upstream) name this is **not** the seed vanilla carvers use: carvers, structure
+/// starts, structure-set selection and the `legacy_type_3` frequency reducer all use
+/// `setLargeFeatureSeed`, see [`get_large_feature_seed`]. This formula is the decoration
+/// (population) seed, the same as `LegacyRand::get_population_seed`.
 ///
 /// # Arguments
-/// - `world_seed` – The base world seed (plus carver index).
-/// - `chunk_x` – The X chunk coordinate.
-/// - `chunk_z` – The Z chunk coordinate.
+/// - `world_seed` – The base world seed.
+/// - `chunk_x` – The X coordinate (vanilla passes block coordinates for decoration).
+/// - `chunk_z` – The Z coordinate.
 ///
 /// # Returns
-/// A carver seed for the given chunk.
+/// The decoration seed for the given coordinates.
 #[inline]
 #[must_use]
 pub fn get_carver_seed(world_seed: u64, chunk_x: i32, chunk_z: i32) -> u64 {
@@ -167,6 +171,29 @@ pub fn get_carver_seed(world_seed: u64, chunk_x: i32, chunk_z: i32) -> u64 {
     ((chunk_x as i64)
         .wrapping_mul(l)
         .wrapping_add((chunk_z as i64).wrapping_mul(m)) as u64)
+        ^ world_seed
+}
+
+/// Vanilla `WorldgenRandom.setLargeFeatureSeed` (`WorldgenRandom.java:58-64`).
+///
+/// Computes `x * nextLong() ^ z * nextLong() ^ seed`, drawing both scales from a
+/// `LegacyRandomSource` seeded with `world_seed`. Unlike `setDecorationSeed` the scales are
+/// not forced odd and the terms are combined with XOR, not addition.
+///
+/// Vanilla uses it for the structure-start random (`Structure.java:247-249`), the
+/// structure-set selection random (`ChunkGenerator.java:510-511`), the `legacy_type_3`
+/// frequency reducer (`StructurePlacement.java:110-114`), strongholds
+/// (`StrongholdStructure.java:29`), ocean monuments (`OceanMonumentStructure.java:60-61`) and
+/// carvers (`NoiseBasedChunkGenerator.java:341`).
+///
+/// The returned value is the seed to feed into a [`LegacyRand`] (`setSeed` scrambles it).
+#[inline]
+#[must_use]
+pub fn get_large_feature_seed(world_seed: u64, chunk_x: i32, chunk_z: i32) -> u64 {
+    let mut random = LegacyRand::from_seed(world_seed);
+    let x_scale = random.next_i64();
+    let z_scale = random.next_i64();
+    (i64::from(chunk_x).wrapping_mul(x_scale) ^ i64::from(chunk_z).wrapping_mul(z_scale)) as u64
         ^ world_seed
 }
 
@@ -373,9 +400,43 @@ pub const fn hash_block_pos(x: i32, y: i32, z: i32) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::random::get_region_seed;
+    use crate::random::{RandomImpl, get_region_seed, legacy_rand::LegacyRand};
 
-    use super::hash_block_pos;
+    use super::{get_large_feature_seed, hash_block_pos};
+
+    /// Reference values from the real vanilla 26.2 classes: a throwaway Java program on the
+    /// `server-26.2.jar` classpath ran
+    /// `new WorldgenRandom(new LegacyRandomSource(0)).setLargeFeatureSeed(seed, x, z)` and
+    /// printed both the resulting seed and the first `nextInt()` drawn from it.
+    #[test]
+    fn large_feature_seed_matches_vanilla() {
+        let cases: [(i64, i32, i32, i64, i32); 8] = [
+            (42, 0, 0, 42, -1_170_105_035),
+            (42, 1, 0, -5_025_562_857_975_149_859, 2_048_474_814),
+            (42, -23, -5, -3_358_642_291_416_580_899, 165_185_718),
+            (42, 12345, -67890, 3_698_769_453_967_495_397, 2_082_073_163),
+            (
+                123_456_789,
+                -37,
+                84,
+                896_673_931_764_791_822,
+                -2_113_851_872,
+            ),
+            (123_456_789, -23, -5, 954_425_243_693_753_196, 2_019_205_714),
+            (-5, 1, 0, -4_967_725_915_334_898_760, 224_132_992),
+            (-5, -37, 84, -1_836_568_080_574_314_518, 232_082_259),
+        ];
+
+        for (seed, x, z, expected_seed, expected_int) in cases {
+            let large = get_large_feature_seed(seed as u64, x, z);
+            assert_eq!(large as i64, expected_seed, "seed {seed} at ({x}, {z})");
+            assert_eq!(
+                LegacyRand::from_seed(large).next_i32(),
+                expected_int,
+                "first nextInt for seed {seed} at ({x}, {z})"
+            );
+        }
+    }
 
     #[test]
     fn region_seed() {

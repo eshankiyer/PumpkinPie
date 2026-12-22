@@ -6,7 +6,8 @@ use pumpkin_data::structures::{
 use pumpkin_util::{
     math::{floor_div, position::BlockPos, vector2::Vector2},
     random::{
-        RandomGenerator, RandomImpl, get_carver_seed, get_region_seed, legacy_rand::LegacyRand,
+        RandomGenerator, RandomImpl, get_large_feature_seed, get_region_seed,
+        legacy_rand::LegacyRand,
     },
 };
 use std::f64::consts::PI;
@@ -265,9 +266,11 @@ fn should_generate_frequency(
             let mut random = LegacyRand::from_seed(region_seed);
             random.next_f32() < frequency
         }
+        // `legacyProbabilityReducerWithDouble` (`StructurePlacement.java:110-114`):
+        // `setLargeFeatureSeed(seed, x, z)` then `nextDouble() < probability`.
         FrequencyReductionMethod::LegacyType3 => {
-            let carver_seed = get_carver_seed(seed as u64, chunk_x, chunk_z);
-            let mut random = LegacyRand::from_seed(carver_seed);
+            let large_feature_seed = get_large_feature_seed(seed as u64, chunk_x, chunk_z);
+            let mut random = LegacyRand::from_seed(large_feature_seed);
             random.next_f64() < f64::from(frequency)
         }
     }

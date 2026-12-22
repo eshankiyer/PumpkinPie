@@ -290,6 +290,37 @@ impl DoublePerlinNoiseBuilder {
         let mut random = base_random_deriver.from_lo_and_hi(parameters.lo, parameters.hi);
         DoublePerlinNoiseSampler::from_params(&mut random, parameters, false)
     }
+
+    /// The sampler a density function's noise holder is wired to, mirroring vanilla
+    /// `RandomState.NoiseWiringHelper.visitNoise` (`RandomState.java:52-65`): the nether
+    /// temperature and vegetation noises are always rebuilt as legacy nether-biome noises
+    /// (`NormalNoise.createLegacyNetherBiome`) seeded with `LegacyRandomSource(seed + 0)` and
+    /// `LegacyRandomSource(seed + 1)`, whatever density function type holds them. Every other
+    /// noise comes from the positional random deriver.
+    ///
+    /// The override has to be applied to every noise-holding component, not one specific
+    /// type: the code generator lowers vanilla's zero-shift `shiftedNoise2d` (the nether
+    /// router's temperature and vegetation, `NoiseRouterData.java:391-396`) to a plain
+    /// `Noise` component, which used to bypass the override and moved every nether biome.
+    #[must_use]
+    pub fn get_router_noise_sampler(
+        random_config: &GlobalRandomConfig,
+        parameters: &DoublePerlinNoiseParameters,
+    ) -> DoublePerlinNoiseSampler {
+        let legacy_seed_offset = match parameters.id {
+            id if id == DoublePerlinNoiseParameters::NETHER_TEMPERATURE.id => Some(0),
+            id if id == DoublePerlinNoiseParameters::NETHER_VEGETATION.id => Some(1),
+            _ => None,
+        };
+        legacy_seed_offset.map_or_else(
+            || Self::get_noise_sampler_for_id(&random_config.base_random_deriver, parameters),
+            |offset| {
+                let mut legacy_rand =
+                    LegacyRand::from_seed(random_config.seed.wrapping_add(offset));
+                DoublePerlinNoiseSampler::from_params(&mut legacy_rand, parameters, true)
+            },
+        )
+    }
 }
 
 fn build_spline_recursive(spline: &SplineRepr) -> SplineValue {
@@ -318,8 +349,6 @@ impl ProtoNoiseRouters {
         base_stack: &[BaseNoiseFunctionComponent],
         random_config: &GlobalRandomConfig,
     ) -> Box<[ProtoNoiseFunctionComponent]> {
-        let base_random_deriver = &random_config.base_random_deriver;
-
         // Contiguous memory for our function components
         let mut stack = Vec::<ProtoNoiseFunctionComponent>::with_capacity(base_stack.len());
 
@@ -361,8 +390,8 @@ impl ProtoNoiseRouters {
                     )),
                 ),
                 BaseNoiseFunctionComponent::Noise { data } => {
-                    let sampler = DoublePerlinNoiseBuilder::get_noise_sampler_for_id(
-                        base_random_deriver,
+                    let sampler = DoublePerlinNoiseBuilder::get_router_noise_sampler(
+                        random_config,
                         &data.noise_id,
                     );
                     ProtoNoiseFunctionComponent::Independent(
@@ -370,19 +399,15 @@ impl ProtoNoiseRouters {
                     )
                 }
                 BaseNoiseFunctionComponent::ShiftA { noise_id } => {
-                    let sampler = DoublePerlinNoiseBuilder::get_noise_sampler_for_id(
-                        base_random_deriver,
-                        noise_id,
-                    );
+                    let sampler =
+                        DoublePerlinNoiseBuilder::get_router_noise_sampler(random_config, noise_id);
                     ProtoNoiseFunctionComponent::Independent(
                         IndependentProtoNoiseFunctionComponent::ShiftA(ShiftA::new(sampler)),
                     )
                 }
                 BaseNoiseFunctionComponent::ShiftB { noise_id } => {
-                    let sampler = DoublePerlinNoiseBuilder::get_noise_sampler_for_id(
-                        base_random_deriver,
-                        noise_id,
-                    );
+                    let sampler =
+                        DoublePerlinNoiseBuilder::get_router_noise_sampler(random_config, noise_id);
                     ProtoNoiseFunctionComponent::Independent(
                         IndependentProtoNoiseFunctionComponent::ShiftB(ShiftB::new(sampler)),
                     )
@@ -414,30 +439,10 @@ impl ProtoNoiseRouters {
                     shift_z_index,
                     data,
                 } => {
-                    let sampler = match data.noise_id.id {
-                        id if id == DoublePerlinNoiseParameters::NETHER_TEMPERATURE.id => {
-                            let mut legacy_rand =
-                                LegacyRand::from_seed(random_config.seed.wrapping_add(0));
-                            DoublePerlinNoiseSampler::from_params(
-                                &mut legacy_rand,
-                                &data.noise_id,
-                                true,
-                            )
-                        }
-                        id if id == DoublePerlinNoiseParameters::NETHER_VEGETATION.id => {
-                            let mut legacy_rand =
-                                LegacyRand::from_seed(random_config.seed.wrapping_add(1));
-                            DoublePerlinNoiseSampler::from_params(
-                                &mut legacy_rand,
-                                &data.noise_id,
-                                true,
-                            )
-                        }
-                        _ => DoublePerlinNoiseBuilder::get_noise_sampler_for_id(
-                            base_random_deriver,
-                            &data.noise_id,
-                        ),
-                    };
+                    let sampler = DoublePerlinNoiseBuilder::get_router_noise_sampler(
+                        random_config,
+                        &data.noise_id,
+                    );
                     ProtoNoiseFunctionComponent::Dependent(
                         DependentProtoNoiseFunctionComponent::ShiftedNoise(ShiftedNoise::new(
                             *shift_x_index,

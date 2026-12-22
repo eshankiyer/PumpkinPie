@@ -27,12 +27,10 @@ mod runtime_placement {
     use crate::generation::proto_chunk::GenerationCache;
     use crate::generation::proto_chunk::test_cache::FlatWorld;
 
-    #[test]
-    fn a_feature_places_through_a_chunkless_cache() {
+    /// Runs `VoidStartPlatformFeature` for one chunk through the chunkless `FlatWorld`.
+    fn place_platform(origin: BlockPos) -> FlatWorld {
         let mut world = FlatWorld::default();
         let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(1));
-        let origin = BlockPos::new(100, 70, -33);
-
         let placed = VoidStartPlatformFeature.generate(
             &mut world,
             -64,
@@ -41,18 +39,53 @@ mod runtime_placement {
             &mut random,
             origin,
         );
-
+        // Vanilla `VoidStartPlatformFeature.place` returns true on every path.
         assert!(placed);
-        assert_eq!(world.blocks.len(), 9);
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                let pos = Vector3::new(origin.0.x + dx, origin.0.y, origin.0.z + dz);
+        world
+    }
+
+    /// Vanilla `VoidStartPlatformFeature.place`: the platform is centred on
+    /// `PLATFORM_OFFSET = (8, 3, 8)` at `origin.y + 3`, covers every column of the current
+    /// chunk within checkerboard distance 16 of (8, 8), puts cobblestone at the centre and
+    /// stone everywhere else, and does nothing for chunks more than one chunk away from the
+    /// platform origin chunk (0, 0).
+    #[test]
+    fn a_feature_places_through_a_chunkless_cache() {
+        let stone = Block::STONE.default_state.id;
+        let cobblestone = Block::COBBLESTONE.default_state.id;
+
+        // Origin chunk (0, 0): every column is within distance 8 of the centre.
+        let world = place_platform(BlockPos::new(5, 70, 11));
+        assert_eq!(world.blocks.len(), 256);
+        for x in 0..16 {
+            for z in 0..16 {
+                let pos = Vector3::new(x, 73, z);
+                let expected = if x == 8 && z == 8 { cobblestone } else { stone };
                 assert_eq!(
                     GenerationCache::get_block_state(&world, &pos),
-                    Block::OBSIDIAN.default_state.id,
-                    "expected obsidian at {pos:?}"
+                    expected,
+                    "unexpected platform block at {pos:?}"
                 );
             }
         }
+
+        // Chunk (1, -1): the radius clips it to x in 16..=24, z in -8..=-1 (9 * 8 columns),
+        // all stone, and the platform height follows the origin's y.
+        let world = place_platform(BlockPos::new(20, 40, -5));
+        assert_eq!(world.blocks.len(), 72);
+        for x in 16..=24 {
+            for z in -8..=-1 {
+                let pos = Vector3::new(x, 43, z);
+                assert_eq!(
+                    GenerationCache::get_block_state(&world, &pos),
+                    stone,
+                    "expected stone at {pos:?}"
+                );
+            }
+        }
+
+        // Chunk (2, 0) is two chunks from the platform origin chunk: early return, nothing.
+        let world = place_platform(BlockPos::new(40, 70, 8));
+        assert!(world.blocks.is_empty());
     }
 }

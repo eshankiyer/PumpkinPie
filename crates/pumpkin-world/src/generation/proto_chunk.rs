@@ -14,14 +14,11 @@ use pumpkin_data::tag::RegistryKey;
 use pumpkin_data::{Block, BlockState, block_properties::blocks_movement, chunk::Biome};
 use pumpkin_data::{BlockId, BlockStateId, tag};
 use pumpkin_util::random::xoroshiro128::XoroshiroSplitter;
-use pumpkin_util::random::{RandomImpl, get_carver_seed};
+use pumpkin_util::random::{RandomImpl, get_large_feature_seed, legacy_rand::LegacyRand};
 use pumpkin_util::{
     HeightMap,
     math::{block_box::BlockBox, position::BlockPos, vector2::Vector2, vector3::Vector3},
-    random::{
-        RandomGenerator, get_decorator_seed, worldgen_random::WorldgenRandom,
-        xoroshiro128::Xoroshiro,
-    },
+    random::{RandomGenerator, get_decorator_seed, worldgen_random::WorldgenRandom},
 };
 use rustc_hash::FxHashMap;
 
@@ -1733,9 +1730,11 @@ impl ProtoChunk {
             }
 
             let mut candidates = set.structures.to_vec();
-            let carver_seed = get_carver_seed(seed, self.x, self.z);
-            let mut random: RandomGenerator =
-                RandomGenerator::Xoroshiro(Xoroshiro::from_seed(carver_seed));
+            // `ChunkGenerator.java:510-511`: `new WorldgenRandom(new LegacyRandomSource(0))`
+            // re-seeded with `setLargeFeatureSeed(levelSeed, sourceX, sourceZ)`.
+            let mut random: RandomGenerator = RandomGenerator::Legacy(LegacyRand::from_seed(
+                get_large_feature_seed(seed, self.x, self.z),
+            ));
 
             let mut total_weight: u32 = candidates.iter().map(|e| e.weight).sum();
 

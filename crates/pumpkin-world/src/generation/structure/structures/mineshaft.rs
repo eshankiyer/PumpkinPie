@@ -2135,8 +2135,17 @@ mod tests {
     }
 
     /// Before the `MineshaftPieces` port this file placed a hardcoded plus-shaped corridor at a
-    /// fixed y with no cobwebs, torches, plank floor or curved rails. Chunk (-23, -5) on seed 42
-    /// carries a mineshaft start; assert the vanilla furniture actually reaches the world.
+    /// fixed y with no cobwebs, torches, plank floor or curved rails. Assert the vanilla
+    /// furniture actually reaches the world.
+    ///
+    /// Chunk (4, 0) on seed 42 carries a mineshaft start in vanilla 26.2: a fresh seed-42 world
+    /// on the vanilla server answers `/locate structure minecraft:mineshaft` from (0, 0) with
+    /// `[64, ~, 0]`, and its saved chunk (4, 0) lists `minecraft:mineshaft` under
+    /// `structures.starts`. (4, 0) is also the nearest chunk passing the `legacy_type_3`
+    /// reducer (`setLargeFeatureSeed` + `nextDouble() < 0.004`) computed with the real
+    /// `WorldgenRandom` class. In that vanilla world chunks (3, 0) and (4, -1) each hold rails,
+    /// oak planks, oak fences and cobwebs from this mineshaft; (4, 0) itself holds only one
+    /// cobweb, so the neighbours are what make the cobweb assertion meaningful.
     #[test]
     fn mineshaft_places_vanilla_corridor_furniture() {
         let world_gen = get_world_gen(
@@ -2149,7 +2158,7 @@ mod tests {
         let registry = TestRegistry;
 
         let mut counts = std::collections::BTreeMap::new();
-        for (cx, cz) in [(-23, -5), (-23, -4), (-22, -5)] {
+        for (cx, cz) in [(4, 0), (3, 0), (4, -1)] {
             let chunk = generate_single_chunk(&world_gen, &registry, cx, cz, StagedChunkEnum::Full);
             let Chunk::Level(data) = chunk else {
                 panic!("expected a level chunk")
