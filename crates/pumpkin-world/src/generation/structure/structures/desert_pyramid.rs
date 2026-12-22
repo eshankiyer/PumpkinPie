@@ -7,6 +7,7 @@ use pumpkin_data::{
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::{
     BlockDirection, HeightMap,
+    math::vector3::Vector3,
     math::{block_box::BlockBox, position::BlockPos},
     random::{
         RandomDeriverImpl, RandomGenerator, RandomImpl, hash_block_pos, legacy_rand::LegacyRand,
@@ -187,10 +188,10 @@ impl DesertPyramidPiece {
                 self.place_collapsed_roof_piece(chunk, bb, random, x, y0, z);
             }
         }
+        // Vanilla seeds this from the world seed through a legacy (LCG) positional random
+        // anchored at the roof's first corner, not through the Xoroshiro world random.
         let origin = self.piece.offset_pos(x0, y0, z0);
-        let mut seed_random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed as u64));
-        let positional_random = seed_random.next_splitter();
-        let mut roof_random = positional_random.split_pos(origin.x, origin.y, origin.z);
+        let mut roof_random = vanilla_positional_random(seed, origin);
         let roof_x = roof_random.next_inbetween_i32(x0, x1);
         let roof_z = roof_random.next_inbetween_i32(z0, z1);
         let roof_pos = self.piece.offset_pos(roof_x, y0, roof_z);
@@ -493,39 +494,29 @@ impl DesertPyramidPiece {
     }
 
     /// Vanilla `DesertPyramidStructure.afterPlace`: the collapsed-roof position always becomes
-    /// suspicious sand, then the de-duplicated candidate list is shuffled and the first
-    /// `min(list.size(), nextInt(5, 8))` entries become suspicious sand while the rest are
-    /// reset to plain sand. The count uses the size of the list *before* de-duplication, as
-    /// vanilla does (the piece keeps appending across chunk placements).
-    fn place_suspicious_sand(
-        &self,
-        chunk: &mut ProtoChunk,
-        bb: &BlockBox,
-        random: &mut RandomGenerator,
-    ) {
+    /// suspicious sand, then the de-duplicated candidates are shuffled with a random derived
+    /// only from the world seed and the structure's bounding-box centre. The first
+    /// `min(unique.size(), nextInt(5, 8))` become suspicious sand and the rest are reset to
+    /// plain sand.
+    ///
+    /// Every chunk the pyramid covers runs this with the same inputs, so all chunks agree on
+    /// one structure-wide selection. The chunk decorator random is deliberately not used
+    /// (vanilla's `afterPlace` ignores the random it is given).
+    fn place_suspicious_sand(&self, chunk: &mut ProtoChunk, bb: &BlockBox, seed: i64) {
         Self::place_suspicious_sand_at(chunk, bb, self.random_collapsed_roof_pos);
 
-        let all = &self.potential_suspicious_sand_world_positions;
-        let mut distinct: Vec<BlockPos> = Vec::with_capacity(all.len());
-        for pos in all {
-            if !distinct.contains(pos) {
-                distinct.push(*pos);
-            }
+        // Single-piece structure: the piece box is `pieces.calculateBoundingBox()`.
+        let center = block_box_center(&self.piece.bounding_box);
+        let (selected, rest) = select_suspicious_sand(
+            seed,
+            center,
+            &self.potential_suspicious_sand_world_positions,
+        );
+        for pos in selected {
+            Self::place_suspicious_sand_at(chunk, bb, pos);
         }
-
-        // `Util.shuffle(List, RandomSource)`
-        for i in (2..=distinct.len()).rev() {
-            let j = random.next_bounded_i32(i as i32) as usize;
-            distinct.swap(i - 1, j);
-        }
-
-        // `RandomSource.nextInt(5, 8)` is `5 + nextInt(3)`.
-        let mut remaining = (all.len() as i32).min(5 + random.next_bounded_i32(3));
-        for pos in distinct {
-            if remaining > 0 {
-                remaining -= 1;
-                Self::place_suspicious_sand_at(chunk, bb, pos);
-            } else if bb.contains_pos(&pos.0) {
+        for pos in rest {
+            if bb.contains_pos(&pos.0) {
                 chunk.set_block_state(pos.0.x, pos.0.y, pos.0.z, Block::SAND.default_state);
             }
         }
@@ -601,6 +592,9 @@ impl StructurePieceBase for DesertPyramidPiece {
         if !self.adjust_height(chunk, random) {
             return;
         }
+        // `place_sand` records every candidate regardless of chunk clipping, so each call
+        // rebuilds the full list; clearing keeps it from growing once per covered chunk.
+        self.potential_suspicious_sand_world_positions.clear();
 
         let origin = self.piece.bounding_box.min;
         let mut level_random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed as u64));
@@ -923,9 +917,257 @@ impl StructurePieceBase for DesertPyramidPiece {
 
         self.add_cellar(chunk, bb, &mut level_random, seed);
 
-        // This structure has exactly one piece, so running the structure-level archaeology
-        // pass here with the chunk random (which vanilla hands to `afterPlace` once the pieces
-        // are placed) matches `DesertPyramidStructure.afterPlace`.
-        self.place_suspicious_sand(chunk, bb, random);
+        // This structure has exactly one piece, so the structure-level archaeology pass
+        // (`DesertPyramidStructure.afterPlace`, run after the pieces are placed) can run here.
+        // It is seeded from the world seed only and leaves the chunk random untouched.
+        self.place_suspicious_sand(chunk, bb, seed);
+    }
+}
+
+/// `RandomSource.createThreadLocalInstance(seed).forkPositional().at(pos)`: a single-threaded
+/// legacy (LCG) random whose positional factory is seeded with its first `nextLong()`, and
+/// `at` XORs that with `Mth.getSeed(pos)`.
+fn vanilla_positional_random(seed: i64, pos: Vector3<i32>) -> RandomGenerator {
+    let mut random = RandomGenerator::Legacy(LegacyRand::from_seed(seed as u64));
+    random.next_splitter().split_pos(pos.x, pos.y, pos.z)
+}
+
+/// `BoundingBox.getCenter`: `min + (max - min + 1) / 2` on each axis.
+const fn block_box_center(bb: &BlockBox) -> Vector3<i32> {
+    Vector3::new(
+        bb.min.x + (bb.max.x - bb.min.x + 1) / 2,
+        bb.min.y + (bb.max.y - bb.min.y + 1) / 2,
+        bb.min.z + (bb.max.z - bb.min.z + 1) / 2,
+    )
+}
+
+/// Structure-wide suspicious-sand selection of `DesertPyramidStructure.afterPlace`.
+///
+/// Returns `(suspicious, plain)`: the candidates are de-duplicated in `Vec3i.compareTo`
+/// order (y, then z, then x, as `SortedArraySet` does), shuffled with `Util.shuffle` using
+/// the positional random at `center`, and the first `min(unique, nextInt(5, 8))` are chosen.
+/// The result depends only on `seed`, `center` and the candidate set.
+fn select_suspicious_sand(
+    seed: i64,
+    center: Vector3<i32>,
+    candidates: &[BlockPos],
+) -> (Vec<BlockPos>, Vec<BlockPos>) {
+    let mut unique = candidates.to_vec();
+    unique.sort_unstable_by_key(|p| (p.0.y, p.0.z, p.0.x));
+    unique.dedup();
+
+    let mut random = vanilla_positional_random(seed, center);
+    // `Util.shuffle(List, RandomSource)`
+    for i in (2..=unique.len()).rev() {
+        let j = random.next_bounded_i32(i as i32) as usize;
+        unique.swap(i - 1, j);
+    }
+    // `RandomSource.nextInt(5, 8)` is `5 + nextInt(3)`.
+    let count = (unique.len() as i32).min(5 + random.next_bounded_i32(3)) as usize;
+    let rest = unique.split_off(count);
+    (unique, rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generation::get_world_gen;
+    use crate::world::WorldPortalExt;
+    use pumpkin_data::BlockStateId;
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::world_seed::Seed;
+
+    // Golden values below come from an independent reference built on `java.util.Random`
+    // (the same LCG and seed scrambling as vanilla's `SingleThreadedRandomSource` and
+    // `LegacyRandomSource`):
+    //   positional(seed, p) = new Random(Mth.getSeed(p) ^ new Random(seed).nextLong())
+    //   roof:      r = positional(seed, (98, 70, -42)); x = r.nextInt(5) + 14; z = r.nextInt(5) + 11
+    //   selection: candidates x 100..=104, y 60..=62, z -40..=-36 in (y, z, x) order,
+    //              p = positional(seed, (106, 69, -38)); `Util.shuffle(list, p)`;
+    //              n = min(size, 5 + p.nextInt(3)); first n entries.
+
+    fn candidate_box() -> Vec<BlockPos> {
+        let mut out = Vec::new();
+        for y in 60..=62 {
+            for z in -40..=-36 {
+                for x in 100..=104 {
+                    out.push(BlockPos::new(x, y, z));
+                }
+            }
+        }
+        out
+    }
+
+    fn positions(list: &[(i32, i32, i32)]) -> Vec<BlockPos> {
+        list.iter()
+            .map(|&(x, y, z)| BlockPos::new(x, y, z))
+            .collect()
+    }
+
+    #[test]
+    fn collapsed_roof_random_matches_vanilla_legacy_positional() {
+        for (seed, expected) in [(12345i64, (14, 13)), (-7_349_816_127, (16, 14))] {
+            let mut r = vanilla_positional_random(seed, Vector3::new(98, 70, -42));
+            let x = r.next_inbetween_i32(14, 18);
+            let z = r.next_inbetween_i32(11, 15);
+            assert_eq!((x, z), expected, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn suspicious_sand_selection_matches_vanilla() {
+        let center = Vector3::new(106, 69, -38);
+        let (selected, rest) = select_suspicious_sand(12345, center, &candidate_box());
+        assert_eq!(
+            selected,
+            positions(&[
+                (102, 62, -40),
+                (103, 60, -36),
+                (100, 60, -39),
+                (100, 61, -36),
+                (104, 61, -40),
+                (102, 61, -40),
+                (103, 62, -39),
+            ])
+        );
+        assert_eq!(selected.len() + rest.len(), 75);
+
+        let (selected, _) = select_suspicious_sand(-7_349_816_127, center, &candidate_box());
+        assert_eq!(
+            selected,
+            positions(&[
+                (103, 61, -40),
+                (103, 60, -36),
+                (103, 61, -39),
+                (102, 61, -38),
+                (100, 61, -39),
+            ])
+        );
+    }
+
+    /// Vanilla de-duplicates through a `SortedArraySet`, so the input order and repeated
+    /// entries (the piece re-records its sand on every chunk placement) must not matter.
+    #[test]
+    fn suspicious_sand_selection_ignores_order_and_duplicates() {
+        let center = Vector3::new(106, 69, -38);
+        let sorted = candidate_box();
+        let expected = select_suspicious_sand(12345, center, &sorted);
+
+        let mut messy: Vec<BlockPos> = sorted.iter().rev().copied().collect();
+        messy.extend(sorted.iter().step_by(3).copied());
+        messy.extend(sorted.iter().copied());
+        assert_eq!(select_suspicious_sand(12345, center, &messy), expected);
+
+        // Fewer unique candidates than the roll: all of them are chosen.
+        let few = &sorted[..3];
+        let (selected, rest) = select_suspicious_sand(12345, center, &[few, few].concat());
+        assert_eq!(selected.len(), 3);
+        assert_eq!(rest, Vec::<BlockPos>::new());
+    }
+
+    struct TestRegistry;
+    impl WorldPortalExt for TestRegistry {
+        fn can_place_at(
+            &self,
+            _block: &Block,
+            _state: &BlockState,
+            _accessor: &dyn crate::world::BlockAccessor,
+            _pos: &BlockPos,
+        ) -> bool {
+            true
+        }
+        fn mirror(
+            &self,
+            block: &Block,
+            state_id: BlockStateId,
+            mirror: pumpkin_data::Mirror,
+        ) -> &'static BlockState {
+            block.mirror(state_id, mirror)
+        }
+        fn rotate(
+            &self,
+            block: &Block,
+            state_id: BlockStateId,
+            rotation: pumpkin_data::Rotation,
+        ) -> &'static BlockState {
+            block.rotate(state_id, rotation)
+        }
+        fn spawn_mobs_for_chunk_generation(
+            &self,
+            _cache: &mut dyn crate::generation::proto_chunk::GenerationCache,
+            _biome: &'static pumpkin_data::chunk::Biome,
+            _chunk_x: i32,
+            _chunk_z: i32,
+        ) {
+        }
+    }
+
+    /// A pyramid spanning four chunks, each placed with a different decorator random, must
+    /// end up with one structure-wide selection: the collapsed-roof block plus 5-7 of the
+    /// candidates, exactly as `DesertPyramidStructure.afterPlace` picks them. Before the fix
+    /// each chunk shuffled and counted with its own random, so the union disagreed with any
+    /// single selection.
+    #[test]
+    fn suspicious_sand_is_one_selection_across_chunks() {
+        let seed = 12345i64;
+        let world_gen = get_world_gen(
+            Seed(seed as u64),
+            Dimension::OVERWORLD,
+            false,
+            Vec::new(),
+            String::new(),
+        );
+
+        let facing = BlockDirection::North;
+        let mut piece = StructurePiece::new(
+            StructurePieceType::DesertTemple,
+            BlockBox::create_box(8, 64, 8, facing.get_axis(), WIDTH, HEIGHT, DEPTH),
+            0,
+        );
+        piece.set_facing(Some(facing));
+        let mut pyramid = DesertPyramidPiece {
+            piece,
+            height_adjusted: true,
+            has_placed_chest: [false; 4],
+            potential_suspicious_sand_world_positions: Vec::new(),
+            random_collapsed_roof_pos: BlockPos::ZERO,
+        };
+        let bounds = pyramid.piece.bounding_box;
+
+        let mut found = Vec::new();
+        for (i, (cx, cz)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+            let mut chunk = ProtoChunk::new(cx, cz, &world_gen);
+            let mut random = RandomGenerator::Legacy(LegacyRand::from_seed(1000 + i as u64));
+            let (x0, z0) = (start_block_x(cx), start_block_z(cz));
+            let chunk_box =
+                BlockBox::new(x0, chunk.bottom_y() as i32, z0, x0 + 15, i32::MAX, z0 + 15);
+            pyramid.place(&mut chunk, &TestRegistry, &mut random, seed, &chunk_box);
+
+            // The cellar (`addCellar`) reaches below the piece's bounding box.
+            for y in (bounds.min.y - 20)..=bounds.max.y {
+                for z in z0.max(bounds.min.z)..=(z0 + 15).min(bounds.max.z) {
+                    for x in x0.max(bounds.min.x)..=(x0 + 15).min(bounds.max.x) {
+                        let state = chunk.get_block_state(&Vector3::new(x, y, z));
+                        if state == Block::SUSPICIOUS_SAND.default_state.id {
+                            found.push(BlockPos::new(x, y, z));
+                        }
+                    }
+                }
+            }
+        }
+        found.sort_unstable_by_key(|p| (p.0.y, p.0.z, p.0.x));
+
+        let center = block_box_center(&bounds);
+        let (selected, _) = select_suspicious_sand(
+            seed,
+            center,
+            pyramid.get_potential_suspicious_sand_world_positions(),
+        );
+        assert!((5..=7).contains(&selected.len()), "{selected:?}");
+        let mut expected = selected;
+        expected.push(pyramid.get_random_collapsed_roof_pos());
+        expected.sort_unstable_by_key(|p| (p.0.y, p.0.z, p.0.x));
+        expected.dedup();
+        assert_eq!(found, expected);
     }
 }
