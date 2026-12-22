@@ -530,7 +530,10 @@ mod tests {
         assert_eq!(instance.base_value, 7.0);
         assert_eq!(instance.value(), 14.0);
         assert!(instance.has_modifier("replacement"));
-        assert!(replacement.get_permanent_modifiers().is_empty());
+        assert_eq!(
+            replacement.get_permanent_modifiers(),
+            Vec::<&Modifier>::new()
+        );
     }
 
     #[test]

@@ -113,14 +113,14 @@ impl BlockEntity for JukeboxBlockEntity {
                 self.stop_playing();
                 world.update_neighbors(&self.position, None);
                 world.update_comparators(&self.position, &Block::JUKEBOX);
-                self.emit_jukebox_event(world, &GameEvent::JukeboxStopPlay);
+                self.emit_jukebox_event(world, GameEvent::JukeboxStopPlay);
             } else if ticks.is_multiple_of(20) {
                 // JukeboxSongPlayer.PLAY_EVENT_INTERVAL_TICKS = 20 /
                 // shouldEmitJukeboxPlayingEvent: ticksSinceSongStarted % 20 == 0,
                 // checked against the pre-increment tick count (matches `ticks` here).
                 // This is what keeps a dancing Allay in range considering the jukebox
                 // "still playing" (Allay.java shouldStopDancing / setJukeboxPlaying).
-                self.emit_jukebox_event(world, &GameEvent::JukeboxPlay);
+                self.emit_jukebox_event(world, GameEvent::JukeboxPlay);
             }
         }
     }
@@ -272,10 +272,10 @@ impl JukeboxBlockEntity {
         self.dirty.store(true, Ordering::Relaxed);
     }
 
-    fn emit_jukebox_event(&self, world: &Arc<World>, event: &GameEvent) {
+    fn emit_jukebox_event(&self, world: &Arc<World>, event: GameEvent) {
         emit_game_event(
             world,
-            event,
+            &event,
             Vector3::new(
                 f64::from(self.position.0.x) + 0.5,
                 f64::from(self.position.0.y) + 0.5,

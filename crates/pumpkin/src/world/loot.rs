@@ -1372,9 +1372,11 @@ pub fn generate_chest_loot(
     items_to_place
 }
 
-/// Vanilla `LootTable.fill`: the empty slots are collected and
-/// shuffled first (`getAvailableSlots`), then stacks are split/shuffled against that count
-/// (`shuffleAndSplitItems`), and over-filling logs a warning instead of overwriting.
+/// Vanilla `LootTable.fill`.
+///
+/// The empty slots are collected and shuffled first (`getAvailableSlots`), then stacks are
+/// split/shuffled against that count (`shuffleAndSplitItems`), and over-filling logs a warning
+/// instead of overwriting.
 pub fn fill_chest_inventory(
     inventory: &std::sync::Arc<dyn pumpkin_world::inventory::Inventory>,
     table: &pumpkin_util::loot_table::ChestLootTable,

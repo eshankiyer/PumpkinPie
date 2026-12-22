@@ -636,7 +636,11 @@ impl Mob for WolfEntity {
             VarInt(i32::from(self.collar_color.load(Ordering::Relaxed))),
         );
         // Vanilla syncs the tameable flag byte and owner so a sitting/tamed wolf renders
-        // as such; `SitGoal` aloneneverpushedthistoclients.entity.set_synced_data(pumpkin_data::tracked_data::wolf::TAMEABLE_FLAGS, self.get_tame_flags());
+        // as such; `SitGoal` alone never pushed this to clients.
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::wolf::TAMEABLE_FLAGS,
+            self.get_tame_flags(),
+        );
         entity.set_synced_data(
             pumpkin_data::tracked_data::wolf::OWNER_UUID,
             self.mob_entity.owner.load(),

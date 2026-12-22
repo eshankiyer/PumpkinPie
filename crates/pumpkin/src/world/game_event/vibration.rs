@@ -312,7 +312,7 @@ pub const fn travel_time_in_ticks(distance: f32) -> u32 {
 /// `#minecraft:ignore_vibrations_sneaking` (`data/minecraft/tags/game_event/
 /// ignore_vibrations_sneaking.json`), matched directly because `GameEvent` carries no
 /// `Taggable` impl.
-const fn ignored_when_sneaking(event: &GameEvent) -> bool {
+const fn ignored_when_sneaking(event: GameEvent) -> bool {
     matches!(
         event,
         GameEvent::HitGround
@@ -366,7 +366,7 @@ pub fn is_valid_vibration(
         if source.is_spectator() {
             return false;
         }
-        if is_stepping_carefully(source.as_ref()) && ignored_when_sneaking(event) {
+        if is_stepping_carefully(source.as_ref()) && ignored_when_sneaking(*event) {
             if can_trigger_avoid_vibration && let Some(player) = source.get_player() {
                 player.trigger_advancement_criterion(
                     Advancement::ADVENTURE_AVOID_VIBRATION,
@@ -418,14 +418,14 @@ mod tests {
         let tag_names = tag::GameEvent::MINECRAFT_IGNORE_VIBRATIONS_SNEAKING.0;
         for (name, event) in &VIBRATION_EVENTS {
             assert_eq!(
-                ignored_when_sneaking(event),
+                ignored_when_sneaking(*event),
                 tag_names.contains(name),
                 "{name}"
             );
         }
         // `item_interact_start` is tagged but carries no vibration frequency.
-        assert!(ignored_when_sneaking(&GameEvent::ItemInteractStart));
-        assert!(!ignored_when_sneaking(&GameEvent::BlockDestroy));
+        assert!(ignored_when_sneaking(GameEvent::ItemInteractStart));
+        assert!(!ignored_when_sneaking(GameEvent::BlockDestroy));
     }
 
     #[test]

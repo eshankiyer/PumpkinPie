@@ -92,7 +92,7 @@ impl BlockBehaviour for CauldronBlock {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
+    fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
         let item_id = args.item_stack.item.id;
         let block_id = args.block.id;
         let gamemode = args.player.gamemode.load();
@@ -284,7 +284,7 @@ impl BlockBehaviour for CauldronBlock {
         }
 
         if block_id == BlockId::WATER_CAULDRON
-            && let Some(result) = clean_in_water_cauldron(args)
+            && let Some(result) = clean_in_water_cauldron(&mut args)
         {
             return result;
         }
@@ -342,7 +342,7 @@ impl BlockBehaviour for CauldronBlock {
 /// `#cauldron_can_remove_dye` (`dyedItemIteration`). Each lowers the fill level through
 /// `LayeredCauldronBlock.lowerFillLevel`. Returns `None` when the held item has no cleaning
 /// interaction, so the default item/block path runs (`TRY_WITH_EMPTY_HAND`).
-fn clean_in_water_cauldron(args: UseWithItemArgs<'_>) -> Option<BlockActionResult> {
+fn clean_in_water_cauldron(args: &mut UseWithItemArgs<'_>) -> Option<BlockActionResult> {
     let item = args.item_stack.item;
     if item.has_tag(&tag::Item::MINECRAFT_SHULKER_BOXES) && item.id != Item::SHULKER_BOX.id {
         // `itemInHand.transmuteCopy(Blocks.SHULKER_BOX, 1)`.

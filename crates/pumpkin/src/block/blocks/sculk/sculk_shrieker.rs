@@ -53,7 +53,7 @@ impl BlockMetadata for SculkShriekerBlock {
 /// (`data/minecraft/tags/game_event/shrieker_can_listen.json`): a single event, the sculk
 /// sensor's tendril click. Matched directly here for the same reason `warden.rs` matches
 /// `WARDEN_CAN_LISTEN` directly - `GameEvent` carries no `Taggable` impl.
-const fn shrieker_can_listen(event: &GameEvent) -> bool {
+const fn shrieker_can_listen(event: GameEvent) -> bool {
     matches!(event, GameEvent::SculkSensorTendrilsClicking)
 }
 
@@ -78,7 +78,7 @@ impl GameEventListener for ShriekerListener {
         context: &GameEventContext,
         source_position: Vector3<f64>,
     ) -> bool {
-        if !shrieker_can_listen(event) {
+        if !shrieker_can_listen(*event) {
             return false;
         }
         let (block, state) = world.get_block_and_state(&self.pos);
@@ -115,7 +115,7 @@ impl GameEventListener for ShriekerListener {
         shrieker.queue_vibration(
             source_position,
             player.living_entity.entity.entity_uuid,
-            event,
+            *event,
         );
         true
     }

@@ -1014,7 +1014,7 @@ impl GameEventListener for WardenVibrationListener {
         let Some(warden) = self.warden.upgrade() else {
             return false;
         };
-        if !warden_can_listen(event) {
+        if !warden_can_listen(*event) {
             return false;
         }
         // `Warden.VibrationUser.canReceiveVibration` (Warden.java:595-602) also refuses while
@@ -1044,7 +1044,7 @@ impl GameEventListener for WardenVibrationListener {
 /// `GameEvent::MINECRAFT_WARDEN_CAN_LISTEN`). `GameEvent` derives no `Taggable` impl (see
 /// `game_event/vibration.rs` doc comment on why it can't hold ad hoc derives), so the tag's
 /// event list is matched directly here instead of via `has_tag`.
-const fn warden_can_listen(event: &GameEvent) -> bool {
+const fn warden_can_listen(event: GameEvent) -> bool {
     matches!(
         event,
         GameEvent::BlockAttach
@@ -1155,14 +1155,14 @@ mod tests {
 
     #[test]
     fn warden_can_listen_matches_the_generated_tag_membership() {
-        assert!(warden_can_listen(&GameEvent::BlockDestroy));
-        assert!(warden_can_listen(&GameEvent::Step));
-        assert!(warden_can_listen(&GameEvent::NoteBlockPlay));
-        assert!(!warden_can_listen(&GameEvent::JukeboxPlay));
+        assert!(warden_can_listen(GameEvent::BlockDestroy));
+        assert!(warden_can_listen(GameEvent::Step));
+        assert!(warden_can_listen(GameEvent::NoteBlockPlay));
+        assert!(!warden_can_listen(GameEvent::JukeboxPlay));
         // `warden_can_listen.json` lines 58-59: `minecraft:shriek` plus the whole
         // `#minecraft:shrieker_can_listen` tag, whose single member is the tendril click.
         // Both were missing here, so a shrieking sculk shrieker was inaudible to a warden.
-        assert!(warden_can_listen(&GameEvent::Shriek));
-        assert!(warden_can_listen(&GameEvent::SculkSensorTendrilsClicking));
+        assert!(warden_can_listen(GameEvent::Shriek));
+        assert!(warden_can_listen(GameEvent::SculkSensorTendrilsClicking));
     }
 }

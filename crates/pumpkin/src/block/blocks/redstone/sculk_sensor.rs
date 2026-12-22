@@ -127,10 +127,10 @@ fn can_receive_vibration(
     world: &Arc<World>,
     pos: &BlockPos,
     event_pos: &BlockPos,
-    event: &GameEvent,
+    event: GameEvent,
 ) -> bool {
     let (block, state) = world.get_block_and_state(pos);
-    let frequency = vibration_frequency(event);
+    let frequency = vibration_frequency(&event);
     let phase = if block.id == BlockId::SCULK_SENSOR {
         SculkSensorLikeProperties::from_state_id(state.id).sculk_sensor_phase
     } else if block.id == BlockId::CALIBRATED_SCULK_SENSOR {
@@ -298,7 +298,7 @@ impl GameEventListener for SculkSensorListener {
             return false;
         };
         let event_pos = BlockPos::floored_v(source_position);
-        if !can_receive_vibration(world, &self.pos, &event_pos, event) {
+        if !can_receive_vibration(world, &self.pos, &event_pos, *event) {
             return false;
         }
 
@@ -574,7 +574,7 @@ impl BlockBehaviour for SculkSensorBlock {
             return;
         }
         let event = GameEvent::Step;
-        if !can_receive_vibration(args.world, args.position, args.position, &event) {
+        if !can_receive_vibration(args.world, args.position, args.position, event) {
             return;
         }
         let Some(block_entity) = args.world.get_block_entity(args.position) else {

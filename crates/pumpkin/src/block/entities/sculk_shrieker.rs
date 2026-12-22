@@ -209,7 +209,7 @@ impl SculkShriekerBlockEntity {
         &self,
         source_position: Vector3<f64>,
         source_entity: uuid::Uuid,
-        event: &GameEvent,
+        event: GameEvent,
     ) {
         let listener_position = self.position.to_centered_f64();
         let distance = (source_position - listener_position).length() as f32;
@@ -220,7 +220,7 @@ impl SculkShriekerBlockEntity {
         let tick = data.tick;
         data.selector.add_candidate(
             VibrationInfo {
-                frequency: crate::world::game_event::vibration_frequency(event),
+                frequency: crate::world::game_event::vibration_frequency(&event),
                 distance,
                 pos: source_position,
                 source_entity: Some(source_entity),

@@ -299,11 +299,15 @@ impl Mob for PigEntity {
 
 impl ItemSteerable for PigEntity {
     fn boost(&self) -> bool {
-        let Some(_total) = self.steering.boost() else {
+        let Some(total) = self.steering.boost() else {
             return false;
         };
         // Vanilla syncs the new length through `DATA_BOOST_TIME`; the riding client reads it
-        // tostartitsownboosttimer(`Pig.onSyncedDataUpdated`).self.mob_entity.living_entity.entity.set_synced_data(pumpkin_data::tracked_data::pig::DATA_BOOST_TIME, pumpkin_protocol::codec::var_int::VarInt(total));
+        // to start its own boost timer (`Pig.onSyncedDataUpdated`).
+        self.mob_entity.living_entity.entity.set_synced_data(
+            pumpkin_data::tracked_data::pig::DATA_BOOST_TIME,
+            pumpkin_protocol::codec::var_int::VarInt(total),
+        );
         true
     }
 

@@ -90,7 +90,6 @@ fn read_components(reader: &mut StringReader) -> Result<ComponentPatch, CommandS
 
         if removed {
             patch.push((component, None));
-            reader.skip_whitespace();
         } else {
             reader.skip_whitespace();
             reader.expect('=')?;
@@ -107,8 +106,9 @@ fn read_components(reader: &mut StringReader) -> Result<ComponentPatch, CommandS
                 ));
             };
             patch.push((component, Some(value)));
-            reader.skip_whitespace();
         }
+        // Both vanilla branches end with `reader.skipWhitespace()`.
+        reader.skip_whitespace();
 
         if reader.peek() != Some(',') {
             break;

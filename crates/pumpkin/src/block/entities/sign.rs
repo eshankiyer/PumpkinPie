@@ -291,10 +291,10 @@ impl SignText {
     /// Vanilla `SignBlockEntity.setMessages` replaces the selected side's four lines before
     /// `setText` marks the block entity updated (`SignBlockEntity.java:145-183`).
     pub fn set_messages(&self, messages: [Box<str>; 4]) {
-        *self
-            .messages
+        self.messages
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = messages.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(&messages);
         // No chat filtering runs here, so the filtered lines mirror the raw ones.
         *self
             .filtered_messages
