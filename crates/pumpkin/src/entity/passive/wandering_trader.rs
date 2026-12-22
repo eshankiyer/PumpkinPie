@@ -668,10 +668,15 @@ impl WanderToPositionGoal {
     }
 
     fn is_too_far(mob: &dyn Mob, target: BlockPos, distance: f64) -> bool {
-        let target = target.to_f64() + Vector3::new(0.5, 0.5, 0.5);
-        let delta = target - mob.get_entity().pos.load();
-        delta.length_squared() > distance * distance
+        is_too_far_away(target, mob.get_entity().pos.load(), distance)
     }
+}
+
+/// `WanderToPositionGoal.isTooFarAway` (`WanderingTrader.java`): `!closerToCenterThan`, where
+/// `Vec3i.closerToCenterThan` is a strict `distToCenterSqr < distance^2`, so the exact boundary
+/// counts as too far.
+fn is_too_far_away(target: BlockPos, pos: Vector3<f64>, distance: f64) -> bool {
+    (target.to_centered_f64() - pos).length_squared() >= distance * distance
 }
 
 impl Goal for WanderToPositionGoal {
@@ -721,12 +726,14 @@ impl Goal for WanderToPositionGoal {
             return;
         }
 
+        // `WanderToPositionGoal.tick`: both the 10-block step direction and the final
+        // destination use the wander position's block corner, not its centre.
         let current = mob.get_entity().pos.load();
-        let target_center = target.to_f64() + Vector3::new(0.5, 0.5, 0.5);
+        let target_corner = target.0.to_f64();
         let destination = if Self::is_too_far(mob, target, 10.0) {
-            current + (target_center - current).normalize() * 10.0
+            current + (target_corner - current).normalize() * 10.0
         } else {
-            target_center
+            target_corner
         };
         navigator.set_progress(NavigatorGoal::new(current, destination, self.speed));
     }
@@ -970,7 +977,7 @@ impl Mob for WanderingTraderEntity {
 #[cfg(test)]
 mod tests {
     use super::{
-        AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, roll_wandering_trader_offers,
+        AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, is_too_far_away, roll_wandering_trader_offers,
         trading_player_matches,
     };
     use crate::entity::passive::villager::build_trade_offer;
@@ -983,6 +990,43 @@ mod tests {
         WANDERING_TRADER_TRADE_SET_COMMON, WANDERING_TRADER_TRADE_SET_UNCOMMON,
     };
     use pumpkin_protocol::java::client::play::MerchantOffer;
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_util::math::vector3::Vector3;
+
+    #[test]
+    fn wander_target_distance_check() {
+        // Vec3i.closerToCenterThan is strict, so isTooFarAway is `>=` at the boundary.
+        let target = BlockPos::new(10, 64, 10);
+        let at_block = Vector3::new(10.0, 64.0, 10.0);
+        assert!(!is_too_far_away(target, at_block, 2.0));
+        assert!(is_too_far_away(target, at_block, 0.5));
+        // Exactly 2.0 from the centre: on the boundary, which vanilla treats as too far.
+        let on_boundary = Vector3::new(10.5, 64.5, 12.5);
+        assert!(is_too_far_away(target, on_boundary, 2.0));
+        assert!(!is_too_far_away(target, on_boundary, 2.001));
+        assert!(!is_too_far_away(
+            target,
+            Vector3::new(10.5, 64.5, 10.5),
+            0.001
+        ));
+    }
+
+    #[test]
+    fn invisibility_potion_item_stack_creation() {
+        // WanderingTrader.registerGoals: PotionContents.createItemStack(POTION, INVISIBILITY)
+        // and a plain milk bucket.
+        let potion = TraderDrink::Invisibility.item();
+        assert_eq!(potion.item.id, Item::POTION.id);
+        assert_eq!(potion.item_count, 1);
+        let contents = potion
+            .get_data_component::<PotionContentsImpl>()
+            .expect("invisibility potion must carry PotionContents");
+        assert_eq!(contents.potion_id, Some(Potion::INVISIBILITY.id as i32));
+
+        let milk = TraderDrink::Milk.item();
+        assert_eq!(milk.item.id, Item::MILK_BUCKET.id);
+        assert_eq!(milk.item_count, 1);
+    }
 
     /// `SetPotionFunction.setPotion(Potions.LONG_INVISIBILITY)` on the wandering trader's
     /// uncommon potion trade (`VillagerTrades.java:1507-1528`): the sold potion must carry

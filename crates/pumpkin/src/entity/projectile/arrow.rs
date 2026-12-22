@@ -1229,6 +1229,67 @@ mod tests {
     use pumpkin_data::item_stack::ItemStack;
     use pumpkin_util::math::vector3::Vector3;
 
+    #[test]
+    fn tipped_arrow_effect_color_uses_custom_color_or_effects() {
+        // Arrow.java:53-62: custom color wins, no PotionContents gives -1, and contents with no
+        // visible effects fall back to PotionContents.BASE_POTION_COLOR.
+        assert_eq!(
+            ArrowEntity::potion_effect_color(&tipped_payload(1)),
+            0x12_3456
+        );
+        assert_eq!(
+            ArrowEntity::potion_effect_color(&ItemStack::new(1, &Item::ARROW)),
+            -1
+        );
+
+        let mut plain = ItemStack::new(1, &Item::TIPPED_ARROW);
+        plain.patch.push((
+            DataComponent::PotionContents,
+            Some(
+                PotionContentsImpl {
+                    potion_id: None,
+                    custom_color: None,
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                }
+                .to_dyn(),
+            ),
+        ));
+        assert_eq!(ArrowEntity::potion_effect_color(&plain), -13_083_194);
+    }
+
+    #[test]
+    fn power_enchantment_damage_formula_matches_vanilla() {
+        // power.json: damage += linear(base 1.0, per level above first 0.5), applied to the
+        // arrow's base damage when it hits (AbstractArrow.java onHitEntity).
+        use crate::enchantment::helper::EnchantmentHelper;
+        use pumpkin_data::Enchantment;
+        use pumpkin_data::data_component_impl::EnchantmentsImpl;
+        use std::borrow::Cow;
+
+        let bow_with_power = |level: i32| {
+            let mut bow = ItemStack::new(1, &Item::BOW);
+            bow.patch.push((
+                DataComponent::Enchantments,
+                Some(
+                    EnchantmentsImpl {
+                        enchantment: Cow::Owned(vec![(&Enchantment::POWER, level)]),
+                    }
+                    .to_dyn(),
+                ),
+            ));
+            bow
+        };
+
+        let base = 2.0;
+        assert!(
+            (EnchantmentHelper::modify_damage(&ItemStack::new(1, &Item::BOW), base) - 2.0).abs()
+                < 1e-6
+        );
+        assert!((EnchantmentHelper::modify_damage(&bow_with_power(1), base) - 3.0).abs() < 1e-6);
+        assert!((EnchantmentHelper::modify_damage(&bow_with_power(5), base) - 5.0).abs() < 1e-6);
+    }
+
     fn tipped_payload(count: u8) -> ItemStack {
         let mut tipped = ItemStack::new(32, &Item::TIPPED_ARROW);
         tipped.patch.push((

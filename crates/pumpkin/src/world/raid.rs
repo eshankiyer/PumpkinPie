@@ -27,8 +27,8 @@
 //!   checks and only checks the vertical-distance bound (`Raid.java` line 675).
 //! - No banner-pattern rendering: the wave leader's banner (`create_ominous_banner`) carries
 //!   the ominous-banner name but not the exact pattern layers (`Raid.getBannerComponentPatch`).
-//! - Advancement/statistics hooks (`CriteriaTriggers.RAID_OMEN`/`RAID_WIN`, `Stats.RAID_TRIGGER`/
-//!   `RAID_WIN`) are not ported.
+//! - Advancement hooks (`CriteriaTriggers.RAID_OMEN`/`RAID_WIN`) are not ported - there is no
+//!   advancement-criteria system. The `Stats.RAID_TRIGGER`/`RAID_WIN` statistics are counted.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -430,9 +430,24 @@ impl Raid {
         let Some(effect) = player.living_entity.get_effect(&StatusEffect::RAID_OMEN) else {
             return false;
         };
-        self.omen_level = (self.omen_level + i32::from(effect.amplifier) + 1)
-            .clamp(0, DEFAULT_MAX_RAID_OMEN_LEVEL);
+        if self.absorb_omen_amplifier(effect.amplifier) {
+            // `Raid.java:256`: the omen only counts as triggering the raid before wave one.
+            player.increment_stat(
+                pumpkin_data::statistic::StatisticCategory::Custom,
+                pumpkin_data::statistic::CustomStatistic::RaidTrigger as i32,
+                1,
+            );
+        }
         true
+    }
+
+    /// The level bookkeeping of `Raid.absorbRaidOmen`: adds `amplifier + 1` to the omen level,
+    /// clamped to the maximum, and returns whether `Stats.RAID_TRIGGER` should be awarded
+    /// (only while the first wave has not spawned yet).
+    fn absorb_omen_amplifier(&mut self, amplifier: u8) -> bool {
+        self.omen_level =
+            (self.omen_level + i32::from(amplifier) + 1).clamp(0, DEFAULT_MAX_RAID_OMEN_LEVEL);
+        !self.has_first_wave_spawned()
     }
 
     pub fn remove_leader(&mut self, wave: i32) {
@@ -1390,6 +1405,23 @@ mod tests {
         RaiderType, Raids, num_groups_for_difficulty, potential_bonus_spawns,
     };
     use pumpkin_util::math::position::BlockPos;
+
+    #[test]
+    fn absorbing_omen_clamps_level_and_awards_trigger_only_before_first_wave() {
+        // Raid.java:247-261: level += amplifier + 1, clamped to 5; RAID_TRIGGER only before
+        // the first wave has spawned.
+        let mut raid = Raid::new(0, BlockPos::new(0, 0, 0), Difficulty::Normal);
+        raid.omen_level = 0;
+        assert!(raid.absorb_omen_amplifier(0));
+        assert_eq!(raid.omen_level, 1);
+        assert!(raid.absorb_omen_amplifier(9));
+        assert_eq!(raid.omen_level, 5);
+
+        raid.omen_level = 1;
+        raid.groups_spawned = 1;
+        assert!(!raid.absorb_omen_amplifier(1));
+        assert_eq!(raid.omen_level, 3);
+    }
 
     #[test]
     fn num_groups_matches_vanilla_difficulty_table() {

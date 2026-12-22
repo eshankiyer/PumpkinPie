@@ -1660,6 +1660,32 @@ mod tests {
     }
 
     #[test]
+    fn trial_spawner_nbt_roundtrip() {
+        // TrialSpawner.java codec + TrialSpawnerStateData.Packed: registered players, mob
+        // count, cooldown and the spawner-level settings all survive a save/load cycle.
+        let pos = BlockPos::new(0, 0, 0);
+        let player = Uuid::new_v4();
+        let original = TrialSpawnerBlockEntity {
+            target_cooldown_length: 1200,
+            required_player_range: 9.0,
+            ..TrialSpawnerBlockEntity::new(pos)
+        };
+        original.detected_players.lock().unwrap().insert(player);
+        original.total_mobs_spawned.store(3, Ordering::Relaxed);
+        original.cooldown_ends_at.store(12345, Ordering::Relaxed);
+
+        let mut nbt = NbtCompound::new();
+        original.write_nbt(&mut nbt);
+        let loaded = <TrialSpawnerBlockEntity as BlockEntity>::from_nbt(&nbt, pos);
+
+        assert_eq!(loaded.total_mobs_spawned.load(Ordering::Relaxed), 3);
+        assert_eq!(loaded.cooldown_ends_at.load(Ordering::Relaxed), 12345);
+        assert_eq!(loaded.target_cooldown_length, 1200);
+        assert!((loaded.required_player_range - 9.0).abs() < f64::EPSILON);
+        assert!(loaded.detected_players.lock().unwrap().contains(&player));
+    }
+
+    #[test]
     fn target_total_mobs_scales_with_players() {
         let c = config();
         assert_eq!(c.calculate_target_total_mobs(0), 6);
