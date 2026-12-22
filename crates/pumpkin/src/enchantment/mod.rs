@@ -39,7 +39,9 @@ use crate::entity::attributes::{Modifier, ModifierOperation};
 use crate::world::World;
 use pumpkin_data::Block;
 use pumpkin_data::attributes::Attributes;
-use pumpkin_data::data_component_impl::{EnchantmentsImpl, EquipmentSlot};
+use pumpkin_data::data_component_impl::{
+    AttributeModifiersImpl, EnchantmentsImpl, EquipmentSlot, Operation,
+};
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item_stack::ItemStack;
@@ -262,6 +264,54 @@ pub fn attribute_modifiers_for_slot(
         }
     }
     modifiers
+}
+
+/// The item half of vanilla `ItemStack.forEachModifier(EquipmentSlot, BiConsumer)`.
+///
+/// Every `minecraft:attribute_modifiers` entry whose slot group matches `slot`
+/// (`EquipmentSlotGroup.test`), converted to a runtime [`Modifier`]. The enchantment half is
+/// [`attribute_modifiers_for_slot`].
+///
+/// Only `attack_damage` and `attack_speed` are returned for now. Armor, toughness and the
+/// other equipment stats are still summed straight from the item components by the damage
+/// code, so installing them as attribute modifiers too would count them twice.
+#[must_use]
+pub fn item_attribute_modifiers_for_slot(
+    stack: &ItemStack,
+    slot: &EquipmentSlot,
+) -> Vec<(&'static Attributes, Modifier)> {
+    if stack.is_empty() {
+        return Vec::new();
+    }
+    let Some(component) = stack.get_data_component::<AttributeModifiersImpl>() else {
+        return Vec::new();
+    };
+    component
+        .attribute_modifiers
+        .iter()
+        .filter(|m| slot_group_matches(&m.slot, slot))
+        .filter_map(|m| {
+            let target: &'static Attributes = if m.r#type == &Attributes::ATTACK_DAMAGE {
+                &Attributes::ATTACK_DAMAGE
+            } else if m.r#type == &Attributes::ATTACK_SPEED {
+                &Attributes::ATTACK_SPEED
+            } else {
+                return None;
+            };
+            Some((
+                target,
+                Modifier {
+                    id: m.id.to_string(),
+                    amount: m.amount,
+                    operation: match m.operation {
+                        Operation::AddValue => ModifierOperation::Add,
+                        Operation::AddMultipliedBase => ModifierOperation::MultiplyBase,
+                        Operation::AddMultipliedTotal => ModifierOperation::MultiplyTotal,
+                    },
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The `minecraft:location_changed` attribute modifiers Soul Speed contributes while active,
@@ -952,6 +1002,36 @@ mod tests {
         let mut stack = ItemStack::new(1, item);
         stack.enchant(ench, level);
         stack
+    }
+
+    #[test]
+    fn item_attribute_modifiers_follow_slot_group() {
+        let sword = ItemStack::new(1, &pumpkin_data::item::Item::DIAMOND_SWORD);
+        let main = item_attribute_modifiers_for_slot(&sword, &EquipmentSlot::MAIN_HAND);
+        let damage: Vec<_> = main
+            .iter()
+            .filter(|(a, _)| a.id == Attributes::ATTACK_DAMAGE.id)
+            .collect();
+        assert_eq!(damage.len(), 1);
+        assert_eq!(damage[0].1.id, "minecraft:base_attack_damage");
+        assert_eq!(damage[0].1.amount, 6.0);
+        assert_eq!(damage[0].1.operation, ModifierOperation::Add);
+        let speed: Vec<_> = main
+            .iter()
+            .filter(|(a, _)| a.id == Attributes::ATTACK_SPEED.id)
+            .collect();
+        assert_eq!(speed.len(), 1);
+        assert!((speed[0].1.amount + 2.4).abs() < 1e-6);
+
+        // `mainhand`-scoped modifiers never apply from the off hand.
+        assert_eq!(
+            item_attribute_modifiers_for_slot(&sword, &EquipmentSlot::OFF_HAND),
+            NO_MODIFIERS
+        );
+        assert_eq!(
+            item_attribute_modifiers_for_slot(&ItemStack::EMPTY.clone(), &EquipmentSlot::MAIN_HAND),
+            NO_MODIFIERS
+        );
     }
 
     #[test]

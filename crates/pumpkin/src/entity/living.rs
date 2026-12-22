@@ -148,6 +148,34 @@ fn does_emit_equip_event(is_player: bool, slot: &EquipmentSlot) -> bool {
     !is_player || slot.slot_type() == EquipmentType::HumanoidArmor
 }
 
+/// Vanilla `LivingEntity.getKillCredit` (`LivingEntity.java:1978-1984`): when a player is
+/// remembered (`lastHurtByPlayer != null`) its resolution is the answer, even if it fails;
+/// only otherwise is the last mob attacker consulted.
+fn select_kill_credit<T>(
+    player_remembered: bool,
+    resolve_player: impl FnOnce() -> Option<T>,
+    mob: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    if player_remembered {
+        resolve_player()
+    } else {
+        mob()
+    }
+}
+
+/// Vanilla `ItemStack.forEachModifier(EquipmentSlot, ...)`: the stack's own
+/// `attribute_modifiers` entries followed by its enchantments' attribute effects.
+fn equipment_attribute_modifiers(
+    stack: &ItemStack,
+    slot: &EquipmentSlot,
+) -> Vec<(&'static Attributes, Modifier)> {
+    let mut modifiers = crate::enchantment::item_attribute_modifiers_for_slot(stack, slot);
+    modifiers.extend(crate::enchantment::attribute_modifiers_for_slot(
+        stack, slot,
+    ));
+    modifiers
+}
+
 /// Vanilla `Player.causeFallDamage` awards this statistic before delegating to the
 /// general fall-damage path. The threshold and rounding intentionally match
 /// `Math.round(fallDistance * 100.0)`.
@@ -344,6 +372,10 @@ pub struct LivingEntity {
     /// Vanilla `LivingEntity.lastHurtByPlayerMemoryTime`: ticks left in which a death still
     /// counts as a player kill for loot and experience. Set to 100 by any player-sourced damage.
     pub last_hurt_by_player_time: AtomicI32,
+    /// Vanilla `LivingEntity.lastHurtByPlayer`: the player credited with this entity's damage
+    /// (directly or through a tamed wolf) while `last_hurt_by_player_time` runs. Survives later
+    /// mob hits, so `get_kill_credit` prefers it over `last_attacker_id`.
+    pub last_hurt_by_player: AtomicCell<Option<uuid::Uuid>>,
     /// Stores the amount of damage the entity last received.
     pub last_damage_taken: AtomicCell<f32>,
     /// Packed `(game_time * 2) + panic_causing` state for the most recent accepted damage.
@@ -672,6 +704,7 @@ impl LivingEntity {
             skip_drop_experience: AtomicBool::new(false),
             loot_table_seed: AtomicCell::new(0),
             last_hurt_by_player_time: AtomicI32::new(0),
+            last_hurt_by_player: AtomicCell::new(None),
             last_damage_taken: AtomicCell::new(0.0),
             absorption: AtomicCell::new(0.0),
             fall_distance: AtomicCell::new(0.0),
@@ -763,7 +796,9 @@ impl LivingEntity {
     }
 
     /// Applies `modifiers` to this entity's attributes, recording every attribute touched so
-    /// one `CUpdateAttributes` can be sent for the batch.
+    /// one `CUpdateAttributes` can be sent for the batch. Equipment modifiers are transient
+    /// (`removeModifier` + `addTransientModifier`, `LivingEntity.java:2972-2977`), so they are
+    /// never written to NBT and cannot outlive the stack that granted them.
     fn apply_attribute_modifiers(
         &self,
         modifiers: Vec<(&'static Attributes, Modifier)>,
@@ -775,7 +810,7 @@ impl LivingEntity {
                 if remove {
                     instance.remove_modifier(&modifier.id);
                 } else {
-                    instance.add_or_replace_modifier(modifier.clone());
+                    instance.add_or_update_transient_modifier(modifier.clone());
                 }
             });
             if !touched.iter().any(|a| a.id == attribute.id) {
@@ -823,12 +858,20 @@ impl LivingEntity {
             // initial entity tick (`LivingEntity.java:689-713`; `:2938-2982`).
             self.on_equip_item(caller, &slot, &previous, &current, first_observation);
             if !previous.is_empty() {
-                let stale = crate::enchantment::attribute_modifiers_for_slot(&previous, &slot);
-                self.apply_attribute_modifiers(stale, true, &mut touched);
+                self.apply_attribute_modifiers(
+                    equipment_attribute_modifiers(&previous, &slot),
+                    true,
+                    &mut touched,
+                );
             }
-            if !current.is_empty() {
-                let fresh = crate::enchantment::attribute_modifiers_for_slot(&current, &slot);
-                self.apply_attribute_modifiers(fresh, false, &mut touched);
+            // `collectEquipmentChanges` skips broken stacks when installing modifiers
+            // (`LivingEntity.java:2972`).
+            if !current.is_empty() && !current.is_broken() {
+                self.apply_attribute_modifiers(
+                    equipment_attribute_modifiers(&current, &slot),
+                    false,
+                    &mut touched,
+                );
             }
         }
 
@@ -895,7 +938,7 @@ impl LivingEntity {
         let world = self.entity.world.load();
         world.send_entity_status(&self.entity, super::equipment_break_status(slot), None);
 
-        let mut modifiers = crate::enchantment::attribute_modifiers_for_slot(broken_item, slot);
+        let mut modifiers = equipment_attribute_modifiers(broken_item, slot);
         if *slot == EquipmentSlot::FEET && self.soul_speed_active.swap(false, Relaxed) {
             modifiers.extend(
                 crate::enchantment::location_based_attribute_modifiers_for_slot(broken_item, slot),
@@ -1128,9 +1171,6 @@ impl LivingEntity {
 
         let mut sent_editioned = false;
         for (slot, stack) in equipment {
-            if *slot == EquipmentSlot::MAIN_HAND {
-                self.update_weapon_attributes(stack);
-            }
             if *slot == EquipmentSlot::MAIN_HAND || *slot == EquipmentSlot::OFF_HAND {
                 let window_id = if *slot == EquipmentSlot::OFF_HAND {
                     120
@@ -1160,68 +1200,6 @@ impl LivingEntity {
                 .world
                 .load()
                 .send_to_tracking_players(&self.entity, &je_packet);
-        }
-    }
-
-    /// Applies the held item's attack attribute modifiers to this entity's
-    /// attribute map and sends the changed attributes to clients. Without this
-    /// the client never sees the reduced attack speed and does not show the
-    /// crosshair attack indicator.
-    fn update_weapon_attributes(&self, stack: &ItemStack) {
-        let component = stack.get_data_component::<AttributeModifiersImpl>();
-
-        // Single pass over the item's modifiers, split by attribute.
-        let mut speed_modifiers: Vec<Modifier> = Vec::new();
-        let mut damage_modifiers: Vec<Modifier> = Vec::new();
-        for modifier in component
-            .into_iter()
-            .flat_map(|c| c.attribute_modifiers.iter())
-        {
-            let target = if modifier.r#type == &Attributes::ATTACK_SPEED {
-                &mut speed_modifiers
-            } else if modifier.r#type == &Attributes::ATTACK_DAMAGE {
-                &mut damage_modifiers
-            } else {
-                continue;
-            };
-            target.push(Modifier {
-                id: modifier.id.to_string(),
-                amount: modifier.amount,
-                operation: match modifier.operation {
-                    Operation::AddValue => ModifierOperation::Add,
-                    Operation::AddMultipliedBase => ModifierOperation::MultiplyBase,
-                    Operation::AddMultipliedTotal => ModifierOperation::MultiplyTotal,
-                },
-            });
-        }
-
-        let mut changed: Vec<Attributes> = Vec::new();
-        {
-            let mut attributes = self
-                .attributes
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for (attribute, modifiers) in [
-                (Attributes::ATTACK_SPEED, speed_modifiers),
-                (Attributes::ATTACK_DAMAGE, damage_modifiers),
-            ] {
-                let instance = attributes.entry(attribute.id).or_insert_with(|| {
-                    AttributeInstance::new(
-                        attribute.default_value,
-                        attribute.min_value,
-                        attribute.max_value,
-                    )
-                });
-                if instance.modifiers == modifiers {
-                    continue;
-                }
-                instance.modifiers = modifiers;
-                instance.dirty.store(true, Ordering::Relaxed);
-                changed.push(attribute);
-            }
-        }
-        if !changed.is_empty() {
-            crate::entity::attributes::send_attribute_updates_for_living(self, changed);
         }
     }
 
@@ -3559,12 +3537,27 @@ impl LivingEntity {
         })
     }
 
-    /// Vanilla `LivingEntity.getKillCredit` (`LivingEntity.java:1978-1983`). Pumpkin keeps no
-    /// separate `lastHurtByPlayer` reference, so this resolves the last attacker
-    /// (`last_attacker_id`, following a projectile back to its owner like
-    /// `DamageSource.getEntity`) under the same rules `LivingEntity.baseTick` uses to drop
-    /// `lastHurtByMob`: it must be alive and have hit within 100 ticks (`LivingEntity.java:489-496`).
+    /// Vanilla `LivingEntity.getKillCredit` (`LivingEntity.java:1978-1984`): a remembered
+    /// `lastHurtByPlayer` wins (resolved in this level, alive or not); otherwise the last mob
+    /// attacker.
     fn get_kill_credit(&self) -> Option<Arc<dyn EntityBase>> {
+        let world = self.entity.world.load();
+        let remembered_player = self.last_hurt_by_player.load();
+        select_kill_credit(
+            remembered_player.is_some(),
+            || {
+                remembered_player
+                    .and_then(|uuid| world.get_player_by_uuid(uuid))
+                    .map(|player| player as Arc<dyn EntityBase>)
+            },
+            || self.last_hurt_by_mob(),
+        )
+    }
+
+    /// Vanilla `lastHurtByMob`, resolved from `last_attacker_id` (following a projectile back
+    /// to its owner like `DamageSource.getEntity`) under the rules `LivingEntity.baseTick` uses
+    /// to drop it: alive and hit within 100 ticks (`LivingEntity.java:489-496`).
+    fn last_hurt_by_mob(&self) -> Option<Arc<dyn EntityBase>> {
         let attacker_id = self.last_attacker_id.load(Relaxed);
         if attacker_id == 0
             || self.entity.age.load(Relaxed) - self.last_attacked_time.load(Relaxed) > 100
@@ -5976,14 +5969,29 @@ impl LivingEntity {
             return false; // Dying or dead
         }
 
-        // `LivingEntity.resolvePlayerResponsibleForDamage`: any player-sourced hit starts a
-        // hundred-tick window in which a death still counts as that player's kill.
-        if cause
-            .or(source)
-            .is_some_and(|attacker| attacker.get_entity().entity_type == &EntityType::PLAYER)
-        {
-            self.last_hurt_by_player_time
-                .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+        // `LivingEntity.resolvePlayerResponsibleForDamage` (`LivingEntity.java:1363-1375`): a
+        // player-caused hit starts a hundred-tick window in which a death still counts as that
+        // player's kill; a tamed wolf credits its owner, an ownerless tame wolf clears it.
+        if let Some(attacker) = cause.or(source) {
+            let attacker_entity = attacker.get_entity();
+            if attacker_entity.entity_type == &EntityType::PLAYER {
+                self.last_hurt_by_player
+                    .store(Some(attacker_entity.entity_uuid));
+                self.last_hurt_by_player_time
+                    .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+            } else if attacker_entity.entity_type == &EntityType::WOLF
+                && let Some(wolf) = attacker.get_mob()
+                && wolf.is_tamed()
+            {
+                if let Some(owner) = wolf.get_owner_uuid() {
+                    self.last_hurt_by_player.store(Some(owner));
+                    self.last_hurt_by_player_time
+                        .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+                } else {
+                    self.last_hurt_by_player.store(None);
+                    self.last_hurt_by_player_time.store(0, Relaxed);
+                }
+            }
         }
 
         // `LivingEntity.hurtServer` clamps negative incoming damage to zero rather than
@@ -6766,13 +6774,9 @@ impl LivingEntity {
                 );
             }
 
-            if let Some(attacker_player) = cause.and_then(|c| c.get_player()) {
-                attacker_player.increment_stat(
-                    StatisticCategory::Custom,
-                    CustomStatistic::DamageDealt as i32,
-                    damage_stat_amount(remaining),
-                );
-            }
+            // `DAMAGE_DEALT` is awarded only by `Player.attack` (`Player.java:1080`), from the
+            // melee path in `Player::attack`; projectiles and other player-caused damage
+            // award nothing.
 
             // Track attacker for RevengeGoal (only after confirming damage)
             if let Some(attacker) = cause.or(source) {
@@ -7344,8 +7348,12 @@ impl EntityBase for LivingEntity {
             if self.hurt_cooldown.load(Relaxed) > 0 {
                 self.hurt_cooldown.fetch_sub(1, Relaxed);
             }
+            // `LivingEntity.baseTick` (`LivingEntity.java:479-483`) forgets the credited player
+            // once the memory timer has run out.
             if self.get_last_hurt_by_player_memory_time() > 0 {
                 self.last_hurt_by_player_time.fetch_sub(1, Relaxed);
+            } else {
+                self.last_hurt_by_player.store(None);
             }
             // `LivingEntity.aiStep` rechecks the combat tracker every 20 ticks
             // (`LivingEntity.java:2784-2786`); this also expires a dead entity's history.
@@ -9478,5 +9486,76 @@ mod equip_event_tests {
         assert!(does_emit_equip_event(true, &EquipmentSlot::HEAD));
         assert!(!does_emit_equip_event(true, &EquipmentSlot::MAIN_HAND));
         assert!(does_emit_equip_event(false, &EquipmentSlot::MAIN_HAND));
+    }
+}
+
+#[cfg(test)]
+mod equipment_attribute_tests {
+    use super::{equipment_attribute_modifiers, select_kill_credit};
+    use crate::entity::attributes::{AttributeInstance, Modifier, ModifierOperation};
+    use pumpkin_data::attributes::Attributes;
+    use pumpkin_data::data_component_impl::EquipmentSlot;
+    use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
+
+    /// The held sword's modifiers are installed next to Strength (`collectEquipmentChanges`,
+    /// `LivingEntity.java:2972-2977`) and removed by id when it leaves the hand
+    /// (`stopLocationBasedEffects`, `LivingEntity.java:3850`), never replacing the list.
+    #[test]
+    fn weapon_modifiers_stack_with_strength_and_remove_by_id() {
+        let mut attack_damage = AttributeInstance::new(1.0, 0.0, 2048.0);
+        attack_damage.add_or_replace_modifier(Modifier {
+            id: "minecraft:effect.strength".to_string(),
+            amount: 3.0,
+            operation: ModifierOperation::Add,
+        });
+        let sword = ItemStack::new(1, &Item::DIAMOND_SWORD);
+        let modifiers = equipment_attribute_modifiers(&sword, &EquipmentSlot::MAIN_HAND);
+        let damage_modifiers: Vec<_> = modifiers
+            .iter()
+            .filter(|(attribute, _)| attribute.id == Attributes::ATTACK_DAMAGE.id)
+            .map(|(_, modifier)| modifier.clone())
+            .collect();
+        assert_eq!(damage_modifiers.len(), 1);
+
+        for modifier in &damage_modifiers {
+            attack_damage.add_or_update_transient_modifier(modifier.clone());
+        }
+        assert_eq!(attack_damage.value(), 10.0);
+        // Re-equipping the same stack replaces rather than doubles.
+        for modifier in &damage_modifiers {
+            attack_damage.add_or_update_transient_modifier(modifier.clone());
+        }
+        assert_eq!(attack_damage.value(), 10.0);
+        // Transient: never persisted.
+        assert!(
+            attack_damage
+                .get_permanent_modifiers()
+                .iter()
+                .all(|modifier| modifier.id != "minecraft:base_attack_damage")
+        );
+
+        for modifier in &damage_modifiers {
+            attack_damage.remove_modifier(&modifier.id);
+        }
+        assert_eq!(attack_damage.value(), 4.0);
+    }
+
+    /// `LivingEntity.getKillCredit` (`LivingEntity.java:1978-1984`).
+    #[test]
+    fn kill_credit_prefers_the_remembered_player() {
+        // A player hit within the memory window beats a later mob attacker.
+        assert_eq!(
+            select_kill_credit(true, || Some("player"), || Some("zombie")),
+            Some("player")
+        );
+        // Memory expired (`lastHurtByPlayer` cleared): the mob gets the credit.
+        assert_eq!(
+            select_kill_credit(false, || Some("player"), || Some("zombie")),
+            Some("zombie")
+        );
+        // A remembered player that cannot be resolved does not fall back to the mob.
+        assert_eq!(select_kill_credit(true, || None, || Some("zombie")), None);
+        assert_eq!(select_kill_credit::<&str>(false, || None, || None), None);
     }
 }

@@ -268,6 +268,14 @@ impl SpearItem {
         if target.get_living_entity().is_some()
             && let Some(weapon) = stack.get_data_component::<WeaponImpl>()
         {
+            // `Player.itemAttackInteraction` -> `ItemStack.hurtEnemy` awards `ITEM_USED` for a
+            // weapon used on a living target, hurt or not (`Player.java:1257`;
+            // `ItemStack.java:534-546`).
+            player.increment_stat(
+                pumpkin_data::statistic::StatisticCategory::Used,
+                i32::from(stack.item.id),
+                1,
+            );
             let slot = if hand == Hand::Right {
                 EquipmentSlot::MAIN_HAND
             } else {

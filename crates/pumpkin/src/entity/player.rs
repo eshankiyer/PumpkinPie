@@ -1731,37 +1731,26 @@ impl Player {
             inventory.held_item()
         };
 
-        let base_damage = if auto_spin_attack {
-            f64::from(self.living_entity.auto_spin_attack_damage.load())
-        } else {
+        // The held weapon's `base_attack_damage`/`base_attack_speed` modifiers are installed
+        // on the attributes by `LivingEntity::tick_equipment_attributes`
+        // (`collectEquipmentChanges`), so the attributes alone carry weapon, Strength/Weakness
+        // and Haste/Mining Fatigue -- nothing may be added on top here.
+        let base_damage = melee_base_damage(
             self.living_entity
-                .get_attribute_value(&Attributes::ATTACK_DAMAGE)
-        };
-        let base_attack_speed = 4.0;
+                .get_attribute_value(&Attributes::ATTACK_DAMAGE),
+            auto_spin_attack.then(|| self.living_entity.auto_spin_attack_damage.load()),
+        );
+        // `Player.getCurrentItemAttackStrengthDelay` (`Player.java:1816-1818`).
+        let attack_speed = self
+            .living_entity
+            .get_attribute_value(&Attributes::ATTACK_SPEED);
 
         let mut damage_multiplier = 1.0;
-        let mut add_damage = 0.0;
-        let mut add_speed = 0.0;
         let mut extra_ench_damage = 0.0;
         let mut knockback_level = 0u32;
 
         {
             let stack = &item_stack;
-            if stack.is_empty() {
-                // Vanilla fist: base_attack_damage = -1.0, base_attack_speed = -2.4
-                add_damage = -1.0;
-                add_speed = -2.4;
-            } else if let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() {
-                for item_mod in modifiers.attribute_modifiers.iter() {
-                    if item_mod.operation == Operation::AddValue {
-                        if item_mod.id == "minecraft:base_attack_damage" {
-                            add_damage = item_mod.amount;
-                        } else if item_mod.id == "minecraft:base_attack_speed" {
-                            add_speed = item_mod.amount;
-                        }
-                    }
-                }
-            }
             if let Some(enchantments) = stack.get_data_component::<EnchantmentsImpl>() {
                 // Dispatched through the crate::enchantment framework instead of a per-name
                 // chain; SMITE/BANE_OF_ARTHROPODS now gate on the vanilla
@@ -1788,8 +1777,6 @@ impl Player {
             }
         }
 
-        let attack_speed = base_attack_speed + add_speed;
-
         // `ServerGamePacketListenerImpl.handleAttack` applies
         // `Player.cannotAttackWithItem` before calling `Player.attack`
         // (`ServerGamePacketListenerImpl.java:1807-1819`). Keep the same gate here for
@@ -1814,7 +1801,7 @@ impl Player {
         }
 
         // Modify the added damage based on the multiplier.
-        let mut damage = (base_damage + add_damage) * damage_multiplier;
+        let mut damage = base_damage * damage_multiplier;
 
         // Strength and Weakness are `ATTACK_DAMAGE` modifiers registered on the effects
         // themselves (`MobEffects.STRENGTH` / `MobEffects.WEAKNESS`), and `Player.attack`
@@ -2120,6 +2107,16 @@ impl Player {
                 swing_source: None,
             };
             world.broadcast_editioned(&java_packet, &bedrock_packet);
+        }
+
+        // `Player.itemAttackInteraction` (`Player.java:1089-1100`) runs `ItemStack.hurtEnemy`
+        // for a living target, which awards `ITEM_USED` only for a `minecraft:weapon` stack
+        // (`ItemStack.java:534-546`), before durability is spent in `postHurtEnemy`.
+        if awards_weapon_use(
+            item_stack.get_data_component::<WeaponImpl>().is_some(),
+            victim.get_living_entity().is_some(),
+        ) {
+            self.increment_stat(StatisticCategory::Used, i32::from(item_stack.item.id), 1);
         }
 
         // NOTE: TOCTOU race condition in single-player context.
@@ -8800,6 +8797,19 @@ fn can_harm_player_teams(
     attacker_team.is_none_or(|team| target_team != Some(team) || friendly_fire)
 }
 
+/// `Player.attack` (`Player.java:953`): an auto-spin attack uses the riptide damage alone,
+/// otherwise the `attack_damage` attribute, which already holds the weapon's modifiers.
+fn melee_base_damage(attack_damage_attribute: f64, auto_spin_damage: Option<f32>) -> f64 {
+    auto_spin_damage.map_or(attack_damage_attribute, f64::from)
+}
+
+/// `ItemStack.hurtEnemy` (`ItemStack.java:534-546`), reached from
+/// `Player.itemAttackInteraction` only for a living target (`Player.java:1089-1100`), awards
+/// `ITEM_USED` only when the stack carries `minecraft:weapon`.
+const fn awards_weapon_use(has_weapon_component: bool, target_is_living: bool) -> bool {
+    has_weapon_component && target_is_living
+}
+
 /// `Player.cannotAttackWithItem` compares the attack ticker plus packet tolerance with the
 /// current attack-strength delay (`Player.java:1820-1824`).
 fn attack_charge_ready(
@@ -10074,20 +10084,22 @@ const fn permission_entity_status(level: PermissionLvl) -> EntityStatus {
 mod tests {
     use super::{
         Player, RespawnPoint, ability_invulnerability_blocks, attack_charge_ready,
-        attack_range_is_in_range, attack_speed_for_item, bedrock_inventory_slot,
+        attack_range_is_in_range, attack_speed_for_item, awards_weapon_use, bedrock_inventory_slot,
         can_harm_player_teams, can_start_fall_flying, can_use_game_master_blocks_state,
         damage_dealt_stat_points, experience_level_after_delta, extract_parrot_variant,
         first_fifth_level_crossed, is_crossbow_held_projectile, is_crossbow_inventory_projectile,
         is_valid_for_forced_respawn, is_vanishing_cursed, level_up_sound_volume,
-        may_use_item_at_allowed, permission_entity_status, player_death_experience_reward,
-        player_death_velocity, player_fire_immune_ticks, player_movement_emits_events,
-        player_on_climbable, read_last_death_location, read_root_vehicle, respawn_config_from_nbt,
-        respawn_config_to_nbt, restore_creative_interaction_count, sleeping_long_enough,
-        write_last_death_location, write_root_vehicle,
+        may_use_item_at_allowed, melee_base_damage, permission_entity_status,
+        player_death_experience_reward, player_death_velocity, player_fire_immune_ticks,
+        player_movement_emits_events, player_on_climbable, read_last_death_location,
+        read_root_vehicle, respawn_config_from_nbt, respawn_config_to_nbt,
+        restore_creative_interaction_count, sleeping_long_enough, write_last_death_location,
+        write_root_vehicle,
     };
     use pumpkin_data::Block;
     use pumpkin_data::attributes::Attributes;
     use pumpkin_data::damage::DamageType;
+    use pumpkin_data::data_component_impl::WeaponImpl;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
     use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
@@ -10581,6 +10593,32 @@ mod tests {
 
         let spear = ItemStack::new(1, &Item::WOODEN_SPEAR);
         assert!(attack_speed_for_item(&spear) < 2.0);
+    }
+
+    /// `Player.attack` (`Player.java:953`) reads the attack-damage attribute, which already
+    /// holds the held weapon's `base_attack_damage`; an auto-spin hit uses its own damage only.
+    #[test]
+    fn melee_base_damage_is_the_attribute_alone() {
+        // Diamond sword: player base 1.0 + base_attack_damage 6.0, counted once.
+        assert_eq!(melee_base_damage(7.0, None), 7.0);
+        // Empty hand hits for the player base 1.0.
+        assert_eq!(melee_base_damage(1.0, None), 1.0);
+        // Riptide spin ignores the held trident's modifier.
+        assert_eq!(melee_base_damage(9.0, Some(8.0)), 8.0);
+    }
+
+    /// `ItemStack.hurtEnemy` awards `ITEM_USED` only for `minecraft:weapon` stacks
+    /// (`ItemStack.java:534-546`), reached for living targets (`Player.java:1089-1100`).
+    #[test]
+    fn weapon_use_stat_requires_weapon_and_living_target() {
+        let weapon = |item| {
+            ItemStack::new(1, item)
+                .get_data_component::<WeaponImpl>()
+                .is_some()
+        };
+        assert!(awards_weapon_use(weapon(&Item::DIAMOND_SWORD), true));
+        assert!(!awards_weapon_use(weapon(&Item::DIRT), true));
+        assert!(!awards_weapon_use(weapon(&Item::DIAMOND_SWORD), false));
     }
 
     /// `Player.createAttributes` overrides movement and attack damage and adds the player-only

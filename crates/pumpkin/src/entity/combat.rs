@@ -981,6 +981,33 @@ mod tests {
     }
 
     #[test]
+    fn same_named_but_different_attackers_are_an_assist() {
+        // `CombatTracker.getFallMessage` compares display names (CombatTracker.java:68-71), and
+        // `Entity.getDisplayName` carries the entity's UUID in its `show_entity` hover, so two
+        // different zombies never compare equal even though both read "Zombie".
+        let zombie = |uuid: &'static str| {
+            let mut entry = entry(DamageType::MOB_ATTACK, 2.0, None, 0.0, Some("Zombie"));
+            entry.entity_name = Some(TextComponent::text("Zombie").hover_event(
+                HoverEvent::show_entity(
+                    uuid,
+                    "minecraft:zombie",
+                    Some(TextComponent::text("Zombie")),
+                ),
+            ));
+            entry
+        };
+        let knock_off = zombie("00000000-0000-0000-0000-000000000001");
+        let mut killing_blow = zombie("00000000-0000-0000-0000-000000000002");
+        killing_blow.damage_type = DamageType::FALL;
+        killing_blow.fall_distance = 23.0;
+        let tracker = tracker_with(vec![knock_off, killing_blow]);
+        assert_eq!(
+            death_key(&tracker, None),
+            ("death.fell.assist".to_string(), 2)
+        );
+    }
+
+    #[test]
     fn knocked_off_and_killed_by_the_same_attacker_is_a_finish() {
         let tracker = tracker_with(vec![
             entry(DamageType::MOB_ATTACK, 2.0, None, 0.0, Some("Skeleton")),
