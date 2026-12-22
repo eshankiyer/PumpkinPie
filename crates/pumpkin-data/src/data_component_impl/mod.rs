@@ -125,6 +125,21 @@ pub fn get_f32_hash(val: f32) -> u32 {
     digest.finalize() as u32
 }
 
+/// HashOps (CRC32C) hash of a map whose entries are already hashed as `(key, value)`.
+/// Entries are ordered by key hash, then value hash, both compared as unsigned
+/// (`HashOps.MAP_ENTRY_ORDER` via `HashCode.padToLong`).
+pub fn get_map_hash(entries: &mut [(u32, u32)]) -> u32 {
+    entries.sort_unstable();
+    let mut digest = Digest::new(Crc32Iscsi);
+    digest.update(&[2u8]);
+    for (key, value) in entries.iter() {
+        digest.update(&key.to_le_bytes());
+        digest.update(&value.to_le_bytes());
+    }
+    digest.update(&[3u8]);
+    digest.finalize() as u32
+}
+
 pub fn get_idor_hash(val: &IdOr<basic::SoundEvent>) -> u32 {
     let mut digest = Digest::new(Crc32Iscsi);
     digest.update(&[6u8]);
@@ -925,6 +940,126 @@ mod tests {
             CanPlaceOnImpl::read_data,
         );
         assert_round_trip(LockImpl { predicate }, LockImpl::read_data);
+    }
+
+    #[test]
+    fn map_hash_matches_known_enchantments_hash_and_sorts_entries() {
+        // A one-entry map must hash like the (vanilla-verified) enchantments map above.
+        assert_eq!(
+            get_map_hash(&mut [(get_str_hash("minecraft:sharpness"), get_i32_hash(2))]) as i32,
+            -1580618251i32
+        );
+        let a = (get_str_hash("material"), get_str_hash("minecraft:quartz"));
+        let b = (get_str_hash("pattern"), get_str_hash("minecraft:sentry"));
+        assert_eq!(get_map_hash(&mut [a, b]), get_map_hash(&mut [b, a]));
+    }
+
+    #[test]
+    fn trim_hash_is_the_material_pattern_map_hash() {
+        let trim = TrimImpl {
+            material: crate::trim::TrimMaterial::Quartz,
+            pattern: crate::trim::TrimPattern::Sentry,
+        };
+        let expected = get_map_hash(&mut [
+            (get_str_hash("material"), get_str_hash("minecraft:quartz")),
+            (get_str_hash("pattern"), get_str_hash("minecraft:sentry")),
+        ]) as i32;
+        assert_eq!(trim.get_hash(), expected);
+        assert_ne!(trim.get_hash(), 0);
+        let other = TrimImpl {
+            material: crate::trim::TrimMaterial::Diamond,
+            pattern: crate::trim::TrimPattern::Sentry,
+        };
+        assert_ne!(trim.get_hash(), other.get_hash());
+    }
+
+    #[test]
+    fn provides_trim_material_round_trips_as_reference() {
+        let value = ProvidesTrimMaterialImpl::read_data(&NbtTag::String("minecraft:resin".into()))
+            .expect("known material");
+        assert_eq!(value.material, crate::trim::TrimMaterial::Resin);
+        assert_round_trip(value, ProvidesTrimMaterialImpl::read_data);
+        assert!(
+            ProvidesTrimMaterialImpl::read_data(&NbtTag::String("minecraft:bogus".into()))
+                .is_none()
+        );
+        assert_eq!(value.get_hash(), get_str_hash("minecraft:resin") as i32);
+    }
+
+    #[test]
+    fn map_post_processing_read_rejects_unknown_values() {
+        assert!(MapPostProcessingImpl::read_data(&NbtTag::Int(2)).is_none());
+        assert!(MapPostProcessingImpl::read_data(&NbtTag::Int(-1)).is_none());
+        assert!(MapPostProcessingImpl::read_data(&NbtTag::String("bogus".into())).is_none());
+        assert_eq!(
+            MapPostProcessingImpl::read_data(&NbtTag::Int(0)),
+            Some(MapPostProcessingImpl::LOCK)
+        );
+        assert_eq!(
+            MapPostProcessingImpl::read_data(&NbtTag::String("scale".into())),
+            Some(MapPostProcessingImpl::SCALE)
+        );
+        assert_round_trip(
+            MapPostProcessingImpl::SCALE,
+            MapPostProcessingImpl::read_data,
+        );
+    }
+
+    #[test]
+    fn map_post_processing_hash_matches_fork() {
+        assert_eq!(MapPostProcessingImpl::LOCK.get_hash(), 0);
+        assert_eq!(MapPostProcessingImpl::SCALE.get_hash(), 1);
+    }
+
+    #[test]
+    fn map_color_keeps_its_rgb() {
+        let value = MapColorImpl::read_data(&NbtTag::Int(4_603_950)).expect("int map color");
+        assert_eq!(value, MapColorImpl::DEFAULT);
+        assert_round_trip(value.clone(), MapColorImpl::read_data);
+        assert_eq!(value.get_hash(), get_i32_hash(4_603_950) as i32);
+        assert!(MapColorImpl::read_data(&NbtTag::String("red".into())).is_none());
+    }
+
+    #[test]
+    fn map_decorations_round_trip_and_reject_malformed_entries() {
+        let mut entry = NbtCompound::new();
+        entry.put_string("type", "minecraft:red_x".to_string());
+        entry.put_double("x", 10.0);
+        entry.put_double("z", -4.5);
+        entry.put_float("rotation", 180.0);
+        let mut decorations = NbtCompound::new();
+        decorations.put("+", NbtTag::Compound(entry.clone()));
+        let value = MapDecorationsImpl::read_data(&NbtTag::Compound(decorations))
+            .expect("well-formed decorations");
+        assert_eq!(value.decorations.len(), 1);
+        assert_round_trip(value.clone(), MapDecorationsImpl::read_data);
+        assert_ne!(value.get_hash(), MapDecorationsImpl::EMPTY.get_hash());
+        assert!(matches!(
+            MapDecorationsImpl::EMPTY.write_data(),
+            NbtTag::Compound(c) if c.child_tags.is_empty()
+        ));
+
+        let mut broken = entry;
+        broken.child_tags.remove("type");
+        let mut decorations = NbtCompound::new();
+        decorations.put("+", NbtTag::Compound(broken));
+        assert!(MapDecorationsImpl::read_data(&NbtTag::Compound(decorations)).is_none());
+    }
+
+    #[test]
+    fn jukebox_playable_reads_vanilla_song_reference() {
+        let value = JukeboxPlayableImpl::read_data(&NbtTag::String("minecraft:pigstep".into()))
+            .expect("vanilla string form");
+        assert_eq!(value.song_key(), "minecraft:pigstep");
+        assert_round_trip(value, JukeboxPlayableImpl::read_data);
+        assert!(JukeboxPlayableImpl::read_data(&NbtTag::String("minecraft:nope".into())).is_none());
+        let prototype = JukeboxPlayableImpl {
+            song: "minecraft:11",
+        };
+        assert!(matches!(
+            prototype.write_data(),
+            NbtTag::String(s) if &*s == "minecraft:11"
+        ));
     }
 
     #[test]

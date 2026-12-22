@@ -1,5 +1,5 @@
 use crate::data_component::DataComponent;
-use crate::data_component_impl::{DataComponentImpl, get_i32_hash, get_str_hash};
+use crate::data_component_impl::{DataComponentImpl, get_i32_hash, get_map_hash, get_str_hash};
 use crc_fast::CrcAlgorithm::Crc32Iscsi;
 use crc_fast::Digest;
 use pumpkin_nbt::compound::NbtCompound;
@@ -36,14 +36,25 @@ impl DataComponentImpl for DyedColorImpl {
     default_impl!(DyedColor);
 }
 
+/// `MapItemColor` (`MapItemColor.java`): a plain rgb int, default 4603950.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct MapColorImpl;
+pub struct MapColorImpl {
+    pub rgb: i32,
+}
 impl MapColorImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub const DEFAULT: Self = Self { rgb: 4_603_950 };
+
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        data.extract_int().map(|rgb| Self { rgb })
     }
 }
 impl DataComponentImpl for MapColorImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::Int(self.rgb)
+    }
+    fn get_hash(&self) -> i32 {
+        get_i32_hash(self.rgb) as i32
+    }
     default_impl!(MapColor);
 }
 
@@ -66,14 +77,119 @@ impl DataComponentImpl for MapIdImpl {
     default_impl!(MapId);
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct MapDecorationsImpl;
+/// One `MapDecorations.Entry`: a `map_decoration_type` reference plus position and rotation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapDecorationEntry {
+    /// Registry reference, e.g. `minecraft:red_x`.
+    pub decoration_type: String,
+    pub x: f64,
+    pub z: f64,
+    pub rotation: f32,
+}
+
+impl MapDecorationEntry {
+    fn read_data(data: &NbtTag) -> Option<Self> {
+        let compound = data.extract_compound()?;
+        Some(Self {
+            decoration_type: compound.get_string("type")?.to_string(),
+            x: nbt_number(compound.get("x")?)?,
+            z: nbt_number(compound.get("z")?)?,
+            rotation: nbt_number(compound.get("rotation")?)? as f32,
+        })
+    }
+
+    fn write_data(&self) -> NbtCompound {
+        let mut compound = NbtCompound::new();
+        compound.put_string("type", self.decoration_type.clone());
+        compound.put_double("x", self.x);
+        compound.put_double("z", self.z);
+        compound.put_float("rotation", self.rotation);
+        compound
+    }
+
+    fn get_hash(&self) -> u32 {
+        let mut entries = [
+            (get_str_hash("type"), get_str_hash(&self.decoration_type)),
+            (get_str_hash("x"), get_f64_hash(self.x)),
+            (get_str_hash("z"), get_f64_hash(self.z)),
+            (get_str_hash("rotation"), get_float_hash(self.rotation)),
+        ];
+        get_map_hash(&mut entries)
+    }
+}
+
+/// `Codec.DOUBLE`/`Codec.FLOAT` read through `NbtOps` accept any numeric tag.
+const fn nbt_number(tag: &NbtTag) -> Option<f64> {
+    Some(match tag {
+        NbtTag::Byte(v) => *v as f64,
+        NbtTag::Short(v) => *v as f64,
+        NbtTag::Int(v) => *v as f64,
+        NbtTag::Long(v) => *v as f64,
+        NbtTag::Float(v) => *v as f64,
+        NbtTag::Double(v) => *v,
+        _ => return None,
+    })
+}
+
+/// HashOps `createDouble`: TAG_DOUBLE (11) followed by the little-endian double.
+fn get_f64_hash(val: f64) -> u32 {
+    let mut digest = Digest::new(Crc32Iscsi);
+    digest.update(&[11u8]);
+    digest.update(&val.to_bits().to_le_bytes());
+    digest.finalize() as u32
+}
+
+/// HashOps `createFloat`: TAG_FLOAT (10) followed by the little-endian float.
+fn get_float_hash(val: f32) -> u32 {
+    let mut digest = Digest::new(Crc32Iscsi);
+    digest.update(&[10u8]);
+    digest.update(&val.to_bits().to_le_bytes());
+    digest.finalize() as u32
+}
+
+/// `MapDecorations` (`MapDecorations.java`): an unbounded string-keyed map of entries.
+/// It has no stream codec, so it travels as network NBT of its persistent codec.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MapDecorationsImpl {
+    pub decorations: Vec<(String, MapDecorationEntry)>,
+}
 impl MapDecorationsImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub const EMPTY: Self = Self {
+        decorations: Vec::new(),
+    };
+
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        let compound = data.extract_compound()?;
+        let mut decorations = compound
+            .child_tags
+            .iter()
+            .map(|(key, entry)| Some((key.to_string(), MapDecorationEntry::read_data(entry)?)))
+            .collect::<Option<Vec<_>>>()?;
+        decorations.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(Self { decorations })
+    }
+
+    #[must_use]
+    pub fn to_compound(&self) -> NbtCompound {
+        let mut compound = NbtCompound::new();
+        for (key, entry) in &self.decorations {
+            compound.put(key, NbtTag::Compound(entry.write_data()));
+        }
+        compound
     }
 }
 impl DataComponentImpl for MapDecorationsImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::Compound(self.to_compound())
+    }
+    fn get_hash(&self) -> i32 {
+        let mut entries: Vec<_> = self
+            .decorations
+            .iter()
+            .map(|(key, entry)| (get_str_hash(key), entry.get_hash()))
+            .collect();
+        get_map_hash(&mut entries) as i32
+    }
     default_impl!(MapDecorations);
 }
 
@@ -97,34 +213,44 @@ impl MapPostProcessingImpl {
         processing: Some(MapPostProcessing::Lock),
     };
 
+    /// Rejects anything but LOCK/SCALE so a loaded component always has a value the
+    /// network codec (`MapPostProcessing.STREAM_CODEC`) can send.
     #[must_use]
     pub fn read_data(data: &NbtTag) -> Option<Self> {
-        if let Some(val) = data.extract_int() {
-            let processing = match val {
-                0 => Some(MapPostProcessing::Lock),
-                1 => Some(MapPostProcessing::Scale),
-                _ => None,
-            };
-            Some(Self { processing })
-        } else if let Some(val) = data.extract_string() {
-            let processing = match val {
-                "lock" => Some(MapPostProcessing::Lock),
-                "scale" => Some(MapPostProcessing::Scale),
-                _ => None,
-            };
-            Some(Self { processing })
+        let processing = if let Some(val) = data.extract_int() {
+            match val {
+                0 => MapPostProcessing::Lock,
+                1 => MapPostProcessing::Scale,
+                _ => return None,
+            }
         } else {
-            None
-        }
+            match data.extract_string()? {
+                "lock" => MapPostProcessing::Lock,
+                "scale" => MapPostProcessing::Scale,
+                _ => return None,
+            }
+        };
+        Some(Self {
+            processing: Some(processing),
+        })
     }
 }
 
 impl DataComponentImpl for MapPostProcessingImpl {
     fn write_data(&self) -> NbtTag {
+        debug_assert!(
+            self.processing.is_some(),
+            "map_post_processing component has no value"
+        );
         match self.processing {
-            Some(MapPostProcessing::Lock) => NbtTag::Int(0),
+            Some(MapPostProcessing::Lock) | None => NbtTag::Int(0),
             Some(MapPostProcessing::Scale) => NbtTag::Int(1),
-            None => NbtTag::Int(0),
+        }
+    }
+    fn get_hash(&self) -> i32 {
+        match self.processing {
+            Some(MapPostProcessing::Lock) | None => 0,
+            Some(MapPostProcessing::Scale) => 1,
         }
     }
     default_impl!(MapPostProcessing);
@@ -643,17 +769,39 @@ pub struct JukeboxPlayableImpl {
     pub song: &'static str,
 }
 impl JukeboxPlayableImpl {
+    /// `JukeboxPlayable.CODEC` is the `jukebox_song` reference itself; the older
+    /// `{song: ...}` compound form is still accepted. Unknown songs are rejected so the
+    /// component always names a song the network codec can send.
     pub fn read_data(data: &NbtTag) -> Option<Self> {
-        let compound = data.extract_compound()?;
-        let song = compound.get_string("song")?;
+        let song = match data.extract_string() {
+            Some(song) => song,
+            None => data.extract_compound()?.get_string("song")?,
+        };
         let static_song = crate::jukebox_song::JukeboxSong::from_name(
             song.strip_prefix("minecraft:").unwrap_or(song),
-        )
-        .map_or("", |s| s.to_name());
+        )?
+        .to_name();
         Some(Self { song: static_song })
     }
 }
+impl JukeboxPlayableImpl {
+    /// The song as a namespaced `jukebox_song` reference; `song` may or may not carry the
+    /// `minecraft:` namespace (item prototypes do, values read from NBT or the network don't).
+    #[must_use]
+    pub fn song_key(&self) -> String {
+        format!(
+            "minecraft:{}",
+            self.song.strip_prefix("minecraft:").unwrap_or(self.song)
+        )
+    }
+}
 impl DataComponentImpl for JukeboxPlayableImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::String(self.song_key().into())
+    }
+    fn get_hash(&self) -> i32 {
+        get_str_hash(&self.song_key()) as i32
+    }
     default_impl!(JukeboxPlayable);
 }
 

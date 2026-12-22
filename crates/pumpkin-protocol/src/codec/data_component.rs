@@ -1268,15 +1268,11 @@ impl DataComponentCodec<Self> for MapPostProcessingImpl {
         seq.write_var_int(&VarInt(id))
     }
 
+    // `ByIdMap.continuous(..., OutOfBoundsStrategy.ZERO)`: an unknown id decodes as LOCK.
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
         let processing = match seq.get_var_int()?.0 {
-            0 => MapPostProcessing::Lock,
             1 => MapPostProcessing::Scale,
-            id => {
-                return Err(ReadingError::Message(format!(
-                    "Invalid map post-processing id: {id}"
-                )));
-            }
+            _ => MapPostProcessing::Lock,
         };
         Ok(Self {
             processing: Some(processing),
@@ -1522,51 +1518,301 @@ impl DataComponentCodec<Self> for BundleContentsImpl {
     }
 }
 
-macro_rules! codec_string_variant {
-    ($struct_name:ident) => {
+/// Out-of-range handling of a `ByIdMap.continuous` id lookup.
+#[derive(Clone, Copy)]
+enum OutOfBounds {
+    Zero,
+    Clamp,
+    Wrap,
+}
+
+/// How an entity-variant component, stored as its serialized name, travels on the wire.
+#[derive(Clone, Copy)]
+enum VariantCodec {
+    /// `ByteBufCodecs.idMapper` over `ByIdMap.continuous`: the `VarInt` id is the index.
+    Continuous(&'static [&'static str], OutOfBounds),
+    /// `ByteBufCodecs.idMapper` over `ByIdMap.sparse`: explicit ids, unknown ids decode
+    /// as the given default.
+    Sparse(&'static [(i32, &'static str)], &'static str),
+    /// `ByteBufCodecs.holderRegistry` over a built-in registry, listed in registration order.
+    BuiltinRegistry(&'static [&'static str]),
+    /// `ByteBufCodecs.holderRegistry` over a synced data registry: `VarInt` registry id.
+    SyncedRegistry(&'static str),
+    /// `ByteBufCodecs.holder` over a synced data registry: `VarInt` registry id + 1, 0 = inline.
+    SyncedHolder(&'static str),
+}
+
+fn synced_registry_entries(
+    registry_id: &str,
+) -> Result<&'static [pumpkin_data::registry::StaticRegistryEntry], String> {
+    pumpkin_data::registry::REGISTRY_V_26_2
+        .iter()
+        .find(|registry| registry.registry_id == registry_id)
+        .map(|registry| registry.entries)
+        .ok_or_else(|| format!("{registry_id} is not a synced registry"))
+}
+
+impl VariantCodec {
+    fn id_of(self, value: &str) -> Result<i32, String> {
+        let key = value.strip_prefix("minecraft:").unwrap_or(value);
+        let found = match self {
+            Self::Continuous(names, _) | Self::BuiltinRegistry(names) => {
+                names.iter().position(|name| *name == key).map(|i| i as i32)
+            }
+            Self::Sparse(entries, _) => entries
+                .iter()
+                .find(|(_, name)| *name == key)
+                .map(|(id, _)| *id),
+            Self::SyncedRegistry(registry) => synced_registry_entries(registry)?
+                .iter()
+                .position(|entry| entry.name == key)
+                .map(|i| i as i32),
+            Self::SyncedHolder(registry) => synced_registry_entries(registry)?
+                .iter()
+                .position(|entry| entry.name == key)
+                .map(|i| i as i32 + 1),
+        };
+        found.ok_or_else(|| format!("unknown value '{value}'"))
+    }
+
+    fn value_of(self, id: i32) -> Result<Cow<'static, str>, String> {
+        match self {
+            Self::Continuous(names, out_of_bounds) => {
+                let last = names.len() as i32 - 1;
+                let index = if (0..=last).contains(&id) {
+                    id
+                } else {
+                    match out_of_bounds {
+                        OutOfBounds::Zero => 0,
+                        OutOfBounds::Clamp => id.clamp(0, last),
+                        OutOfBounds::Wrap => id.rem_euclid(last + 1),
+                    }
+                };
+                Ok(Cow::Borrowed(names[index as usize]))
+            }
+            Self::Sparse(entries, default) => Ok(Cow::Borrowed(
+                entries
+                    .iter()
+                    .find(|(entry_id, _)| *entry_id == id)
+                    .map_or(default, |(_, name)| *name),
+            )),
+            Self::BuiltinRegistry(names) => usize::try_from(id)
+                .ok()
+                .and_then(|i| names.get(i))
+                .map(|name| Cow::Owned(format!("minecraft:{name}")))
+                .ok_or_else(|| format!("unknown registry id {id}")),
+            Self::SyncedRegistry(registry) => usize::try_from(id)
+                .ok()
+                .and_then(|i| synced_registry_entries(registry).ok()?.get(i))
+                .map(|entry| Cow::Owned(format!("minecraft:{}", entry.name)))
+                .ok_or_else(|| format!("unknown {registry} registry id {id}")),
+            Self::SyncedHolder(registry) => {
+                if id == 0 {
+                    return Err(format!(
+                        "inline (direct) {registry} holders are not supported"
+                    ));
+                }
+                usize::try_from(id - 1)
+                    .ok()
+                    .and_then(|i| synced_registry_entries(registry).ok()?.get(i))
+                    .map(|entry| Cow::Owned(format!("minecraft:{}", entry.name)))
+                    .ok_or_else(|| format!("unknown {registry} registry id {}", id - 1))
+            }
+        }
+    }
+}
+
+const FOX_VARIANTS: &[&str] = &["red", "snow"];
+const SALMON_SIZES: &[&str] = &["small", "medium", "large"];
+const PARROT_VARIANTS: &[&str] = &["red_blue", "blue", "green", "yellow_blue", "gray"];
+// `TropicalFish.Pattern` packed ids are `base.id | index << 8`.
+const TROPICAL_FISH_PATTERNS: &[(i32, &str)] = &[
+    (0, "kob"),
+    (256, "sunstreak"),
+    (512, "snooper"),
+    (768, "dasher"),
+    (1024, "brinely"),
+    (1280, "spotty"),
+    (1, "flopper"),
+    (257, "stripey"),
+    (513, "glitter"),
+    (769, "blockfish"),
+    (1025, "betty"),
+    (1281, "clayfish"),
+];
+const MOOSHROOM_VARIANTS: &[&str] = &["red", "brown"];
+const RABBIT_VARIANTS: &[(i32, &str)] = &[
+    (0, "brown"),
+    (1, "white"),
+    (2, "black"),
+    (3, "white_splotched"),
+    (4, "gold"),
+    (5, "salt"),
+    (99, "evil"),
+];
+const HORSE_VARIANTS: &[&str] = &[
+    "white",
+    "creamy",
+    "chestnut",
+    "brown",
+    "black",
+    "gray",
+    "dark_brown",
+];
+const LLAMA_VARIANTS: &[&str] = &["creamy", "white", "brown", "gray"];
+const AXOLOTL_VARIANTS: &[&str] = &["lucy", "wild", "gold", "cyan", "blue"];
+// `VillagerType.bootstrap` registration order.
+const VILLAGER_TYPES: &[&str] = &[
+    "desert", "jungle", "plains", "savanna", "snow", "swamp", "taiga",
+];
+
+macro_rules! codec_variant {
+    ($struct_name:ident, $name:literal, $codec:expr) => {
         impl DataComponentCodec<Self> for $struct_name {
             fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-                seq.write_string(&self.value)
+                let id = $codec
+                    .id_of(&self.value)
+                    .map_err(|e| WritingError::Message(format!("{}: {e}", $name)))?;
+                seq.write_var_int(&VarInt(id))
             }
             fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-                let value = seq.get_str()?;
-                Ok(Self {
-                    value: Cow::Owned(value.into()),
-                })
+                let id = seq.get_var_int()?.0;
+                let value = $codec
+                    .value_of(id)
+                    .map_err(|e| ReadingError::Message(format!("{}: {e}", $name)))?;
+                Ok(Self { value })
             }
         }
     };
 }
 
-codec_string_variant!(VillagerVariantImpl);
-codec_string_variant!(WolfVariantImpl);
-codec_string_variant!(WolfSoundVariantImpl);
-codec_string_variant!(WolfCollarImpl);
-codec_string_variant!(FoxVariantImpl);
-codec_string_variant!(SalmonSizeImpl);
-codec_string_variant!(ParrotVariantImpl);
-codec_string_variant!(TropicalFishPatternImpl);
-codec_string_variant!(TropicalFishBaseColorImpl);
-codec_string_variant!(TropicalFishPatternColorImpl);
-codec_string_variant!(MooshroomVariantImpl);
-codec_string_variant!(RabbitVariantImpl);
-codec_string_variant!(PigVariantImpl);
-codec_string_variant!(PigSoundVariantImpl);
-codec_string_variant!(CowVariantImpl);
-codec_string_variant!(CowSoundVariantImpl);
-codec_string_variant!(ChickenVariantImpl);
-codec_string_variant!(ChickenSoundVariantImpl);
-codec_string_variant!(ZombieNautilusVariantImpl);
-codec_string_variant!(FrogVariantImpl);
-codec_string_variant!(HorseVariantImpl);
-codec_string_variant!(PaintingVariantImpl);
-codec_string_variant!(LlamaVariantImpl);
-codec_string_variant!(AxolotlVariantImpl);
-codec_string_variant!(CatVariantImpl);
-codec_string_variant!(CatSoundVariantImpl);
-codec_string_variant!(CatCollarImpl);
-codec_string_variant!(SheepColorImpl);
-codec_string_variant!(ShulkerColorImpl);
+const DYE: VariantCodec = VariantCodec::Continuous(&DYE_COLOR_NAMES, OutOfBounds::Zero);
+
+codec_variant!(
+    VillagerVariantImpl,
+    "villager/variant",
+    VariantCodec::BuiltinRegistry(VILLAGER_TYPES)
+);
+codec_variant!(
+    WolfVariantImpl,
+    "wolf/variant",
+    VariantCodec::SyncedRegistry("wolf_variant")
+);
+codec_variant!(
+    WolfSoundVariantImpl,
+    "wolf/sound_variant",
+    VariantCodec::SyncedRegistry("wolf_sound_variant")
+);
+codec_variant!(WolfCollarImpl, "wolf/collar", DYE);
+codec_variant!(
+    FoxVariantImpl,
+    "fox/variant",
+    VariantCodec::Continuous(FOX_VARIANTS, OutOfBounds::Zero)
+);
+codec_variant!(
+    SalmonSizeImpl,
+    "salmon/size",
+    VariantCodec::Continuous(SALMON_SIZES, OutOfBounds::Clamp)
+);
+codec_variant!(
+    ParrotVariantImpl,
+    "parrot/variant",
+    VariantCodec::Continuous(PARROT_VARIANTS, OutOfBounds::Clamp)
+);
+codec_variant!(
+    TropicalFishPatternImpl,
+    "tropical_fish/pattern",
+    VariantCodec::Sparse(TROPICAL_FISH_PATTERNS, "kob")
+);
+codec_variant!(TropicalFishBaseColorImpl, "tropical_fish/base_color", DYE);
+codec_variant!(
+    TropicalFishPatternColorImpl,
+    "tropical_fish/pattern_color",
+    DYE
+);
+codec_variant!(
+    MooshroomVariantImpl,
+    "mooshroom/variant",
+    VariantCodec::Continuous(MOOSHROOM_VARIANTS, OutOfBounds::Clamp)
+);
+codec_variant!(
+    RabbitVariantImpl,
+    "rabbit/variant",
+    VariantCodec::Sparse(RABBIT_VARIANTS, "brown")
+);
+codec_variant!(
+    PigVariantImpl,
+    "pig/variant",
+    VariantCodec::SyncedRegistry("pig_variant")
+);
+codec_variant!(
+    PigSoundVariantImpl,
+    "pig/sound_variant",
+    VariantCodec::SyncedRegistry("pig_sound_variant")
+);
+codec_variant!(
+    CowVariantImpl,
+    "cow/variant",
+    VariantCodec::SyncedRegistry("cow_variant")
+);
+codec_variant!(
+    CowSoundVariantImpl,
+    "cow/sound_variant",
+    VariantCodec::SyncedRegistry("cow_sound_variant")
+);
+codec_variant!(
+    ChickenVariantImpl,
+    "chicken/variant",
+    VariantCodec::SyncedRegistry("chicken_variant")
+);
+codec_variant!(
+    ChickenSoundVariantImpl,
+    "chicken/sound_variant",
+    VariantCodec::SyncedRegistry("chicken_sound_variant")
+);
+codec_variant!(
+    ZombieNautilusVariantImpl,
+    "zombie_nautilus/variant",
+    VariantCodec::SyncedRegistry("zombie_nautilus_variant")
+);
+codec_variant!(
+    FrogVariantImpl,
+    "frog/variant",
+    VariantCodec::SyncedRegistry("frog_variant")
+);
+codec_variant!(
+    HorseVariantImpl,
+    "horse/variant",
+    VariantCodec::Continuous(HORSE_VARIANTS, OutOfBounds::Wrap)
+);
+codec_variant!(
+    PaintingVariantImpl,
+    "painting/variant",
+    VariantCodec::SyncedHolder("painting_variant")
+);
+codec_variant!(
+    LlamaVariantImpl,
+    "llama/variant",
+    VariantCodec::Continuous(LLAMA_VARIANTS, OutOfBounds::Clamp)
+);
+codec_variant!(
+    AxolotlVariantImpl,
+    "axolotl/variant",
+    VariantCodec::Continuous(AXOLOTL_VARIANTS, OutOfBounds::Zero)
+);
+codec_variant!(
+    CatVariantImpl,
+    "cat/variant",
+    VariantCodec::SyncedRegistry("cat_variant")
+);
+codec_variant!(
+    CatSoundVariantImpl,
+    "cat/sound_variant",
+    VariantCodec::SyncedRegistry("cat_sound_variant")
+);
+codec_variant!(CatCollarImpl, "cat/collar", DYE);
+codec_variant!(SheepColorImpl, "sheep/color", DYE);
+codec_variant!(ShulkerColorImpl, "shulker/color", DYE);
 
 impl DataComponentCodec<Self> for MaxDamageImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
@@ -2331,24 +2577,32 @@ impl DataComponentCodec<Self> for DyeImpl {
     }
 }
 
+// `MapItemColor.STREAM_CODEC` is `ByteBufCodecs.INT` (big-endian i32).
 impl DataComponentCodec<Self> for MapColorImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_i32(0)
+        seq.write_i32(self.rgb)
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_i32()?;
-        Ok(Self)
+        Ok(Self {
+            rgb: seq.get_i32()?,
+        })
     }
 }
 
+// `map_decorations` registers no stream codec, so `DataComponentType.Builder.build` falls back
+// to `ByteBufCodecs.fromCodecWithRegistries`: the persistent codec's value as network NBT.
 impl DataComponentCodec<Self> for MapDecorationsImpl {
-    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Ok(())
+    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        seq.write_nbt(NbtTag::Compound(self.to_compound()))
     }
 
-    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Ok(Self)
+    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        let tag = seq
+            .get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?
+            .ok_or_else(|| ReadingError::Message("map_decorations: missing NBT".into()))?;
+        Self::read_data(&tag)
+            .ok_or_else(|| ReadingError::Message("map_decorations: malformed decorations".into()))
     }
 }
 
@@ -2456,42 +2710,75 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
     }
 }
 
-impl DataComponentCodec<Self> for TrimImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))
-    }
-
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _material = seq.get_var_int()?;
-        let _pattern = seq.get_var_int()?;
-        Ok(Self {
-            material: pumpkin_data::trim::TrimMaterial::Quartz,
-            pattern: pumpkin_data::trim::TrimPattern::Coast,
-        })
+/// Reads a `ByteBufCodecs.holder` reference: `VarInt` `id + 1`, where 0 announces an inline
+/// (direct) value. Inline trim materials/patterns are not modelled, so they are rejected
+/// rather than leaving their payload unread on the stream.
+fn read_registry_holder<T>(
+    seq: &mut impl NetworkReadExt,
+    what: &str,
+    from_network_id: impl FnOnce(i32) -> Option<T>,
+) -> Result<T, ReadingError> {
+    match seq.get_var_int()?.0 {
+        0 => Err(ReadingError::Message(format!(
+            "inline (direct) {what} holders are not supported"
+        ))),
+        id => from_network_id(id - 1)
+            .ok_or_else(|| ReadingError::Message(format!("unknown {what} registry id {}", id - 1))),
     }
 }
 
+// `ArmorTrim.STREAM_CODEC`: `TrimMaterial.STREAM_CODEC` then `TrimPattern.STREAM_CODEC`,
+// both `ByteBufCodecs.holder` written here as registry references (id + 1).
+impl DataComponentCodec<Self> for TrimImpl {
+    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        seq.write_var_int(&VarInt(self.material.network_id() + 1))?;
+        seq.write_var_int(&VarInt(self.pattern.network_id() + 1))
+    }
+
+    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        let material = read_registry_holder(
+            seq,
+            "trim material",
+            pumpkin_data::trim::TrimMaterial::from_network_id,
+        )?;
+        let pattern = read_registry_holder(
+            seq,
+            "trim pattern",
+            pumpkin_data::trim::TrimPattern::from_network_id,
+        )?;
+        Ok(Self { material, pattern })
+    }
+}
+
+// `debug_stick_state` has no stream codec (network NBT fallback) and `DebugStickStateImpl`
+// keeps no state to write, so it errors instead of writing bytes the client misreads.
 impl DataComponentCodec<Self> for DebugStickStateImpl {
     fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Ok(())
+        Err(WritingError::Message(
+            "debug_stick_state not yet implemented".into(),
+        ))
     }
 
     fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Ok(Self)
+        Err(ReadingError::Message(
+            "debug_stick_state not yet implemented".into(),
+        ))
     }
 }
 
+// `TypedEntityData.streamCodec` needs the entity type and data, which `EntityDataImpl` does
+// not keep, so it errors instead of sending a made-up entity type with empty data.
 impl DataComponentCodec<Self> for EntityDataImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_nbt(NbtTag::Compound(pumpkin_nbt::compound::NbtCompound::new()))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(WritingError::Message(
+            "entity_data not yet implemented".into(),
+        ))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _type_id = seq.get_var_int()?;
-        let _nbt = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(ReadingError::Message(
+            "entity_data not yet implemented".into(),
+        ))
     }
 }
 
@@ -2524,25 +2811,35 @@ impl DataComponentCodec<Self> for BlockEntityDataImpl {
     }
 }
 
+// `Instrument.STREAM_CODEC` is a `ByteBufCodecs.holder`; `InstrumentImpl` keeps no
+// instrument, and a bare VarInt 0 would announce an inline instrument payload.
 impl DataComponentCodec<Self> for InstrumentImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(WritingError::Message(
+            "instrument not yet implemented".into(),
+        ))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(ReadingError::Message(
+            "instrument not yet implemented".into(),
+        ))
     }
 }
 
+// `PROVIDES_TRIM_MATERIAL` uses `TrimMaterial.STREAM_CODEC` (a registry holder, id + 1).
 impl DataComponentCodec<Self> for ProvidesTrimMaterialImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        seq.write_var_int(&VarInt(self.material.network_id() + 1))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+        let material = read_registry_holder(
+            seq,
+            "trim material",
+            pumpkin_data::trim::TrimMaterial::from_network_id,
+        )?;
+        Ok(Self { material })
     }
 }
 
@@ -2557,33 +2854,44 @@ impl DataComponentCodec<Self> for OminousBottleAmplifierImpl {
     }
 }
 
+// `JukeboxPlayable.STREAM_CODEC` is `JukeboxSong.STREAM_CODEC`, a `ByteBufCodecs.holder`
+// over the synced `jukebox_song` registry: VarInt registry id + 1 (0 = inline song).
 impl DataComponentCodec<Self> for JukeboxPlayableImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        let song_id = Sound::from_name(self.song).map_or(0, |s| s as i32);
-        seq.write_var_int(&VarInt::from(song_id))
+        let id = VariantCodec::SyncedHolder("jukebox_song")
+            .id_of(self.song)
+            .map_err(|e| WritingError::Message(format!("jukebox_playable: {e}")))?;
+        seq.write_var_int(&VarInt(id))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self { song: "" })
+        let id = seq.get_var_int()?.0;
+        let name = VariantCodec::SyncedHolder("jukebox_song")
+            .value_of(id)
+            .map_err(|e| ReadingError::Message(format!("jukebox_playable: {e}")))?;
+        let song = pumpkin_data::jukebox_song::JukeboxSong::from_name(
+            name.strip_prefix("minecraft:").unwrap_or(&name),
+        )
+        .ok_or_else(|| ReadingError::Message(format!("jukebox_playable: unknown song {name}")))?;
+        Ok(Self {
+            song: song.to_name(),
+        })
     }
 }
 
+// `ByteBufCodecs.holderSet`: `ProvidesBannerPatternsImpl` keeps neither the tag nor the
+// patterns, and a bare VarInt 0 would announce a tag key that never follows.
 impl DataComponentCodec<Self> for ProvidesBannerPatternsImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(WritingError::Message(
+            "provides_banner_patterns not yet implemented".into(),
+        ))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let id_type = seq.get_var_int()?.0;
-        if id_type == 0 {
-            let _ = seq.get_str()?;
-        } else if id_type > 0 {
-            for _ in 0..(id_type - 1) {
-                let _ = seq.get_var_int()?;
-            }
-        }
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(ReadingError::Message(
+            "provides_banner_patterns not yet implemented".into(),
+        ))
     }
 }
 
@@ -3003,6 +3311,288 @@ mod tests {
             value.serialize(&mut buf).unwrap();
             let read_back = BaseColorImpl::deserialize(&mut buf.as_slice()).unwrap();
             assert_eq!(read_back, value);
+        }
+    }
+
+    mod merge_placeholders {
+        use crate::codec::data_component::DataComponentCodec;
+        use crate::codec::item_stack_seralizer::ItemStackSerializer;
+        use pumpkin_data::data_component::DataComponent;
+        use pumpkin_data::data_component_impl::{
+            DataComponentImpl, DebugStickStateImpl, EntityDataImpl, InstrumentImpl,
+            JukeboxPlayableImpl, MapColorImpl, MapDecorationEntry, MapDecorationsImpl,
+            MapPostProcessing, MapPostProcessingImpl, PaintingVariantImpl,
+            ProvidesBannerPatternsImpl, ProvidesTrimMaterialImpl, SalmonSizeImpl, TrimImpl,
+            TropicalFishBaseColorImpl, TropicalFishPatternImpl, WolfVariantImpl,
+        };
+        use pumpkin_data::item::Item;
+        use pumpkin_data::item_stack::ItemStack;
+        use pumpkin_data::trim::{TrimMaterial, TrimPattern};
+        use std::borrow::Cow;
+
+        fn encode<T: DataComponentImpl + DataComponentCodec<T>>(value: &T) -> Vec<u8> {
+            let mut buf = Vec::new();
+            value.serialize(&mut buf).expect("serialize");
+            buf
+        }
+
+        #[test]
+        fn trim_encodes_registry_holder_ids() {
+            // Synced registry ids: quartz = 8, sentry = 8, diamond = 2, coast = 1; holders
+            // write id + 1 (`ByteBufCodecs.holder`).
+            let quartz_sentry = TrimImpl {
+                material: TrimMaterial::Quartz,
+                pattern: TrimPattern::Sentry,
+            };
+            assert_eq!(encode(&quartz_sentry), [0x09, 0x09]);
+            let diamond_coast = TrimImpl {
+                material: TrimMaterial::Diamond,
+                pattern: TrimPattern::Coast,
+            };
+            assert_eq!(encode(&diamond_coast), [0x03, 0x02]);
+        }
+
+        #[test]
+        fn trim_round_trips_every_material_and_pattern() {
+            for material in TrimMaterial::NETWORK_ORDER {
+                for pattern in TrimPattern::NETWORK_ORDER {
+                    let value = TrimImpl { material, pattern };
+                    let bytes = encode(&value);
+                    let mut slice = bytes.as_slice();
+                    assert_eq!(TrimImpl::deserialize(&mut slice).unwrap(), value);
+                    assert_eq!(slice, &[] as &[u8]);
+                }
+            }
+        }
+
+        #[test]
+        fn trim_rejects_inline_and_unknown_holders() {
+            // 0 announces an inline TrimMaterial payload that cannot be modelled.
+            assert!(TrimImpl::deserialize(&mut [0x00, 0x01].as_slice()).is_err());
+            assert!(TrimImpl::deserialize(&mut [0x01, 0x00].as_slice()).is_err());
+            // 12 - 1 = 11 is past the 11 trim materials.
+            assert!(TrimImpl::deserialize(&mut [0x0C, 0x01].as_slice()).is_err());
+        }
+
+        #[test]
+        fn provides_trim_material_round_trips_as_holder_id() {
+            for material in TrimMaterial::NETWORK_ORDER {
+                let value = ProvidesTrimMaterialImpl { material };
+                let bytes = encode(&value);
+                assert_eq!(bytes, [material.network_id() as u8 + 1]);
+                assert_eq!(
+                    ProvidesTrimMaterialImpl::deserialize(&mut bytes.as_slice()).unwrap(),
+                    value
+                );
+            }
+            assert!(ProvidesTrimMaterialImpl::deserialize(&mut [0x00].as_slice()).is_err());
+        }
+
+        #[test]
+        fn map_color_round_trips_as_big_endian_int() {
+            let value = MapColorImpl { rgb: 4_603_950 };
+            let bytes = encode(&value);
+            assert_eq!(bytes, [0x00, 0x46, 0x40, 0x2E]);
+            assert_eq!(
+                MapColorImpl::deserialize(&mut bytes.as_slice()).unwrap(),
+                value
+            );
+        }
+
+        #[test]
+        fn map_decorations_empty_encodes_as_network_nbt_compound() {
+            assert_eq!(encode(&MapDecorationsImpl::EMPTY), [0x0A, 0x00]);
+        }
+
+        #[test]
+        fn map_decorations_round_trip_through_network_nbt() {
+            let value = MapDecorationsImpl {
+                decorations: vec![(
+                    "+".to_string(),
+                    MapDecorationEntry {
+                        decoration_type: "minecraft:red_x".to_string(),
+                        x: 12.5,
+                        z: -3.0,
+                        rotation: 180.0,
+                    },
+                )],
+            };
+            let bytes = encode(&value);
+            let mut slice = bytes.as_slice();
+            assert_eq!(MapDecorationsImpl::deserialize(&mut slice).unwrap(), value);
+            assert_eq!(slice, &[] as &[u8]);
+        }
+
+        #[test]
+        fn map_post_processing_every_value_encodes() {
+            for (processing, id) in [
+                (MapPostProcessing::Lock, 0u8),
+                (MapPostProcessing::Scale, 1),
+            ] {
+                let value = MapPostProcessingImpl {
+                    processing: Some(processing),
+                };
+                assert_eq!(encode(&value), [id]);
+                assert_eq!(
+                    MapPostProcessingImpl::deserialize(&mut [id].as_slice()).unwrap(),
+                    value
+                );
+            }
+            // `OutOfBoundsStrategy.ZERO`: an unknown id decodes as LOCK.
+            assert_eq!(
+                MapPostProcessingImpl::deserialize(&mut [0x05].as_slice()).unwrap(),
+                MapPostProcessingImpl::LOCK
+            );
+        }
+
+        #[test]
+        fn bucket_variants_encode_as_vanilla_id_mappers() {
+            let salmon = SalmonSizeImpl {
+                value: Cow::Borrowed("large"),
+            };
+            assert_eq!(encode(&salmon), [0x02]);
+            // `ByIdMap.OutOfBoundsStrategy.CLAMP`.
+            assert_eq!(
+                SalmonSizeImpl::deserialize(&mut [0x07].as_slice()).unwrap(),
+                salmon
+            );
+
+            // Packed id `LARGE.id | 2 << 8` = 513, VarInt [0x81, 0x04].
+            let glitter = TropicalFishPatternImpl {
+                value: Cow::Borrowed("glitter"),
+            };
+            assert_eq!(encode(&glitter), [0x81, 0x04]);
+            assert_eq!(
+                TropicalFishPatternImpl::deserialize(&mut [0x81, 0x04].as_slice()).unwrap(),
+                glitter
+            );
+
+            let red = TropicalFishBaseColorImpl {
+                value: Cow::Borrowed("red"),
+            };
+            assert_eq!(encode(&red), [14]);
+
+            let unknown = SalmonSizeImpl {
+                value: Cow::Borrowed("gigantic"),
+            };
+            assert!(unknown.serialize(&mut Vec::new()).is_err());
+        }
+
+        #[test]
+        fn registry_variants_encode_synced_registry_ids() {
+            // wolf_variant order: ashen, black, chestnut, pale, ...
+            let pale = WolfVariantImpl {
+                value: Cow::Borrowed("minecraft:pale"),
+            };
+            assert_eq!(encode(&pale), [0x03]);
+            assert_eq!(
+                WolfVariantImpl::deserialize(&mut [0x03].as_slice()).unwrap(),
+                pale
+            );
+
+            // painting_variant is a holder: alban (id 0) is written as 1.
+            let alban = PaintingVariantImpl {
+                value: Cow::Borrowed("minecraft:alban"),
+            };
+            assert_eq!(encode(&alban), [0x01]);
+            assert!(PaintingVariantImpl::deserialize(&mut [0x00].as_slice()).is_err());
+        }
+
+        #[test]
+        fn every_variant_registry_is_synced() {
+            for registry in [
+                "wolf_variant",
+                "wolf_sound_variant",
+                "pig_variant",
+                "pig_sound_variant",
+                "cow_variant",
+                "cow_sound_variant",
+                "chicken_variant",
+                "chicken_sound_variant",
+                "zombie_nautilus_variant",
+                "frog_variant",
+                "painting_variant",
+                "cat_variant",
+                "cat_sound_variant",
+                "jukebox_song",
+            ] {
+                let entries = crate::codec::data_component::synced_registry_entries(registry)
+                    .unwrap_or_else(|e| panic!("{e}"));
+                assert!(!entries.is_empty(), "{registry} has no entries");
+            }
+        }
+
+        #[test]
+        fn jukebox_playable_encodes_song_holder_id() {
+            // jukebox_song order: 11, 13, 5, ...; holders write id + 1.
+            let value = JukeboxPlayableImpl {
+                song: "minecraft:13",
+            };
+            assert_eq!(encode(&value), [0x02]);
+            let read_back = JukeboxPlayableImpl::deserialize(&mut [0x02].as_slice()).unwrap();
+            assert_eq!(read_back.song_key(), "minecraft:13");
+        }
+
+        #[test]
+        fn stateless_placeholders_error_instead_of_writing_bytes() {
+            let mut buf = Vec::new();
+            assert!(InstrumentImpl.serialize(&mut buf).is_err());
+            assert!(ProvidesBannerPatternsImpl.serialize(&mut buf).is_err());
+            assert!(DebugStickStateImpl.serialize(&mut buf).is_err());
+            assert!(EntityDataImpl.serialize(&mut buf).is_err());
+            assert_eq!(buf, Vec::<u8>::new());
+        }
+
+        #[test]
+        fn trimmed_map_stack_round_trips_through_slot_codec() {
+            let patch: Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)> = vec![
+                (
+                    DataComponent::Trim,
+                    Some(
+                        TrimImpl {
+                            material: TrimMaterial::Resin,
+                            pattern: TrimPattern::Wild,
+                        }
+                        .to_dyn(),
+                    ),
+                ),
+                (
+                    DataComponent::MapColor,
+                    Some(MapColorImpl { rgb: 0x12_3456 }.to_dyn()),
+                ),
+                (
+                    DataComponent::MapDecorations,
+                    Some(MapDecorationsImpl::EMPTY.to_dyn()),
+                ),
+                (
+                    DataComponent::MapPostProcessing,
+                    Some(MapPostProcessingImpl::SCALE.to_dyn()),
+                ),
+            ];
+            let stack = ItemStack::new_with_component(1, &Item::FILLED_MAP, patch);
+            let mut buf = Vec::new();
+            ItemStackSerializer::from(stack.clone())
+                .write(&mut buf)
+                .expect("stack with trim and map components must encode");
+            let mut slice = buf.as_slice();
+            let read_back = ItemStackSerializer::read(&mut slice).expect("decode");
+            assert!(
+                slice.is_empty(),
+                "decoder must consume exactly what was written"
+            );
+            let read_back = read_back.to_stack();
+            assert_eq!(
+                read_back.get_data_component::<TrimImpl>(),
+                stack.get_data_component::<TrimImpl>()
+            );
+            assert_eq!(
+                read_back.get_data_component::<MapColorImpl>(),
+                Some(&MapColorImpl { rgb: 0x12_3456 })
+            );
+            assert_eq!(
+                read_back.get_data_component::<MapPostProcessingImpl>(),
+                Some(&MapPostProcessingImpl::SCALE)
+            );
         }
     }
 }

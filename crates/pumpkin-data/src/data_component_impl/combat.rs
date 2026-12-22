@@ -5,7 +5,7 @@ use crate::damage::DamageType;
 use crate::data_component_impl::basic::SoundEvent;
 use crate::data_component_impl::{
     DataComponentImpl, EquipmentSlot, IDSet, IdOr, get_f32_hash, get_i32_hash, get_idor,
-    get_idor_hash, get_idset_hash, get_str_hash, put_idor,
+    get_idor_hash, get_idset_hash, get_map_hash, get_str_hash, put_idor,
 };
 use crate::entity_type::EntityType;
 use crate::item::Item;
@@ -1200,6 +1200,16 @@ impl DataComponentImpl for TrimImpl {
             format!("minecraft:{}", self.pattern.registry_key()),
         );
         NbtTag::Compound(compound)
+    }
+    /// `ArmorTrim.CODEC` hashed through HashOps: a `{material, pattern}` map whose values
+    /// are the registry references written as resource location strings.
+    fn get_hash(&self) -> i32 {
+        let material = format!("minecraft:{}", self.material.registry_key());
+        let pattern = format!("minecraft:{}", self.pattern.registry_key());
+        get_map_hash(&mut [
+            (get_str_hash("material"), get_str_hash(&material)),
+            (get_str_hash("pattern"), get_str_hash(&pattern)),
+        ]) as i32
     }
     default_impl!(Trim);
 }

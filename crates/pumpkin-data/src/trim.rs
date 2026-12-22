@@ -18,6 +18,45 @@ pub enum TrimMaterial {
 }
 
 impl TrimMaterial {
+    /// Synced `minecraft:trim_material` registry order (alphabetical, as sent in the
+    /// registry data packet); a material's index is its network registry id.
+    pub const NETWORK_ORDER: [Self; 11] = [
+        Self::Amethyst,
+        Self::Copper,
+        Self::Diamond,
+        Self::Emerald,
+        Self::Gold,
+        Self::Iron,
+        Self::Lapis,
+        Self::Netherite,
+        Self::Quartz,
+        Self::Redstone,
+        Self::Resin,
+    ];
+
+    /// Registry id the client assigns to this material (see [`Self::NETWORK_ORDER`]).
+    #[must_use]
+    pub const fn network_id(self) -> i32 {
+        match self {
+            Self::Amethyst => 0,
+            Self::Copper => 1,
+            Self::Diamond => 2,
+            Self::Emerald => 3,
+            Self::Gold => 4,
+            Self::Iron => 5,
+            Self::Lapis => 6,
+            Self::Netherite => 7,
+            Self::Quartz => 8,
+            Self::Redstone => 9,
+            Self::Resin => 10,
+        }
+    }
+
+    #[must_use]
+    pub fn from_network_id(id: i32) -> Option<Self> {
+        Self::NETWORK_ORDER.get(usize::try_from(id).ok()?).copied()
+    }
+
     #[must_use]
     pub const fn registry_key(self) -> &'static str {
         match self {
@@ -132,6 +171,59 @@ pub enum TrimPattern {
 }
 
 impl TrimPattern {
+    /// Synced `minecraft:trim_pattern` registry order (alphabetical, as sent in the
+    /// registry data packet); a pattern's index is its network registry id.
+    pub const NETWORK_ORDER: [Self; 18] = [
+        Self::Bolt,
+        Self::Coast,
+        Self::Dune,
+        Self::Eye,
+        Self::Flow,
+        Self::Host,
+        Self::Raiser,
+        Self::Rib,
+        Self::Sentry,
+        Self::Shaper,
+        Self::Silence,
+        Self::Snout,
+        Self::Spire,
+        Self::Tide,
+        Self::Vex,
+        Self::Ward,
+        Self::Wayfinder,
+        Self::Wild,
+    ];
+
+    /// Registry id the client assigns to this pattern (see [`Self::NETWORK_ORDER`]).
+    #[must_use]
+    pub const fn network_id(self) -> i32 {
+        match self {
+            Self::Bolt => 0,
+            Self::Coast => 1,
+            Self::Dune => 2,
+            Self::Eye => 3,
+            Self::Flow => 4,
+            Self::Host => 5,
+            Self::Raiser => 6,
+            Self::Rib => 7,
+            Self::Sentry => 8,
+            Self::Shaper => 9,
+            Self::Silence => 10,
+            Self::Snout => 11,
+            Self::Spire => 12,
+            Self::Tide => 13,
+            Self::Vex => 14,
+            Self::Ward => 15,
+            Self::Wayfinder => 16,
+            Self::Wild => 17,
+        }
+    }
+
+    #[must_use]
+    pub fn from_network_id(id: i32) -> Option<Self> {
+        Self::NETWORK_ORDER.get(usize::try_from(id).ok()?).copied()
+    }
+
     /// Every pattern, each with its own `*_armor_trim_smithing_template_smithing_trim` recipe.
     pub const ALL: [Self; 18] = [
         Self::Sentry,
@@ -232,5 +324,51 @@ impl TrimPattern {
         Self::ALL
             .into_iter()
             .find(|pattern| pattern.template_item() == item)
+    }
+}
+
+#[cfg(all(test, feature = "registry"))]
+mod tests {
+    use super::{TrimMaterial, TrimPattern};
+    use crate::registry::REGISTRY_V_26_2;
+
+    fn synced_names(registry_id: &str) -> Vec<&'static str> {
+        REGISTRY_V_26_2
+            .iter()
+            .find(|reg| reg.registry_id == registry_id)
+            .unwrap_or_else(|| panic!("{registry_id} missing from the 26.2 synced registries"))
+            .entries
+            .iter()
+            .map(|entry| entry.name)
+            .collect()
+    }
+
+    #[test]
+    fn trim_material_network_order_matches_synced_registry() {
+        let names: Vec<_> = TrimMaterial::NETWORK_ORDER
+            .iter()
+            .map(|m| m.registry_key())
+            .collect();
+        assert_eq!(names, synced_names("trim_material"));
+        for (i, material) in TrimMaterial::NETWORK_ORDER.into_iter().enumerate() {
+            assert_eq!(material.network_id(), i as i32);
+            assert_eq!(TrimMaterial::from_network_id(i as i32), Some(material));
+        }
+        assert_eq!(TrimMaterial::from_network_id(-1), None);
+        assert_eq!(TrimMaterial::from_network_id(11), None);
+    }
+
+    #[test]
+    fn trim_pattern_network_order_matches_synced_registry() {
+        let names: Vec<_> = TrimPattern::NETWORK_ORDER
+            .iter()
+            .map(|p| p.registry_key())
+            .collect();
+        assert_eq!(names, synced_names("trim_pattern"));
+        for (i, pattern) in TrimPattern::NETWORK_ORDER.into_iter().enumerate() {
+            assert_eq!(pattern.network_id(), i as i32);
+            assert_eq!(TrimPattern::from_network_id(i as i32), Some(pattern));
+        }
+        assert_eq!(TrimPattern::from_network_id(18), None);
     }
 }

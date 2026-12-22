@@ -881,11 +881,16 @@ impl ToTokens for ItemComponents {
         if self.lore.is_some() {
             tokens.extend(quote! { (Lore, &LoreImpl { lines: Vec::new() }), });
         }
-        if self.map_color.is_some() {
-            tokens.extend(quote! { (MapColor, &MapColorImpl), });
+        if let Some(map_color) = &self.map_color {
+            let rgb = map_color
+                .as_i64()
+                .and_then(|rgb| i32::try_from(rgb).ok())
+                .expect("map_color must be an int");
+            let rgb = LitInt::new(&rgb.to_string(), Span::call_site());
+            tokens.extend(quote! { (MapColor, &MapColorImpl { rgb: #rgb }), });
         }
         if self.map_decorations.is_some() {
-            tokens.extend(quote! { (MapDecorations, &MapDecorationsImpl), });
+            tokens.extend(quote! { (MapDecorations, &MapDecorationsImpl { decorations: Vec::new() }), });
         }
         if let Some(charge) = self.minimum_attack_charge {
             let charge = float_literal(charge);
@@ -949,8 +954,19 @@ impl ToTokens for ItemComponents {
         if self.provides_banner_patterns.is_some() {
             tokens.extend(quote! { (ProvidesBannerPatterns, &ProvidesBannerPatternsImpl), });
         }
-        if self.provides_trim_material.is_some() {
-            tokens.extend(quote! { (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl), });
+        if let Some(material) = &self.provides_trim_material {
+            let key = material
+                .as_str()
+                .expect("provides_trim_material must be a trim material reference");
+            let variant = Ident::new(
+                &key.strip_prefix("minecraft:").unwrap_or(key).to_pascal_case(),
+                Span::call_site(),
+            );
+            tokens.extend(quote! {
+                (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::#variant,
+                }),
+            });
         }
         if let Some(rarity_str) = &self.rarity {
             let rarity_variant = match rarity_str.as_str() {

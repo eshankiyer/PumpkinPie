@@ -1296,7 +1296,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Amethyst,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -16329,7 +16334,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Copper,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -23015,7 +23025,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Diamond,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -25573,7 +25588,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Emerald,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -27815,8 +27835,13 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (MapColor, &MapColorImpl),
-            (MapDecorations, &MapDecorationsImpl),
+            (MapColor, &MapColorImpl { rgb: 4603950 }),
+            (
+                MapDecorations,
+                &MapDecorationsImpl {
+                    decorations: Vec::new(),
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -29964,7 +29989,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Gold,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -35911,7 +35941,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Iron,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -38043,7 +38078,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Lapis,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -48031,7 +48071,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Netherite,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -59167,7 +59212,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Quartz,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -61604,7 +61654,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Redstone,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {
@@ -62046,7 +62101,12 @@ impl Item {
                 },
             ),
             (Lore, &LoreImpl { lines: Vec::new() }),
-            (ProvidesTrimMaterial, &ProvidesTrimMaterialImpl),
+            (
+                ProvidesTrimMaterial,
+                &ProvidesTrimMaterialImpl {
+                    material: crate::trim::TrimMaterial::Resin,
+                },
+            ),
             (
                 Rarity,
                 &RarityImpl {

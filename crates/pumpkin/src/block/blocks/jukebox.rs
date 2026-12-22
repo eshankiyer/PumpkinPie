@@ -110,9 +110,10 @@ impl JukeboxBlock {
         let Some(playable) = record.get_data_component::<JukeboxPlayableImpl>() else {
             return;
         };
-        let Some(song_name) = playable.song.split(':').nth(1) else {
-            return;
-        };
+        let song_name = playable
+            .song
+            .strip_prefix("minecraft:")
+            .unwrap_or(playable.song);
         let Some(song) = JukeboxSong::from_name(song_name) else {
             return;
         };
@@ -194,9 +195,9 @@ impl BlockBehaviour for JukeboxBlock {
             return BlockActionResult::PassToDefaultBlockAction;
         };
 
-        let Some(song_name) = jukebox_playable.split(':').nth(1) else {
-            return BlockActionResult::PassToDefaultBlockAction;
-        };
+        let song_name = jukebox_playable
+            .strip_prefix("minecraft:")
+            .unwrap_or(jukebox_playable);
 
         let Some(jukebox_song) = JukeboxSong::from_name(song_name) else {
             error!("Jukebox playable song not registered: {song_name}");

@@ -455,14 +455,26 @@ impl DataComponentImpl for InstrumentImpl {
     default_impl!(Instrument);
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-pub struct ProvidesTrimMaterialImpl;
+/// `provides_trim_material` holds a `Holder<TrimMaterial>` (`DataComponents.PROVIDES_TRIM_MATERIAL`).
+/// Only registry references ("minecraft:quartz") are modelled; inline material definitions are not.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct ProvidesTrimMaterialImpl {
+    pub material: crate::trim::TrimMaterial,
+}
 impl ProvidesTrimMaterialImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        let key = data.extract_string()?;
+        crate::trim::TrimMaterial::from_registry_key(key.strip_prefix("minecraft:").unwrap_or(key))
+            .map(|material| Self { material })
     }
 }
 impl DataComponentImpl for ProvidesTrimMaterialImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::String(format!("minecraft:{}", self.material.registry_key()).into())
+    }
+    fn get_hash(&self) -> i32 {
+        get_str_hash(&format!("minecraft:{}", self.material.registry_key())) as i32
+    }
     default_impl!(ProvidesTrimMaterial);
 }
 
