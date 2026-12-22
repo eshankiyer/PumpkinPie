@@ -823,6 +823,17 @@ impl ItemStack {
         }
     }
 
+    /// Vanilla `ItemStack.hurtAndBreak` for a player holder: `processDurabilityChange`
+    /// (`ItemStack.java:451-455`) yields no damage when the player `hasInfiniteMaterials()`
+    /// (creative), otherwise the stack takes `amount` durability damage as usual.
+    #[must_use]
+    pub fn damage_item_unless_creative(&mut self, gamemode: GameMode, amount: i32) -> DamageResult {
+        if gamemode == GameMode::Creative {
+            return DamageResult::Untouched;
+        }
+        self.damage_item(amount)
+    }
+
     pub fn decrement_unless_creative(&mut self, gamemode: GameMode, amount: u8) {
         if gamemode != GameMode::Creative {
             self.item_count = self.item_count.saturating_sub(amount);
@@ -1832,6 +1843,24 @@ mod tests {
                 expected,
                 "damage mismatch for amount={amount}"
             );
+        }
+    }
+
+    #[test]
+    fn damage_unless_creative_skips_creative_only() {
+        let mut creative = iron_sword();
+        assert_eq!(
+            creative.damage_item_unless_creative(GameMode::Creative, 1),
+            DamageResult::Untouched
+        );
+        assert_eq!(creative.get_damage(), 0);
+        for mode in [GameMode::Survival, GameMode::Adventure] {
+            let mut stack = iron_sword();
+            assert_eq!(
+                stack.damage_item_unless_creative(mode, 1),
+                DamageResult::Damaged
+            );
+            assert_eq!(stack.get_damage(), 1, "{mode:?}");
         }
     }
 

@@ -9,7 +9,7 @@ use crate::block::entities::hopper::HopperBlockEntity;
 use crate::block::registry::BlockActionResult;
 use crate::block::{
     BlockBehaviour, GetComparatorOutputArgs, NormalUseArgs, OnNeighborUpdateArgs, OnPlaceArgs,
-    OnScheduledTickArgs, OnStateReplacedArgs, PlacedArgs,
+    OnScheduledTickArgs, OnStateReplacedArgs, PlacedArgs, PlayerPlacedArgs,
 };
 use crate::entity::Entity;
 use crate::entity::item::ItemEntity;
@@ -20,7 +20,7 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipe_remainder::get_recipe_remainder_id;
 use pumpkin_data::translation;
 use pumpkin_data::world::WorldEvent;
-use pumpkin_data::{BlockDirection, BlockStateId};
+use pumpkin_data::{BlockDirection, BlockStateId, FacingExt};
 use pumpkin_inventory::crafter_screen_handler::CrafterScreenHandler;
 use pumpkin_inventory::crafting::crafting_screen_handler::match_crafting_recipe;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
@@ -80,6 +80,9 @@ pub struct CrafterBlock;
 impl CrafterBlock {
     /// `CrafterBlock.MAX_CRAFTING_TICKS` (`CrafterBlock.java:48`).
     const MAX_CRAFTING_TICKS: i32 = 6;
+    /// The `scheduleTick` delay `CrafterBlock` uses for a fresh trigger
+    /// (`CrafterBlock.java:80`, `CrafterBlock.java:130`).
+    pub const CRAFTING_TICK_DELAY: u8 = 4;
 }
 
 impl BlockBehaviour for CrafterBlock {
@@ -99,34 +102,44 @@ impl BlockBehaviour for CrafterBlock {
         BlockActionResult::Success
     }
 
+    /// Vanilla `CrafterBlock.getStateForPlacement` (`CrafterBlock.java:114-125`): the front
+    /// faces away from the nearest looking direction, and `TRIGGERED` starts as
+    /// `hasNeighborSignal` so a crafter placed against live power is already triggered.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
         let mut props = CrafterLikeProperties::default(args.block);
-        let facing = args.direction;
+        let front = args
+            .player
+            .living_entity
+            .entity
+            .get_facing()
+            .opposite()
+            .to_block_direction();
         let horizontal = args.player.living_entity.entity.get_horizontal_facing();
-        props.orientation = match facing {
-            BlockDirection::Down => match horizontal {
-                HorizontalFacing::North => Orientation::DownNorth,
-                HorizontalFacing::South => Orientation::DownSouth,
-                HorizontalFacing::East => Orientation::DownEast,
-                HorizontalFacing::West => Orientation::DownWest,
-            },
-            BlockDirection::Up => match horizontal {
-                HorizontalFacing::North => Orientation::UpNorth,
-                HorizontalFacing::South => Orientation::UpSouth,
-                HorizontalFacing::East => Orientation::UpEast,
-                HorizontalFacing::West => Orientation::UpWest,
-            },
-            BlockDirection::North => Orientation::NorthUp,
-            BlockDirection::South => Orientation::SouthUp,
-            BlockDirection::East => Orientation::EastUp,
-            BlockDirection::West => Orientation::WestUp,
-        };
+        props.orientation = placement_orientation(front, horizontal);
+        props.triggered = block_receives_redstone_power(args.world, args.position);
         props.to_state_id(args.block)
     }
 
+    /// Vanilla `CrafterBlock.newBlockEntity` (`CrafterBlock.java:107-111`) copies the
+    /// placed state's `TRIGGERED` into the block entity.
     fn placed(&self, args: PlacedArgs<'_>) {
         let crafter_block_entity = CrafterBlockEntity::new(*args.position);
+        let props = CrafterLikeProperties::from_state_id(args.state_id);
+        crafter_block_entity.set_triggered(props.triggered);
         args.world.add_block_entity(Arc::new(crafter_block_entity));
+    }
+
+    /// Vanilla `CrafterBlock.setPlacedBy` (`CrafterBlock.java:128-132`): a crafter placed
+    /// already triggered crafts after the usual delay.
+    fn player_placed(&self, args: PlayerPlacedArgs<'_>) {
+        if CrafterLikeProperties::from_state_id(args.state_id).triggered {
+            args.world.schedule_block_tick(
+                args.block,
+                *args.position,
+                Self::CRAFTING_TICK_DELAY,
+                TickPriority::Normal,
+            );
+        }
     }
 
     fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
@@ -155,8 +168,12 @@ impl BlockBehaviour for CrafterBlock {
         if powered && !props.triggered {
             props.triggered = true;
             set_block_entity_triggered(true);
-            args.world
-                .schedule_block_tick(args.block, *args.position, 4, TickPriority::Normal);
+            args.world.schedule_block_tick(
+                args.block,
+                *args.position,
+                Self::CRAFTING_TICK_DELAY,
+                TickPriority::Normal,
+            );
             args.world.set_block_state(
                 args.position,
                 props.to_state_id(args.block),
@@ -291,6 +308,30 @@ impl BlockBehaviour for CrafterBlock {
     }
 }
 
+/// The `FrontAndTop` vanilla `CrafterBlock.getStateForPlacement` (`CrafterBlock.java:114-125`)
+/// picks: a downward front gets the player's horizontal direction reversed as its top, an
+/// upward front gets it unchanged, and a horizontal front always has `UP` on top.
+const fn placement_orientation(front: BlockDirection, horizontal: HorizontalFacing) -> Orientation {
+    match front {
+        BlockDirection::Down => match horizontal {
+            HorizontalFacing::North => Orientation::DownSouth,
+            HorizontalFacing::South => Orientation::DownNorth,
+            HorizontalFacing::East => Orientation::DownWest,
+            HorizontalFacing::West => Orientation::DownEast,
+        },
+        BlockDirection::Up => match horizontal {
+            HorizontalFacing::North => Orientation::UpNorth,
+            HorizontalFacing::South => Orientation::UpSouth,
+            HorizontalFacing::East => Orientation::UpEast,
+            HorizontalFacing::West => Orientation::UpWest,
+        },
+        BlockDirection::North => Orientation::NorthUp,
+        BlockDirection::South => Orientation::SouthUp,
+        BlockDirection::East => Orientation::EastUp,
+        BlockDirection::West => Orientation::WestUp,
+    }
+}
+
 /// `FrontAndTop.front()` for the crafter's `ORIENTATION` property.
 const fn front_direction(orientation: Orientation) -> BlockDirection {
     match orientation {
@@ -400,9 +441,41 @@ fn triangle(min: f64, max: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{direction_3d_data, front_direction};
+    use super::{direction_3d_data, front_direction, placement_orientation};
     use pumpkin_data::BlockDirection;
-    use pumpkin_data::block_properties::Orientation;
+    use pumpkin_data::block_properties::{HorizontalFacing, Orientation};
+
+    /// `CrafterBlock.getStateForPlacement`: looking down at the floor while facing north
+    /// gives front DOWN with top SOUTH; looking up gives UP/NORTH; level gives `*_UP`.
+    #[test]
+    fn placement_orientation_matches_vanilla() {
+        assert_eq!(
+            placement_orientation(BlockDirection::Down, HorizontalFacing::North),
+            Orientation::DownSouth
+        );
+        assert_eq!(
+            placement_orientation(BlockDirection::Down, HorizontalFacing::East),
+            Orientation::DownWest
+        );
+        assert_eq!(
+            placement_orientation(BlockDirection::Up, HorizontalFacing::North),
+            Orientation::UpNorth
+        );
+        for horizontal in HorizontalFacing::all() {
+            assert_eq!(
+                placement_orientation(BlockDirection::North, horizontal),
+                Orientation::NorthUp
+            );
+        }
+        for front in BlockDirection::all() {
+            for horizontal in HorizontalFacing::all() {
+                assert_eq!(
+                    front_direction(placement_orientation(front, horizontal)),
+                    front
+                );
+            }
+        }
+    }
 
     /// `FrontAndTop` names front first, so every `Down*`/`Up*` variant faces that way and
     /// the four `*Up` variants face horizontally (`CrafterBlock.java:196`).

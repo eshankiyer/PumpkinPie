@@ -7,8 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
-use crate::block::blocks::redstone::target_block::TargetBlock;
-use crate::entity::projectile::{ProjectileHit, on_target_block_hit};
+use crate::entity::projectile::ProjectileHit;
 use crate::{
     entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player},
     server::Server,
@@ -795,27 +794,13 @@ impl EntityBase for ArrowEntity {
         let world = entity.world.load();
 
         match hit {
-            ProjectileHit::Block {
-                pos, face, hit_pos, ..
-            } => {
+            ProjectileHit::Block { pos, hit_pos, .. } => {
                 *self
                     .last_block_pos
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pos);
                 self.last_block_state_id
                     .store(Some(world.get_block_state_id(&pos)));
-
-                let block = world.get_block(&pos);
-                if block == &pumpkin_data::Block::TARGET {
-                    on_target_block_hit(
-                        &world,
-                        &pos,
-                        face,
-                        hit_pos,
-                        self.owner_id,
-                        TargetBlock::PERSISTENT_PROJECTILE_DELAY,
-                    );
-                }
 
                 // Vanilla `AbstractArrow.onHitBlock` (`AbstractArrow.java:543-553`): back off
                 // 0.05 against the flight direction, stop, play the current sound at a random

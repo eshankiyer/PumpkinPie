@@ -171,6 +171,14 @@ impl Mob for SnowGolemEntity {
     /// `SnowGolem.mobInteract` (`SnowGolem.java:137-150`): shears on a pumpkin-wearing golem
     /// shear it, emit `GameEvent.SHEAR` and damage the shears; anything else passes.
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        // Vanilla `Mob.interact` runs `Entity.interact` (leash / unleash / cut leash) before
+        // `mobInteract`, so a lead on a snow golem is handled before the shears branch.
+        if self
+            .mob_entity
+            .mob_interact(player, item_stack, self.can_be_leashed())
+        {
+            return true;
+        }
         if item_stack.item.id != Item::SHEARS.id || !self.ready_for_shearing() {
             return false;
         }
@@ -182,7 +190,8 @@ impl Mob for SnowGolemEntity {
             self.mob_entity.living_entity.entity.pos.load(),
             &GameEventContext::of_entity(player.clone()),
         );
-        let _ = item_stack.damage_item(1);
+        // `hurtAndBreak` is a no-op for players with infinite materials (creative).
+        let _ = item_stack.damage_item_unless_creative(player.gamemode.load(), 1);
         true
     }
 }

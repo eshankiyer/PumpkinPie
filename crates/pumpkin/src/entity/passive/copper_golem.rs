@@ -405,7 +405,7 @@ impl CopperGolemEntity {
         if item_stack.item.has_tag(&tag::Item::MINECRAFT_AXES) {
             if self.next_weathering_tick.load() == IGNORE_WEATHERING_TICK {
                 self.next_weathering_tick.store(UNSET_WEATHERING_TICK);
-                let _ = item_stack.damage_item(1);
+                let _ = item_stack.damage_item_unless_creative(player.gamemode.load(), 1);
                 self.play_at_self(Sound::ItemAxeScrape);
                 return true;
             }
@@ -414,7 +414,7 @@ impl CopperGolemEntity {
             if state != CopperWeatherState::Unaffected {
                 self.next_weathering_tick.store(UNSET_WEATHERING_TICK);
                 self.set_weather_state(state.previous());
-                let _ = item_stack.damage_item(1);
+                let _ = item_stack.damage_item_unless_creative(player.gamemode.load(), 1);
                 self.play_at_self(Sound::ItemAxeScrape);
                 return true;
             }

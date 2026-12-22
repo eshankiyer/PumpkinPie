@@ -90,8 +90,11 @@ pub(crate) fn add_known_movement(
 /// Minimum horizontal distance between the shooter and the impact for `adventure/bullseye`.
 const BULLSEYE_MIN_HORIZONTAL_DISTANCE: f64 = 30.0;
 
-/// Powers a target block that a projectile just hit and grants the `adventure/bullseye`
-/// advancement to the shooter when the hit was worth a full signal from far enough away.
+/// Vanilla `TargetBlock.onProjectileHit` (`TargetBlock.java:42-48`).
+///
+/// Powers a target block that a projectile just hit, awards `Stats.TARGET_HIT` to a player
+/// shooter, and grants the `adventure/bullseye` advancement when the hit was worth a full
+/// signal from far enough away.
 pub fn on_target_block_hit(
     world: &Arc<World>,
     position: &BlockPos,
@@ -101,12 +104,17 @@ pub fn on_target_block_hit(
     delay: u8,
 ) {
     let power = TargetBlock::trigger(world, position, face, hit_pos, delay);
-    if power != TargetBlock::MAX_POWER {
-        return;
-    }
     let Some(player) = owner_id.and_then(|id| world.get_player_by_id(id)) else {
         return;
     };
+    player.increment_stat(
+        pumpkin_data::statistic::StatisticCategory::Custom,
+        pumpkin_data::statistic::CustomStatistic::TargetHit as i32,
+        1,
+    );
+    if power != TargetBlock::MAX_POWER {
+        return;
+    }
     let distance = player
         .living_entity
         .entity
@@ -198,21 +206,49 @@ pub fn projectile_may_interact(
     world: &Arc<World>,
     position: &BlockPos,
 ) -> bool {
-    let Some(owner_id) = projectile_owner_id(projectile) else {
-        return true;
-    };
-    let Some(owner) = world.get_entity_by_id(owner_id) else {
-        return true;
-    };
-    if let Some(player) = owner.get_player() {
-        return !player.is_under_spawn_protection(server, world, position)
-            && world
-                .worldborder
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .contains_block(position.0.x, position.0.z);
+    let owner = projectile_owner_id(projectile).and_then(|id| world.get_entity_by_id(id));
+    let owner = owner.map_or(ProjectileOwnerKind::None, |owner| {
+        owner
+            .get_player()
+            .map_or(ProjectileOwnerKind::Other, |player| {
+                ProjectileOwnerKind::Player {
+                    under_spawn_protection: player
+                        .is_under_spawn_protection(server, world, position),
+                    inside_world_border: world
+                        .worldborder
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .contains_block(position.0.x, position.0.z),
+                }
+            })
+    });
+    may_interact_decision(owner, world.level_info.load().game_rules.mob_griefing)
+}
+
+/// The owner facts `Projectile.mayInteract` branches on.
+#[derive(Clone, Copy, Debug)]
+enum ProjectileOwnerKind {
+    /// No owner, or one that is no longer loaded.
+    None,
+    /// A player owner (`ServerPlayer.mayInteract`).
+    Player {
+        under_spawn_protection: bool,
+        inside_world_border: bool,
+    },
+    /// Any non-player owner.
+    Other,
+}
+
+/// Pure decision of `Projectile.mayInteract` (`Projectile.java:360-364`).
+const fn may_interact_decision(owner: ProjectileOwnerKind, mob_griefing: bool) -> bool {
+    match owner {
+        ProjectileOwnerKind::None => true,
+        ProjectileOwnerKind::Player {
+            under_spawn_protection,
+            inside_world_border,
+        } => !under_spawn_protection && inside_world_border,
+        ProjectileOwnerKind::Other => mob_griefing,
     }
-    world.level_info.load().game_rules.mob_griefing
 }
 
 /// `Projectile.mayBreak` (`Projectile.java:366-368`).
@@ -856,7 +892,23 @@ impl ProjectileHit {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_known_movement, lerp_rotation};
+    use super::{ProjectileOwnerKind, add_known_movement, lerp_rotation, may_interact_decision};
+
+    /// `Projectile.mayInteract`: player owners obey spawn protection and the world border,
+    /// other owners obey `mobGriefing`, and an ownerless projectile may always interact.
+    #[test]
+    fn may_interact_follows_owner_kind() {
+        let player = |under_spawn_protection, inside_world_border| ProjectileOwnerKind::Player {
+            under_spawn_protection,
+            inside_world_border,
+        };
+        assert!(may_interact_decision(player(false, true), false));
+        assert!(!may_interact_decision(player(true, true), true));
+        assert!(!may_interact_decision(player(false, false), true));
+        assert!(may_interact_decision(ProjectileOwnerKind::Other, true));
+        assert!(!may_interact_decision(ProjectileOwnerKind::Other, false));
+        assert!(may_interact_decision(ProjectileOwnerKind::None, false));
+    }
     use pumpkin_util::math::vector3::Vector3;
 
     /// `Projectile.shootFromRotation` keeps horizontal source motion in both cases, but

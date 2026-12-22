@@ -3,6 +3,7 @@ use std::sync::Arc;
 use pumpkin_data::BlockDirection;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::{Axis, LightWeightedPressurePlateLikeProperties};
+use pumpkin_data::entity::EntityType;
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -11,7 +12,7 @@ use pumpkin_world::world::BlockFlags;
 
 use crate::block::{
     BlockBehaviour, BlockIsReplacing, EmitsRedstonePowerArgs, GetRedstonePowerArgs, OnPlaceArgs,
-    OnScheduledTickArgs, PlacedArgs,
+    OnProjectileHitArgs, OnScheduledTickArgs, PlacedArgs,
 };
 use crate::world::World;
 
@@ -55,6 +56,20 @@ impl TargetBlock {
         power
     }
 
+    /// `TargetBlock.updateRedstoneOutput` (`TargetBlock.java:50-58`): an `AbstractArrow`
+    /// (arrow, spectral arrow, trident) keeps the target lit for 20 ticks, every other
+    /// projectile for 8.
+    fn hit_delay(entity_type: &EntityType) -> u8 {
+        if entity_type == &EntityType::ARROW
+            || entity_type == &EntityType::SPECTRAL_ARROW
+            || entity_type == &EntityType::TRIDENT
+        {
+            Self::PERSISTENT_PROJECTILE_DELAY
+        } else {
+            Self::PROJECTILE_DELAY
+        }
+    }
+
     /// The closer the hit is to the centre of the hit face, the stronger the signal.
     /// `offset` is the largest of the two in face distances from that centre, so the
     /// signal only reaches 15 on a dead centre hit.
@@ -84,6 +99,27 @@ impl BlockBehaviour for TargetBlock {
         };
         props.power = 0;
         props.to_state_id(args.block)
+    }
+
+    /// Vanilla `TargetBlock.onProjectileHit` (`TargetBlock.java:42-48`), reached from
+    /// `Projectile.onHitBlock` for every projectile, not just arrows and tridents.
+    fn on_projectile_hit(&self, args: OnProjectileHitArgs<'_>) {
+        let hit_pos = Vector3::new(
+            f64::from(args.position.0.x),
+            f64::from(args.position.0.y),
+            f64::from(args.position.0.z),
+        )
+        .add(&args.hit.cursor_pos.to_f64());
+        let delay = Self::hit_delay(args.projectile.get_entity().entity_type);
+        let owner = crate::entity::projectile::projectile_owner_id(args.projectile);
+        crate::entity::projectile::on_target_block_hit(
+            args.world,
+            args.position,
+            *args.hit.face,
+            hit_pos,
+            owner,
+            delay,
+        );
     }
 
     fn emits_redstone_power(&self, _args: EmitsRedstonePowerArgs<'_>) -> bool {
@@ -131,5 +167,57 @@ impl BlockBehaviour for TargetBlock {
                 BlockFlags::NOTIFY_ALL,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TargetBlock;
+    use pumpkin_data::BlockDirection;
+    use pumpkin_data::entity::EntityType;
+    use pumpkin_util::math::vector3::Vector3;
+
+    /// `entity instanceof AbstractArrow ? 20 : 8` (`TargetBlock.java:52`).
+    #[test]
+    fn hit_delay_matches_abstract_arrow_split() {
+        for persistent in [
+            &EntityType::ARROW,
+            &EntityType::SPECTRAL_ARROW,
+            &EntityType::TRIDENT,
+        ] {
+            assert_eq!(TargetBlock::hit_delay(persistent), 20);
+        }
+        for thrown in [
+            &EntityType::SNOWBALL,
+            &EntityType::EGG,
+            &EntityType::SPLASH_POTION,
+        ] {
+            assert_eq!(TargetBlock::hit_delay(thrown), 8);
+        }
+    }
+
+    /// `TargetBlock.getRedstoneStrength` (`TargetBlock.java:60-76`).
+    #[test]
+    fn power_follows_distance_from_face_centre() {
+        // Dead centre of the top face.
+        assert_eq!(
+            TargetBlock::calculate_power(BlockDirection::Up, Vector3::new(3.5, 5.0, -2.5)),
+            15
+        );
+        // Corner of the top face still yields the minimum of 1.
+        assert_eq!(
+            TargetBlock::calculate_power(BlockDirection::Up, Vector3::new(3.0, 5.0, -3.0)),
+            1
+        );
+        // On the north face the axis distance (z) is ignored: x and y are centred.
+        assert_eq!(
+            TargetBlock::calculate_power(BlockDirection::North, Vector3::new(0.5, 0.5, 0.0)),
+            15
+        );
+        // Halfway between centre and edge on x: ceil(15 * 0.5) = 8.
+        assert_eq!(
+            TargetBlock::calculate_power(BlockDirection::North, Vector3::new(0.75, 0.5, 0.0)),
+            8
+        );
     }
 }

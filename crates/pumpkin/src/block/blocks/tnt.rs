@@ -171,8 +171,18 @@ impl BlockBehaviour for TNTBlock {
     }
 
     fn on_projectile_hit(&self, args: OnProjectileHitArgs<'_>) {
-        // TntBlock.java:153-163: a burning projectile primes the TNT, which is then removed.
-        if args.projectile.get_entity().is_on_fire() && Self::prime(args.world, args.position) {
+        // TntBlock.java:153-163: a burning projectile primes the TNT, which is then removed,
+        // but only where `Projectile.mayInteract` allows it (spawn protection / world border
+        // for a player owner, `mobGriefing` for any other owner), checked before priming.
+        if args.projectile.get_entity().is_on_fire()
+            && crate::entity::projectile::projectile_may_interact(
+                args.projectile,
+                args.server,
+                args.world,
+                args.position,
+            )
+            && Self::prime(args.world, args.position)
+        {
             args.world
                 .set_block_state(args.position, BlockStateId::AIR, BlockFlags::NOTIFY_ALL);
         }

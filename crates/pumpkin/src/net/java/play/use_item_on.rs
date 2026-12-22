@@ -249,7 +249,11 @@ impl JavaClient {
 
         // Check if the item is a block, because not every item can be placed :D
         let item_id = item.item.id;
-        if let Some(block) = Block::from_item_id(item_id) {
+        // `PlaceOnWaterBlockItem.useOn` returns PASS: lily pads and frogspawn are only placed
+        // by `use`, which aims at the fluid surface (`item/items/place_on_water.rs`).
+        if let Some(block) = Block::from_item_id(item_id)
+            && !places_only_on_water(item_id)
+        {
             should_try_decrement =
                 Self::run_is_block_place(player, block, server, use_item_on, position, face)?;
         }
@@ -365,9 +369,23 @@ impl JavaClient {
     }
 }
 
+/// Items backed by vanilla `PlaceOnWaterBlockItem`, whose `useOn` always passes.
+const fn places_only_on_water(item_id: u16) -> bool {
+    item_id == pumpkin_data::item::Item::LILY_PAD.id
+        || item_id == pumpkin_data::item::Item::FROGSPAWN.id
+}
+
 #[cfg(test)]
 mod tests {
-    use super::axe_use_blocked_by_offhand;
+    use super::{axe_use_blocked_by_offhand, places_only_on_water};
+
+    #[test]
+    fn place_on_water_items_skip_use_on_placement() {
+        assert!(places_only_on_water(Item::LILY_PAD.id));
+        assert!(places_only_on_water(Item::FROGSPAWN.id));
+        assert!(!places_only_on_water(Item::STONE.id));
+        assert!(!places_only_on_water(Item::SEA_PICKLE.id));
+    }
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
     use pumpkin_util::Hand;
