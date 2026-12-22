@@ -312,11 +312,15 @@ impl DualNoiseBlockStateProvider {
     }
 
     fn get_slow_noise(&self, x: f64, y: f64, z: f64, sampler: &DoublePerlinNoiseSampler) -> f64 {
-        sampler.sample(
-            (x * self.slow_scale) as f32,
-            (y * self.slow_scale) as f32,
-            (z * self.slow_scale) as f32,
-        ) as f64
+        // Vanilla `DualNoiseProvider.getSlowNoiseValue`: `pos.getX() * this.slowScale` is an
+        // int * float product (`slowScale` is a float), widened to double for
+        // `NormalNoise.getValue`, which returns a double.
+        let slow_scale = self.slow_scale as f32;
+        sampler.sample_f64(
+            f64::from(x as f32 * slow_scale),
+            f64::from(y as f32 * slow_scale),
+            f64::from(z as f32 * slow_scale),
+        )
     }
 }
 
@@ -359,11 +363,14 @@ impl NoiseBlockStateProviderBase {
             self.noise.amplitude,
             false,
         );
-        sampler.sample(
-            pos.0.x as f32 * self.scale,
-            pos.0.y as f32 * self.scale,
-            pos.0.z as f32 * self.scale,
-        ) as f64
+        // Vanilla `NoiseBasedStateProvider.getNoiseValue(pos, double scale)`: the float scale is
+        // widened to double before the multiply, and `NormalNoise.getValue` returns a double.
+        let scale = f64::from(self.scale);
+        sampler.sample_f64(
+            f64::from(pos.0.x) * scale,
+            f64::from(pos.0.y) * scale,
+            f64::from(pos.0.z) * scale,
+        )
     }
 }
 

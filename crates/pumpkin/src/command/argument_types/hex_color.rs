@@ -109,3 +109,41 @@ impl HexColorArgumentType {
 }
 
 impl_copy_get!(HexColorArgumentType, RGBColor);
+
+#[cfg(test)]
+mod tests {
+    use super::{HexColorArgumentType, INVALID_HEX_ERROR_TYPE};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::errors::error_types::AnyCommandErrorType;
+    use crate::command::string_reader::StringReader;
+    use pumpkin_util::text::color::RGBColor;
+
+    fn parse_hex_color(input: &str) -> Option<u32> {
+        let mut reader = StringReader::new(input);
+        HexColorArgumentType
+            .parse(&mut reader)
+            .ok()
+            .map(|RGBColor { red, green, blue }| {
+                (u32::from(red) << 16) | (u32::from(green) << 8) | u32::from(blue)
+            })
+    }
+
+    #[test]
+    fn parse_hex_color_works() {
+        assert_eq!(parse_hex_color("F00"), Some(0xFF0000));
+        assert_eq!(parse_hex_color("0F0"), Some(0x00FF00));
+        assert_eq!(parse_hex_color("00F"), Some(0x0000FF));
+        assert_eq!(parse_hex_color("FF0000"), Some(0xFF0000));
+        assert_eq!(parse_hex_color("123456"), Some(0x123456));
+        assert_eq!(parse_hex_color("abc"), Some(0xAABBCC));
+        assert_eq!(parse_hex_color("FFFFF"), None);
+        assert_eq!(parse_hex_color("F"), None);
+        assert_eq!(parse_hex_color("GGGGGG"), None);
+
+        // Wrong lengths report `argument.hexcolor.invalid`.
+        let mut reader = StringReader::new("FFFFF");
+        let error = HexColorArgumentType.parse(&mut reader).unwrap_err();
+        let expected: &'static dyn AnyCommandErrorType = &INVALID_HEX_ERROR_TYPE;
+        assert_eq!(error.error_type, expected);
+    }
+}

@@ -313,13 +313,14 @@ impl GrindstoneScreenHandler {
 
         for (enchant, level) in source_enchantments {
             let is_curse = enchant.has_tag(&EnchantmentTag::MINECRAFT_CURSE);
+            // `ItemEnchantments.Mutable.upgrade` clamps the merged level to 255.
             if let Some(target_entry) = target_enchantments.iter_mut().find(|(e, _)| *e == enchant)
             {
                 if !is_curse || target_entry.1 == 0 {
-                    target_entry.1 = target_entry.1.max(level);
+                    target_entry.1 = target_entry.1.max(level).min(255);
                 }
             } else {
-                target_enchantments.push((enchant, level));
+                target_enchantments.push((enchant, level.min(255)));
             }
         }
 

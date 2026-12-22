@@ -301,3 +301,36 @@ impl GameProfileArgumentType {
             .resolve(context.source.as_ref())
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::{GameProfileArgumentType, GameProfileResult};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::string_reader::StringReader;
+    use pumpkin_data::translation;
+    use pumpkin_util::text::TextContent;
+
+    /// The unknown-player error uses `argument.player.unknown`. Vanilla
+    /// `GameProfileArgument` (`GameProfileArgument.java:65`) raises it at
+    /// resolution time with `ERROR_UNKNOWN_PLAYER::create`, i.e. without a
+    /// cursor context; the name itself is parsed from the argument start.
+    #[test]
+    fn unknown_player_error_uses_translation_and_arg_start_cursor() {
+        let input = "ban missing_player";
+        let mut reader = StringReader::new(input);
+        reader.set_cursor(4);
+        let Ok(GameProfileResult::Name(name)) = GameProfileArgumentType.parse(&mut reader) else {
+            panic!("expected a player name");
+        };
+        assert_eq!(name, "missing_player");
+        assert_eq!(reader.cursor(), input.len());
+
+        let error = GameProfileResult::unknown_player_syntax_error();
+        let translate_key = match error.message.0.content.as_ref() {
+            TextContent::Translate { translate, .. } => translate.as_ref(),
+            _ => "",
+        };
+        assert_eq!(translate_key, translation::java::ARGUMENT_PLAYER_UNKNOWN);
+        assert!(error.context.is_none());
+    }
+}

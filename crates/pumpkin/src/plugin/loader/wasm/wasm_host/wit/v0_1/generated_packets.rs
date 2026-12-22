@@ -1262,6 +1262,15 @@ pub fn deserialize_java_serverbound_packet(
                 use_max_items: p.use_max_items.try_into().unwrap(),
             }))
         }
+        id if id == pumpkin_protocol::java::server::play::SPlayerAbilities::to_id(version) => {
+            use pumpkin_protocol::ServerPacket;
+            let p = <pumpkin_protocol::java::server::play::SPlayerAbilities as pumpkin_protocol::ServerPacket>::read(&mut payload, &version).ok()?;
+            Some(ServerboundPacket::SPlayerAbilities(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::SPlayerAbilities {
+                flags: p.flags.try_into().unwrap(),
+                fly_speed: p.fly_speed,
+                walk_speed: p.walk_speed,
+            }))
+        }
         id if id == pumpkin_protocol::java::server::play::SPlayerAction::to_id(version) => {
             use pumpkin_protocol::ServerPacket;
             let p = <pumpkin_protocol::java::server::play::SPlayerAction as pumpkin_protocol::ServerPacket>::read(&mut payload, &version).ok()?;
@@ -1397,6 +1406,16 @@ pub fn deserialize_java_serverbound_packet(
                 entity_id: p.entity_id.0.try_into().unwrap(),
                 command: p.command.into(),
                 track_output: p.track_output.try_into().unwrap(),
+            }))
+        }
+        id if id == pumpkin_protocol::java::server::play::SSetGameRule::to_id(version) => {
+            use pumpkin_protocol::ServerPacket;
+            let p = <pumpkin_protocol::java::server::play::SSetGameRule as pumpkin_protocol::ServerPacket>::read(&mut payload, &version).ok()?;
+            Some(ServerboundPacket::SSetGameRule(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::SSetGameRule {
+                entries: p.entries.iter().map(|e| crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::GameRuleEntry {
+                    game_rule_key: e.game_rule_key.into(),
+                    value: e.value.into(),
+                }).collect(),
             }))
         }
         id if id == pumpkin_protocol::java::server::play::SSetHeldItem::to_id(version) => {

@@ -215,3 +215,71 @@ impl EntityArgumentType {
             .find_players(context.source.as_ref())
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::{EntityArgumentType, ONLY_PLAYERS_ALLOWED_ERROR_TYPE};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::errors::error_types::AnyCommandErrorType;
+    use crate::command::string_reader::StringReader;
+    use pumpkin_data::translation;
+
+    fn translate_key(
+        error: &crate::command::errors::command_syntax_error::CommandSyntaxError,
+    ) -> &str {
+        match error.message.0.content.as_ref() {
+            pumpkin_util::text::TextContent::Translate { translate, .. } => translate.as_ref(),
+            _ => "",
+        }
+    }
+
+    /// A selector option error points inside the selector token, at the option
+    /// value, rather than at the start of the argument (vanilla
+    /// `EntitySelectorOptions` `sort` handler rolls back to the value start).
+    #[test]
+    fn selector_parse_error_points_inside_token() {
+        let input = "ban @e[sort=invalid]";
+        let mut reader = StringReader::new(input);
+        reader.set_cursor(4);
+
+        let Err(error) = EntityArgumentType::Players.parse(&mut reader) else {
+            panic!("expected selector parsing to fail");
+        };
+        assert_eq!(
+            translate_key(&error),
+            translation::java::ARGUMENT_ENTITY_OPTIONS_SORT_IRREVERSIBLE
+        );
+        let cursor = error.context.expect("Error should have context").cursor;
+        assert_eq!(cursor, input.find("invalid").expect("value start"));
+        assert!(
+            cursor > 4,
+            "the cursor must point inside the selector token"
+        );
+    }
+
+    /// A players-only argument given `@e` reports `argument.player.entities`.
+    /// Vanilla `EntityArgument.parse` (`EntityArgument.java:118-120`) resets the
+    /// reader cursor to 0 before creating the error, so the context starts at the
+    /// beginning of the input.
+    #[test]
+    fn player_only_error_points_to_selector_start() {
+        let input = "ban @e";
+        let mut reader = StringReader::new(input);
+        reader.set_cursor(4);
+
+        let Err(error) = EntityArgumentType::Players.parse(&mut reader) else {
+            panic!("expected `@e` to be rejected by a players-only argument");
+        };
+        let expected: &'static dyn AnyCommandErrorType = &ONLY_PLAYERS_ALLOWED_ERROR_TYPE;
+        assert_eq!(error.error_type, expected);
+        assert_eq!(
+            translate_key(&error),
+            translation::java::ARGUMENT_PLAYER_ENTITIES
+        );
+        assert_eq!(error.context.expect("Error should have context").cursor, 0);
+
+        // `@s` is exempt from the players-only check (`isSelfSelector`).
+        let mut reader = StringReader::new("@s");
+        assert!(EntityArgumentType::Player.parse(&mut reader).is_ok());
+    }
+}

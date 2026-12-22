@@ -58,7 +58,7 @@ fn fill_blocks(
     target_block: &'static BlockState,
     mode: FillMode,
     filter: Option<&BlockPredicate>,
-    _strict: bool,
+    strict: bool,
 ) -> Result<i32, CommandSyntaxError> {
     let min_x = from.0.x.min(to.0.x);
     let min_y = from.0.y.min(to.0.y);
@@ -230,6 +230,15 @@ fn fill_blocks(
 
     world.queue_block_updates(&changed_positions);
     world.flush_block_updates();
+
+    // Vanilla `FillCommand.fillBlocks` (`FillCommand.java:186-196`) runs
+    // `updateNeighboursOnBlockSet` for every placed position unless `strict` was
+    // given, in which case neighbours are left untouched.
+    if !strict {
+        for (pos, _) in &changed_positions {
+            world.update_neighbors(pos, None);
+        }
+    }
 
     source.send_feedback(
         TextComponent::translate_cross(

@@ -62,3 +62,30 @@ impl ArgumentType for TeamColorArgumentType {
 }
 
 impl_copy_get!(TeamColorArgumentType, NamedColor);
+
+#[cfg(test)]
+mod tests {
+    use super::{INVALID_VALUE_ERROR_TYPE, TeamColorArgumentType};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::errors::error_types::AnyCommandErrorType;
+    use crate::command::string_reader::StringReader;
+    use pumpkin_util::text::color::NamedColor;
+
+    #[test]
+    fn parse_team_color() {
+        assert_eq!(NamedColor::try_from("red"), Ok(NamedColor::Red));
+        assert_eq!(NamedColor::try_from("dark_blue"), Ok(NamedColor::DarkBlue));
+        assert_eq!(NamedColor::try_from("invalid"), Err(()));
+
+        let mut reader = StringReader::new("dark_blue");
+        assert_eq!(
+            TeamColorArgumentType.parse(&mut reader).ok(),
+            Some(NamedColor::DarkBlue)
+        );
+
+        let mut reader = StringReader::new("invalid");
+        let error = TeamColorArgumentType.parse(&mut reader).unwrap_err();
+        let expected: &'static dyn AnyCommandErrorType = &INVALID_VALUE_ERROR_TYPE;
+        assert_eq!(error.error_type, expected);
+    }
+}

@@ -8083,6 +8083,8 @@ mod tracked_data_replay_tests {
         let buf = data
             .get_non_default_values_for_version(&JavaMinecraftVersion::V_26_2)
             .unwrap();
+        // Exactly two entries (index, type, single-byte payload each), then the terminator.
+        assert_eq!(buf.len(), 7, "{buf:?}");
         assert!(buf.contains(&tracked_data::creeper::DATA_SWELL_DIR.id.v26_2));
         assert!(buf.contains(&tracked_data::creeper::DATA_IS_IGNITED.id.v26_2));
     }

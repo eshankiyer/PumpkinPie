@@ -388,4 +388,49 @@ mod tests {
         assert!(!ids.contains(&Block::CRIMSON_STEM.id));
         assert!(!ids.contains(&Block::NETHER_WART_BLOCK.id));
     }
+
+    /// The fork originally recovered the crimson/warped block set from the placed feature that
+    /// referenced the (then configuration-less) huge fungus. With upstream's configured feature
+    /// table the variant comes from the configured feature the placed feature names; guard that
+    /// the `crimson_fungi` / `warped_fungi` placed features still resolve to the right block set.
+    #[test]
+    fn block_set_follows_the_placed_feature_variant() {
+        use crate::generation::feature::placed_features::{Feature, PLACED_FEATURES};
+        use pumpkin_data::configured_feature::ConfiguredFeature as Key;
+
+        let key_for = |placed: PlacedFeature| match PLACED_FEATURES.get(&placed).map(|p| &p.feature)
+        {
+            Some(Feature::Named(key)) => *key,
+            _ => panic!("{placed:?} must name its configured feature"),
+        };
+
+        let crimson = key_for(PlacedFeature::CrimsonFungi);
+        assert_eq!(crimson, Key::CrimsonFungus);
+        let (placed, ids) = run(crimson, Block::CRIMSON_NYLIUM.default_state);
+        assert!(placed);
+        assert!(ids.contains(&Block::CRIMSON_STEM.id));
+        assert!(ids.contains(&Block::NETHER_WART_BLOCK.id));
+        assert!(!ids.contains(&Block::WARPED_STEM.id));
+        assert!(!ids.contains(&Block::WARPED_WART_BLOCK.id));
+
+        let warped = key_for(PlacedFeature::WarpedFungi);
+        assert_eq!(warped, Key::WarpedFungus);
+        let (placed, ids) = run(warped, Block::WARPED_NYLIUM.default_state);
+        assert!(placed);
+        assert!(ids.contains(&Block::WARPED_STEM.id));
+        assert!(ids.contains(&Block::WARPED_WART_BLOCK.id));
+        assert!(!ids.contains(&Block::CRIMSON_STEM.id));
+        assert!(!ids.contains(&Block::NETHER_WART_BLOCK.id));
+    }
+
+    /// The fork set `planted` only for the bone-meal path (`*_planted` configured features);
+    /// worldgen fungi must stay unplanted so the huge-stem roll and gen-depth check apply.
+    #[test]
+    fn only_the_planted_configured_features_are_planted() {
+        use pumpkin_data::configured_feature::ConfiguredFeature as Key;
+        assert!(!configured(Key::CrimsonFungus).planted);
+        assert!(!configured(Key::WarpedFungus).planted);
+        assert!(configured(Key::CrimsonFungusPlanted).planted);
+        assert!(configured(Key::WarpedFungusPlanted).planted);
+    }
 }

@@ -825,4 +825,97 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(reader.cursor(), input.rfind("limit").expect("second limit"));
     }
+
+    fn count_predicates(
+        selector: &EntitySelector,
+        matches: fn(&EntitySelectorPredicate) -> bool,
+    ) -> usize {
+        selector.predicates.iter().filter(|p| matches(p)).count()
+    }
+
+    /// Ported from the fork's `args::entities` test. Vanilla's type option
+    /// (`EntitySelectorOptions.java:280-297`) allows any number of negated types
+    /// but rejects a positive type once a negated one was parsed, so the
+    /// original `type=!player,type=minecraft:zombie` input is checked as an error.
+    #[test]
+    fn parse_type_and_inverted_type() {
+        let s = parse("@e[type=!player,type=!minecraft:zombie]").expect("should parse");
+        assert!(s.includes_entities);
+        assert_eq!(
+            count_predicates(&s, |p| matches!(
+                p,
+                EntitySelectorPredicate::EntityType(_, true)
+            )),
+            2
+        );
+        assert!(parse("@e[type=!player,type=minecraft:zombie]").is_err());
+
+        let s = parse("@e[type=minecraft:zombie]").expect("should parse");
+        assert!(s.includes_entities);
+        assert_eq!(
+            count_predicates(&s, |p| matches!(
+                p,
+                EntitySelectorPredicate::EntityType(_, false)
+            )),
+            1
+        );
+    }
+
+    /// Ported from the fork's `args::entities` test, using inputs that vanilla's
+    /// option states accept (`name`/`team` allow repeated negations only).
+    #[test]
+    fn parse_advanced_selectors() {
+        let s = parse("@e[name=!Alex,name=!Steve]").expect("should parse name selectors");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Name(_, true))),
+            2
+        );
+        let s = parse("@e[name=Alex]").expect("should parse a positive name selector");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Name(_, false))),
+            1
+        );
+
+        let s = parse("@e[tag=admin,tag=!vip]").expect("should parse tag selectors");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Tag(_, _))),
+            2
+        );
+
+        let s = parse("@e[team=!red,team=!blue]").expect("should parse team selectors");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Team(_, true))),
+            2
+        );
+        let s = parse("@e[team=red]").expect("should parse a positive team selector");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Team(_, false))),
+            1
+        );
+
+        let s = parse("@e[scores={kills=1..,deaths=..5}]").expect("should parse scores selectors");
+        assert_eq!(
+            count_predicates(
+                &s,
+                |p| matches!(p, EntitySelectorPredicate::Scores(scores) if scores.len() == 2)
+            ),
+            1
+        );
+
+        let s = parse("@e[advancements={story/mine_stone=true}]")
+            .expect("should parse advancements selectors");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(
+                p,
+                EntitySelectorPredicate::Advancements(_)
+            )),
+            1
+        );
+
+        let s = parse("@e[nbt={OnGround:1b}]").expect("should parse NBT selectors");
+        assert_eq!(
+            count_predicates(&s, |p| matches!(p, EntitySelectorPredicate::Nbt(_, false))),
+            1
+        );
+    }
 }

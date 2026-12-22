@@ -226,8 +226,12 @@ impl ScreenHandler for GenericContainerScreenHandler {
     fn on_closed(&mut self, player: &dyn InventoryPlayer) {
         self.default_on_closed(player);
         // `ChestBlockEntity.stopOpen` / `BarrelBlockEntity.stopOpen` skip spectators
-        // (`BarrelBlockEntity.java:112-117`), matching the `startOpen` gate in `new`.
-        if !self.is_spectator && !player.is_spectator() {
+        // (`BarrelBlockEntity.java:112-117`), matching the `startOpen` gate in `new`. The gate
+        // uses the gamemode captured at open time so the opener count stays symmetric even if
+        // the gamemode changes while the menu is open (vanilla relies on the periodic
+        // `ContainerOpenersCounter` recheck to correct that drift, which not every Pumpkin
+        // container implements).
+        if !self.is_spectator {
             self.inventory.on_close();
         }
     }

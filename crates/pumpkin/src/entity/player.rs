@@ -11,7 +11,6 @@ use std::sync::atomic::{
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use crate::entity::attributes::{Modifier, ModifierOperation};
 use crate::plugin::api::events::enchantment::{EnchantItemEvent, PrepareItemEnchantEvent};
 use crate::world::scoreboard::{BedrockScoreboard, Scoreboard};
 use advancement::PlayerAdvancement;
@@ -559,9 +558,6 @@ pub struct Player {
     pub current_block_destroy_stage: AtomicI32,
     /// The per-tick block destruction progress last sent to Bedrock clients.
     pub current_block_breaking_speed: AtomicU32,
-    /// The held item's Efficiency level last synced to the client via the `mining_efficiency`
-    /// attribute. -1 means never synced
-    pub synced_mining_efficiency_level: AtomicI32,
     /// Indicates if the player is currently mining a block.
     pub mining: AtomicBool,
     /// Vanilla `ServerPlayerGameMode.hasDelayedDestroy`: an early stop keeps
@@ -1049,7 +1045,6 @@ impl Player {
             hunger_manager: HungerManager::default(),
             current_block_destroy_stage: AtomicI32::new(-1),
             current_block_breaking_speed: AtomicU32::new(0),
-            synced_mining_efficiency_level: AtomicI32::new(-1),
             enchantment_seed: AtomicI32::new(rand::random()),
             open_container: AtomicCell::new(None),
             open_container_pos: AtomicCell::new(None),
@@ -2286,20 +2281,6 @@ impl Player {
         }
 
         false
-    }
-
-    /// Checks and triggers location-based enchantments (e.g. Frost Walker) on the player's equipped armor.
-    pub fn check_location_enchantments(&self, pos: Vector3<f64>, on_ground: bool) {
-        if on_ground {
-            let boots = self.inventory.get_slot(36);
-            if !boots.is_empty() {
-                crate::enchantment::EnchantmentHelper::on_location_changed(
-                    self.get_entity(),
-                    &boots,
-                    pos,
-                );
-            }
-        }
     }
 
     /// Convenience wrapper – damages the currently held (main-hand) item.
@@ -6311,45 +6292,15 @@ impl Player {
         !state.tool_required() || self.inventory().held_item().is_correct_for_drops(block)
     }
 
-    /// The id under which Pumpkin will store it's `mining_efficiency` modifier value
-    const EFFICIENCY_ATTRIBUTE_MODIFIER_ID: &'static str = "minecraft:enchantment.efficiency";
-
-    fn sync_mining_efficiency(&self) {
-        let level = self
-            .inventory()
-            .held_item()
-            .get_enchantment_level(&Enchantment::EFFICIENCY);
-        if self
-            .synced_mining_efficiency_level
-            .swap(level, Ordering::Relaxed)
-            == level
-        {
-            return;
-        }
-        self.living_entity
-            .update_attribute(&Attributes::MINING_EFFICIENCY, |inst| {
-                if level > 0 {
-                    inst.add_or_replace_modifier(Modifier {
-                        id: Self::EFFICIENCY_ATTRIBUTE_MODIFIER_ID.to_string(),
-                        amount: f64::from(Self::mining_efficiency_bonus(level)),
-                        operation: ModifierOperation::Add,
-                    });
-                } else {
-                    inst.remove_modifier(Self::EFFICIENCY_ATTRIBUTE_MODIFIER_ID);
-                }
-            });
-        crate::entity::attributes::send_attribute_updates_for_living(
-            &self.living_entity,
-            vec![Attributes::MINING_EFFICIENCY],
-        );
-    }
-
     pub fn get_mining_speed(&self, block: &'static Block) -> f32 {
-        self.sync_mining_efficiency();
         let held_item = self.inventory.held_item();
         let mut speed = held_item.get_speed(block);
-        // Effi only gets applied if tool's break speed for block is alreadyabove 1 (meaning it's
-        // the correct tool)
+        // `Player.getDestroySpeed` (Player.java:586-590): `MINING_EFFICIENCY` is added to the
+        // raw tool speed *before* Haste/Fatigue scale it, and only when the tool is already
+        // effective against the block (`speed > 1.0`). Efficiency's contribution reaches the
+        // attribute through the equip-time enchantment modifier
+        // (`LivingEntity::tick_equipment_attributes`, `efficiency/mainhand`), so it must not
+        // be added a second time here.
         if speed > 1.0 {
             speed += self
                 .living_entity
@@ -6407,9 +6358,10 @@ impl Player {
     ///
     /// Vanilla feeds this through an equip-time attribute modifier
     /// (`efficiency.json` -> `minecraft:attributes`, `levels_squared` with `added: 1.0`,
-    /// operation `add_value`), which Pumpkin has no generic evaluator for yet; the value is
-    /// read straight off the held tool instead. Formula lives in
+    /// operation `add_value`); Pumpkin installs it through
+    /// [`crate::enchantment::attribute_modifiers_for_slot`]. Formula lives in
     /// [`crate::enchantment::effects_for`] so it stays pinned to the vanilla JSON.
+    #[cfg(test)]
     fn mining_efficiency_bonus(level: i32) -> f32 {
         if level <= 0 {
             return 0.0;
@@ -10316,6 +10268,31 @@ mod tests {
         assert_eq!(Player::mining_efficiency_bonus(3), 10.0);
         assert_eq!(Player::mining_efficiency_bonus(4), 17.0);
         assert_eq!(Player::mining_efficiency_bonus(5), 26.0);
+    }
+
+    /// `Player.getDestroySpeed` reads `MINING_EFFICIENCY`, which Efficiency feeds through
+    /// exactly one main-hand equip-time modifier; a second, player-specific modifier would
+    /// double the bonus.
+    #[test]
+    fn efficiency_reaches_mining_efficiency_through_one_main_hand_modifier() {
+        let stack = stack_with_enchantment(
+            &Item::DIAMOND_PICKAXE,
+            &pumpkin_data::Enchantment::EFFICIENCY,
+            3,
+        );
+        let modifiers = crate::enchantment::attribute_modifiers_for_slot(
+            &stack,
+            &pumpkin_data::data_component_impl::EquipmentSlot::MAIN_HAND,
+        );
+        let mining: Vec<_> = modifiers
+            .iter()
+            .filter(|(attribute, _)| attribute.id == Attributes::MINING_EFFICIENCY.id)
+            .collect();
+        assert_eq!(mining.len(), 1);
+        assert_eq!(
+            mining[0].1.amount,
+            f64::from(Player::mining_efficiency_bonus(3))
+        );
     }
 
     #[test]
