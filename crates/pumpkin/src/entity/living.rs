@@ -932,13 +932,17 @@ impl LivingEntity {
         if self.last_effect_block_pos.swap(Some(pos)) == Some(pos) {
             return;
         }
-        self.on_changed_block(caller);
+        self.on_changed_block(caller, self.entity.on_ground.load(SeqCst));
     }
 
     /// Vanilla `LivingEntity.onChangedBlock` (`LivingEntity.java:547-549`): runs the feet
     /// equipment's `location_changed` enchantment effects. Called on block-position change
     /// and, like vanilla `checkFallDamage`, on landing with a positive fall distance.
-    pub fn on_changed_block(&self, caller: &dyn EntityBase) {
+    ///
+    /// `on_ground` is the `minecraft:flags.is_on_ground` value the effects' requirements
+    /// see. Callers pass it explicitly because the landing path runs before the stored flag
+    /// is guaranteed to be updated (vanilla sets `onGround` before `checkFallDamage`).
+    pub fn on_changed_block(&self, caller: &dyn EntityBase, on_ground: bool) {
         let boots = self
             .entity_equipment
             .lock()
@@ -946,7 +950,8 @@ impl LivingEntity {
             .get(&EquipmentSlot::FEET);
 
         let frost_level = boots.get_enchantment_level(&Enchantment::FROST_WALKER);
-        if frost_level > 0 {
+        // `frost_walker.json` requirements: `is_on_ground: true` and no vehicle.
+        if frost_level > 0 && on_ground && !self.entity.has_vehicle() {
             crate::enchantment::apply_frost_walker(
                 &self.entity.world.load(),
                 self.entity.pos.load(),
@@ -956,7 +961,10 @@ impl LivingEntity {
         }
 
         let soul_level = boots.get_enchantment_level(&Enchantment::SOUL_SPEED);
+        // `soul_speed.json` boot-damage requirements: `is_on_ground: true` on a
+        // soul-speed block, with an `enchantment_level * 0.04` chance.
         if soul_level > 0
+            && on_ground
             && let Some((chance, amount)) =
                 crate::enchantment::location_based_item_damage(&Enchantment::SOUL_SPEED, soul_level)
             && self
@@ -3381,7 +3389,7 @@ impl LivingEntity {
         // `LivingEntity.checkFallDamage` (`LivingEntity.java`): landing with a positive
         // fall distance re-runs `onChangedBlock` (location-changed enchantment effects).
         if fall_distance > 0.0 {
-            self.on_changed_block(caller);
+            self.on_changed_block(caller, true);
         }
         let fall_distance = self
             .is_ignoring_fall_damage_from_current_impulse()

@@ -230,7 +230,7 @@ impl Context {
     pub fn unregister_command(&self, name: &str) {
         self.server.command_dispatcher.rcu(|dispatcher| {
             let mut new_dispatcher = (**dispatcher).clone();
-            new_dispatcher.disable_command(name.to_string());
+            new_dispatcher.disable_command_and_aliases(name);
             Arc::new(new_dispatcher)
         });
 

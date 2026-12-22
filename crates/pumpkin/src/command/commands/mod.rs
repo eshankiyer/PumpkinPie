@@ -241,14 +241,9 @@ fn apply_command_overrides(
             // If the owner named an alias (e.g. `tp` for `teleport`), turn off
             // the whole command, not just that one alias.
             let primary = dispatcher.primary_command_name(&name);
-
-            dispatcher.disable_command(name);
-            dispatcher.disable_command(primary.clone());
             // Node-based commands keep their aliases as redirecting root nodes,
-            // so flag those too.
-            for alias in dispatcher.tree_alias_names(&primary) {
-                dispatcher.disable_command(alias);
-            }
+            // so those are flagged too.
+            dispatcher.disable_command_and_aliases(&name);
             info!("The /{primary} command has been turned off in the configuration");
             // A disabled command can never be run, so its permission level is
             // irrelevant; skip the rest.

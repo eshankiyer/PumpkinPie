@@ -115,6 +115,21 @@ impl CommandDispatcher {
         self.disabled.insert(name.into());
     }
 
+    /// Turns a command off together with everything that reaches it: the name
+    /// given (which may be an alias), the command's primary name, and every
+    /// root alias redirecting to it (including the automatic `/x` <-> `//x`
+    /// alias). The node tree cannot free nodes, so this is how a command is
+    /// unregistered.
+    pub fn disable_command_and_aliases(&mut self, name: &str) {
+        let primary = self.primary_command_name(name);
+        let aliases = self.tree_alias_names(&primary);
+        self.disable_command(name.to_string());
+        self.disable_command(primary);
+        for alias in aliases {
+            self.disable_command(alias);
+        }
+    }
+
     /// Returns `true` if the command with the given primary name has been turned
     /// off through the server configuration.
     #[must_use]
@@ -526,9 +541,24 @@ impl CommandDispatcher {
     /// This also shows the contextual information
     /// leading up to the error if necessary.
     pub fn send_error_to_source(source: &CommandSource, error: CommandSyntaxError, command: &str) {
-        source.send_message(error.message.color(Color::Named(NamedColor::Red)));
+        let (message, context) = Self::render_error_messages(error, command);
+        source.send_message(message);
+        if let Some(context) = context {
+            source.send_error(context);
+        }
+    }
 
-        if let Some(context) = error.context {
+    /// Renders a command error into the red error message and, if the error
+    /// carries a cursor context, the grey `...<snippet><errored part><--[HERE]`
+    /// context line that vanilla shows below it.
+    #[must_use]
+    pub fn render_error_messages(
+        error: CommandSyntaxError,
+        command: &str,
+    ) -> (TextComponent, Option<TextComponent>) {
+        let message = error.message.color(Color::Named(NamedColor::Red));
+
+        let context = error.context.map(|context| {
             let i = context.input.len().min(context.cursor);
 
             let mut error_text = TextComponent::empty()
@@ -555,14 +585,14 @@ impl CommandDispatcher {
                 );
             }
 
-            error_text = error_text.add_child(
+            error_text.add_child(
                 TextComponent::translate_cross(COMMAND_CONTEXT_HERE, COMMAND_CONTEXT_HERE, &[])
                     .color(Color::Named(NamedColor::Red))
                     .italic(),
-            );
+            )
+        });
 
-            source.send_error(error_text);
-        }
+        (message, context)
     }
 
     /// Returns a new [`Suggestions`] structure
