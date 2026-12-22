@@ -18,10 +18,8 @@ use pumpkin_data::data_component_impl::PotionDurationScaleImpl;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::particle::Particle;
 use pumpkin_data::sound::{Sound, SoundCategory};
-use pumpkin_protocol::IdOr;
-use pumpkin_protocol::java::client::play::{CEntityVelocity, CSoundEffect};
+use pumpkin_protocol::java::client::play::{CEntityVelocity, GameEvent};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -245,8 +243,16 @@ impl ArrowEntity {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = item_stack;
         self.effect_color.store(color, Ordering::Relaxed);
-        self.entity
-            .set_synced_data(pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR, color);
+        if self.defines_effect_color() {
+            self.entity
+                .set_synced_data(pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR, color);
+        }
+    }
+
+    /// Only `Arrow` (`Arrow.java:68-72`) defines the synced effect color; a spectral arrow's
+    /// entity data has no slot for it.
+    const fn defines_effect_color(&self) -> bool {
+        self.entity.entity_type.id != EntityType::SPECTRAL_ARROW.id
     }
 
     /// `Arrow.getDefaultPickupItem` (`Arrow.java:122-125`).
@@ -349,12 +355,42 @@ impl ArrowEntity {
         );
     }
 
+    /// Vanilla `AbstractArrow.setCritArrow` (`AbstractArrow.java:690-703`): the crit bit lives in
+    /// the synced `ID_FLAGS` byte, and the client draws the crit particle trail from it.
     pub fn set_critical(&self, critical: bool) {
         self.is_critical.store(critical, Ordering::Relaxed);
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::abstract_arrow::ID_FLAGS,
+            arrow_flags_byte(critical),
+        );
     }
 
+    /// Vanilla `AbstractArrow.setPierceLevel` (`AbstractArrow.java:694-696`) writes the synced
+    /// `PIERCE_LEVEL` byte.
     pub fn set_pierce_level(&self, level: u8) {
         self.pierce_level.store(level, Ordering::Relaxed);
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::abstract_arrow::PIERCE_LEVEL,
+            level,
+        );
+    }
+
+    /// Vanilla `AbstractArrow.setInGround` (`AbstractArrow.java:364-366`) writes the synced
+    /// `IN_GROUND` flag.
+    pub fn set_in_ground(&self, in_ground: bool) {
+        self.in_ground.store(in_ground, Ordering::Relaxed);
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::abstract_arrow::IN_GROUND,
+            in_ground,
+        );
+    }
+
+    /// Vanilla `AbstractArrow.resetPiercedEntities` (`AbstractArrow.java:388-396`).
+    fn reset_pierced_entities(&self) {
+        self.pierced_entity_ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     pub fn set_base_damage(&self, damage: f64) {
@@ -477,20 +513,17 @@ impl NBTStorage for ArrowEntity {
         // `AbstractArrow.java:626` masks the stored byte with 255.
         self.shake_time
             .store(nbt.get_byte("shake").unwrap_or(0) as u8, Ordering::Relaxed);
-        self.in_ground
-            .store(nbt.get_bool("inGround").unwrap_or(false), Ordering::Relaxed);
+        self.set_in_ground(nbt.get_bool("inGround").unwrap_or(false));
         self.pickup.store(ArrowPickup::from_byte(
             nbt.get_byte("pickup").unwrap_or(0) as u8
         ));
         // `AbstractArrow.java:628` defaults `damage` to 2.0, not to 0.0.
         self.base_damage
             .store(nbt.get_double("damage").unwrap_or(2.0));
-        self.is_critical
-            .store(nbt.get_bool("crit").unwrap_or(false), Ordering::Relaxed);
-        self.pierce_level.store(
-            nbt.get_byte("PierceLevel").unwrap_or(0) as u8,
-            Ordering::Relaxed,
-        );
+        // `AbstractArrow.java:630-631` go through `setCritArrow` / `setPierceLevel`, so the
+        // synced flags follow the stored values.
+        self.set_critical(nbt.get_bool("crit").unwrap_or(false));
+        self.set_pierce_level(nbt.get_byte("PierceLevel").unwrap_or(0) as u8);
     }
 }
 
@@ -499,12 +532,28 @@ impl EntityBase for ArrowEntity {
         self.owner_id
     }
 
+    /// `AbstractArrow.defineSynchedData` (`AbstractArrow.java:146-148`) and
     /// `Arrow.defineSynchedData` (`Arrow.java:68-72`).
     fn init_data_tracker(&self) {
         self.entity.set_synced_data(
-            pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR,
-            self.effect_color.load(Ordering::Relaxed),
+            pumpkin_data::tracked_data::abstract_arrow::ID_FLAGS,
+            arrow_flags_byte(self.is_critical.load(Ordering::Relaxed)),
         );
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::abstract_arrow::PIERCE_LEVEL,
+            self.pierce_level.load(Ordering::Relaxed),
+        );
+        self.entity.set_synced_data(
+            pumpkin_data::tracked_data::abstract_arrow::IN_GROUND,
+            self.in_ground.load(Ordering::Relaxed),
+        );
+        // `ID_EFFECT_COLOR` is defined by `Arrow` only; `SpectralArrow` has no such slot.
+        if self.defines_effect_color() {
+            self.entity.set_synced_data(
+                pumpkin_data::tracked_data::arrow::ID_EFFECT_COLOR,
+                self.effect_color.load(Ordering::Relaxed),
+            );
+        }
     }
 
     #[allow(clippy::too_many_lines)]
@@ -532,9 +581,13 @@ impl EntityBase for ArrowEntity {
 
             let pos = entity.pos.load();
             if block_changed && world.is_space_empty(BoundingBox::new(pos, pos).expand_all(0.06)) {
-                self.in_ground.store(false, Ordering::Relaxed);
+                // `AbstractArrow.startFalling` (`AbstractArrow.java:353-358`).
+                self.set_in_ground(false);
                 self.in_ground_time.store(0, Ordering::Relaxed);
                 self.life.store(0, Ordering::Relaxed);
+                // The block hit latched `has_hit`; re-arm it so the falling arrow can land
+                // again instead of dropping through the floor.
+                self.has_hit.store(false, Ordering::SeqCst);
             } else {
                 // Increment in-ground time and life
                 let in_ground_time = self.in_ground_time.fetch_add(1, Ordering::Relaxed) + 1;
@@ -593,16 +646,8 @@ impl EntityBase for ArrowEntity {
         let new_pos = start_pos.add(&velocity);
         entity.set_pos(new_pos);
 
-        // Spawn critical particle trail while arrow is flying and critical
-        if self.is_critical.load(Ordering::Relaxed) {
-            world.spawn_particle(
-                entity.pos.load(),
-                Vector3::new(0.0f32, 0.0f32, 0.0f32),
-                0.0,
-                1,
-                Particle::Crit,
-            );
-        }
+        // The crit particle trail (`AbstractArrow.java:228-240`) is drawn by the client from
+        // the synced `ID_FLAGS` crit bit; `addParticle` is a no-op on the server level.
 
         // Broadcast velocity update
         let packet = CEntityVelocity::new(entity.entity_id.into(), velocity);
@@ -753,9 +798,6 @@ impl EntityBase for ArrowEntity {
             ProjectileHit::Block {
                 pos, face, hit_pos, ..
             } => {
-                // Arrow hit a block - stick into it
-                self.in_ground.store(true, Ordering::Relaxed);
-                self.shake_time.store(7, Ordering::Relaxed);
                 *self
                     .last_block_pos
                     .write()
@@ -775,26 +817,26 @@ impl EntityBase for ArrowEntity {
                     );
                 }
 
-                // Stop the arrow
+                // Vanilla `AbstractArrow.onHitBlock` (`AbstractArrow.java:543-553`): back off
+                // 0.05 against the flight direction, stop, play the current sound at a random
+                // pitch, stick, shake, drop crit and pierce, reset the sound to ARROW_HIT and
+                // forget the entities already pierced.
+                let offset = block_hit_offset(entity.velocity.load());
+                entity.set_pos(hit_pos.sub(&offset));
                 entity.velocity.store(Vector3::new(0.0, 0.0, 0.0));
-                entity.set_pos(hit_pos);
-
-                // Vanilla `AbstractArrow.onHitBlock` plays the current sound and then resets
-                // it to ARROW_HIT (`AbstractArrow.java:533-552`).
-                let sound_packet = CSoundEffect::new(
-                    IdOr::Id(self.sound_event.load() as u16),
+                world.play_sound_fine(
+                    self.sound_event.load(),
                     SoundCategory::Neutral,
-                    &hit_pos,
+                    &entity.pos.load(),
                     1.0,
-                    1.0,
-                    0.0,
+                    arrow_hit_pitch(rand::random::<f32>()),
                 );
-                let chunk_pos = entity.chunk_pos.load();
-                world.broadcast_to_chunk(chunk_pos, &sound_packet);
+                self.set_in_ground(true);
+                self.shake_time.store(7, Ordering::Relaxed);
+                self.set_critical(false);
+                self.set_pierce_level(0);
                 self.sound_event.store(Sound::EntityArrowHit);
-
-                // Reset critical flag
-                self.is_critical.store(false, Ordering::Relaxed);
+                self.reset_pierced_entities();
             }
             ProjectileHit::Entity {
                 entity: target,
@@ -815,11 +857,15 @@ impl EntityBase for ArrowEntity {
                 let power = velocity.length();
                 let mut damage = calculate_arrow_damage(power, self.base_damage.load());
 
-                // Apply critical hit bonus
+                // Apply critical hit bonus (`AbstractArrow.java:454-457`)
                 if self.is_critical.load(Ordering::Relaxed) {
-                    let bonus = (rand::random::<u32>() % (damage / 2 + 2) as u32) as i32;
+                    let bonus = (rand::random::<u32>() % crit_bonus_bound(damage)) as i32;
                     damage = damage.saturating_add(bonus);
                 }
+
+                // `AbstractArrow.java:430`: the arrow is the direct entity, its owner (or the
+                // arrow itself without one) the causing entity.
+                let owner = self.owner_id.and_then(|id| world.get_entity_by_id(id));
                 // `AbstractArrow.onHitEntity` (`AbstractArrow.java:463-467`) skips the
                 // ignite for endermen and remembers the target's fire ticks so they can be
                 // put back if the damage does not land.
@@ -834,8 +880,8 @@ impl EntityBase for ArrowEntity {
                     damage as f32,
                     DamageType::ARROW,
                     Some(hit_pos),
-                    None,
                     Some(self),
+                    Some(owner.as_deref().unwrap_or(self)),
                 );
 
                 if !damage_succeeded {
@@ -912,18 +958,6 @@ impl EntityBase for ArrowEntity {
                         }
                     }
 
-                    // Vanilla `AbstractArrow.onHitEntity` plays its configured sound event
-                    // (`AbstractArrow.java:425-426,502-503`).
-                    let sound_packet = CSoundEffect::new(
-                        IdOr::Id(self.sound_event.load() as u16),
-                        SoundCategory::Neutral,
-                        &hit_pos,
-                        1.0,
-                        1.0,
-                        0.0,
-                    );
-                    world.broadcast_packet_all(&sound_packet);
-
                     if Self::should_apply_post_hurt_effects(damage_succeeded) {
                         let item_stack = self
                             .item_stack
@@ -959,7 +993,29 @@ impl EntityBase for ArrowEntity {
                             living.add_effect(Self::spectral_glowing_effect());
                         }
                     }
+
+                    // `AbstractArrow.java:485-487`: a player shooter hears the ding when the
+                    // arrow lands on another player.
+                    let target_id = target.get_entity().entity_id;
+                    if *target.get_entity().entity_type == EntityType::PLAYER
+                        && !entity.is_silent()
+                        && let Some(owner_id) = self.owner_id
+                        && owner_id != target_id
+                        && let Some(owner_player) = world.get_player_by_id(owner_id)
+                    {
+                        owner_player.send_game_event(GameEvent::ArrowHitPlayer, 0.0);
+                    }
                 }
+
+                // `AbstractArrow.java:500`: played for every target the damage landed on,
+                // living or not, at a random pitch and only to nearby players.
+                world.play_sound_fine(
+                    self.sound_event.load(),
+                    SoundCategory::Neutral,
+                    &hit_pos,
+                    1.0,
+                    arrow_hit_pitch(rand::random::<f32>()),
+                );
 
                 if pierce == 0 {
                     // No piercing - remove arrow
@@ -1132,8 +1188,41 @@ fn get_hit_face(hit_pos: Vector3<f64>, block_pos: BlockPos) -> pumpkin_data::Blo
     }
 }
 
-const fn calculate_arrow_damage(power: f64, base_damage: f64) -> i32 {
-    (power * base_damage).ceil() as i32
+/// `AbstractArrow.java:436`: the damage is clamped to `[0, i32::MAX]` before rounding up, so a
+/// negative or huge NBT `damage` cannot produce a negative or wrapped hit. NaN casts to 0.
+fn calculate_arrow_damage(power: f64, base_damage: f64) -> i32 {
+    (power * base_damage).clamp(0.0, 2_147_483_647.0).ceil() as i32
+}
+
+/// Exclusive upper bound of the crit bonus roll, `nextInt(damage / 2 + 2)`
+/// (`AbstractArrow.java:454-456`). Never zero, so the modulo cannot panic.
+const fn crit_bonus_bound(damage: i32) -> u32 {
+    let damage = if damage < 0 { 0 } else { damage };
+    (damage / 2 + 2) as u32
+}
+
+/// Pitch of the arrow hit sounds, `1.2 / (nextFloat() * 0.2 + 0.9)`
+/// (`AbstractArrow.java:500,547`), for a roll in `[0, 1)`.
+fn arrow_hit_pitch(roll: f32) -> f32 {
+    1.2 / roll.mul_add(0.2, 0.9)
+}
+
+/// How far a block hit backs the arrow off along the flight direction, the per-axis sign
+/// scaled by `0.05F` (`AbstractArrow.java:543-545`).
+fn block_hit_offset(velocity: Vector3<f64>) -> Vector3<f64> {
+    let step = f64::from(0.05f32);
+    let sign = |v: f64| if v == 0.0 { 0.0 } else { v.signum() };
+    Vector3::new(
+        sign(velocity.x) * step,
+        sign(velocity.y) * step,
+        sign(velocity.z) * step,
+    )
+}
+
+/// `AbstractArrow.ID_FLAGS` byte (`AbstractArrow.java:146,690-703`): bit 0x01 is the crit
+/// flag. The no-physics bit (0x02) is only used by loyal tridents returning to their owner.
+const fn arrow_flags_byte(critical: bool) -> u8 {
+    if critical { 0x01 } else { 0 }
 }
 
 const fn piercing_hit_limit(pierce_level: u8) -> usize {
@@ -1142,7 +1231,10 @@ const fn piercing_hit_limit(pierce_level: u8) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArrowEntity, calculate_arrow_damage, piercing_hit_limit};
+    use super::{
+        ArrowEntity, arrow_flags_byte, arrow_hit_pitch, block_hit_offset, calculate_arrow_damage,
+        crit_bonus_bound, piercing_hit_limit,
+    };
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::{
         DataComponentImpl, PotionContentsImpl, PotionDurationScaleImpl,
@@ -1150,6 +1242,7 @@ mod tests {
     use pumpkin_data::entity::EntityType;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_util::math::vector3::Vector3;
 
     fn tipped_payload(count: u8) -> ItemStack {
         let mut tipped = ItemStack::new(32, &Item::TIPPED_ARROW);
@@ -1250,5 +1343,80 @@ mod tests {
         assert_eq!(ArrowEntity::scale_arrow_effect_duration(1, 0.125), 1);
         assert_eq!(ArrowEntity::scale_arrow_effect_duration(-1, 0.125), -1);
         assert_eq!(ArrowEntity::scale_arrow_effect_duration(0, 0.125), 0);
+    }
+
+    #[test]
+    fn arrow_damage_is_clamped_like_vanilla() {
+        // Negative NBT damage used to reach `% (damage / 2 + 2)` with a zero divisor.
+        assert_eq!(calculate_arrow_damage(1.0, -4.0), 0);
+        assert_eq!(calculate_arrow_damage(2.0, -2.5), 0);
+        assert_eq!(calculate_arrow_damage(1.0, -1.0e12), 0);
+        assert_eq!(calculate_arrow_damage(1.0, f64::MAX), i32::MAX);
+        assert_eq!(calculate_arrow_damage(1.0, f64::NAN), 0);
+    }
+
+    #[test]
+    fn crit_bonus_bound_is_never_zero() {
+        assert_eq!(crit_bonus_bound(0), 2);
+        assert_eq!(crit_bonus_bound(-4), 2);
+        assert_eq!(crit_bonus_bound(-5), 2);
+        assert_eq!(crit_bonus_bound(i32::MIN), 2);
+        assert_eq!(crit_bonus_bound(10), 7);
+        assert_eq!(crit_bonus_bound(i32::MAX), 1_073_741_825);
+    }
+
+    #[test]
+    fn arrow_hit_pitch_follows_vanilla_range() {
+        assert!((arrow_hit_pitch(0.0) - 1.2 / 0.9).abs() < 1.0e-6);
+        assert!((arrow_hit_pitch(1.0) - 1.2 / 1.1).abs() < 1.0e-6);
+        for i in 0..=100 {
+            let pitch = arrow_hit_pitch(i as f32 / 100.0);
+            assert!(pitch > 1.09 && pitch < 1.34, "pitch {pitch} out of range");
+        }
+    }
+
+    #[test]
+    fn block_hit_backs_off_against_flight_direction() {
+        let offset = block_hit_offset(Vector3::new(1.0, -2.0, 0.0));
+        let step = f64::from(0.05f32);
+        assert_eq!(offset.x, step);
+        assert_eq!(offset.y, -step);
+        assert_eq!(offset.z, 0.0);
+        let still = block_hit_offset(Vector3::new(0.0, -0.0, 0.0));
+        assert_eq!((still.x, still.y, still.z), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn arrow_flags_byte_carries_crit_bit() {
+        assert_eq!(arrow_flags_byte(true), 0x01);
+        assert_eq!(arrow_flags_byte(false), 0);
+    }
+
+    #[test]
+    fn abstract_arrow_tracked_slots_match_arrow_and_spectral_arrow() {
+        use pumpkin_data::tracked_data::{abstract_arrow, arrow, spectral_arrow};
+        for (abs, a, s) in [
+            (
+                abstract_arrow::ID_FLAGS,
+                arrow::ID_FLAGS,
+                spectral_arrow::ID_FLAGS,
+            ),
+            (
+                abstract_arrow::PIERCE_LEVEL,
+                arrow::PIERCE_LEVEL,
+                spectral_arrow::PIERCE_LEVEL,
+            ),
+            (
+                abstract_arrow::IN_GROUND,
+                arrow::IN_GROUND,
+                spectral_arrow::IN_GROUND,
+            ),
+        ] {
+            assert_eq!(abs.id.v26_2, a.id.v26_2);
+            assert_eq!(abs.id.v26_2, s.id.v26_2);
+        }
+        assert_eq!(abstract_arrow::ID_FLAGS.id.v26_2, 8);
+        assert_eq!(abstract_arrow::PIERCE_LEVEL.id.v26_2, 9);
+        assert_eq!(abstract_arrow::IN_GROUND.id.v26_2, 10);
     }
 }
