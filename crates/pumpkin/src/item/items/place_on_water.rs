@@ -83,14 +83,16 @@ impl ItemBehaviour for PlaceOnWaterBlockItem {
             is_against_world_border: false,
             sequence: VarInt(0),
         };
-        let Ok(Some((final_pos, new_state))) = server.block_registry.place_block(
-            &player_arc,
-            placed_block,
-            &server,
-            &use_item_on,
-            place_pos,
-            face,
-        ) else {
+        let Ok(Some((final_pos, new_state))) =
+            server.block_registry.place_block_bypassing_adventure(
+                &player_arc,
+                placed_block,
+                &server,
+                &use_item_on,
+                place_pos,
+                face,
+            )
+        else {
             return;
         };
         player.try_send_client_packet(&CBlockUpdate::new(

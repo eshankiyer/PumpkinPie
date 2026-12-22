@@ -650,7 +650,6 @@ impl BlockRegistry {
         world.set_block_state(&above, replacement, BlockFlags::NOTIFY_ALL);
     }
 
-    #[expect(clippy::too_many_lines)]
     pub fn place_block(
         &self,
         player: &Arc<Player>,
@@ -660,13 +659,55 @@ impl BlockRegistry {
         location: BlockPos,
         face: BlockDirection,
     ) -> Result<Option<(BlockPos, BlockStateId)>, BlockPlacingError> {
+        self.place_block_checked(
+            player,
+            placed_block,
+            server,
+            use_item_on,
+            location,
+            face,
+            false,
+        )
+    }
+
+    /// `BlockItem.useOn` reached without going through `ItemStack.useOn`, which is where vanilla
+    /// rejects Adventure mode (`ItemStack.java:360`). `PlaceOnWaterBlockItem.use` (lily pads,
+    /// frogspawn) takes this path, so Adventure players may place those on water.
+    pub fn place_block_bypassing_adventure(
+        &self,
+        player: &Arc<Player>,
+        placed_block: &'static Block,
+        server: &Arc<Server>,
+        use_item_on: &SUseItemOn,
+        location: BlockPos,
+        face: BlockDirection,
+    ) -> Result<Option<(BlockPos, BlockStateId)>, BlockPlacingError> {
+        self.place_block_checked(
+            player,
+            placed_block,
+            server,
+            use_item_on,
+            location,
+            face,
+            true,
+        )
+    }
+
+    #[expect(clippy::too_many_lines, clippy::too_many_arguments)]
+    fn place_block_checked(
+        &self,
+        player: &Arc<Player>,
+        placed_block: &'static Block,
+        server: &Arc<Server>,
+        use_item_on: &SUseItemOn,
+        location: BlockPos,
+        face: BlockDirection,
+        allow_adventure: bool,
+    ) -> Result<Option<(BlockPos, BlockStateId)>, BlockPlacingError> {
         let entity = &player.get_entity();
 
-        match player.gamemode.load() {
-            pumpkin_util::GameMode::Spectator | pumpkin_util::GameMode::Adventure => {
-                return Err(BlockPlacingError::InvalidGamemode);
-            }
-            _ => {}
+        if !placement_gamemode_allowed(player.gamemode.load(), allow_adventure) {
+            return Err(BlockPlacingError::InvalidGamemode);
         }
 
         let clicked_block_pos = BlockPos(location.0);
@@ -1698,10 +1739,21 @@ impl BlockRegistry {
     }
 }
 
+/// Spectators never place blocks. Adventure players are rejected by `ItemStack.useOn`
+/// (`ItemStack.java:360`) unless the caller reaches `BlockItem.useOn` directly.
+const fn placement_gamemode_allowed(mode: pumpkin_util::GameMode, allow_adventure: bool) -> bool {
+    match mode {
+        pumpkin_util::GameMode::Spectator => false,
+        pumpkin_util::GameMode::Adventure => allow_adventure,
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod test {
-    use super::block_item_place_sound;
+    use super::{block_item_place_sound, placement_gamemode_allowed};
     use pumpkin_data::{Block, sound::Sound};
+    use pumpkin_util::GameMode;
 
     #[test]
     fn block_item_place_sound_uses_block_and_shared_sound_types() {
@@ -1726,5 +1778,16 @@ mod test {
             block_item_place_sound(&Block::OAK_LEAVES).0,
             Sound::BlockGrassPlace
         );
+    }
+
+    #[test]
+    fn adventure_only_places_through_the_bypass() {
+        assert!(placement_gamemode_allowed(GameMode::Survival, false));
+        assert!(placement_gamemode_allowed(GameMode::Creative, false));
+        assert!(!placement_gamemode_allowed(GameMode::Adventure, false));
+        // PlaceOnWaterBlockItem.use -> BlockItem.useOn skips ItemStack.useOn's mayBuild check.
+        assert!(placement_gamemode_allowed(GameMode::Adventure, true));
+        assert!(!placement_gamemode_allowed(GameMode::Spectator, true));
+        assert!(!placement_gamemode_allowed(GameMode::Spectator, false));
     }
 }

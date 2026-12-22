@@ -445,8 +445,9 @@ mod tests {
     use pumpkin_data::BlockDirection;
     use pumpkin_data::block_properties::{HorizontalFacing, Orientation};
 
-    /// `CrafterBlock.getStateForPlacement`: looking down at the floor while facing north
-    /// gives front DOWN with top SOUTH; looking up gives UP/NORTH; level gives `*_UP`.
+    /// `CrafterBlock.getStateForPlacement` takes the front as the opposite of the nearest
+    /// vertical looking direction: looking up while facing north gives front DOWN with top
+    /// SOUTH, looking down gives UP/NORTH, and a horizontal front gives `*_UP`.
     #[test]
     fn placement_orientation_matches_vanilla() {
         assert_eq!(

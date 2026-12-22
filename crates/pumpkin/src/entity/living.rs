@@ -5678,6 +5678,14 @@ impl NBTStorage for LivingEntity {
         nbt.put_short("HurtTime", self.hurt_cooldown.load(Relaxed).max(0) as i16);
         nbt.put_short("DeathTime", i16::from(self.death_time.load(Relaxed)));
         nbt.put_bool("FallFlying", self.entity.is_fall_flying());
+        // `LivingEntity.java:761-764`: the kill-credit player and its window are saved together.
+        if let Some(player) = self.last_hurt_by_player.load() {
+            nbt.put_uuid("last_hurt_by_player", player);
+            nbt.put_int(
+                "last_hurt_by_player_memory_time",
+                self.last_hurt_by_player_time.load(Relaxed),
+            );
+        }
         // `Mob.addAdditionalSaveData` writes a non-zero DeathLootTableSeed
         // (`Mob.java:382-385`).
         let loot_table_seed = self.loot_table_seed.load();
@@ -5791,6 +5799,13 @@ impl NBTStorage for LivingEntity {
         self.entity
             .fall_flying
             .store(nbt.get_bool("FallFlying").unwrap_or(false), Relaxed);
+        // `LivingEntity.java:833-834`.
+        self.last_hurt_by_player
+            .store(nbt.get_uuid("last_hurt_by_player"));
+        self.last_hurt_by_player_time.store(
+            nbt.get_int("last_hurt_by_player_memory_time").unwrap_or(0),
+            Relaxed,
+        );
         // `Mob.readAdditionalSaveData` restores the optional loot seed, defaulting to zero
         // (`Mob.java:405-407`).
         self.loot_table_seed
@@ -5967,31 +5982,6 @@ impl LivingEntity {
 
         if self.health.load() <= 0.0 || self.dead.load(Relaxed) {
             return false; // Dying or dead
-        }
-
-        // `LivingEntity.resolvePlayerResponsibleForDamage` (`LivingEntity.java:1363-1375`): a
-        // player-caused hit starts a hundred-tick window in which a death still counts as that
-        // player's kill; a tamed wolf credits its owner, an ownerless tame wolf clears it.
-        if let Some(attacker) = cause.or(source) {
-            let attacker_entity = attacker.get_entity();
-            if attacker_entity.entity_type == &EntityType::PLAYER {
-                self.last_hurt_by_player
-                    .store(Some(attacker_entity.entity_uuid));
-                self.last_hurt_by_player_time
-                    .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
-            } else if attacker_entity.entity_type == &EntityType::WOLF
-                && let Some(wolf) = attacker.get_mob()
-                && wolf.is_tamed()
-            {
-                if let Some(owner) = wolf.get_owner_uuid() {
-                    self.last_hurt_by_player.store(Some(owner));
-                    self.last_hurt_by_player_time
-                        .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
-                } else {
-                    self.last_hurt_by_player.store(None);
-                    self.last_hurt_by_player_time.store(0, Relaxed);
-                }
-            }
         }
 
         // `LivingEntity.hurtServer` clamps negative incoming damage to zero rather than
@@ -6377,6 +6367,33 @@ impl LivingEntity {
             };
         let damage_sequence = self.last_damage_sequence.fetch_add(1, Relaxed) + 1;
         self.last_damage_taken.store(amount);
+
+        // `LivingEntity.resolvePlayerResponsibleForDamage` (`LivingEntity.java:1363-1375`): a
+        // player-caused hit starts a hundred-tick window in which a death still counts as that
+        // player's kill; a tamed wolf credits its owner, an ownerless tame wolf clears it. Vanilla
+        // resolves this only once the hit survived the hurt-cooldown gate (`hurtServer:1214-1234`),
+        // so a rejected tap during the invulnerability window never steals kill credit.
+        if let Some(attacker) = cause.or(source) {
+            let attacker_entity = attacker.get_entity();
+            if attacker_entity.entity_type == &EntityType::PLAYER {
+                self.last_hurt_by_player
+                    .store(Some(attacker_entity.entity_uuid));
+                self.last_hurt_by_player_time
+                    .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+            } else if attacker_entity.entity_type == &EntityType::WOLF
+                && let Some(wolf) = attacker.get_mob()
+                && wolf.is_tamed()
+            {
+                if let Some(owner) = wolf.get_owner_uuid() {
+                    self.last_hurt_by_player.store(Some(owner));
+                    self.last_hurt_by_player_time
+                        .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+                } else {
+                    self.last_hurt_by_player.store(None);
+                    self.last_hurt_by_player_time.store(0, Relaxed);
+                }
+            }
+        }
 
         // Armor, enchantment protection and resistance reduce only the incremental
         // damage actually dealt this hit, not the full raw amount (actuallyHurt calls
