@@ -270,15 +270,15 @@ use pumpkin_protocol::codec::var_ulong::VarULong;
 use pumpkin_protocol::java::client::play::{
     Animation, CAcknowledgeBlockChange, CActionBar, CAwardStats, CBlockEntityData, CBlockUpdate,
     CChangeDifficulty, CCloseContainer, CCombatDeath, CCustomPayload, CDisguisedChatMessage,
-    CEntityAnimation, CEntityPositionSync, CEntityVelocity, CGameEvent, CHurtAnimation,
-    CItemCooldown, CMapItemData, COpenBook, COpenScreen, COpenSignEditor, CParticle,
-    CPlayServerLinks, CPlayerAbilities, CPlayerInfoUpdate, CPlayerPosition, CPlayerSpawnPosition,
-    CRecipeBookAddSubset, CRecipeBookRemove, CRecipeBookSettings, CRespawn, CSetCamera,
-    CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem, CSetExperience,
-    CSetHealth, CSetPlayerInventory, CSetSelectedSlot, CSoundEffect, CStopSound, CSubtitle,
-    CSystemChatMessage, CTabList, CTitleAnimation, CTitleText, CUnloadChunk, CUpdateMobEffect,
-    CUpdateTime, GameEvent, MapIcon, MapPatch, PlayerAction, PlayerInfoFlags, PlayerSpawnData,
-    PreviousMessage, RecipeBookEntry, Statistic,
+    CEntityAnimation, CEntityPositionSync, CEntityStatus, CEntityVelocity, CGameEvent,
+    CHurtAnimation, CItemCooldown, CMapItemData, COpenBook, COpenScreen, COpenSignEditor,
+    CParticle, CPlayServerLinks, CPlayerAbilities, CPlayerInfoUpdate, CPlayerPosition,
+    CPlayerSpawnPosition, CRecipeBookAddSubset, CRecipeBookRemove, CRecipeBookSettings, CRespawn,
+    CSetCamera, CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem,
+    CSetExperience, CSetHealth, CSetPlayerInventory, CSetSelectedSlot, CSoundEffect, CStopSound,
+    CSubtitle, CSystemChatMessage, CTabList, CTitleAnimation, CTitleText, CUnloadChunk,
+    CUpdateMobEffect, CUpdateTime, GameEvent, MapIcon, MapPatch, PlayerAction, PlayerInfoFlags,
+    PlayerSpawnData, PreviousMessage, RecipeBookEntry, Statistic,
 };
 use pumpkin_protocol::java::server::play::{
     SClickSlot, SContainerButtonClick, SRenameItem, SSetBeacon, SlotActionType,
@@ -4621,16 +4621,12 @@ impl Player {
     }
 
     /// Updates the client of the player's current permission level.
+    /// Vanilla `PlayerList.sendPlayerPermissionLevel` sends the permission entity event only on
+    /// the player's own connection, so it reaches the client regardless of tracker state (for
+    /// example right after a `CRespawn`) and never leaks the op level to other players.
     pub fn send_permission_lvl_update(&self) {
-        let status = match self.permission_lvl.load() {
-            PermissionLvl::Zero => EntityStatus::PermissionLevelAll,
-            PermissionLvl::One => EntityStatus::PermissionLevelModerators,
-            PermissionLvl::Two => EntityStatus::PermissionLevelGamemasters,
-            PermissionLvl::Three => EntityStatus::PermissionLevelAdmins,
-            PermissionLvl::Four => EntityStatus::PermissionLevelOwners,
-        };
-        self.world()
-            .send_entity_status(&self.living_entity.entity, status, None);
+        let status = permission_entity_status(self.permission_lvl.load());
+        self.try_send_client_packet(&CEntityStatus::new(self.entity_id(), status as i8));
     }
 
     /// Sets the player's difficulty level.
@@ -5188,6 +5184,9 @@ impl Player {
                 player.get_entity().set_pos(position);
                 player.get_entity().set_rotation(yaw, pitch);
                 player.get_entity().last_pos.store(position);
+                // `ServerLevel.addDuringTeleport` -> `ChunkMap.addEntity`: pair the player
+                // with the destination's tracker only after the client switched dimension.
+                new_world.track_respawned_player(&player);
 
                 self.send_abilities_update();
 
@@ -8852,6 +8851,19 @@ const fn player_on_climbable(flying: bool, spectator: bool, climbing: bool) -> b
 }
 
 impl EntityBase for Player {
+    /// Vanilla `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1171-1177`): `this` is the
+    /// tracked player, so the camera compared is this player's own spectate target.
+    fn broadcast_to_player(&self, player: &Player) -> bool {
+        let own_id = self.entity_id();
+        let camera_entity_id = self.camera_target_id.load().unwrap_or(own_id);
+        crate::entity::broadcast_to_player_state(
+            own_id,
+            camera_entity_id,
+            player.is_spectator(),
+            Self::is_spectator(self),
+        )
+    }
+
     /// Vanilla `Player.getDismountPoses` (`Player.java:1871-1874`) extends the living default
     /// with crouching and swimming exits.
     fn get_dismount_poses(&self) -> Vec<EntityPose> {
@@ -10046,6 +10058,18 @@ pub(crate) const fn restore_creative_interaction_count(stack: &mut ItemStack, or
     }
 }
 
+/// Vanilla `PlayerList.sendPlayerPermissionLevel` maps the permission level onto the
+/// `PERMISSION_LEVEL_ALL + level` entity event (`EntityEvent` 24..=28).
+const fn permission_entity_status(level: PermissionLvl) -> EntityStatus {
+    match level {
+        PermissionLvl::Zero => EntityStatus::PermissionLevelAll,
+        PermissionLvl::One => EntityStatus::PermissionLevelModerators,
+        PermissionLvl::Two => EntityStatus::PermissionLevelGamemasters,
+        PermissionLvl::Three => EntityStatus::PermissionLevelAdmins,
+        PermissionLvl::Four => EntityStatus::PermissionLevelOwners,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -10055,9 +10079,9 @@ mod tests {
         damage_dealt_stat_points, experience_level_after_delta, extract_parrot_variant,
         first_fifth_level_crossed, is_crossbow_held_projectile, is_crossbow_inventory_projectile,
         is_valid_for_forced_respawn, is_vanishing_cursed, level_up_sound_volume,
-        may_use_item_at_allowed, player_death_experience_reward, player_death_velocity,
-        player_fire_immune_ticks, player_movement_emits_events, player_on_climbable,
-        read_last_death_location, read_root_vehicle, respawn_config_from_nbt,
+        may_use_item_at_allowed, permission_entity_status, player_death_experience_reward,
+        player_death_velocity, player_fire_immune_ticks, player_movement_emits_events,
+        player_on_climbable, read_last_death_location, read_root_vehicle, respawn_config_from_nbt,
         respawn_config_to_nbt, restore_creative_interaction_count, sleeping_long_enough,
         write_last_death_location, write_root_vehicle,
     };
@@ -10073,6 +10097,21 @@ mod tests {
 
     /// Vanilla `PlayerChunkSender.MAX_UNACKNOWLEDGED_BATCHES` (`PlayerChunkSender.java:28`)
     /// caps unacknowledged chunk batches at 10.
+    #[test]
+    fn permission_level_maps_to_vanilla_entity_events() {
+        use pumpkin_util::permission::PermissionLvl;
+        // `PlayerList.sendPlayerPermissionLevel`: entity event 24 + permission level.
+        for (level, event) in [
+            (PermissionLvl::Zero, 24),
+            (PermissionLvl::One, 25),
+            (PermissionLvl::Two, 26),
+            (PermissionLvl::Three, 27),
+            (PermissionLvl::Four, 28),
+        ] {
+            assert_eq!(permission_entity_status(level) as i8, event);
+        }
+    }
+
     #[test]
     fn chunk_batch_ack_window_matches_vanilla() {
         // The window opens to its full size on the first acknowledged batch.

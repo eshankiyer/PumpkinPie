@@ -4778,9 +4778,9 @@ impl World {
     pub fn send_world_info(
         &self,
         player: &Arc<Player>,
-        position: Vector3<f64>,
-        yaw: f32,
-        pitch: f32,
+        _position: Vector3<f64>,
+        _yaw: f32,
+        _pitch: f32,
     ) {
         if let ClientPlatform::Java(client) = player.client.as_ref() {
             self.worldborder
@@ -4797,23 +4797,8 @@ impl World {
             player.try_send_client_packet(&CGameEvent::new(GameEvent::StartWaitingChunks, 0.0));
         }
 
-        let entity = &player.get_entity();
-
-        self.broadcast_packet_except(
-            &[player.gameprofile.id],
-            // TODO: add velo
-            &CSpawnEntity::new(
-                entity.entity_id.into(),
-                player.gameprofile.id,
-                i32::from(EntityType::PLAYER.id).into(),
-                position,
-                pitch,
-                yaw,
-                yaw,
-                0.into(),
-                Vector3::new(0.0, 0.0, 0.0),
-            ),
-        );
+        // Other players receive this player's spawn through the entity tracker pairing
+        // (`World::track_respawned_player`), as vanilla only pairs via `ChunkMap.TrackedEntity`.
 
         player.send_client_information();
 
@@ -5294,6 +5279,10 @@ impl World {
         player.get_entity().set_pos(position);
         player.get_entity().set_rotation(yaw, pitch);
         player.get_entity().last_pos.store(position);
+        // `PlayerList.respawn` -> `ServerLevel.addRespawnedPlayer` -> `ChunkMap.addEntity`:
+        // the respawned player is (re)registered with the target world's tracker after the
+        // client received `CRespawn`, for same-world and cross-dimension respawns alike.
+        target_world.track_respawned_player(player);
 
         // TODO: difficulty, exp bar, status effect
 
@@ -5446,47 +5435,27 @@ impl World {
                         entity.read_nbt_non_mut(entity_nbt);
                         entity.init_data_tracker();
 
-                        let base_entity = entity.get_entity();
                         // Clear velocity so the client does not replay the drop
                         // animation; residual velocity from the original drop is
                         // stale data.
-                        base_entity.velocity.store(Vector3::default());
-
-                        // Vanilla `ServerPlayer.broadcastToPlayer` filters this pairing
-                        // (`ServerPlayer.java:1175-1181`).
-                        if entity.broadcast_to_player(&player) {
-                            player.client.enqueue_spawn_packet(&entity);
-                            // Vanilla `ServerEntity.sendPairingData` sends all per-entity state to
-                            // this newly tracking player (`ServerEntity.java:274-319`).
-                            entity.send_pairing_data_to(player.as_ref());
-                            player.try_restore_vehicle(&entity);
-                        }
+                        entity.get_entity().velocity.store(Vector3::default());
                         entities_to_add.push(entity);
                     }
 
-                    if !entities_to_add.is_empty() {
-                        world.entities.rcu(|current_entities| {
-                            let mut new_entities = (**current_entities).clone();
-                            new_entities.extend(entities_to_add.iter().cloned());
-                            new_entities
-                        });
+                    // Vanilla `EntityCallbacks.onTrackingStart` -> `ChunkMap.addEntity`:
+                    // loaded entities join the tracker like any other, which pairs them
+                    // with every player in range (spawn + `sendPairingData`) and lets
+                    // removal, entity events and effects reach those players later.
+                    for entity in world.add_loaded_entities(entities_to_add) {
+                        // The vehicle is paired by now, so the passenger link is valid.
+                        player.try_restore_vehicle(&entity);
                     }
                 } else {
                     // The chunk's entities are already live (another watcher loaded
-                    // them). Just send this player the spawn packets for the live
-                    // entities currently in this chunk.
+                    // them) and already tracked: `EntityTracker::update_player_position`
+                    // pairs this player with them. Only the logout vehicle is restored.
                     for entity in world.entities.load().iter() {
-                        let base_entity = entity.get_entity();
-                        if base_entity.chunk_pos.load() == position {
-                            // Vanilla `ServerPlayer.broadcastToPlayer` filters this pairing
-                            // (`ServerPlayer.java:1175-1181`).
-                            if !base_entity.broadcast_to_player(&player) {
-                                continue;
-                            }
-                            player.client.enqueue_spawn_packet(entity);
-                            // Vanilla `ServerEntity.sendPairingData` sends all per-entity state to
-                            // this newly tracking player (`ServerEntity.java:274-319`).
-                            entity.send_pairing_data_to(player.as_ref());
+                        if entity.get_entity().chunk_pos.load() == position {
                             player.try_restore_vehicle(entity);
                         }
                     }
@@ -5879,6 +5848,25 @@ impl World {
         Ok(())
     }
 
+    /// Re-registers a player that is already in [`World::players`] with this world's entity
+    /// tracker after a respawn or dimension change.
+    ///
+    /// Vanilla removes the old player entity from its level (`ChunkMap.removeEntity`, which
+    /// also unpairs the player from everything it saw) and adds the new one through
+    /// `ChunkMap.addEntity`. Mirroring that clears stale pairings left by the client-side level
+    /// reset of `CRespawn` and pairs the player both ways with everything in range, so
+    /// tracker-routed packets (entity events, effects, removals) reach it again.
+    pub fn track_respawned_player(&self, player: &Arc<Player>) {
+        let entity = player.clone() as Arc<dyn EntityBase>;
+        self.entity_tracker.remove_entity(entity.as_ref(), self);
+        self.entity_tracker.add_entity(&entity, self);
+        debug_assert!(
+            self.entity_tracker
+                .has_entity_with_id(player.get_entity().entity_id),
+            "a respawned player must be tracked by its world"
+        );
+    }
+
     /// Removes a player from the world and broadcasts a disconnect message if enabled.
     ///
     /// This function removes a player from the world based on their `Player` reference.
@@ -6045,6 +6033,36 @@ impl World {
         }
     }
 
+    /// Makes entities read from a loaded chunk live: vanilla
+    /// `PersistentEntitySectionManager.addEntity` followed by `EntityCallbacks.onTrackingStart`
+    /// (`ChunkMap.addEntity`). Entities whose UUID is already live are skipped, as vanilla
+    /// refuses duplicate UUIDs. Returns the entities that were actually added.
+    pub fn add_loaded_entities(
+        &self,
+        entities: Vec<Arc<dyn EntityBase>>,
+    ) -> Vec<Arc<dyn EntityBase>> {
+        if entities.is_empty() {
+            return entities;
+        }
+        let mut accepted = Vec::new();
+        self.entities.rcu(|current_entities| {
+            accepted = select_new_by_uuid(
+                current_entities.iter().map(|e| e.get_entity().entity_uuid),
+                entities
+                    .iter()
+                    .map(|e| (e.get_entity().entity_uuid, e.clone())),
+            );
+            let mut new_entities = (**current_entities).clone();
+            new_entities.extend(accepted.iter().cloned());
+            new_entities
+        });
+        for entity in &accepted {
+            self.spawn_state.load().add_entity(self, entity.as_ref());
+            self.entity_tracker.add_entity(entity, self);
+        }
+        accepted
+    }
+
     #[expect(clippy::needless_pass_by_value)]
     pub fn add_entity_silent(&self, entity: Arc<dyn EntityBase>) {
         let base_entity = entity.get_entity();
@@ -6096,6 +6114,26 @@ impl World {
             new_entities.retain(|e| e.get_entity().entity_uuid != base_entity.entity_uuid);
             new_entities
         });
+
+        // Vanilla `EntityCallbacks.onTrackingEnd` drops an `EnderDragon`'s parts from
+        // `ServerLevel.dragonParts` together with the dragon.
+        // `Entity::remove` passes the base `Entity`, so the parts are found by owner UUID.
+        if base_entity.entity_type.id == EntityType::ENDER_DRAGON.id {
+            let parts: Vec<_> = self
+                .entities
+                .load()
+                .iter()
+                .filter(|e| {
+                    e.cast_any()
+                        .downcast_ref::<crate::entity::boss::ender_dragon::EnderDragonPart>()
+                        .is_some_and(|part| part.dragon_uuid == base_entity.entity_uuid)
+                })
+                .cloned()
+                .collect();
+            for part in parts {
+                self.remove_entity(part.as_ref());
+            }
+        }
     }
 
     pub async fn remove_entities_in_chunks(
@@ -9069,6 +9107,19 @@ impl World {
     }
 }
 
+/// Keeps the candidates whose UUID is neither already live nor repeated earlier in the batch,
+/// in order. Vanilla `PersistentEntitySectionManager.addEntityUuid` rejects a duplicate UUID.
+fn select_new_by_uuid<T>(
+    existing: impl IntoIterator<Item = Uuid>,
+    candidates: impl IntoIterator<Item = (Uuid, T)>,
+) -> Vec<T> {
+    let mut seen: FxHashSet<Uuid> = existing.into_iter().collect();
+    candidates
+        .into_iter()
+        .filter_map(|(uuid, value)| seen.insert(uuid).then_some(value))
+        .collect()
+}
+
 const fn lightning_target_position(
     chunk_pos: Vector2<i32>,
     local_x: i32,
@@ -9216,6 +9267,23 @@ mod tests {
     use super::{bedrock_block_breaking_rate, bedrock_chest_block_actor};
 
     use super::*;
+
+    #[test]
+    fn loaded_entities_skip_live_and_repeated_uuids() {
+        let live = Uuid::from_u128(1);
+        let fresh = Uuid::from_u128(2);
+        let other = Uuid::from_u128(3);
+        let accepted = select_new_by_uuid(
+            [live],
+            [
+                (live, "dup-live"),
+                (fresh, "a"),
+                (fresh, "dup-batch"),
+                (other, "b"),
+            ],
+        );
+        assert_eq!(accepted, vec!["a", "b"]);
+    }
 
     #[test]
     fn sky_darken_applies_weather_blending() {

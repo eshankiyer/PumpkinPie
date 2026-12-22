@@ -585,19 +585,11 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         )
     }
 
-    /// Vanilla `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1175-1181`) is evaluated
-    /// when a tracking player receives an entity pairing.
-    fn broadcast_to_player(&self, player: &Player) -> bool {
-        let camera_entity_id = player
-            .camera_target_id
-            .load()
-            .unwrap_or_else(|| player.entity_id());
-        broadcast_to_player_state(
-            self.get_entity().entity_id,
-            camera_entity_id,
-            player.is_spectator(),
-            self.is_spectator(),
-        )
+    /// Vanilla `Entity.broadcastToPlayer` (`Entity.java:3434-3436`) lets every tracking
+    /// player pair with an ordinary entity; `Player` overrides this with the
+    /// `ServerPlayer.broadcastToPlayer` spectator/camera filter.
+    fn broadcast_to_player(&self, _player: &Player) -> bool {
+        true
     }
 
     fn is_collidable(&self, _entity: Option<Box<dyn EntityBase>>) -> bool {
@@ -1603,9 +1595,11 @@ const fn can_teleport_state(
     !(from_end && to_overworld && has_unseen_credits_passenger)
 }
 
-/// Vanilla `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1175-1181`) shows a
-/// spectator only its camera entity, while ordinary players do not receive spectator entities.
-const fn broadcast_to_player_state(
+/// Vanilla `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1171-1177`): a spectating
+/// viewer only sees the tracked player while that player's camera is itself (it is not
+/// spectating another entity); ordinary viewers do not receive spectator players.
+/// `entity_id`/`camera_entity_id` belong to the tracked player, not the viewer.
+pub(crate) const fn broadcast_to_player_state(
     entity_id: i32,
     camera_entity_id: i32,
     viewer_is_spectator: bool,
@@ -7385,8 +7379,9 @@ mod entity_hook_tests {
 
     #[test]
     fn entity_pairing_visibility_matches_server_player_filter() {
-        // `ServerPlayer.broadcastToPlayer` keeps a spectator's camera entity visible and hides
-        // spectator entities from ordinary players (`ServerPlayer.java:1175-1181`).
+        // `ServerPlayer.broadcastToPlayer` shows a spectating viewer a player only while that
+        // player's camera is itself, and hides spectator players from ordinary viewers
+        // (`ServerPlayer.java:1171-1177`).
         assert!(broadcast_to_player_state(7, 7, true, false));
         assert!(!broadcast_to_player_state(8, 7, true, false));
         assert!(broadcast_to_player_state(8, 7, false, false));

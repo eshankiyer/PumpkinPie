@@ -2183,11 +2183,12 @@ impl LivingEntity {
             ambient: effect.ambient,
         };
 
-        let chunk_pos = self.entity.chunk_pos.load();
+        // Same recipients as `World::send_remove_mob_effect`, so a client that saw an effect
+        // added through the tracker also sees it removed.
         self.entity
             .world
             .load()
-            .broadcast_to_chunk_editioned(chunk_pos, &je_packet, &be_packet);
+            .send_to_tracking_players_and_self_editioned(&self.entity, &je_packet, &be_packet);
     }
 
     /// `LivingEntity.updateEffectVisibility`, applied immediately on the server because Pumpkin

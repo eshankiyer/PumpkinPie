@@ -5,21 +5,18 @@ use crossbeam::atomic::AtomicCell;
 use dashmap::DashMap;
 use dashmap::DashSet;
 use pumpkin_protocol::bedrock::client::remove_actor::CRemoveActor;
-use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
-use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::codec::var_long::VarLong;
 use pumpkin_protocol::java::client::play::{
-    CEntityVelocity, CHeadRot, CRemoveEntities, CSetEntityMetadata, CSetEquipment, CSetPassengers,
-    Metadata,
+    CEntityVelocity, CHeadRot, CRemoveEntities, CSetEntityMetadata, Metadata,
 };
 use pumpkin_protocol::{BClientPacket, ClientPacket};
-use pumpkin_util::GameMode;
 use pumpkin_util::math::get_section_cord;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::version::JavaMinecraftVersion;
 use uuid::Uuid;
 
 use crate::entity::EntityBase;
+use crate::entity::boss::ender_dragon::EnderDragonPart;
 use crate::entity::player::Player;
 use crate::net::ClientPlatform;
 use crate::net::java::JavaClient;
@@ -88,11 +85,10 @@ impl TrackedEntity {
         effective_range
     }
 
+    /// Vanilla `ChunkMap.TrackedEntity.updatePlayer` gates pairing on
+    /// `Entity.broadcastToPlayer`, which `ServerPlayer` overrides for spectators and cameras.
     fn broadcast_to_player(&self, player: &Player) -> bool {
-        self.entity.get_player().is_none_or(|target_player| {
-            player.gamemode.load() == GameMode::Spectator
-                || target_player.gamemode.load() != GameMode::Spectator
-        })
+        self.entity.broadcast_to_player(player)
     }
 
     pub fn update_player(&self, player: &Arc<Player>, _world: &World) {
@@ -136,6 +132,9 @@ impl TrackedEntity {
     #[allow(clippy::too_many_lines)]
     pub fn add_pairing(&self, player: &Arc<Player>) {
         player.client.try_enqueue_spawn_packet(&self.entity);
+        // Vanilla `ServerEntity.sendPairingData`: non-default tracked data, client-syncable
+        // attributes, equipment, passengers/vehicle and leash links follow the spawn packet.
+        self.entity.send_pairing_data_to(player);
 
         if let Some(target_player) = self.entity.get_player() {
             let skin_parts = target_player.config.load().skin_parts;
@@ -195,79 +194,6 @@ impl TrackedEntity {
         {
             let motion = CEntityVelocity::new(self.entity_id.into(), vel);
             if let Ok(data) = client.serialize_packet(&motion) {
-                client.try_enqueue_packet(data);
-            }
-        }
-
-        if let ClientPlatform::Java(client) = player.client.as_ref() {
-            let version = client.version.load();
-            // TODO: Support older versions
-            if version >= JavaMinecraftVersion::V_26_2
-                && let Some(non_default) = self
-                    .entity
-                    .get_entity()
-                    .synched_data
-                    .get_non_default_values_for_version(&version)
-            {
-                let packet = CSetEntityMetadata::new(self.entity_id.into(), non_default);
-                if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version)
-                {
-                    client.try_enqueue_packet(packet_data);
-                }
-            }
-        }
-
-        if let Some(living) = self.entity.get_living_entity()
-            && let Ok(equipment_guard) = living.entity_equipment.try_lock()
-        {
-            let mut equipment_list = Vec::new();
-            for (slot, item_stack) in &equipment_guard.equipment {
-                if !item_stack.is_empty() {
-                    equipment_list.push((slot.discriminant(), item_stack.clone()));
-                }
-            }
-            if !equipment_list.is_empty() {
-                let equipment: Vec<(i8, ItemStackSerializer)> = equipment_list
-                    .iter()
-                    .map(|(slot, stack)| (*slot, ItemStackSerializer::from(stack.clone())))
-                    .collect();
-                let packet = CSetEquipment::new(self.entity_id.into(), equipment);
-                if let ClientPlatform::Java(client) = player.client.as_ref()
-                    && let Ok(data) = client.serialize_packet(&packet)
-                {
-                    client.try_enqueue_packet(data);
-                }
-            }
-        }
-
-        if let Ok(passengers) = self.entity.get_entity().passengers.try_lock()
-            && !passengers.is_empty()
-        {
-            let passenger_ids: Vec<VarInt> = passengers
-                .iter()
-                .map(|p| VarInt(p.get_entity().entity_id))
-                .collect();
-            let packet = CSetPassengers::new(VarInt(self.entity_id), &passenger_ids);
-            if let ClientPlatform::Java(client) = player.client.as_ref()
-                && let Ok(data) = client.serialize_packet(&packet)
-            {
-                client.try_enqueue_packet(data);
-            }
-        }
-
-        if let Ok(vehicle_guard) = self.entity.get_entity().vehicle.try_lock()
-            && let Some(vehicle) = vehicle_guard.as_ref()
-            && let Ok(vehicle_passengers) = vehicle.get_entity().passengers.try_lock()
-        {
-            let passenger_ids: Vec<VarInt> = vehicle_passengers
-                .iter()
-                .map(|p| VarInt(p.get_entity().entity_id))
-                .collect();
-            let packet =
-                CSetPassengers::new(VarInt(vehicle.get_entity().entity_id), &passenger_ids);
-            if let ClientPlatform::Java(client) = player.client.as_ref()
-                && let Ok(data) = client.serialize_packet(&packet)
-            {
                 client.try_enqueue_packet(data);
             }
         }
@@ -443,6 +369,14 @@ impl TrackedEntity {
     }
 }
 
+/// Vanilla `ChunkMap.addEntity` never tracks `EnderDragonPart`s (they live in
+/// `ServerLevel.dragonParts` and are hit through the dragon) and skips entity types whose
+/// client tracking range is zero.
+#[must_use]
+pub const fn chunk_map_tracks(is_dragon_part: bool, client_tracking_range: u32) -> bool {
+    !is_dragon_part && client_tracking_range != 0
+}
+
 pub struct EntityTracker {
     pub entity_map: DashMap<i32, Arc<TrackedEntity>>,
 }
@@ -493,7 +427,7 @@ impl EntityTracker {
     pub fn add_entity(&self, entity: &Arc<dyn EntityBase>, world: &World) {
         let entity_type = entity.get_entity().entity_type;
         let range = entity_type.client_tracking_range;
-        if range == 0 {
+        if !chunk_map_tracks(entity.cast_any().is::<EnderDragonPart>(), range) {
             return;
         }
         let update_interval = entity_type.update_interval;
@@ -606,5 +540,28 @@ impl EntityTracker {
                 tracked.entity.get_entity().send_dirty_entity_data();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EntityTracker, chunk_map_tracks};
+
+    #[test]
+    fn chunk_map_skips_dragon_parts_and_untracked_types() {
+        // `ChunkMap.addEntity` starts with `!(entity instanceof EnderDragonPart)` and returns
+        // for a zero `clientTrackingRange`.
+        assert!(chunk_map_tracks(false, 10));
+        assert!(!chunk_map_tracks(true, 10));
+        assert!(!chunk_map_tracks(false, 0));
+        assert!(!chunk_map_tracks(true, 0));
+    }
+
+    #[test]
+    fn empty_tracker_knows_no_entities() {
+        let tracker = EntityTracker::default();
+        assert!(!tracker.has_entity_with_id(1));
+        assert!(!tracker.is_tracked_by_any_player(1));
+        assert!(tracker.get_tracked_entity(1).is_none());
     }
 }
