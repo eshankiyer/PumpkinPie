@@ -121,9 +121,4 @@ impl CopperBulbBlock {
         props.powered = signal;
         world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
     }
-
-    fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        let props = CopperBulbLikeProperties::from_state_id(args.state.id);
-        if props.lit { Some(15) } else { Some(0) }
-    }
 }

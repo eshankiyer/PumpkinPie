@@ -5574,8 +5574,7 @@ impl Player {
                 self.add_exhaustion(damage_type.exhaustion);
             }
             if health <= 0.0 {
-                let death_message =
-                    LivingEntity::get_death_message(caller, damage_type, source, cause);
+                let death_message = self.living_entity.get_death_message(caller);
                 // `damage_type` is the non-null damage source carried by every live damage
                 // call, even when that source has no entity (`Player.java:526-540`).
                 self.handle_killed(&death_message, true);

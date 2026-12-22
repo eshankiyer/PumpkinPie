@@ -268,9 +268,11 @@ impl DispenserBlock {
     const EXPERIENCE_BOTTLE_PROJECTILE_UNCERTAINTY: f64 = 3.0;
     const POTION_PROJECTILE_POWER: f64 = 1.375;
     const POTION_PROJECTILE_UNCERTAINTY: f64 = 3.0;
-    // Fire charges and wind charges share these values.
-    const FIREBALL_PROJECTILE_POWER: f64 = 1.0;
-    const FIREBALL_PROJECTILE_UNCERTAINTY: f64 = 6.666_666_5;
+    // Fire charges and wind charges declare `power(1.0F)` / `uncertainty(6.6666665F)` in their
+    // `createDispenseConfig`, but both override `ProjectileItem.shoot` as a no-op
+    // (FireChargeItem.java:75-87, WindChargeItem.java:68-79), so those values never reach the
+    // projectile; `dispense_fire_charge` / `dispense_wind_charge` apply `asProjectile`'s own
+    // spread instead and need no power/uncertainty constants.
     const FIREWORK_PROJECTILE_POWER: f64 = 0.5;
     const FIREWORK_PROJECTILE_UNCERTAINTY: f64 = 1.0;
     /// `FireworkRocketItem.getEntityJustOutsideOfBlockPos` (FireworkRocketItem.java:92-95).
@@ -847,11 +849,14 @@ impl DispenserBlock {
 
     fn dispense_fire_charge(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
         let _ = item.split(1);
-        let entity = Entity::new(
-            ctx.world.clone(),
-            Self::projectile_spawn_position(ctx),
-            &EntityType::SMALL_FIREBALL,
-        );
+        // `FireChargeItem.createDispenseConfig` (FireChargeItem.java:80-86) positions the
+        // fireball with `DispenserBlock.getDispensePosition(source, 1.0, Vec3.ZERO)`: a full
+        // block along the facing, not the generic 0.7 of `projectile_spawn_position`.
+        let spawn_pos = ctx
+            .position
+            .to_centered_f64()
+            .add(&(to_normal(ctx.facing) * 1.0));
+        let entity = Entity::new(ctx.world.clone(), spawn_pos, &EntityType::SMALL_FIREBALL);
         let fireball = SmallFireballEntity::new(entity);
         let facing = to_normal(ctx.facing);
         let dir = Vector3::new(

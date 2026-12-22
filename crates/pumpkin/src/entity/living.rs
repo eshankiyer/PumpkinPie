@@ -33,7 +33,10 @@ use crate::block::OnLandedUponArgs;
 use crate::entity::attributes::AttributeInstance;
 use crate::entity::attributes::Modifier;
 use crate::entity::attributes::ModifierOperation;
-use crate::entity::combat::{breach_armor_fraction, knockback_after_resistance};
+use crate::entity::combat::{
+    CombatEntry, CombatRules, CombatStatusChange, CombatTracker, FallLocation,
+    knockback_after_resistance,
+};
 use crate::entity::mob::Mob;
 use crate::entity::mob::equipment::DEFAULT_EQUIPMENT_DROP_CHANCE;
 use crate::entity::mob::slime::SlimeEntity;
@@ -46,7 +49,6 @@ use crate::world::World;
 use crate::world::loot::{LootContextParameters, LootTableExt};
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::attributes::Attributes;
-use pumpkin_data::damage::DeathMessageType;
 use pumpkin_data::data_component_impl::Operation;
 use pumpkin_data::data_component_impl::food::{
     ConsumableImpl, ConsumeAnimation, ConsumeEffect, UseEffectsImpl, UseRemainderImpl,
@@ -60,7 +62,7 @@ use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::{EntityPose, EntityStatus, EntityType, MobCategory};
 use pumpkin_data::item_stack::{DamageResult, ItemStack};
 use pumpkin_data::sound::SoundCategory;
-use pumpkin_data::{Block, Enchantment, translation};
+use pumpkin_data::{Block, Enchantment};
 use pumpkin_data::{damage::DamageType, sound::Sound};
 use pumpkin_inventory::entity_equipment::EntityEquipment;
 use pumpkin_nbt::compound::NbtCompound;
@@ -68,7 +70,8 @@ use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::item_stack_seralizer::ItemStackTemplateSerializer;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::java::client::play::{
-    CEntityStatus, CHurtAnimation, CSetPlayerInventory, CTakeItemEntity, CUpdateMobEffect,
+    CCombatEnd, CCombatEnter, CEntityStatus, CHurtAnimation, CSetPlayerInventory, CTakeItemEntity,
+    CUpdateMobEffect,
 };
 use pumpkin_protocol::{
     codec::item_stack_seralizer::ItemStackSerializer,
@@ -284,24 +287,6 @@ fn active_item_for_state(
     }
 }
 
-/// Maps the block behind vanilla's `FallLocation.blockToFallLocation` to its language-key
-/// suffix (`FallLocation.java:12-29`).
-fn fall_location_id(block: &Block) -> &'static str {
-    if block == &Block::LADDER || block.has_tag(&tag::Block::MINECRAFT_TRAPDOORS) {
-        "ladder"
-    } else if block == &Block::VINE {
-        "vines"
-    } else if block == &Block::WEEPING_VINES || block == &Block::WEEPING_VINES_PLANT {
-        "weeping_vines"
-    } else if block == &Block::TWISTING_VINES || block == &Block::TWISTING_VINES_PLANT {
-        "twisting_vines"
-    } else if block == &Block::SCAFFOLDING {
-        "scaffolding"
-    } else {
-        "other_climbable"
-    }
-}
-
 /// The bow's supported projectile predicate (`BowItem.java:107-109`).
 const fn is_bow_projectile(item: &Item) -> bool {
     item.id == Item::ARROW.id
@@ -436,6 +421,9 @@ pub struct LivingEntity {
 
     /// The position where the entity was last climbing, used for death messages
     pub climbing_pos: AtomicCell<Option<BlockPos>>,
+    /// Vanilla `LivingEntity.combatTracker` (`LivingEntity.java:1974-1976`): the damage history
+    /// that death messages and the player combat packets are built from.
+    pub combat_tracker: std::sync::Mutex<CombatTracker>,
 
     /// The entity ID of the entity that last attacked this living entity.
     pub last_attacker_id: AtomicI32,
@@ -713,6 +701,7 @@ impl LivingEntity {
             discard_friction: AtomicBool::new(false),
             climbing: AtomicBool::new(false),
             climbing_pos: AtomicCell::new(None),
+            combat_tracker: std::sync::Mutex::new(CombatTracker::new()),
             last_attacker_id: AtomicI32::new(0),
             last_attacked_time: AtomicI32::new(0),
             last_damage_state: AtomicCell::new((0, 0, false)),
@@ -3361,63 +3350,12 @@ impl LivingEntity {
         }
 
         if ground {
-            let fall_distance = self.fall_distance.swap(0.0);
-            // `LivingEntity.checkFallDamage` (`LivingEntity.java`): landing with a positive
-            // fall distance re-runs `onChangedBlock` (location-changed enchantment effects).
-            if fall_distance > 0.0 {
-                self.on_changed_block(caller);
-            }
-            let fall_distance = self
-                .is_ignoring_fall_damage_from_current_impulse()
-                .then(|| self.current_impulse_impact_pos.load())
-                .flatten()
-                .map_or(fall_distance, |impact_pos| {
-                    let effective = impulse_limited_fall_distance(
-                        fall_distance,
-                        self.entity.pos.load().y,
-                        impact_pos.y,
-                    );
-                    if effective <= 0.0 {
-                        self.reset_current_impulse_context();
-                    } else {
-                        self.try_reset_current_impulse_context();
-                    }
-                    effective
-                });
-            if fall_distance <= 0.0
-                || dont_damage
-                || self.should_prevent_fall_damage()
-                || self.should_prevent_fall_damage_in_area()
-                || self.is_immune_to_fall_damage()
-            {
-                return;
-            }
-            let world = self.entity.world.load();
-            let landed_pos = self.entity.get_pos_with_y_offset(0.2).0;
-            let block = world.get_block(&landed_pos);
-            let pumpkin_block = world.block_registry.get_pumpkin_block(block.id);
-            if let Some(pumpkin_block) = pumpkin_block {
-                pumpkin_block.on_landed_upon(OnLandedUponArgs {
-                    world: &world,
-                    position: &landed_pos,
-                    fall_distance,
-                    entity: caller,
-                });
-            } else {
-                self.handle_fall_damage(caller, fall_distance, 1.0);
-            }
-
-            // `Entity.checkFallDamage` emits HIT_GROUND after the landing hook with the
-            // supporting block in its context (`Entity.java:1550-1567`).
-            crate::world::game_event::emit_game_event(
-                &world,
-                &pumpkin_data::game_event::GameEvent::HitGround,
-                self.entity.pos.load(),
-                &crate::world::game_event::GameEventContext {
-                    source_entity: entity_arc(caller),
-                    affected_block_state: Some(world.get_block_state(&landed_pos).id),
-                },
-            );
+            // `Entity.checkFallDamage` resets the fall distance only after `fallOn` has run
+            // (`Entity.java:1555-1566`), so the landing damage is recorded in the combat
+            // tracker with the full fall distance (`CombatTracker.java:40`), which the
+            // fall-death messages depend on.
+            self.land_with_fall_distance(caller, dont_damage, self.fall_distance.load());
+            self.fall_distance.store(0.0);
         } else if height_difference < 0.0 {
             let new_fall_distance = if !self.should_prevent_fall_damage()
                 && !self.should_prevent_fall_damage_in_area()
@@ -3429,6 +3367,73 @@ impl LivingEntity {
             };
             self.fall_distance.store(new_fall_distance);
         }
+    }
+
+    /// The landing half of `Entity.checkFallDamage` / `LivingEntity.checkFallDamage`
+    /// (`Entity.java:1555-1564`; `LivingEntity.java:368-390`), run while the entity still
+    /// carries its fall distance.
+    fn land_with_fall_distance(
+        &self,
+        caller: &dyn EntityBase,
+        dont_damage: bool,
+        fall_distance: f32,
+    ) {
+        // `LivingEntity.checkFallDamage` (`LivingEntity.java`): landing with a positive
+        // fall distance re-runs `onChangedBlock` (location-changed enchantment effects).
+        if fall_distance > 0.0 {
+            self.on_changed_block(caller);
+        }
+        let fall_distance = self
+            .is_ignoring_fall_damage_from_current_impulse()
+            .then(|| self.current_impulse_impact_pos.load())
+            .flatten()
+            .map_or(fall_distance, |impact_pos| {
+                let effective = impulse_limited_fall_distance(
+                    fall_distance,
+                    self.entity.pos.load().y,
+                    impact_pos.y,
+                );
+                if effective <= 0.0 {
+                    self.reset_current_impulse_context();
+                } else {
+                    self.try_reset_current_impulse_context();
+                }
+                effective
+            });
+        if fall_distance <= 0.0
+            || dont_damage
+            || self.should_prevent_fall_damage()
+            || self.should_prevent_fall_damage_in_area()
+            || self.is_immune_to_fall_damage()
+        {
+            return;
+        }
+        let world = self.entity.world.load();
+        let landed_pos = self.entity.get_pos_with_y_offset(0.2).0;
+        let block = world.get_block(&landed_pos);
+        let pumpkin_block = world.block_registry.get_pumpkin_block(block.id);
+        if let Some(pumpkin_block) = pumpkin_block {
+            pumpkin_block.on_landed_upon(OnLandedUponArgs {
+                world: &world,
+                position: &landed_pos,
+                fall_distance,
+                entity: caller,
+            });
+        } else {
+            self.handle_fall_damage(caller, fall_distance, 1.0);
+        }
+
+        // `Entity.checkFallDamage` emits HIT_GROUND after the landing hook with the
+        // supporting block in its context (`Entity.java:1550-1567`).
+        crate::world::game_event::emit_game_event(
+            &world,
+            &pumpkin_data::game_event::GameEvent::HitGround,
+            self.entity.pos.load(),
+            &crate::world::game_event::GameEventContext {
+                source_entity: entity_arc(caller),
+                affected_block_state: Some(world.get_block_state(&landed_pos).id),
+            },
+        );
     }
 
     pub fn handle_fall_damage(
@@ -3531,53 +3536,91 @@ impl LivingEntity {
         }
     }
 
-    pub fn get_death_message(
-        dyn_self: &dyn EntityBase,
+    /// `CombatTracker.getDeathMessage` (`CombatTracker.java:88-106`) for this entity, as
+    /// `ServerPlayer.die` and `TamableAnimal.die` build it before dying
+    /// (`ServerPlayer.java:883-887`; `TamableAnimal.java:223-228`).
+    pub fn get_death_message(&self, dyn_self: &dyn EntityBase) -> TextComponent {
+        let tracker = self
+            .combat_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tracker.get_death_message(dyn_self.get_display_name(), || {
+            self.get_kill_credit()
+                .map(|killer| killer.get_display_name())
+        })
+    }
+
+    /// Vanilla `LivingEntity.getKillCredit` (`LivingEntity.java:1978-1983`). Pumpkin keeps no
+    /// separate `lastHurtByPlayer` reference, so this resolves the last attacker
+    /// (`last_attacker_id`, following a projectile back to its owner like
+    /// `DamageSource.getEntity`) under the same rules `LivingEntity.baseTick` uses to drop
+    /// `lastHurtByMob`: it must be alive and have hit within 100 ticks (`LivingEntity.java:489-496`).
+    fn get_kill_credit(&self) -> Option<Arc<dyn EntityBase>> {
+        let attacker_id = self.last_attacker_id.load(Relaxed);
+        if attacker_id == 0
+            || self.entity.age.load(Relaxed) - self.last_attacked_time.load(Relaxed) > 100
+        {
+            return None;
+        }
+        let world = self.entity.world.load();
+        let attacker = world.get_entity_by_id(attacker_id)?;
+        let killer = match crate::entity::projectile::projectile_owner_id(attacker.as_ref()) {
+            Some(owner_id) => world.get_entity_by_id(owner_id)?,
+            None => attacker,
+        };
+        let living = killer.get_living_entity()?;
+        (living.health.load() > 0.0 && !living.dead.load(Relaxed)).then_some(killer)
+    }
+
+    /// Records an accepted hit in the combat tracker (`LivingEntity.actuallyHurt` ->
+    /// `CombatTracker.recordDamage`, `LivingEntity.java:1965-1966`; `Player.java:761-762`).
+    /// `damage` is what remains after absorption, and this runs before the health change.
+    fn record_combat_damage(
+        &self,
+        caller: &dyn EntityBase,
+        world: &World,
         damage_type: DamageType,
+        damage: f32,
         source: Option<&dyn EntityBase>,
         cause: Option<&dyn EntityBase>,
-    ) -> TextComponent {
-        match damage_type.death_message_type {
-            DeathMessageType::Default => {
-                if let Some(cause) = cause
-                    && source.is_some()
-                {
-                    TextComponent::translate_cross(
-                        format!("death.attack.{}.player", damage_type.message_id),
-                        format!("death.attack.{}.player", damage_type.message_id),
-                        [dyn_self.get_display_name(), cause.get_display_name()],
-                    )
-                } else {
-                    TextComponent::translate_cross(
-                        format!("death.attack.{}", damage_type.message_id),
-                        format!("death.attack.{}", damage_type.message_id),
-                        [dyn_self.get_display_name()],
-                    )
-                }
-            }
-            DeathMessageType::FallVariants => {
-                // `FallLocation.getCurrentFallLocation` prefers the remembered climbable block,
-                // then water, before falling back to generic (`FallLocation.java:36-44`).
-                let location = dyn_self.get_living_entity().and_then(|living| {
-                    let world = living.entity.world.load();
-                    living
-                        .get_last_climbable_pos()
-                        .map(|pos| fall_location_id(world.get_block(&pos)))
-                        .or_else(|| living.entity.touching_water.load(SeqCst).then_some("water"))
-                });
-                let key = location.map_or_else(
-                    || translation::java::DEATH_FELL_ACCIDENT_GENERIC.to_string(),
-                    |location| format!("death.fell.accident.{location}"),
-                );
-                TextComponent::translate_cross(key.clone(), key, [dyn_self.get_display_name()])
-            }
-            DeathMessageType::IntentionalGameDesign => TextComponent::text("[")
-                .add_child(TextComponent::translate_cross(
-                    format!("death.attack.{}.message", damage_type.message_id),
-                    format!("death.attack.{}.message", damage_type.message_id),
-                    [dyn_self.get_display_name()],
-                ))
-                .add_child(TextComponent::text("]")),
+    ) {
+        // `DamageSource.getEntity` is the causing entity: an owned projectile resolves to its
+        // shooter, otherwise the attacker itself is the cause.
+        let attacker = cause.or(source);
+        let owner = attacker
+            .and_then(crate::entity::projectile::projectile_owner_id)
+            .and_then(|owner_id| world.get_entity_by_id(owner_id));
+        let causing_entity = owner.as_deref().or(attacker);
+        let entry = CombatEntry::new(
+            damage_type,
+            damage,
+            FallLocation::get_current_fall_location(self, world),
+            self.fall_distance.load(),
+            causing_entity,
+        );
+        let is_alive = self.health.load() > 0.0 && !self.dead.load(Relaxed);
+        let change = self
+            .combat_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            // Vanilla times this with the mob's `tickCount`. The fork's `entity.age` is not a
+            // tick counter (breeding and baby-age logic reset it), so the monotonic world age
+            // stands in; it only drifts for entities that stop ticking.
+            .record_damage(entry, world.get_world_age(), is_alive);
+        Self::on_combat_status_change(caller, change);
+    }
+
+    /// `ServerPlayer.onEnterCombat` / `onLeaveCombat` (`ServerPlayer.java:558-567`); the
+    /// base `LivingEntity` hooks are empty (`LivingEntity.java:3405-3409`).
+    fn on_combat_status_change(caller: &dyn EntityBase, change: CombatStatusChange) {
+        let Some(player) = caller.get_player() else {
+            return;
+        };
+        if let Some(duration) = change.left_combat_duration {
+            player.try_send_client_packet(&CCombatEnd::new(duration.into()));
+        }
+        if change.entered_combat {
+            player.try_send_client_packet(&CCombatEnter);
         }
     }
 
@@ -3782,7 +3825,7 @@ impl LivingEntity {
             }
 
             // Broadcast death message if it's a player and the gamerule is enabled
-            self.broadcast_death_message(&*dyn_self, damage_type, source, cause);
+            self.broadcast_death_message(&*dyn_self);
 
             self.reset_effects_and_attributes();
         }
@@ -3877,13 +3920,7 @@ impl LivingEntity {
             })
     }
 
-    fn broadcast_death_message(
-        &self,
-        dyn_self: &dyn EntityBase,
-        damage_type: DamageType,
-        source: Option<&dyn EntityBase>,
-        cause: Option<&dyn EntityBase>,
-    ) {
+    fn broadcast_death_message(&self, dyn_self: &dyn EntityBase) {
         let world = self.entity.world.load();
         let show_death_messages = { world.level_info.load().game_rules.show_death_messages };
         // `TamableAnimal.die` (`net/minecraft/world/entity/TamableAnimal.java:223-230`)
@@ -3895,12 +3932,11 @@ impl LivingEntity {
                 .and_then(crate::entity::mob::Mob::get_owner_uuid)
             && let Some(owner) = world.get_player_by_uuid(owner_uuid)
         {
-            let death_message = Self::get_death_message(dyn_self, damage_type, source, cause);
+            let death_message = self.get_death_message(dyn_self);
             owner.send_system_message(&death_message);
         }
         if self.entity.entity_type == &EntityType::PLAYER && show_death_messages {
-            //TODO: KillCredit
-            let death_message = Self::get_death_message(dyn_self, damage_type, source, cause);
+            let death_message = self.get_death_message(dyn_self);
             if let Some(server) = world.server.upgrade() {
                 for player in server.get_all_players() {
                     player.send_system_message(&death_message);
@@ -4879,6 +4915,11 @@ impl LivingEntity {
         // Give a short grace period of invulnerability after respawn
         self.hurt_cooldown.store(20, Relaxed);
         self.last_damage_taken.store(0f32);
+        // A respawned vanilla player is a new `ServerPlayer` with a fresh `CombatTracker`.
+        *self
+            .combat_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = CombatTracker::new();
 
         self.entity.portal_cooldown.store(0, Relaxed);
         *self
@@ -6067,11 +6108,16 @@ impl LivingEntity {
                     }
                 }
             }
-            let value = 2.0f32 + toughness / 4.0;
-            let clamped_armor = (armor - damage_after_armor / value)
-                .max(armor / 5.0)
-                .min(20.0);
-            damage_after_armor *= 1.0 - clamped_armor / 25.0;
+            // The ARMOR / ARMOR_TOUGHNESS attributes are `RangedAttribute`s clamped to
+            // [0, 30] / [0, 20] (`Attributes.java:13-16`); summing raw item modifiers can exceed
+            // that, and `CombatRules` relies on the range (above 125 armor its `Mth.clamp` floor
+            // wins and damage goes non-positive).
+            damage_after_armor = CombatRules::get_damage_after_absorb(
+                damage_after_armor,
+                armor.clamp(0.0, 30.0),
+                toughness.clamp(0.0, 20.0),
+                0,
+            );
         }
 
         let mut damage_after_enchantments = damage_after_armor;
@@ -6129,9 +6175,11 @@ impl LivingEntity {
                     }
                 }
             }
-            epf = epf.min(20);
             if epf > 0 {
-                damage_after_enchantments *= 1.0 - (epf as f32 * 0.04);
+                damage_after_enchantments = CombatRules::get_damage_after_magic_absorb(
+                    damage_after_enchantments,
+                    epf as f32,
+                );
             }
         }
 
@@ -6347,25 +6395,25 @@ impl LivingEntity {
                     }
                 }
             }
-            let value = 2.0f32 + toughness / 4.0;
-            let clamped_armor = (armor - damage_after_armor / value)
-                .max(armor / 5.0)
-                .min(20.0);
-            let mut armor_fraction = clamped_armor / 25.0;
-
-            if let Some(attacker) = source
-                && let Some(player) = attacker
-                    .cast_any()
-                    .downcast_ref::<crate::entity::player::Player>()
-            {
-                let held = player.inventory().held_item();
-                let breach_level = held.get_enchantment_level(&Enchantment::BREACH);
-                if breach_level > 0 {
-                    armor_fraction = breach_armor_fraction(armor_fraction, breach_level);
-                }
-            }
-
-            damage_after_armor *= 1.0 - armor_fraction;
+            let breach_level = source
+                .and_then(|attacker| {
+                    attacker
+                        .cast_any()
+                        .downcast_ref::<crate::entity::player::Player>()
+                })
+                .map_or(0, |player| {
+                    player
+                        .inventory()
+                        .held_item()
+                        .get_enchantment_level(&Enchantment::BREACH)
+                });
+            // Clamp to the attribute ranges, as above (`Attributes.java:13-16`).
+            damage_after_armor = CombatRules::get_damage_after_absorb(
+                damage_after_armor,
+                armor.clamp(0.0, 30.0),
+                toughness.clamp(0.0, 20.0),
+                breach_level,
+            );
         }
 
         // Apply Resistance unless the damage source bypasses effects or resistance.
@@ -6466,9 +6514,11 @@ impl LivingEntity {
                     }
                 }
             }
-            epf = epf.min(20);
             if epf > 0 {
-                damage_after_enchantments *= 1.0 - (epf as f32 * 0.04);
+                damage_after_enchantments = CombatRules::get_damage_after_magic_absorb(
+                    damage_after_enchantments,
+                    epf as f32,
+                );
             }
         }
 
@@ -6673,6 +6723,7 @@ impl LivingEntity {
         let new_health = self.health.load() - remaining;
         let clamped_health = new_health.max(0.0).min(max_h);
         if remaining > 0.0 {
+            self.record_combat_damage(caller, &world, damage_type, remaining, source, cause);
             self.set_health(clamped_health);
             // `LivingEntity.actuallyHurt` emits ENTITY_DAMAGE after health changes
             // (`LivingEntity.java:1953-1970`). Resolve the victim from the active world so
@@ -7286,6 +7337,23 @@ impl EntityBase for LivingEntity {
             }
             if self.get_last_hurt_by_player_memory_time() > 0 {
                 self.last_hurt_by_player_time.fetch_sub(1, Relaxed);
+            }
+            // `LivingEntity.aiStep` rechecks the combat tracker every 20 ticks
+            // (`LivingEntity.java:2784-2786`); this also expires a dead entity's history.
+            let world_age = self.entity.world.load().get_world_age();
+            if world_age % 20 == 0 {
+                let left_combat_duration = self
+                    .combat_tracker
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .recheck_status(world_age, !self.is_dead_or_dying());
+                Self::on_combat_status_change(
+                    caller,
+                    CombatStatusChange {
+                        left_combat_duration,
+                        entered_combat: false,
+                    },
+                );
             }
             if self.is_dead_or_dying() {
                 let time = self
@@ -8463,6 +8531,7 @@ mod tests {
     /// used by fall-death translation keys (`FallLocation.java:12-29`).
     #[test]
     fn fall_location_keys_match_vanilla_blocks() {
+        let fall_location_id = |block| FallLocation::block_to_fall_location(block).id();
         assert_eq!(fall_location_id(&Block::LADDER), "ladder");
         assert_eq!(fall_location_id(&Block::VINE), "vines");
         assert_eq!(fall_location_id(&Block::WEEPING_VINES), "weeping_vines");

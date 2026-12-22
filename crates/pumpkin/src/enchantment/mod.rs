@@ -38,10 +38,8 @@ pub use pumpkin_data::enchantment::*;
 use crate::entity::attributes::{Modifier, ModifierOperation};
 use crate::world::World;
 use pumpkin_data::Block;
-use pumpkin_data::Enchantment;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::{EnchantmentsImpl, EquipmentSlot};
-use pumpkin_data::enchantment::AttributeModifierSlot;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item_stack::ItemStack;
@@ -942,6 +940,10 @@ pub fn post_piercing_lunge(
 mod tests {
     use super::*;
 
+    /// The expected result when a stack contributes no attribute modifiers; comparing against
+    /// it with `assert_eq!` prints the unexpected modifiers on failure.
+    const NO_MODIFIERS: [(&Attributes, Modifier); 0] = [];
+
     fn enchanted(
         item: &'static pumpkin_data::item::Item,
         ench: &'static Enchantment,
@@ -1068,8 +1070,14 @@ mod tests {
             &Enchantment::DEPTH_STRIDER,
             3,
         );
-        assert!(attribute_modifiers_for_slot(&boots, &EquipmentSlot::MAIN_HAND).is_empty());
-        assert!(attribute_modifiers_for_slot(&boots, &EquipmentSlot::HEAD).is_empty());
+        assert_eq!(
+            attribute_modifiers_for_slot(&boots, &EquipmentSlot::MAIN_HAND),
+            NO_MODIFIERS
+        );
+        assert_eq!(
+            attribute_modifiers_for_slot(&boots, &EquipmentSlot::HEAD),
+            NO_MODIFIERS
+        );
 
         // blast_protection.json declares slots: ["armor"], which matches all four pieces.
         let helmet = enchanted(
@@ -1081,7 +1089,10 @@ mod tests {
             attribute_modifiers_for_slot(&helmet, &EquipmentSlot::HEAD).len(),
             1
         );
-        assert!(attribute_modifiers_for_slot(&helmet, &EquipmentSlot::OFF_HAND).is_empty());
+        assert_eq!(
+            attribute_modifiers_for_slot(&helmet, &EquipmentSlot::OFF_HAND),
+            NO_MODIFIERS
+        );
     }
 
     #[test]
@@ -1126,13 +1137,19 @@ mod tests {
     #[test]
     fn unenchanted_and_zero_level_stacks_contribute_nothing() {
         let plain = ItemStack::new(1, &pumpkin_data::item::Item::DIAMOND_BOOTS);
-        assert!(attribute_modifiers_for_slot(&plain, &EquipmentSlot::FEET).is_empty());
+        assert_eq!(
+            attribute_modifiers_for_slot(&plain, &EquipmentSlot::FEET),
+            NO_MODIFIERS
+        );
         let zero = enchanted(
             &pumpkin_data::item::Item::DIAMOND_BOOTS,
             &Enchantment::DEPTH_STRIDER,
             0,
         );
-        assert!(attribute_modifiers_for_slot(&zero, &EquipmentSlot::FEET).is_empty());
+        assert_eq!(
+            attribute_modifiers_for_slot(&zero, &EquipmentSlot::FEET),
+            NO_MODIFIERS
+        );
     }
 
     #[test]
