@@ -204,45 +204,6 @@ fn fill_blocks(
     Ok(count)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use pumpkin_data::Block;
-
-    #[test]
-    fn mode_filter_matches_vanilla() {
-        let stone = Block::STONE.default_state.id;
-        for edge in [true, false] {
-            assert_eq!(state_for_mode(FillMode::Replace, stone, edge), Some(stone));
-            assert_eq!(state_for_mode(FillMode::Destroy, stone, edge), Some(stone));
-            assert_eq!(state_for_mode(FillMode::Keep, stone, edge), Some(stone));
-        }
-        assert_eq!(state_for_mode(FillMode::Outline, stone, true), Some(stone));
-        assert_eq!(state_for_mode(FillMode::Outline, stone, false), None);
-        assert_eq!(state_for_mode(FillMode::Hollow, stone, true), Some(stone));
-        assert_eq!(
-            state_for_mode(FillMode::Hollow, stone, false),
-            Some(BlockStateId::AIR)
-        );
-    }
-
-    #[test]
-    fn placement_flags_match_vanilla() {
-        // 2 | 256: clients are told, neighbours are deferred, block entities lose contents.
-        assert!(FILL_PLACE_FLAGS.contains(BlockFlags::NOTIFY_LISTENERS));
-        assert!(FILL_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ENTITY_REPLACED_CALLBACK));
-        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::NOTIFY_NEIGHBORS));
-        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::FORCE_STATE));
-        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ADDED_CALLBACK));
-        // 2 | 816 adds known-shape, suppress-drops and skip-on-place.
-        assert!(FILL_STRICT_PLACE_FLAGS.contains(FILL_PLACE_FLAGS));
-        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::FORCE_STATE));
-        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::SKIP_DROPS));
-        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ADDED_CALLBACK));
-        assert!(!FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::NOTIFY_NEIGHBORS));
-    }
-}
-
 struct FillExecutor {
     mode: FillMode,
     filter_mode: FilterMode,
@@ -341,4 +302,43 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                 .then(argument("to", BlockPosArgumentType).then(block_arg)),
         ),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pumpkin_data::Block;
+
+    #[test]
+    fn mode_filter_matches_vanilla() {
+        let stone = Block::STONE.default_state.id;
+        for edge in [true, false] {
+            assert_eq!(state_for_mode(FillMode::Replace, stone, edge), Some(stone));
+            assert_eq!(state_for_mode(FillMode::Destroy, stone, edge), Some(stone));
+            assert_eq!(state_for_mode(FillMode::Keep, stone, edge), Some(stone));
+        }
+        assert_eq!(state_for_mode(FillMode::Outline, stone, true), Some(stone));
+        assert_eq!(state_for_mode(FillMode::Outline, stone, false), None);
+        assert_eq!(state_for_mode(FillMode::Hollow, stone, true), Some(stone));
+        assert_eq!(
+            state_for_mode(FillMode::Hollow, stone, false),
+            Some(BlockStateId::AIR)
+        );
+    }
+
+    #[test]
+    fn placement_flags_match_vanilla() {
+        // 2 | 256: clients are told, neighbours are deferred, block entities lose contents.
+        assert!(FILL_PLACE_FLAGS.contains(BlockFlags::NOTIFY_LISTENERS));
+        assert!(FILL_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ENTITY_REPLACED_CALLBACK));
+        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::NOTIFY_NEIGHBORS));
+        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::FORCE_STATE));
+        assert!(!FILL_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ADDED_CALLBACK));
+        // 2 | 816 adds known-shape, suppress-drops and skip-on-place.
+        assert!(FILL_STRICT_PLACE_FLAGS.contains(FILL_PLACE_FLAGS));
+        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::FORCE_STATE));
+        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::SKIP_DROPS));
+        assert!(FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::SKIP_BLOCK_ADDED_CALLBACK));
+        assert!(!FILL_STRICT_PLACE_FLAGS.contains(BlockFlags::NOTIFY_NEIGHBORS));
+    }
 }
