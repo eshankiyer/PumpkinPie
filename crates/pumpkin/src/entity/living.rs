@@ -952,15 +952,35 @@ impl LivingEntity {
         }
     }
 
-    /// Forgets the equipment snapshot so the next tick re-derives every enchantment attribute
-    /// modifier from scratch. Needed wherever the attribute map itself is rebuilt, otherwise an
-    /// unchanged snapshot would suppress the re-application.
+    /// Removes every equipment modifier and forgets the equipment snapshot, so the next tick
+    /// derives them again from what is worn then. Vanilla installs them as transient modifiers
+    /// (`LivingEntity.java:2972-2977`) and respawns a player as a new entity, so none of them
+    /// outlives a death: without the removal a dead player's sword damage would stay behind.
     pub fn clear_equipment_attribute_snapshot(&self) {
-        self.last_equipment_items
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.soul_speed_active.store(false, Relaxed);
+        let applied = std::mem::take(
+            &mut *self
+                .last_equipment_items
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let soul_speed_active = self.soul_speed_active.swap(false, Relaxed);
+
+        let mut touched = Vec::new();
+        for (slot, stack) in applied {
+            if stack.is_empty() {
+                continue;
+            }
+            let mut modifiers = equipment_attribute_modifiers(&stack, &slot);
+            if slot == EquipmentSlot::FEET && soul_speed_active {
+                modifiers.extend(
+                    crate::enchantment::location_based_attribute_modifiers_for_slot(&stack, &slot),
+                );
+            }
+            self.apply_attribute_modifiers(modifiers, true, &mut touched);
+        }
+        if !touched.is_empty() {
+            crate::entity::attributes::send_attribute_updates_for_living(self, touched);
+        }
     }
 
     /// `EnchantmentHelper.runLocationChangedEffects` as driven by
