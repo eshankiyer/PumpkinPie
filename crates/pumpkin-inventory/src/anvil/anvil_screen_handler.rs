@@ -580,7 +580,7 @@ impl ScreenHandler for AnvilScreenHandler {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::entity_equipment::EntityEquipment;
     use pumpkin_protocol::java::client::play::{
@@ -591,14 +591,14 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI32;
 
-    struct DummyPlayer {
+    pub(crate) struct DummyPlayer {
         pub exp_level: AtomicI32,
         pub creative: bool,
         pub inventory: Arc<PlayerInventory>,
     }
 
     impl DummyPlayer {
-        fn new(exp_level: i32, creative: bool) -> Self {
+        pub(crate) fn new(exp_level: i32, creative: bool) -> Self {
             Self {
                 exp_level: AtomicI32::new(exp_level),
                 creative,
@@ -941,5 +941,32 @@ mod tests {
 
         assert_eq!(anvil_inv.get_stack(1).item_count, 7);
         assert_eq!(player.experience_level(), 7);
+    }
+
+    /// Ctrl+Q over a result the player cannot afford: `safeTake` yields nothing, and vanilla's
+    /// throw-all loop stops instead of spinning with the slot unchanged.
+    #[test]
+    fn throwing_an_unaffordable_result_terminates() {
+        let player = DummyPlayer::new(0, false);
+        let anvil_inv = Arc::new(SimpleInventory::new(3));
+        let mut handler = AnvilScreenHandler::new(1, &player.inventory, anvil_inv.clone());
+
+        let mut damaged_sword = ItemStack::new(1, &Item::IRON_SWORD);
+        let max_damage = damaged_sword.get_max_damage().unwrap();
+        damaged_sword.set_damage(max_damage / 2);
+        anvil_inv.set_stack(0, damaged_sword);
+        anvil_inv.set_stack(1, ItemStack::new(4, &Item::IRON_INGOT));
+        handler.create_result(false);
+        assert!(!anvil_inv.get_stack(2).is_empty());
+
+        handler.on_slot_click(
+            2,
+            1,
+            pumpkin_protocol::java::server::play::SlotActionType::Throw,
+            &player,
+        );
+
+        assert_eq!(anvil_inv.get_stack(1).item_count, 4);
+        assert_eq!(player.experience_level(), 0);
     }
 }

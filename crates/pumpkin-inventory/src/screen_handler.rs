@@ -1073,6 +1073,12 @@ pub trait ScreenHandler: Send + Sync {
                             .are_items_and_components_equal(&prev_stack)
                         {
                             let drop_stack = slot.safe_take(prev_stack.item_count, u8::MAX, player);
+                            // Vanilla's loop also stops once `safeTake` yields nothing (e.g. an
+                            // anvil result the player cannot afford); otherwise the slot never
+                            // changes and this spins forever.
+                            if drop_stack.is_empty() {
+                                break;
+                            }
                             player.drop_item(drop_stack, true);
                             // player.handleCreativeModeItemDrop(itemStack);
                         }

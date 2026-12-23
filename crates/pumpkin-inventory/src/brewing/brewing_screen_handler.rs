@@ -160,6 +160,14 @@ impl ScreenHandler for BrewingScreenHandler {
                         || (is_ingredient(clicked.item)
                             && !self.insert_item(&mut stack, 3, 4, false))
                     {
+                        // Vanilla returns EMPTY here with the source stack already shrunk in
+                        // place; `stack` is a copy, so write it back or the moved blaze powder
+                        // stays in the source slot too.
+                        slot.set_stack(if stack.is_empty() {
+                            ItemStack::EMPTY.clone()
+                        } else {
+                            stack
+                        });
                         return ItemStack::EMPTY.clone();
                     }
                 } else if is_ingredient(clicked.item) {
@@ -392,4 +400,41 @@ pub fn create_brewing(
     let handler =
         BrewingScreenHandler::new(sync_id, player_inventory, inventory, property_delegate);
     Some(handler)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anvil::anvil_screen_handler::tests::DummyPlayer;
+    use pumpkin_world::inventory::SimpleInventory;
+
+    struct NoProperties;
+    impl PropertyDelegate for NoProperties {
+        fn get_property(&self, _index: i32) -> i32 {
+            0
+        }
+        fn set_property(&self, _index: i32, _value: i32) {}
+        fn get_properties_size(&self) -> i32 {
+            2
+        }
+    }
+
+    /// `BrewingStandMenu.quickMoveStack`: shift-clicking blaze powder moves it into the fuel
+    /// slot; the source slot must lose what was moved.
+    #[test]
+    fn shift_clicking_blaze_powder_moves_it_without_duplicating() {
+        let player = DummyPlayer::new(0, false);
+        let stand: Arc<dyn Inventory> = Arc::new(SimpleInventory::new(5));
+        let properties: Arc<dyn PropertyDelegate> = Arc::new(NoProperties);
+        let mut handler =
+            BrewingScreenHandler::new(1, &player.inventory, stand.clone(), &properties);
+
+        let source = handler.get_behaviour().slots[5].clone();
+        source.set_stack(ItemStack::new(64, &Item::BLAZE_POWDER));
+
+        handler.quick_move(&player, 5);
+
+        assert_eq!(stand.get_stack(4).item_count, 64);
+        assert!(source.get_cloned_stack().is_empty());
+    }
 }
