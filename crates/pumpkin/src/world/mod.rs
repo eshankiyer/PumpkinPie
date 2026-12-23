@@ -5440,6 +5440,7 @@ impl World {
     /// player-info updates and the level info before `ServerLevel.addNewPlayer` ->
     /// `ChunkMap.addEntity` pairs the player, so this must run after those packets.
     pub fn track_joined_player(&self, player: &Arc<Player>) {
+        player.entity_tracking_ready.store(true, Ordering::Release);
         self.entity_tracker
             .add_entity(&(player.clone() as Arc<dyn EntityBase>), self);
     }
@@ -5453,6 +5454,7 @@ impl World {
     /// reset of `CRespawn` and pairs the player both ways with everything in range, so
     /// tracker-routed packets (entity events, effects, removals) reach it again.
     pub fn track_respawned_player(&self, player: &Arc<Player>) {
+        player.entity_tracking_ready.store(true, Ordering::Release);
         let entity = player.clone() as Arc<dyn EntityBase>;
         self.entity_tracker.remove_entity(entity.as_ref(), self);
         self.entity_tracker.add_entity(&entity, self);

@@ -98,6 +98,15 @@ impl TrackedEntity {
         if player.get_entity().entity_id == self.entity_id {
             return;
         }
+        // A joining player is in `World::players` before its client has a level and the
+        // player-info entries; pairing then would send spawns the client drops, and
+        // `seen_by` would stop them from ever being resent (`World::track_joined_player`).
+        if !player
+            .entity_tracking_ready
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return;
+        }
 
         let player_entity = player.get_entity();
         let player_pos = player_entity.pos.load();

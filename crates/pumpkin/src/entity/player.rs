@@ -644,6 +644,11 @@ pub struct Player {
     pub held_chunk_tickets: Mutex<Option<HeldChunkTickets>>,
     pub chunk_send_epoch: AtomicU32,
     pub has_played_before: AtomicBool,
+    /// Whether the entity tracker may pair this player with other entities. Vanilla only adds
+    /// a joining player to its level (`ServerLevel.addNewPlayer`) after Login, the player-info
+    /// entries and the level info (`PlayerList.placeNewPlayer`); until then nothing may be
+    /// spawned to it, or the client drops the spawn and the pairing is never resent.
+    pub entity_tracking_ready: AtomicBool,
     /// `ServerPlayer.seenCredits`: whether this player has ever crossed the End's exit portal.
     /// The first crossing shows the end credits instead of teleporting; only later crossings
     /// perform the normal portal teleport.
@@ -1133,6 +1138,7 @@ impl Player {
             last_recorded_experience: AtomicI32::new(i32::MIN),
             last_recorded_level: AtomicI32::new(i32::MIN),
             has_played_before: AtomicBool::new(false),
+            entity_tracking_ready: AtomicBool::new(false),
             seen_credits: AtomicBool::new(false),
             root_vehicle_uuid: AtomicCell::new(None),
             chat_session: Arc::new(Mutex::new(ChatSession::default())), // Placeholder value until the player actually sets their session id
