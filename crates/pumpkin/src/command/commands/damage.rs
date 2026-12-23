@@ -94,7 +94,10 @@ impl CommandExecutor for DamageEntityExecutor {
             EntityMode::WithSourceAndCause => {
                 Some(EntityArgumentType::get_entity(context, "cause")?)
             }
-            EntityMode::Basic | EntityMode::WithType | EntityMode::WithSource => None,
+            // DamageCommand.java: `by` alone uses `new DamageSource(type, entity)`, which makes the
+            // entity both the direct and the causing one (DamageSource.java:51-53).
+            EntityMode::WithSource => source.clone(),
+            EntityMode::Basic | EntityMode::WithType => None,
         };
 
         let success = target.damage_with_context(
