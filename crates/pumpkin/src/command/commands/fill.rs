@@ -146,7 +146,7 @@ fn fill_blocks(
                 let passes_filter = match mode {
                     // `keep` is the `isEmptyBlock` filter.
                     FillMode::Keep => old_block.is_air(),
-                    _ => filter.is_none_or(|f| f.test(old_block)),
+                    _ => filter.is_none_or(|f| f.test(&world, &pos)),
                 };
                 if !passes_filter {
                     continue;

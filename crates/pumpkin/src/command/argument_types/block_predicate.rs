@@ -1,22 +1,35 @@
 use std::collections::HashMap;
 
 use pumpkin_data::tag::{RegistryKey, get_tag_ids};
-use pumpkin_data::{Block, translation};
-use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_data::{Block, BlockStateId, translation};
+use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::text::TextComponent;
 
 use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
 use crate::command::argument_types::block::INVALID_BLOCK_ERROR_TYPE;
 use crate::command::argument_types::nbt::NbtCompoundArgumentType;
+use crate::command::argument_types::nbt_path::compare_nbt;
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::string_reader::StringReader;
 use crate::command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
+use crate::world::World;
 
 pub const ERROR_UNKNOWN_TAG: CommandErrorType<1> = CommandErrorType::new(
     translation::java::ARGUMENTS_BLOCK_TAG_UNKNOWN,
     translation::java::ARGUMENTS_BLOCK_TAG_UNKNOWN,
+);
+
+pub const ERROR_UNKNOWN_PROPERTY: CommandErrorType<2> = CommandErrorType::new(
+    translation::java::ARGUMENT_BLOCK_PROPERTY_UNKNOWN,
+    translation::java::ARGUMENT_BLOCK_PROPERTY_UNKNOWN,
+);
+
+pub const ERROR_INVALID_PROPERTY: CommandErrorType<3> = CommandErrorType::new(
+    translation::java::ARGUMENT_BLOCK_PROPERTY_INVALID,
+    translation::java::ARGUMENT_BLOCK_PROPERTY_INVALID,
 );
 
 pub const ERROR_NO_VALUE: CommandErrorType<1> = CommandErrorType::new(
@@ -45,22 +58,93 @@ pub enum BlockPredicate {
 }
 
 impl BlockPredicate {
+    /// Whether the block state matches, leaving block entity data aside.
     #[must_use]
-    pub fn test(&self, block: &Block) -> bool {
-        match self {
+    pub fn test_state(&self, block: &Block, state_id: BlockStateId) -> bool {
+        let (block_matches, properties) = match self {
             Self::Block {
-                block: expected, ..
-            } => block.id == expected.id,
-            Self::Tag { block_ids, .. } => block_ids.contains(&block.id.as_u16()),
-        }
+                block: expected,
+                properties,
+                ..
+            } => (block.id == expected.id, properties),
+            Self::Tag {
+                block_ids,
+                properties,
+                ..
+            } => (block_ids.contains(&block.id.as_u16()), properties),
+        };
+        block_matches
+            && (properties.is_empty() || {
+                let actual = state_properties(block, state_id);
+                properties.iter().all(|(key, value)| {
+                    actual
+                        .iter()
+                        .any(|(name, current)| name == key && current == value)
+                })
+            })
     }
 
+    /// Vanilla `BlockPredicateArgument` test: block or tag, every given property, and the given
+    /// NBT as a subset of the block entity's.
     #[must_use]
-    pub const fn requires_nbt(&self) -> bool {
-        match self {
-            Self::Block { nbt, .. } | Self::Tag { nbt, .. } => nbt.is_some(),
+    pub fn test(&self, world: &World, pos: &BlockPos) -> bool {
+        let (block, state_id) = world.get_block_and_state_id(pos);
+        if !self.test_state(block, state_id) {
+            return false;
+        }
+        let (Self::Block { nbt, .. } | Self::Tag { nbt, .. }) = self;
+        nbt.as_ref().is_none_or(|expected| {
+            world.get_block_entity(pos).is_some_and(|block_entity| {
+                let mut actual = NbtCompound::new();
+                block_entity.write_internal(&mut actual);
+                compare_nbt(
+                    &NbtTag::Compound(expected.clone()),
+                    &NbtTag::Compound(actual),
+                )
+            })
+        })
+    }
+}
+
+fn state_properties(block: &Block, state_id: BlockStateId) -> Vec<(&'static str, &'static str)> {
+    block
+        .properties(state_id)
+        .map(|properties| properties.to_props())
+        .unwrap_or_default()
+}
+
+/// `BlockStateParser.readProperties` rejects properties the block lacks and values the property
+/// cannot have. Tags are not checked, as in vanilla.
+fn check_properties(
+    reader: &StringReader,
+    block: &'static Block,
+    properties: &HashMap<String, String>,
+) -> Result<(), CommandSyntaxError> {
+    let name = || TextComponent::text(format!("minecraft:{}", block.name));
+    for (key, value) in properties {
+        let mut values = block
+            .states
+            .iter()
+            .flat_map(|state| state_properties(block, state.id))
+            .filter(|(property, _)| property == key)
+            .peekable();
+        if values.peek().is_none() {
+            return Err(ERROR_UNKNOWN_PROPERTY.create(
+                reader,
+                name(),
+                TextComponent::text(key.clone()),
+            ));
+        }
+        if !values.any(|(_, possible)| possible == value) {
+            return Err(ERROR_INVALID_PROPERTY.create(
+                reader,
+                name(),
+                TextComponent::text(value.clone()),
+                TextComponent::text(key.clone()),
+            ));
         }
     }
+    Ok(())
 }
 
 fn parse_properties(
@@ -188,6 +272,7 @@ impl ArgumentType for BlockPredicateArgumentType {
             })?;
 
             let properties = parse_properties(reader)?;
+            check_properties(reader, block, &properties)?;
             let nbt = parse_nbt(reader)?;
 
             Ok(BlockPredicate::Block {
@@ -224,5 +309,43 @@ impl ArgumentType for BlockPredicateArgumentType {
 impl BlockPredicateArgumentType {
     pub fn get(context: &CommandContext, name: &str) -> Result<BlockPredicate, CommandSyntaxError> {
         Ok(context.get_argument::<BlockPredicate>(name)?.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BlockPredicate, BlockPredicateArgumentType};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::string_reader::StringReader;
+    use pumpkin_data::Block;
+
+    fn parse(input: &str) -> Option<BlockPredicate> {
+        BlockPredicateArgumentType
+            .parse(&mut StringReader::new(input))
+            .ok()
+    }
+
+    /// `/fill ... replace wheat[age=7]` must leave younger wheat alone.
+    #[test]
+    fn properties_take_part_in_the_test() {
+        let block = &Block::WHEAT;
+        for predicate in ["wheat[age=7]", "#minecraft:crops[age=7]"] {
+            let predicate = parse(predicate).expect("valid predicate");
+            let matching = block
+                .states
+                .iter()
+                .filter(|state| predicate.test_state(block, state.id))
+                .count();
+            assert_eq!(matching, 1);
+        }
+        let any = parse("wheat").expect("valid predicate");
+        assert!(block.states.iter().all(|s| any.test_state(block, s.id)));
+    }
+
+    #[test]
+    fn unknown_properties_and_values_are_errors() {
+        assert!(parse("wheat[foo=1]").is_none());
+        assert!(parse("wheat[age=8]").is_none());
+        assert!(parse("stone[age=1]").is_none());
     }
 }
