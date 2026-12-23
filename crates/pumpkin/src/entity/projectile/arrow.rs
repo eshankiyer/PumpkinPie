@@ -849,10 +849,7 @@ impl EntityBase for ArrowEntity {
                 }
 
                 // `AbstractArrow.java:430`: the arrow is the direct entity, its owner (or the
-                // arrow itself without one) the causing entity. `damage_with_context` takes the
-                // causing entity as `source` (the damage packet's cause id, the hurt direction)
-                // and the direct entity as `cause` (projectile knockback, shield
-                // `blockedByItem`, the packet's direct id).
+                // arrow itself without one) the causing entity.
                 let owner = self.owner_id.and_then(|id| world.get_entity_by_id(id));
                 // `AbstractArrow.onHitEntity` (`AbstractArrow.java:463-467`) skips the
                 // ignite for endermen and remembers the target's fire ticks so they can be
@@ -868,8 +865,8 @@ impl EntityBase for ArrowEntity {
                     damage as f32,
                     DamageType::ARROW,
                     Some(hit_pos),
-                    Some(owner.as_deref().unwrap_or(self)),
                     Some(self),
+                    Some(owner.as_deref().unwrap_or(self)),
                 );
 
                 if !damage_succeeded {
