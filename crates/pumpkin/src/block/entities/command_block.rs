@@ -95,6 +95,37 @@ impl CommandBlockEntity {
         condition_met
     }
 
+    /// The source a command block (or command block minecart) runs its command with.
+    ///
+    /// Port of the callback in `BaseCommandBlock.performCommand`: the success count starts at 0
+    /// and grows with every successful execution. Conditional chain blocks and comparators
+    /// read it.
+    pub fn counting_source(
+        self: &std::sync::Arc<Self>,
+        world: std::sync::Arc<World>,
+        server: &std::sync::Arc<crate::server::Server>,
+    ) -> crate::command::context::command_source::CommandSource {
+        use crate::command::context::command_source::{ReturnValue, ReturnValueCallable};
+
+        struct CountSuccess(std::sync::Arc<CommandBlockEntity>);
+        impl ReturnValueCallable for CountSuccess {
+            fn call(&self, value: ReturnValue) {
+                if matches!(value, ReturnValue::Success(_)) {
+                    self.0.success_count.fetch_add(1, Ordering::AcqRel);
+                }
+            }
+        }
+
+        self.success_count.store(0, Ordering::Release);
+        let mut source =
+            crate::command::CommandSender::CommandBlock(self.clone(), world).into_source(server);
+        source
+            .command_result_taker
+            .0
+            .push(std::sync::Arc::new(CountSuccess(self.clone())));
+        source
+    }
+
     /// Port of `CommandBlockEntity.onUpdated` (`CommandBlockEntity.java:37-40`).
     pub fn on_updated(self: &std::sync::Arc<Self>, world: &World) {
         let block_entity: std::sync::Arc<dyn BlockEntity> = self.clone();

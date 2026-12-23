@@ -10,7 +10,6 @@ use pumpkin_util::{GameMode, PermissionLvl};
 
 use crate::{
     block::entities::command_block::CommandBlockEntity,
-    command::CommandSender,
     entity::{Entity, player::Player},
     world::World,
 };
@@ -125,8 +124,7 @@ impl CommandBlockMinecart {
         let Some(server) = world.server.upgrade() else {
             return;
         };
-        let source = CommandSender::CommandBlock(self.command_block.clone(), world.clone())
-            .into_source(&server);
+        let source = self.command_block.counting_source(world.clone(), &server);
         server
             .command_dispatcher
             .load()

@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::Ordering};
 
 use super::redstone::block_receives_redstone_power;
 use crate::block::entities::{BlockEntity, command_block::CommandBlockEntity};
-use crate::command::CommandSender;
 use crate::entity::EntityBase;
 use crate::{
     block::{
@@ -119,7 +118,7 @@ impl CommandBlock {
         if command.is_empty() {
             command_entity.success_count.store(0, Ordering::Release);
         } else {
-            let source = CommandSender::CommandBlock(command_entity, world).into_source(server);
+            let source = command_entity.counting_source(world, server);
 
             server
                 .command_dispatcher
