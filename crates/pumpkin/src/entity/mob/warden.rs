@@ -1045,6 +1045,7 @@ impl GameEventListener for WardenVibrationListener {
         // `canReceiveVibration`'s `!(context.sourceEntity() instanceof LivingEntity &&
         // !canTargetEntity(...))`.
         if let Some(source) = &context.source_entity
+            && source.get_living_entity().is_some()
             && !warden.can_target_entity(source.as_ref())
         {
             return false;

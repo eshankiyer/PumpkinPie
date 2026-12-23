@@ -139,9 +139,8 @@ impl BlockBehaviour for BannerBlock {
     }
 }
 
-/// The item `BannerBlockEntity.getItem` builds. `BannerPatternsImpl` has no payload yet, so the
-/// layers travel as a raw `patterns` list in `BLOCK_ENTITY_DATA`; the name is the `CUSTOM_NAME`
-/// component, which placement reads instead of a raw `CustomName` (`BannerBlockEntity.java:89-93`).
+/// The item `BannerBlockEntity.getItem` builds: the layers as `BANNER_PATTERNS` and the name as
+/// `CUSTOM_NAME`, both of which placement reads back (`BannerBlockEntity.java:89-93`).
 fn banner_item_stack(
     item: &'static Item,
     patterns: Option<BannerPatternsImpl>,
@@ -306,7 +305,7 @@ mod test {
         assert_eq!(layer.get_string("color"), Some("red"));
     }
 
-    /// `applyImplicitComponents` sets the layers from BANNER_PATTERNS alone
+    /// `applyImplicitComponents` sets the layers from `BANNER_PATTERNS` alone
     /// (`getOrDefault(BANNER_PATTERNS, EMPTY)`), overriding `patterns` in typed block-entity
     /// data. This is how a loom-made banner keeps its pattern when placed.
     #[test]
@@ -354,15 +353,17 @@ mod test {
         assert_eq!(placed.banner_patterns(), Some(red_stripe_top()));
     }
 
-    /// `collectComponents` exports the layers as BANNER_PATTERNS, and
-    /// `removeComponentsFromTag` keeps them out of BLOCK_ENTITY_DATA, so a broken banner's
+    /// `collectComponents` exports the layers as `BANNER_PATTERNS`, and
+    /// `removeComponentsFromTag` keeps them out of `BLOCK_ENTITY_DATA`, so a broken banner's
     /// `copy_components` drop keeps its pattern.
     #[test]
     fn banner_exports_its_layers_as_banner_patterns() {
         let banner = BannerBlockEntity::new(BlockPos::new(0, 64, 0));
-        let NbtTag::List(layers) = red_stripe_top().write_data() else {
-            unreachable!()
-        };
+        let layers = red_stripe_top()
+            .write_data()
+            .extract_list()
+            .expect("banner patterns write a list")
+            .to_vec();
         *banner.patterns.lock().unwrap() = Some(layers);
 
         let components = collect_components_from_block_entity(&banner);
@@ -376,8 +377,8 @@ mod test {
         assert!(block_entity_data_component(&banner).is_none());
     }
 
-    /// Layers this build cannot read as BANNER_PATTERNS (here an inline pattern compound) are
-    /// not exported, so they must stay in BLOCK_ENTITY_DATA instead of vanishing on break.
+    /// Layers this build cannot read as `BANNER_PATTERNS` (here an inline pattern compound) are
+    /// not exported, so they must stay in `BLOCK_ENTITY_DATA` instead of vanishing on break.
     #[test]
     fn unreadable_banner_layers_stay_in_block_entity_data() {
         let banner = BannerBlockEntity::new(BlockPos::new(0, 64, 0));

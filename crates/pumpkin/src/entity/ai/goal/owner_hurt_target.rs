@@ -57,6 +57,11 @@ impl Goal for OwnerHurtTargetGoal {
             return false;
         }
 
+        // `TamableAnimal.canAttack` (`!isOwnedBy(target)`): a pet never turns on its owner,
+        // e.g. one hurt by their own elytra-boost rocket.
+        if target.get_entity().entity_uuid == owner_uuid {
+            return false;
+        }
         if !mob.can_attack_with_owner(target.as_ref(), &*owner) {
             return false;
         }

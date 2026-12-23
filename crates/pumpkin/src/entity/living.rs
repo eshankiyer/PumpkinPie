@@ -3970,7 +3970,12 @@ impl LivingEntity {
             }
         }
 
-        if let Some(killer_player) = cause.and_then(|c| c.get_player()) {
+        // `ServerPlayer.awardKillScore` (`ServerPlayer.java:955-956`) does nothing when the
+        // victim is the killer itself (e.g. killed by their own elytra-boost rocket).
+        if let Some(killer_player) = cause
+            .filter(|c| c.get_entity().entity_id != dyn_self.get_entity().entity_id)
+            .and_then(|c| c.get_player())
+        {
             let victim_is_player = dyn_self.get_player().is_some();
             if victim_is_player {
                 killer_player.increment_stat(
