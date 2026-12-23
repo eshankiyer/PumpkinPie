@@ -53,8 +53,10 @@ fn deserialize_idset<T: IDSetContent>(
             Ok(IDSet::Tag(Cow::Owned(tag.into())))
         }
         std::cmp::Ordering::Greater => {
+            // `ByteBufCodecs.holderSet` (`ByteBufCodecs.java:626-633`): an uncapped list
+            // that preallocates at most `MAX_INITIAL_COLLECTION_SIZE`.
             let len = id_type - 1;
-            let mut content_vec = Vec::with_capacity(len as usize);
+            let mut content_vec = Vec::with_capacity((len as usize).min(PREALLOCATE_LIMIT));
 
             for _ in 0..len {
                 let varint_id = seq.get_var_int()?.0;
@@ -509,8 +511,9 @@ impl DataComponentCodec<Self> for ConsumableImpl {
         let sound_event = proto_to_data_sound(&proto_sound_event).ok_or(ReadingError::Message(
             "Invalid sound in ConsumableImpl".into(),
         ))?;
-        let effects_len = seq.get_var_int()?.0;
-        let mut effects_vec = Vec::with_capacity(effects_len as usize);
+        // `Consumable.java:57`: `ConsumeEffect.STREAM_CODEC.apply(ByteBufCodecs.list())`.
+        let effects_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "consumable effects")?;
+        let mut effects_vec = Vec::with_capacity(effects_len.min(PREALLOCATE_LIMIT));
 
         for _ in 0..effects_len {
             effects_vec.push(deserialize_consume_effect(seq)?);
@@ -1291,8 +1294,9 @@ impl DataComponentCodec<Self> for BlockStateImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let count = seq.get_var_int()?.0;
-        let mut properties = Vec::with_capacity(count.max(0) as usize);
+        // `BlockItemStateProperties.java:28-30`: an uncapped `ByteBufCodecs.map`.
+        let count = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "block_state properties")?;
+        let mut properties = Vec::with_capacity(count.min(PREALLOCATE_LIMIT));
         for _ in 0..count {
             let key = seq.get_str()?;
             let value = seq.get_str()?;
@@ -1432,10 +1436,48 @@ fn not_modelled_read(component: &str) -> ReadingError {
     ReadingError::Message(format!("{component} network decoding not implemented"))
 }
 
+/// How deeply item stack templates may nest inside one another (a container or bundle holding
+/// an item that holds items, and so on). Vanilla's stream codecs recurse without a limit, and a
+/// JVM `StackOverflowError` only fails that connection's decode; here a stack overflow aborts
+/// the whole server, so a client-sent nest is refused at this depth instead. Bundle weight
+/// already stops survival nesting at 16 levels.
+pub(crate) const MAX_TEMPLATE_NESTING: u32 = 64;
+
+thread_local! {
+    /// Templates currently being decoded on this thread. Decoding is synchronous, so a
+    /// thread-local counter sees exactly one packet's recursion.
+    static TEMPLATE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds one level of [`TEMPLATE_DEPTH`] for as long as a template is being decoded.
+struct TemplateDepthGuard;
+
+impl TemplateDepthGuard {
+    fn enter() -> Result<Self, ReadingError> {
+        TEMPLATE_DEPTH.with(|depth| {
+            if depth.get() >= MAX_TEMPLATE_NESTING {
+                return Err(ReadingError::Message(format!(
+                    "item stack templates nested deeper than {MAX_TEMPLATE_NESTING}"
+                )));
+            }
+            depth.set(depth.get() + 1);
+            Ok(Self)
+        })
+    }
+}
+
+impl Drop for TemplateDepthGuard {
+    fn drop(&mut self) {
+        TEMPLATE_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
 fn deserialize_item_stack_template(
     seq: &mut impl NetworkReadExt,
 ) -> Result<pumpkin_data::item_stack::ItemStack, ReadingError> {
     const MAX_COMPONENTS: i32 = 256;
+
+    let _depth = TemplateDepthGuard::enter()?;
 
     let item_id = seq.get_var_int()?.0 as u16;
 
@@ -1986,23 +2028,23 @@ impl DataComponentCodec<Self> for CustomModelDataImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let floats_len = seq.get_var_int()?.0 as usize;
-        let mut floats = Vec::with_capacity(floats_len);
+        let floats_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "custom_model_data floats")?;
+        let mut floats = Vec::with_capacity(floats_len.min(PREALLOCATE_LIMIT));
         for _ in 0..floats_len {
             floats.push(seq.get_f32()?);
         }
-        let flags_len = seq.get_var_int()?.0 as usize;
-        let mut flags = Vec::with_capacity(flags_len);
+        let flags_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "custom_model_data flags")?;
+        let mut flags = Vec::with_capacity(flags_len.min(PREALLOCATE_LIMIT));
         for _ in 0..flags_len {
             flags.push(seq.get_bool()?);
         }
-        let strings_len = seq.get_var_int()?.0 as usize;
-        let mut strings = Vec::with_capacity(strings_len);
+        let strings_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "custom_model_data strings")?;
+        let mut strings = Vec::with_capacity(strings_len.min(PREALLOCATE_LIMIT));
         for _ in 0..strings_len {
             strings.push(seq.get_str()?.to_string());
         }
-        let colors_len = seq.get_var_int()?.0 as usize;
-        let mut colors = Vec::with_capacity(colors_len);
+        let colors_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "custom_model_data colors")?;
+        let mut colors = Vec::with_capacity(colors_len.min(PREALLOCATE_LIMIT));
         for _ in 0..colors_len {
             colors.push(seq.get_i32()?);
         }
@@ -2136,8 +2178,9 @@ impl DataComponentCodec<Self> for ToolImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let rules_len = seq.get_var_int()?.0 as usize;
-        let mut rules = Vec::with_capacity(rules_len);
+        // `Tool.java:28`: `Tool.Rule.STREAM_CODEC.apply(ByteBufCodecs.list())`.
+        let rules_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "tool rules")?;
+        let mut rules = Vec::with_capacity(rules_len.min(PREALLOCATE_LIMIT));
         for _ in 0..rules_len {
             let blocks = deserialize_idset(seq)?;
             let speed = if seq.get_bool()? {
@@ -2527,7 +2570,8 @@ impl DataComponentCodec<Self> for ChargedProjectilesImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
+        // `ChargedProjectiles.MAX_SIZE` (`ChargedProjectiles.java:23, 29`): `list(1024)`.
+        let len = read_list_len(seq, 1024, "charged_projectiles")?;
         let mut projectiles = Vec::with_capacity(len);
         for _ in 0..len {
             // Stored like `CrossbowItem` stores a loaded projectile: the stack's item NBT.
@@ -2562,13 +2606,15 @@ impl DataComponentCodec<Self> for WritableBookContentImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
+        // `WritableBookContent.MAX_PAGES` (`WritableBookContent.java:15, 22`): `list(100)`.
+        let len = read_list_len(seq, 100, "writable_book_content pages")?;
         let mut pages = Vec::with_capacity(len);
         for _ in 0..len {
-            let raw = seq.get_str()?.to_string();
+            // `WritableBookContent.java:21`: each page is `stringUtf8(1024)`.
+            let raw = seq.get_str_bounded(1024)?.to_string();
             let has_filtered = seq.get_bool()?;
             if has_filtered {
-                let _ = seq.get_str()?;
+                let _ = seq.get_str_bounded(1024)?;
             }
             pages.push(raw);
         }
@@ -2592,14 +2638,16 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let title = seq.get_str()?.to_string();
+        // `WrittenBookContent.TITLE_MAX_LENGTH` (`WrittenBookContent.java:40, 55`).
+        let title = seq.get_str_bounded(32)?.to_string();
         if seq.get_bool()? {
-            let _ = seq.get_str()?;
+            let _ = seq.get_str_bounded(32)?;
         }
         let author = seq.get_str()?.to_string();
         let generation = seq.get_var_int()?.0;
-        let pages_len = seq.get_var_int()?.0 as usize;
-        let mut pages = Vec::with_capacity(pages_len);
+        // `WrittenBookContent.java:61`: an uncapped `ByteBufCodecs.list()`.
+        let pages_len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "written_book_content pages")?;
+        let mut pages = Vec::with_capacity(pages_len.min(PREALLOCATE_LIMIT));
         for _ in 0..pages_len {
             let tag = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
             let comp = tag.as_ref().map_or_else(
@@ -2911,10 +2959,11 @@ impl DataComponentCodec<Self> for ProfileImpl {
                 (u >> 32) as i32,
                 u as i32,
             ]);
-            name = Some(seq.get_str()?.to_string());
+            // `ByteBufCodecs.PLAYER_NAME` is `stringUtf8(16)` (`ByteBufCodecs.java:235`).
+            name = Some(seq.get_str_bounded(16)?.to_string());
         } else {
             if seq.get_bool()? {
-                name = Some(seq.get_str()?.to_string());
+                name = Some(seq.get_str_bounded(16)?.to_string());
             }
             if seq.get_bool()? {
                 let uuid = seq.get_uuid()?;
@@ -2927,12 +2976,15 @@ impl DataComponentCodec<Self> for ProfileImpl {
                 ]);
             }
         }
-        let props_len = seq.get_var_int()?.0 as usize;
+        // `ByteBufCodecs.GAME_PROFILE_PROPERTIES` (`ByteBufCodecs.java:209-217`):
+        // `readCount(input, 16)`.
+        let props_len = read_list_len(seq, 16, "profile properties")?;
         for _ in 0..props_len {
-            let prop_name = seq.get_str()?.to_string();
+            // `ByteBufCodecs.java:215-217`: name 64, value 32767, signature 1024.
+            let prop_name = seq.get_str_bounded(64)?.to_string();
             let prop_value = seq.get_str()?.to_string();
             let sig = if seq.get_bool()? {
-                Some(seq.get_str()?.to_string())
+                Some(seq.get_str_bounded(1024)?.to_string())
             } else {
                 None
             };
@@ -3117,7 +3169,9 @@ impl DataComponentCodec<Self> for ContainerImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
+        // `ItemContainerContents.MAX_SIZE` (`ItemContainerContents.java:26, 33`): `list(256)`,
+        // so every slot index fits in a `u8`.
+        let len = read_list_len(seq, 256, "container")?;
         let mut items = Vec::with_capacity(len);
         for slot in 0..len {
             if seq.get_bool()? {
@@ -3857,6 +3911,123 @@ mod tests {
         let entity_data = bee.get_compound("entity_data").unwrap();
         assert_eq!(entity_data.get_string("id"), Some("minecraft:bee"));
         assert_eq!(entity_data.get_bool("HasNectar"), Some(true));
+    }
+
+    /// VarInt 0x7FFFFFFF and VarInt -1.
+    const HUGE: [u8; 5] = [0xFF, 0xFF, 0xFF, 0xFF, 0x07];
+    const NEGATIVE: [u8; 5] = [0xFF, 0xFF, 0xFF, 0xFF, 0x0F];
+
+    /// A client-chosen count must never size an allocation: a Set Creative Mode Slot carrying
+    /// `minecraft:container` with count 0x7FFFFFFF aborted the server, and a negative count
+    /// panicked on capacity overflow. Each of these components starts with its list count.
+    #[test]
+    fn hostile_list_counts_are_refused_without_allocating() {
+        use pumpkin_data::data_component::DataComponent;
+        for component in [
+            DataComponent::Container,
+            DataComponent::ChargedProjectiles,
+            DataComponent::WritableBookContent,
+            DataComponent::CustomModelData,
+            DataComponent::Tool,
+            DataComponent::BlockState,
+            DataComponent::BannerPatterns,
+            DataComponent::Repairable,
+        ] {
+            for count in [HUGE, NEGATIVE] {
+                assert!(
+                    super::deserialize(component, &mut count.as_slice()).is_err(),
+                    "{} accepted count {count:?}",
+                    component.to_name()
+                );
+            }
+        }
+    }
+
+    /// Vanilla's list caps: `container` 256 (`ItemContainerContents.java:26`),
+    /// `charged_projectiles` 1024 (`ChargedProjectiles.java:23`), `writable_book_content`
+    /// 100 pages (`WritableBookContent.java:15`), profile properties 16
+    /// (`ByteBufCodecs.java:211`). One past the cap is refused before any element is read.
+    #[test]
+    fn vanilla_list_caps_are_enforced() {
+        use crate::ser::NetworkWriteExt;
+        use pumpkin_data::data_component::DataComponent;
+        for (component, cap) in [
+            (DataComponent::Container, 256),
+            (DataComponent::ChargedProjectiles, 1024),
+            (DataComponent::WritableBookContent, 100),
+        ] {
+            let mut bytes = Vec::new();
+            bytes.write_var_int(&crate::VarInt(cap + 1)).unwrap();
+            let err = super::deserialize(component, &mut bytes.as_slice())
+                .err()
+                .unwrap_or_else(|| panic!("{} accepted {} entries", component.to_name(), cap + 1));
+            assert!(
+                format!("{err:?}").contains("exceeded max size"),
+                "{}: {err:?}",
+                component.to_name()
+            );
+        }
+        // Partial profile: no name, no id, then 17 properties.
+        let mut bytes = vec![0u8, 0, 0];
+        bytes.write_var_int(&crate::VarInt(17)).unwrap();
+        let err = super::deserialize(DataComponent::Profile, &mut bytes.as_slice())
+            .err()
+            .expect("17 profile properties must be refused");
+        assert!(format!("{err:?}").contains("exceeded max size"), "{err:?}");
+    }
+
+    /// Bundles nested `depth` deep: each level is a bundle template whose patch adds one
+    /// `bundle_contents` holding the next level; the innermost is a plain bundle.
+    fn nested_bundle_contents(depth: u32) -> Vec<u8> {
+        use crate::ser::NetworkWriteExt;
+        use pumpkin_data::data_component::DataComponent;
+        use pumpkin_data::item::Item;
+        let mut bytes = Vec::new();
+        // The outer `bundle_contents` value holds one template.
+        bytes.write_var_int(&crate::VarInt(1)).unwrap();
+        for level in 0..depth {
+            bytes
+                .write_var_int(&crate::VarInt(i32::from(Item::BUNDLE.id)))
+                .unwrap();
+            bytes.write_var_int(&crate::VarInt(1)).unwrap();
+            if level + 1 == depth {
+                bytes.write_var_int(&crate::VarInt(0)).unwrap();
+                bytes.write_var_int(&crate::VarInt(0)).unwrap();
+            } else {
+                bytes.write_var_int(&crate::VarInt(1)).unwrap();
+                bytes.write_var_int(&crate::VarInt(0)).unwrap();
+                bytes
+                    .write_var_int(&crate::VarInt(i32::from(
+                        DataComponent::BundleContents.to_id(),
+                    )))
+                    .unwrap();
+                bytes.write_var_int(&crate::VarInt(1)).unwrap();
+            }
+        }
+        bytes
+    }
+
+    /// Nested templates recursed without limit, so a few hundred kilobytes of nested
+    /// `bundle_contents` overflowed the stack and aborted the server. The nesting limit holds,
+    /// the limit itself decodes on a default test-thread stack, and the depth counter unwinds
+    /// after both a success and a failure.
+    #[test]
+    fn nested_item_templates_stop_at_the_nesting_limit() {
+        use pumpkin_data::data_component::DataComponent;
+        let limit = super::MAX_TEMPLATE_NESTING;
+        let ok = nested_bundle_contents(limit);
+        let mut slice = ok.as_slice();
+        assert!(super::deserialize(DataComponent::BundleContents, &mut slice).is_ok());
+        assert!(slice.is_empty(), "every byte consumed");
+
+        let too_deep = nested_bundle_contents(limit + 1);
+        assert!(
+            super::deserialize(DataComponent::BundleContents, &mut too_deep.as_slice()).is_err()
+        );
+
+        // The counter is back to zero: the limit still decodes after the failure.
+        assert!(super::deserialize(DataComponent::BundleContents, &mut ok.as_slice()).is_ok());
+        super::TEMPLATE_DEPTH.with(|depth| assert_eq!(depth.get(), 0));
     }
 
     /// `ItemStackTemplate` uses the non-delimited patch codec: no byte length before each

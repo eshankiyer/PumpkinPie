@@ -19,13 +19,15 @@ impl<'a> ServerPacket<'a> for SEditBook<'a> {
     fn read(read: &mut &'a [u8], version: &JavaMinecraftVersion) -> Result<Self, ReadingError> {
         if *version >= JavaMinecraftVersion::V_1_17_1 {
             let slot = read.get_var_int()?;
-            let count = read.get_var_int()?.0 as usize;
             let max_pages = if *version >= JavaMinecraftVersion::V_1_21_2 {
                 100
             } else {
                 200
             };
-            let count = count.min(max_pages);
+            // `ServerboundEditBookPacket.java:15`: `list(100)` rejects a longer list (it does
+            // not truncate it, which would misread the remaining pages as the title).
+            let count =
+                crate::codec::data_component::read_list_len(read, max_pages, "edit_book pages")?;
             let char_limit = if *version >= JavaMinecraftVersion::V_1_21_2 {
                 1024
             } else {
@@ -81,5 +83,36 @@ impl crate::ClientPacket for SEditBook<'_> {
             write.write_bool(false)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SEditBook;
+    use crate::ServerPacket;
+    use crate::ser::NetworkWriteExt;
+    use pumpkin_util::version::JavaMinecraftVersion;
+
+    /// `ServerboundEditBookPacket` reads `list(100)`, which rejects 101 pages rather than
+    /// truncating them (truncation misread page 101 as the title flag).
+    #[test]
+    fn more_than_one_hundred_pages_is_refused() {
+        let book = |pages: i32| {
+            let mut bytes = Vec::new();
+            bytes.write_var_int(&crate::VarInt(0)).unwrap();
+            bytes.write_var_int(&crate::VarInt(pages)).unwrap();
+            for _ in 0..pages {
+                bytes.write_string("page").unwrap();
+            }
+            bytes.write_bool(false).unwrap();
+            bytes
+        };
+        let ok = book(100);
+        let read = SEditBook::read(&mut ok.as_slice(), &JavaMinecraftVersion::V_26_2).unwrap();
+        assert_eq!(read.pages.len(), 100);
+        let too_many = book(101);
+        assert!(SEditBook::read(&mut too_many.as_slice(), &JavaMinecraftVersion::V_26_2).is_err());
+        let negative = book(-1);
+        assert!(SEditBook::read(&mut negative.as_slice(), &JavaMinecraftVersion::V_26_2).is_err());
     }
 }

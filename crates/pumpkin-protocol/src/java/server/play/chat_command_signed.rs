@@ -29,7 +29,10 @@ impl<'a> ServerPacket<'a> for SChatCommandSigned<'a> {
         let command = read.get_str_bounded_borrowed(256)?;
         let timestamp = read.get_i64_be()?;
         let salt = read.get_i64_be()?;
-        let arg_count = read.get_var_int()?.0 as usize;
+        // `ArgumentSignatures.MAX_ARGUMENT_COUNT` (`ArgumentSignatures.java:13, 17`):
+        // `limitValue(ArrayList::new, 8)` rejects more than eight.
+        let arg_count =
+            crate::codec::data_component::read_list_len(read, 8, "argument signatures")?;
         let mut argument_signatures = Vec::with_capacity(arg_count);
         for _ in 0..arg_count {
             let name = read.get_str_bounded_borrowed(16)?;
@@ -76,5 +79,31 @@ impl ClientPacket for SChatCommandSigned<'_> {
             write.write_u8(self.checksum)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SChatCommandSigned;
+    use crate::ServerPacket;
+    use crate::ser::NetworkWriteExt;
+    use pumpkin_util::version::JavaMinecraftVersion;
+
+    /// `ArgumentSignatures.MAX_ARGUMENT_COUNT` is 8; a larger (or hostile 0x7FFFFFFF) count
+    /// is refused before anything is allocated.
+    #[test]
+    fn more_than_eight_argument_signatures_are_refused() {
+        for count in [9, i32::MAX, -1] {
+            let mut bytes = Vec::new();
+            bytes.write_string("say hi").unwrap();
+            bytes.write_i64_be(0).unwrap();
+            bytes.write_i64_be(0).unwrap();
+            bytes.write_var_int(&crate::VarInt(count)).unwrap();
+            let mut slice = bytes.as_slice();
+            assert!(
+                SChatCommandSigned::read(&mut slice, &JavaMinecraftVersion::V_26_2).is_err(),
+                "count {count} accepted"
+            );
+        }
     }
 }
