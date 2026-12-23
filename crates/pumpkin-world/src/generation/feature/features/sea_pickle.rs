@@ -28,12 +28,14 @@ impl SeaPickleFeature {
             let z = random.next_bounded_i32(8) - random.next_bounded_i32(8);
             let y = chunk.ocean_floor_height_exclusive(pos.0.x + x, pos.0.z + z);
             let pickle_pos = BlockPos::new(pos.0.x + x, y, pos.0.z + z);
+            // `SeaPickleFeature.java:33` rolls the pickle count before the water and survival
+            // checks, so the draw happens for every attempt, placed or not.
+            let mut props = SeaPickleLikeProperties::default(&Block::SEA_PICKLE);
+            props.pickles = (random.next_bounded_i32(4) as u8) + 1;
 
             if GenerationCache::get_block_state(chunk, &pickle_pos.0).to_block_id() == Block::WATER
                 && Self::can_survive(chunk, pickle_pos)
             {
-                let mut props = SeaPickleLikeProperties::default(&Block::SEA_PICKLE);
-                props.pickles = (random.next_bounded_i32(4) as u8) + 1;
                 let state_id = props.to_state_id(&Block::SEA_PICKLE);
                 chunk.set_block_state(&pickle_pos.0, BlockState::from_id(state_id));
                 placed += 1;
