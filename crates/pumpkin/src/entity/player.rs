@@ -9279,6 +9279,12 @@ impl From<LastSeen> for Vec<Box<[u8]>> {
     }
 }
 
+impl From<Vec<Box<[u8]>>> for LastSeen {
+    fn from(signatures: Vec<Box<[u8]>>) -> Self {
+        Self(signatures)
+    }
+}
+
 impl AsRef<[Box<[u8]>]> for LastSeen {
     fn as_ref(&self) -> &[Box<[u8]>] {
         &self.0
@@ -9288,12 +9294,20 @@ impl AsRef<[Box<[u8]>]> for LastSeen {
 impl LastSeen {
     /// The sender's `last_seen` signatures are sent as ID's if the recipient has them in their cache.
     /// Otherwise, the full signature is sent. (ID:0 indicates full signature is being sent)
+    ///
+    /// Locks the recipient's `signature_cache`, so the caller must not hold it.
     pub fn indexed_for(&self, recipient: &Arc<Player>) -> Box<[PreviousMessage]> {
-        let mut indexed = Vec::new();
         let cache = recipient
             .signature_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.indexed_against(&cache)
+    }
+
+    /// `LastSeenMessages.pack(MessageSignatureCache)` against an already-locked recipient cache.
+    #[must_use]
+    pub fn indexed_against(&self, cache: &MessageCache) -> Box<[PreviousMessage]> {
+        let mut indexed = Vec::new();
         for signature in &self.0 {
             let index = cache.full_cache.iter().position(|s| s == signature);
             if let Some(index) = index {
@@ -10106,6 +10120,28 @@ mod tests {
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::math::vector3::Vector3;
     use uuid::Uuid;
+
+    /// `LastSeenMessages.pack`: a signature already in the recipient's cache is sent as its
+    /// 1-based index, any other one in full with id 0. The list packed is the sender's.
+    #[test]
+    fn last_seen_packs_sender_list_against_recipient_cache() {
+        use super::{LastSeen, MessageCache};
+        let known: Box<[u8]> = vec![1u8; 256].into_boxed_slice();
+        let unknown: Box<[u8]> = vec![2u8; 256].into_boxed_slice();
+        let mut recipient_cache = MessageCache::default();
+        recipient_cache.cache_signatures(std::slice::from_ref(&known));
+        // The recipient's own last-seen list must not be what gets packed. Seeing a message
+        // pushes it to the front of the cache, so `known` moves to index 2.
+        recipient_cache.add_seen_signature(&[3u8; 256]);
+
+        let sender_last_seen = LastSeen::from(vec![known, unknown.clone()]);
+        let packed = sender_last_seen.indexed_against(&recipient_cache);
+        assert_eq!(packed.len(), 2);
+        assert_eq!(packed[0].id.0, 2);
+        assert!(packed[0].signature.is_none());
+        assert_eq!(packed[1].id.0, 0);
+        assert_eq!(packed[1].signature.as_deref(), Some(&*unknown));
+    }
 
     /// Vanilla `PlayerChunkSender.MAX_UNACKNOWLEDGED_BATCHES` (`PlayerChunkSender.java:28`)
     /// caps unacknowledged chunk batches at 10.
