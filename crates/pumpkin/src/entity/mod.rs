@@ -550,19 +550,14 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     fn on_lightning_strike(
         &self,
         caller: &dyn EntityBase,
-        lightning: &lightning::LightningBoltEntity,
+        _lightning: &lightning::LightningBoltEntity,
     ) {
         if self.get_living_entity().is_some() {
             self.set_on_fire_for(8.0);
-            let cause = lightning.get_cause();
-            self.damage_with_context(
-                caller,
-                5.0,
-                DamageType::LIGHTNING_BOLT,
-                None,
-                Some(lightning),
-                cause.as_deref().map(|p| p as &dyn EntityBase),
-            );
+            // `Entity.thunderHit` hurts with `damageSources().lightningBolt()`, a source with
+            // neither a direct nor a causing entity: the bolt's channeling player gets no
+            // credit and no mob retaliates against it.
+            self.damage_with_context(caller, 5.0, DamageType::LIGHTNING_BOLT, None, None, None);
         }
     }
 

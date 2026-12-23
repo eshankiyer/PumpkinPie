@@ -412,6 +412,11 @@ impl WardenEntity {
     /// `Warden.canTargetEntity`, minus the world-border check (see module doc comment).
     #[must_use]
     fn can_target_entity(&self, entity: &dyn EntityBase) -> bool {
+        // `Warden.canTargetEntity` (`Warden.java:395-405`) starts with
+        // `entity instanceof LivingEntity`: an ownerless arrow or a rocket never angers it.
+        if entity.get_living_entity().is_none() {
+            return false;
+        }
         let base = entity.get_entity();
         if base.entity_uuid == self.mob_entity.living_entity.entity.entity_uuid {
             return false;
@@ -891,7 +896,7 @@ impl Mob for WardenEntity {
     fn on_damage(
         &self,
         _damage_type: DamageType,
-        _direct: Option<&dyn EntityBase>,
+        direct: Option<&dyn EntityBase>,
         source: Option<&dyn EntityBase>,
     ) {
         if self.mob_entity.is_no_ai() || self.is_emerging() {
@@ -900,6 +905,7 @@ impl Mob for WardenEntity {
         let Some(source) = source else {
             return;
         };
+        let source_id = source.get_entity().entity_id;
         let world = self.mob_entity.living_entity.entity.world.load();
         let Some(attacker) = world.get_entity_by_uuid(source.get_entity().entity_uuid) else {
             return;
@@ -918,11 +924,14 @@ impl Mob for WardenEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_some();
-        if !has_target {
+        // `Warden.hurtServer` (`Warden.java:500-503`): only a living attacker becomes the
+        // target, and only when it hit directly (`source.isDirect()`) or is within 5 blocks.
+        if !has_target && attacker.get_living_entity().is_some() {
+            let is_direct = direct.is_some_and(|d| d.get_entity().entity_id == source_id);
             let self_pos = self.mob_entity.living_entity.entity.pos.load();
             let attacker_pos = attacker.get_entity().pos.load();
-            let close = (self_pos - attacker_pos).length_squared() <= 25.0;
-            if close {
+            let close = (self_pos - attacker_pos).length_squared() < 25.0;
+            if is_direct || close {
                 self.set_attack_target(attacker);
             }
         }

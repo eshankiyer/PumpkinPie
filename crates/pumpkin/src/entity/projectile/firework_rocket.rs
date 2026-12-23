@@ -200,7 +200,9 @@ impl FireworkRocketEntity {
             world,
             &GameEvent::Explode,
             entity.pos.load(),
-            &owner.map_or_else(GameEventContext::none, GameEventContext::of_entity),
+            &owner
+                .clone()
+                .map_or_else(GameEventContext::none, GameEventContext::of_entity),
         );
 
         let explosion_count = self
@@ -215,16 +217,19 @@ impl FireworkRocketEntity {
             // crossbow-fired or block-placed rocket only has an `owner`, which is a normal
             // target: it takes falloff damage like anyone else, not this exemption.
             let attached_to_entity = self.attached_to;
-            if let Some(owner_id) = attached_to_entity
-                && let Some(owner) = world.get_entity_by_id(owner_id)
+            if let Some(attached_id) = attached_to_entity
+                && let Some(attached) = world.get_entity_by_id(attached_id)
             {
-                owner.damage_with_context(
-                    owner.as_ref(),
+                attached.damage_with_context(
+                    attached.as_ref(),
                     damage,
                     DamageType::FIREWORKS,
                     None,
-                    None,
+                    // `damageSources().fireworks(this, getOwner())`
+                    // (`FireworkRocketEntity.java:230, 251`): the rocket is the direct
+                    // entity, its owner (if any) the causing one.
                     Some(self),
+                    owner.as_deref(),
                 );
             }
             let targets = world.get_all_at_box(&entity.bounding_box.load().expand(5.0, 5.0, 5.0));
@@ -272,8 +277,11 @@ impl FireworkRocketEntity {
                     amount,
                     DamageType::FIREWORKS,
                     None,
-                    None,
+                    // `damageSources().fireworks(this, getOwner())`
+                    // (`FireworkRocketEntity.java:230, 251`): the rocket is the direct
+                    // entity, its owner (if any) the causing one.
                     Some(self),
+                    owner.as_deref(),
                 );
             }
         }

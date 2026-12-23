@@ -344,7 +344,9 @@ impl Mob for HoglinEntity {
         _direct: Option<&dyn EntityBase>,
         source: Option<&dyn EntityBase>,
     ) {
-        let Some(source) = source else {
+        // `Hoglin.hurtServer` (`Hoglin.java:125`): `HoglinAi.wasHurtBy` runs only when
+        // `source.getEntity() instanceof LivingEntity`.
+        let Some(source) = source.filter(|s| s.get_living_entity().is_some()) else {
             return;
         };
 

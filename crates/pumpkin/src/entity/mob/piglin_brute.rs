@@ -160,7 +160,8 @@ impl Mob for PiglinBruteEntity {
         _direct: Option<&dyn EntityBase>,
         source: Option<&dyn EntityBase>,
     ) {
-        if let Some(source) = source {
+        // `PiglinBrute.hurtServer` (`PiglinBrute.java:110`): only a living causing entity.
+        if let Some(source) = source.filter(|s| s.get_living_entity().is_some()) {
             if source.get_entity().entity_type.id == EntityType::PIGLIN.id
                 || source.get_entity().entity_type.id == EntityType::PIGLIN_BRUTE.id
             {

@@ -660,9 +660,12 @@ impl Mob for PiglinEntity {
         _direct: Option<&dyn EntityBase>,
         source: Option<&dyn EntityBase>,
     ) {
-        if let Some(source) = source
-            && source.get_entity().entity_type.id == EntityType::PIGLIN.id
-        {
+        // `Piglin.hurtServer` (`Piglin.java:341`): `PiglinAi.wasHurtBy` runs only when
+        // `source.getEntity() instanceof LivingEntity`.
+        let Some(source) = source.filter(|s| s.get_living_entity().is_some()) else {
+            return;
+        };
+        if source.get_entity().entity_type.id == EntityType::PIGLIN.id {
             // vanilla: `if (!(attacker instanceof Piglin))` guards the whole method.
             return;
         }
@@ -698,16 +701,13 @@ impl Mob for PiglinEntity {
                 .send_equipment_changes(&[(EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone())]);
         }
 
-        let attacker_is_player =
-            source.is_some_and(|s| s.get_entity().entity_type.id == EntityType::PLAYER.id);
+        let attacker_is_player = source.get_entity().entity_type.id == EntityType::PLAYER.id;
         if attacker_is_player {
             self.admiring_disabled_ticks
                 .store(ADMIRING_DISABLED_TICKS, Ordering::Relaxed);
         }
 
-        if let Some(source) = source {
-            piglin_shared::retaliate_and_alert_piglins(self, source);
-        }
+        piglin_shared::retaliate_and_alert_piglins(self, source);
     }
 
     /// Decrements the admiring-disabled lockout every tick, matching the passive

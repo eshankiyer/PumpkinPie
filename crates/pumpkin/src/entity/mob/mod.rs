@@ -3552,13 +3552,13 @@ impl<T: Mob + Send + 'static> EntityBase for T {
             // shared successful-mob-damage path applies the hook to every Animal implementor
             // without duplicating damage overrides across the species.
             self.get_mob_entity().reset_love_ticks();
-            // `source` here is the direct entity and `cause` the causing one (see
-            // `LivingEntity::damage_with_context`); the hook gets both, with the causing
-            // entity falling back to the direct one exactly as for `hurt_by` below.
-            let causing = cause.or(source);
-            self.on_damage(damage_type, source, causing);
+            // `source` here is the direct entity and `cause` the causing one, vanilla's
+            // `getDirectEntity()` and `getEntity()`. Callers pass both as vanilla builds the
+            // damage source (melee passes the attacker twice, an arrow its owner or itself),
+            // so the hook gets `cause` as is: an ownerless rocket or fireball has none.
+            self.on_damage(damage_type, source, cause);
             // `resolveMobResponsibleForDamage` (`LivingEntity.java:1354-1360`).
-            if let Some(hurt_by) = causing
+            if let Some(hurt_by) = cause.or(source)
                 && hurt_by.get_living_entity().is_some()
                 && !damage_type.has_tag(&pumpkin_data::tag::DamageType::MINECRAFT_NO_ANGER)
                 && (damage_type != DamageType::WIND_CHARGE

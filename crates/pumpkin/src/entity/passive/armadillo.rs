@@ -363,8 +363,9 @@ impl Mob for ArmadilloEntity {
         source: Option<&dyn EntityBase>,
     ) {
         if self.get_entity().is_alive()
-            && let Some(src) = source
-            && src.get_entity().entity_type != &EntityType::ITEM
+            // `Armadillo.actuallyHurt` (`Armadillo.java:303`):
+            // `source.getEntity() instanceof LivingEntity`.
+            && source.is_some_and(|src| src.get_living_entity().is_some())
         {
             self.danger_detected_recently_ticks
                 .store(SCARE_CHECK_INTERVAL, Ordering::Relaxed);
