@@ -23,7 +23,7 @@ use crate::{
             nether_fortress::NetherFortressGenerator,
             nether_fossil::NetherFossilGenerator,
             ocean_monument::{OceanMonumentGenerator, has_valid_biomes},
-            ocean_ruin::OceanRuinGenerator,
+            ocean_ruin::{self, OceanRuinGenerator},
             ruined_portal::RuinedPortalGenerator,
             shipwreck::ShipwreckGenerator,
             stronghold::StrongholdGenerator,
@@ -114,6 +114,12 @@ pub fn generate_structure_position(
                 is_warm: structure
                     .biome_temp
                     .map_or(*key == StructureKeys::OceanRuinWarm, |t| t == "warm"),
+                large_probability: structure
+                    .large_probability
+                    .unwrap_or(ocean_ruin::VANILLA_LARGE_PROBABILITY),
+                cluster_probability: structure
+                    .cluster_probability
+                    .unwrap_or(ocean_ruin::VANILLA_CLUSTER_PROBABILITY),
             };
             generator.get_structure_position(context)
         }

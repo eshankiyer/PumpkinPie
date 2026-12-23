@@ -96,8 +96,17 @@ const BIG_RUINS_MOSSY: &[&str] = &[
     "underwater_ruin/big_mossy_8",
 ];
 
+/// `OceanRuinStructure.largeProbability` / `clusterProbability` as vanilla 26.2's
+/// `worldgen/structure/ocean_ruin_{cold,warm}.json` set them.
+pub const VANILLA_LARGE_PROBABILITY: f32 = 0.3;
+pub const VANILLA_CLUSTER_PROBABILITY: f32 = 0.9;
+
 pub struct OceanRuinGenerator {
     pub is_warm: bool,
+    /// The structure's `large_probability` field.
+    pub large_probability: f32,
+    /// The structure's `cluster_probability` field.
+    pub cluster_probability: f32,
 }
 
 impl StructureGenerator for OceanRuinGenerator {
@@ -119,8 +128,8 @@ impl StructureGenerator for OceanRuinGenerator {
             rotation,
             &mut context.random,
             self.is_warm,
-            0.3,
-            0.7,
+            self.large_probability,
+            self.cluster_probability,
         );
 
         Some(StructurePosition {
@@ -620,5 +629,23 @@ impl StructurePieceBase for OceanRuinPiece {
         );
 
         self.handle_data_markers(chunk, chunk_box, origin, random);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VANILLA_CLUSTER_PROBABILITY, VANILLA_LARGE_PROBABILITY};
+    use pumpkin_data::structures::Structure;
+
+    /// Vanilla 26.2 `ocean_ruin_{cold,warm}.json`: `cluster_probability` 0.9,
+    /// `large_probability` 0.3. The merge hard-coded a cluster chance of 0.7.
+    #[test]
+    fn ocean_ruin_probabilities_match_vanilla_data() {
+        for structure in [Structure::OCEAN_RUIN_COLD, Structure::OCEAN_RUIN_WARM] {
+            assert_eq!(structure.cluster_probability, Some(0.9));
+            assert_eq!(structure.large_probability, Some(0.3));
+        }
+        assert_eq!(VANILLA_CLUSTER_PROBABILITY, 0.9);
+        assert_eq!(VANILLA_LARGE_PROBABILITY, 0.3);
     }
 }
