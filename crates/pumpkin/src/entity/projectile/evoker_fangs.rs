@@ -97,13 +97,20 @@ impl EvokerFangsEntity {
             } else {
                 DamageType::MAGIC
             };
+            // `indirectMagic(this, owner)`: the fangs are the direct entity (`source`), the
+            // evoker the causing one (`cause`); ownerless fangs deal plain `magic()`, which
+            // carries no entity.
+            let (direct, causing) = match owner.as_deref() {
+                Some(owner) => (Some(caller), Some(owner)),
+                None => (None, None),
+            };
             candidate.damage_with_context(
                 candidate.as_ref(),
                 6.0,
                 damage_type,
                 None,
-                owner.as_deref(),
-                Some(caller),
+                direct,
+                causing,
             );
         }
     }

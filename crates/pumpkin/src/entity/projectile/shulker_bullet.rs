@@ -534,8 +534,10 @@ impl EntityBase for ShulkerBulletEntity {
                 4.0,
                 DamageType::MOB_PROJECTILE,
                 None,
-                owner_arc.as_deref(),
+                // `damageSources().mobProjectile(this, owner)`: the bullet is the direct
+                // entity (`source`), the shulker the causing one (`cause`).
                 Some(caller),
+                owner_arc.as_deref(),
             );
 
             if damaged {

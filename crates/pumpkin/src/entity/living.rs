@@ -6639,12 +6639,11 @@ impl LivingEntity {
         }
 
         // `ClientboundDamageEventPacket`: the causing entity (`cause`), then the direct entity
-        // (`source`). Projectiles that pass only themselves (as `cause`) are sent as the
-        // direct entity with no causing entity, as before.
+        // (`source`). A single entity is both, like vanilla's `DamageSource(type, entity)`.
         world.broadcast_damage_event(
             &self.entity,
             i32::from(damage_type.id),
-            source.and(cause).map(|e| e.get_entity().entity_id),
+            cause.or(source).map(|e| e.get_entity().entity_id),
             source.or(cause).map(|e| e.get_entity().entity_id),
             position,
         );
