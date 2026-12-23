@@ -3630,7 +3630,7 @@ mod tests {
         assert!(DyeImpl.serialize(&mut bytes).is_err());
         assert!(BreakSoundImpl.serialize(&mut bytes).is_err());
         assert!(UseRemainderImpl.serialize(&mut bytes).is_err());
-        assert!(bytes.is_empty());
+        assert_eq!(bytes, Vec::<u8>::new());
         assert!(DyeImpl::deserialize(&mut [0u8].as_slice()).is_err());
         assert!(BreakSoundImpl::deserialize(&mut [1u8].as_slice()).is_err());
     }

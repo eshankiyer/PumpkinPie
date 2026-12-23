@@ -148,6 +148,12 @@ fn banner_item_stack(
     let mut components = Vec::new();
     if let Some(patterns) = patterns {
         let mut nbt = NbtCompound::new();
+        // `TypedEntityData` always carries its type (`BannerBlockEntity.getItem` builds it
+        // with `TypedEntityData.of(BlockEntityType.BANNER, tag)`); the network codec needs it.
+        nbt.put_string(
+            "id",
+            crate::block::entities::banner::BannerBlockEntity::ID.to_string(),
+        );
         nbt.put_list("patterns", patterns);
         components.push((
             DataComponent::BlockEntityData,

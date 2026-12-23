@@ -1044,7 +1044,14 @@ pub(crate) fn block_entity_data_component(
         nbt.child_tags.remove("powered");
     }
 
-    (!nbt.is_empty()).then_some((
+    // `BlockItem.setBlockEntityData` drops an empty tag and otherwise stores
+    // `TypedEntityData.of(type, tag)`, so the component always carries the entity's type
+    // (the network codec sends it as a registry id).
+    if nbt.is_empty() {
+        return None;
+    }
+    nbt.put_string("id", entity.resource_location().to_string());
+    Some((
         pumpkin_data::data_component::DataComponent::BlockEntityData,
         Some(Box::new(BlockEntityDataImpl { nbt }).to_dyn()),
     ))
