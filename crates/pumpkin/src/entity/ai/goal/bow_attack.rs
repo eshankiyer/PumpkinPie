@@ -38,6 +38,12 @@ impl BowAttackGoal {
         ))
     }
 
+    /// Vanilla `WitherSkeleton.getArrow` is the only `AbstractSkeleton.getArrow` override
+    /// that sets its arrows on fire.
+    fn shooter_ignites_arrows(entity_type: &EntityType) -> bool {
+        entity_type.id == EntityType::WITHER_SKELETON.id
+    }
+
     #[must_use]
     pub fn new(speed: f64, attack_interval: i32, range: f32) -> Self {
         Self {
@@ -117,7 +123,9 @@ impl BowAttackGoal {
             std::sync::atomic::Ordering::Relaxed,
         );
         arrow.apply_on_projectile_spawned(&projectile);
-        if entity.is_on_fire() {
+        // Only `WitherSkeleton.getArrow` ignites its arrows (`igniteForSeconds(100)`);
+        // a skeleton that is merely burning shoots ordinary arrows.
+        if Self::shooter_ignites_arrows(entity.entity_type) {
             arrow.set_flame(true);
         }
 
@@ -258,5 +266,19 @@ mod tests {
     #[test]
     fn full_draw_shot_power_is_one() {
         assert!((BowAttackGoal::shot_power() - 1.0).abs() < f64::EPSILON);
+    }
+
+    /// Only wither skeletons shoot burning arrows; a burning skeleton or stray does not.
+    #[test]
+    fn only_wither_skeletons_ignite_arrows() {
+        use pumpkin_data::entity::EntityType;
+        assert!(BowAttackGoal::shooter_ignites_arrows(
+            &EntityType::WITHER_SKELETON
+        ));
+        assert!(!BowAttackGoal::shooter_ignites_arrows(
+            &EntityType::SKELETON
+        ));
+        assert!(!BowAttackGoal::shooter_ignites_arrows(&EntityType::STRAY));
+        assert!(!BowAttackGoal::shooter_ignites_arrows(&EntityType::BOGGED));
     }
 }
