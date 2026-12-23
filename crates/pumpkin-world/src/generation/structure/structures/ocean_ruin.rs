@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
-use pumpkin_data::{Block, BlockState, Mirror, Rotation, block_properties::ChestLikeProperties};
+use pumpkin_data::{
+    Block, BlockState, Mirror, Rotation,
+    block_properties::ChestLikeProperties,
+    tag::{self, Taggable},
+};
 use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use pumpkin_util::{
     HeightMap,
@@ -10,6 +14,7 @@ use pumpkin_util::{
 
 use crate::{
     ProtoChunk,
+    generation::proto_chunk::GenerationCache,
     generation::structure::{
         piece::StructurePieceType,
         structures::{
@@ -359,6 +364,9 @@ pub struct OceanRuinPiece {
     pub integrity: f32,
     pub is_warm: bool,
     pub is_large: bool,
+    /// Set once the piece rests on the sea floor. The piece is placed one chunk at a time, and
+    /// every slice has to use the same height.
+    height_adjusted: bool,
 }
 
 impl OceanRuinPiece {
@@ -385,6 +393,7 @@ impl OceanRuinPiece {
             integrity,
             is_warm,
             is_large,
+            height_adjusted: false,
         }
     }
 
@@ -520,43 +529,69 @@ impl OceanRuinPiece {
         }
     }
 
-    /// Implements `OceanRuinPieces.OceanRuinPiece.postProcess`'s buried-height adjustment.
-    /// Vanilla: `OceanRuinPieces.java:343-363` and `getHeight` at lines 365-397.
+    /// Vanilla `OceanRuinPiece.postProcess` (`OceanRuinPieces.java:343-363`) up to the
+    /// `super.postProcess` call: rests the piece on the ocean floor and sinks it if that floor
+    /// is uneven.
     ///
-    /// Not ported: vanilla's descent condition tests the FLUID state
-    /// (`tempFluid.is(FluidTags.WATER)`), which is also true for a waterlogged non-air block
-    /// (kelp, seagrass, ...); this checks the plain `WATER` block only, so a waterlogged plant
-    /// in the scanned footprint stops the descent one block early instead of being treated as
-    /// open water.
-    fn get_height(chunk: &ProtoChunk, pos: BlockPos, corner: BlockPos) -> i32 {
-        let mut min_y = 512;
-        let top_y = pos.0.y - 1;
+    /// `floor_height` is the `OCEAN_FLOOR_WG` height of a column, and `is_open` tells whether a
+    /// block is air, water or ice. Both must answer for the whole footprint of the piece.
+    fn settle(
+        &mut self,
+        min_y: i32,
+        floor_height: impl Fn(i32, i32) -> i32,
+        is_open: impl Fn(&Vector3<i32>) -> bool,
+    ) {
+        if self.height_adjusted {
+            return;
+        }
+        self.height_adjusted = true;
+
+        let position = &mut self.template_position;
+        position.y = floor_height(position.x, position.z);
+        let size = self.template.size;
+        let corner = StructureTemplate::transform_block_pos(
+            Vector3::new(size.x - 1, 0, size.z - 1),
+            Mirror::None,
+            self.rotation,
+            Vector3::new(0, 0, 0),
+        ) + *position;
+        position.y = Self::get_height(min_y, *position, corner, is_open);
+
+        let place_settings = StructurePlaceSettings::new()
+            .set_rotation(self.rotation)
+            .set_mirror(Mirror::None);
+        self.piece.bounding_box = self
+            .template
+            .get_bounding_box(&place_settings, self.template_position);
+    }
+
+    /// Vanilla `OceanRuinPiece.getHeight` (`OceanRuinPieces.java:365-397`).
+    fn get_height(
+        min_y: i32,
+        pos: Vector3<i32>,
+        corner: Vector3<i32>,
+        is_open: impl Fn(&Vector3<i32>) -> bool,
+    ) -> i32 {
+        let mut lowest_floor = 512;
+        let top_y = pos.y - 1;
         let mut area = 0;
-        for x in pos.0.x.min(corner.0.x)..=pos.0.x.max(corner.0.x) {
-            for z in pos.0.z.min(corner.0.z)..=pos.0.z.max(corner.0.z) {
-                let mut floor_y = pos.0.y - 1;
-                loop {
-                    let state = chunk
-                        .get_block_state(&pumpkin_util::math::vector3::Vector3::new(x, floor_y, z));
-                    let block = Block::from_state_id(state);
-                    if block != &Block::AIR && block != &Block::WATER && block != &Block::ICE
-                        || floor_y <= chunk.bottom_y() as i32 + 1
-                    {
-                        break;
-                    }
+        for x in pos.x.min(corner.x)..=pos.x.max(corner.x) {
+            for z in pos.z.min(corner.z)..=pos.z.max(corner.z) {
+                let mut floor_y = top_y;
+                while floor_y > min_y + 1 && is_open(&Vector3::new(x, floor_y, z)) {
                     floor_y -= 1;
                 }
-                min_y = min_y.min(floor_y);
+                lowest_floor = lowest_floor.min(floor_y);
                 if floor_y < top_y - 2 {
                     area += 1;
                 }
             }
         }
-        let width = (pos.0.x - corner.0.x).abs();
-        if top_y - min_y > 2 && area > width - 2 {
-            min_y + 1
+        let width = (pos.x - corner.x).abs();
+        if top_y - lowest_floor > 2 && area > width - 2 {
+            lowest_floor + 1
         } else {
-            pos.0.y
+            pos.y
         }
     }
 }
@@ -579,8 +614,24 @@ impl StructurePieceBase for OceanRuinPiece {
         self.template_position += Vector3::new(x, y, z);
     }
 
-    /// Vanilla `OceanRuinPiece.postProcess` (sink to the ocean floor, then `getHeight`) followed
-    /// by `TemplateStructurePiece.postProcess` (place the template, then handle data markers).
+    fn adjust_to_terrain(&mut self, level: &dyn GenerationCache) {
+        self.settle(
+            i32::from(level.bottom_y()),
+            |x, z| level.get_top_y(&HeightMap::OceanFloorWg, x, z),
+            |pos| {
+                let state = GenerationCache::get_block_state(level, pos);
+                state.to_state().is_air()
+                    || Block::from_state_id(state).has_tag(&tag::Block::MINECRAFT_ICE)
+                    || level
+                        .get_fluid_and_fluid_state(pos)
+                        .0
+                        .has_tag(&tag::Fluid::MINECRAFT_WATER)
+            },
+        );
+    }
+
+    /// Vanilla `TemplateStructurePiece.postProcess`: place the template, then handle the data
+    /// markers. The height was settled by [`StructurePieceBase::adjust_to_terrain`].
     fn place(
         &mut self,
         chunk: &mut ProtoChunk,
@@ -589,29 +640,6 @@ impl StructurePieceBase for OceanRuinPiece {
         _seed: i64,
         chunk_box: &BlockBox,
     ) {
-        let height = chunk.get_top_y(
-            &HeightMap::OceanFloorWg,
-            self.template_position.x,
-            self.template_position.z,
-        );
-        let mut pos = Vector3::new(self.template_position.x, height, self.template_position.z);
-        let size = self.template.size;
-        let corner = StructureTemplate::transform_block_pos(
-            Vector3::new(size.x - 1, 0, size.z - 1),
-            Mirror::None,
-            self.rotation,
-            Vector3::new(0, 0, 0),
-        ) + pos;
-        pos.y = Self::get_height(chunk, BlockPos(pos), BlockPos(corner));
-        self.template_position = pos;
-
-        let place_settings = StructurePlaceSettings::new()
-            .set_rotation(self.rotation)
-            .set_mirror(Mirror::None);
-        self.piece.bounding_box = self
-            .template
-            .get_bounding_box(&place_settings, self.template_position);
-
         // `place_template` rotates inside the template bounds, so anchoring it at the rotated
         // bounding-box minimum reproduces vanilla's pivot-zero transform + `templatePosition`.
         let origin = self.piece.bounding_box.min;
@@ -634,8 +662,40 @@ impl StructurePieceBase for OceanRuinPiece {
 
 #[cfg(test)]
 mod tests {
-    use super::{VANILLA_CLUSTER_PROBABILITY, VANILLA_LARGE_PROBABILITY};
-    use pumpkin_data::structures::Structure;
+    use super::{OceanRuinPiece, VANILLA_CLUSTER_PROBABILITY, VANILLA_LARGE_PROBABILITY};
+    use crate::generation::structure::template::get_template;
+    use pumpkin_data::{Rotation, structures::Structure};
+    use pumpkin_util::math::vector3::Vector3;
+
+    /// A ruin crossing a chunk border is placed once per chunk. Its height must come from its
+    /// whole footprint and stay the same for every slice.
+    #[test]
+    fn ruin_crossing_a_chunk_border_has_one_height() {
+        let name = "underwater_ruin/big_brick_1";
+        let template = get_template(name).expect("vanilla template");
+        assert!(
+            template.size.x > 8,
+            "the test needs a border-crossing piece"
+        );
+        let mut piece = OceanRuinPiece::new(
+            template,
+            name.to_string(),
+            Vector3::new(8, 90, 0),
+            Rotation::None,
+            0.9,
+            false,
+            true,
+        );
+        // The sea floor is at 40 in chunk 0 and drops to 30 in chunk 1.
+        let floor = |x: i32| if x < 16 { 40 } else { 30 };
+        piece.settle(-64, |x, _| floor(x) + 1, |pos| pos.y > floor(pos.x));
+        assert_eq!(piece.template_position, Vector3::new(8, 31, 0));
+        assert_eq!(piece.piece.bounding_box.min.y, 31);
+
+        // The next chunk sees the blocks the first one placed, and must not move the piece.
+        piece.settle(-64, |_, _| 60, |_| false);
+        assert_eq!(piece.template_position, Vector3::new(8, 31, 0));
+    }
 
     /// Vanilla 26.2 `ocean_ruin_{cold,warm}.json`: `cluster_probability` 0.9,
     /// `large_probability` 0.3. The merge hard-coded a cluster chance of 0.7.

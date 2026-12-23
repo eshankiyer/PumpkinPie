@@ -1658,12 +1658,21 @@ impl ProtoChunk {
         let decorator_seed = get_decorator_seed(population_seed, 0, step as u64);
         let mut random = RandomGenerator::Worldgen(WorldgenRandom::from_seed(decorator_seed));
 
-        let chunk = cache.get_center_chunk_mut();
+        let (center_x, center_z) = {
+            let chunk = cache.get_center_chunk();
+            (chunk.x, chunk.z)
+        };
         for collector_arc in tasks {
             let mut collector = collector_arc
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            collector.generate_in_chunk(chunk, block_registry, &mut random, world_seed);
+            collector.adjust_to_terrain(cache, center_x, center_z);
+            collector.generate_in_chunk(
+                cache.get_center_chunk_mut(),
+                block_registry,
+                &mut random,
+                world_seed,
+            );
         }
     }
 

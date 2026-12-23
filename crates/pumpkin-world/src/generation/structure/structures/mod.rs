@@ -63,6 +63,12 @@ pub trait StructurePieceBase: Send + Sync {
         self.get_structure_piece_mut().translate(x, y, z);
     }
 
+    /// Fixes whatever part of the piece's position depends on the generated terrain. Runs before
+    /// [`Self::place`] in every chunk the piece touches. Unlike `place` it sees the surrounding
+    /// chunks too, as vanilla's `postProcess` does through `WorldGenLevel`, so a piece crossing
+    /// a chunk border can read all of its columns.
+    fn adjust_to_terrain(&mut self, _level: &dyn GenerationCache) {}
+
     /// Places the blocks for this piece into the chunk.
     fn place(
         &mut self,
@@ -647,6 +653,21 @@ impl StructurePiecesCollector {
                     .intersects(box_to_check)
             })
             .map(|v| v.as_ref() as &dyn StructurePieceBase)
+    }
+
+    /// Runs [`StructurePieceBase::adjust_to_terrain`] for the pieces in the given chunk. Call it
+    /// before [`Self::generate_in_chunk`], so no piece takes another one's blocks for terrain.
+    pub fn adjust_to_terrain(&mut self, level: &dyn GenerationCache, chunk_x: i32, chunk_z: i32) {
+        let start_x = start_block_x(chunk_x);
+        let start_z = start_block_z(chunk_z);
+        for piece in &mut self.pieces {
+            if piece
+                .bounding_box()
+                .intersects_raw_xz(start_x, start_z, start_x + 15, start_z + 15)
+            {
+                piece.adjust_to_terrain(level);
+            }
+        }
     }
 
     /// Iterates over all pieces and generates them if they intersect the current chunk.
