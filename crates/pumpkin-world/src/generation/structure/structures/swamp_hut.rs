@@ -69,7 +69,9 @@ impl StructureGenerator for SwampHutGenerator {
         }));
 
         Some(StructurePosition {
-            start_pos: BlockPos::new(x, 64, z),
+            // `onTopOfChunkCenter`: the biome is checked at the middle of the chunk; only the
+            // piece starts at its corner.
+            start_pos: BlockPos::new(x + 8, 64, z + 8),
             collector: Arc::new(collector.into()),
         })
     }
