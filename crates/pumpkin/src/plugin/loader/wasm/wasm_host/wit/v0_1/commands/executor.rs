@@ -31,6 +31,7 @@ pub struct WasmCommandExecutor {
 
 impl CommandExecutor for WasmCommandExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
+        let consumed_args = build_consumed_args_from_context(context)?;
         tokio::task::block_in_place(|| {
             tokio::runtime::Handle::current().block_on(async {
                 let mut store = self.plugin.store.lock().await;
@@ -51,7 +52,6 @@ impl CommandExecutor for WasmCommandExecutor {
                             format!("Failed to create server: {e}"),
                         ))
                     })?;
-                let consumed_args = build_consumed_args_from_context(context);
                 let args_resource = store
                     .data_mut()
                     .add_consumed_args(consumed_args)

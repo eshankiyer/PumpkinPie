@@ -15,9 +15,9 @@ use crate::{
                 bool::BoolArgumentType, double::DoubleArgumentType, float::FloatArgumentType,
                 integer::IntegerArgumentType, long::LongArgumentType, string::StringArgumentType,
             },
+            difficulty::DifficultyArgumentType,
             entity::EntityArgumentType,
             entity_anchor::EntityAnchorArgumentType,
-            game_profile::GameProfileArgumentType,
             gamemode::GameModeArgumentType,
             identifier::IdentifierArgumentType,
             item::ItemStackArgumentType,
@@ -615,11 +615,9 @@ impl pumpkin::plugin::command::HostCommandNode for PluginHostState {
             ArgumentType::Entity => {
                 WasmCommandNode::Argument(argument(name, EntityArgumentType::Entity))
             }
-            ArgumentType::Players => {
+            // `arg` has no game profile case, so a profile argument selects online players.
+            ArgumentType::Players | ArgumentType::GameProfile => {
                 WasmCommandNode::Argument(argument(name, EntityArgumentType::Players))
-            }
-            ArgumentType::GameProfile => {
-                WasmCommandNode::Argument(argument(name, GameProfileArgumentType))
             }
             ArgumentType::BlockPos => {
                 WasmCommandNode::Argument(argument(name, BlockPosArgumentType))
@@ -656,7 +654,7 @@ impl pumpkin::plugin::command::HostCommandNode for PluginHostState {
                 WasmCommandNode::Argument(argument(name, GameModeArgumentType))
             }
             ArgumentType::Difficulty => {
-                WasmCommandNode::Argument(argument(name, StringArgumentType::SingleWord))
+                WasmCommandNode::Argument(argument(name, DifficultyArgumentType))
             }
             ArgumentType::Time(min) => {
                 WasmCommandNode::Argument(argument(name, TimeArgumentType::new(min.unwrap_or(0))))

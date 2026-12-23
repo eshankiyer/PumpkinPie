@@ -224,6 +224,7 @@ pub mod component;
 pub mod coordinates;
 pub mod core;
 pub mod dialog;
+pub mod difficulty;
 pub mod display_slot;
 pub mod entity;
 pub mod entity_anchor;
