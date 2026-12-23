@@ -124,29 +124,29 @@ impl ItemBehaviour for GlassBottleItem {
         inventory.set_stack_in_hand(hand, held);
     }
 
+    /// Only the water cauldron's `CauldronInteraction` for a glass bottle lives here. Plain
+    /// water is `BottleItem.use` (`normal_use` above): vanilla `BottleItem` has no `useOn`, so
+    /// the client follows a passed block click with a use-item packet, and filling here as
+    /// well would fill two bottles per click.
     fn use_on_block(
         &self,
         item: &mut ItemStack,
         player: &Player,
         location: BlockPos,
-        face: BlockDirection,
+        _face: BlockDirection,
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
     ) {
         let world = player.world();
 
-        let is_water_target = block.id == Block::WATER.id || block.id == Block::WATER_CAULDRON.id;
-
-        let check_pos = if is_water_target {
-            location
-        } else {
-            location.offset(face.to_offset())
-        };
-
+        if block.id != Block::WATER_CAULDRON.id {
+            return;
+        }
+        let check_pos = location;
         let (check_block, check_state_id) = world.get_block_and_state_id(&check_pos);
 
-        if check_block.id == Block::WATER.id || check_block.id == Block::WATER_CAULDRON.id {
+        if check_block.id == Block::WATER_CAULDRON.id {
             let cauldron_action = (check_block.id == Block::WATER_CAULDRON.id)
                 .then(|| {
                     check_block.properties(check_state_id).and_then(|props| {
