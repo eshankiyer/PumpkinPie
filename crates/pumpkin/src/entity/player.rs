@@ -641,7 +641,7 @@ pub struct Player {
     pub chunk_listener: Mutex<Receiver<(Vector2<i32>, Weak<ChunkData>)>>,
     /// The player's chunk tickets: the centre they were added at, then the view and
     /// simulation ticket levels. Lock order: this before the level's `chunk_loading`.
-    pub held_chunk_tickets: Mutex<Option<(Vector2<i32>, Option<i8>, Option<i8>)>>,
+    pub held_chunk_tickets: Mutex<Option<HeldChunkTickets>>,
     pub chunk_send_epoch: AtomicU32,
     pub has_played_before: AtomicBool,
     /// `ServerPlayer.seenCredits`: whether this player has ever crossed the End's exit portal.
@@ -3597,7 +3597,9 @@ impl Player {
                 // Bedrock's `send_chunks` fires the event itself.
                 return Some(batch);
             }
-            let server = world.server.upgrade()?;
+            let Some(server) = world.server.upgrade() else {
+                return Some(batch);
+            };
             if !server
                 .plugin_manager
                 .has_handlers::<crate::plugin::api::events::world::chunk_send::ChunkSend>()
@@ -3626,42 +3628,46 @@ impl Player {
             (!batch.chunks.is_empty()).then_some(batch)
         });
 
-        let total_sent_chunks = if let Some(batch) = prepared_batch {
-            match self.client.as_ref() {
-                ClientPlatform::Java(_) => {
-                    let mut per_player_cache = rustc_hash::FxHashMap::default();
-                    let encoded =
-                        crate::net::ChunkSender::encode_batch(&batch, &mut per_player_cache);
-                    let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
-                    self.chunk_sender.try_lock().map_or(0, |mut sender| {
-                        sender.commit_batch(&batch, &encoded, &self.client, current_epoch);
-                        sender.sent_chunks_count()
-                    })
+        let total_sent_chunks = prepared_batch.map_or_else(
+            || {
+                self.chunk_sender
+                    .try_lock()
+                    .map_or(0, |s| s.sent_chunks_count())
+            },
+            |batch| {
+                match self.client.as_ref() {
+                    ClientPlatform::Java(_) => {
+                        let mut per_player_cache = rustc_hash::FxHashMap::default();
+                        let encoded =
+                            crate::net::ChunkSender::encode_batch(&batch, &mut per_player_cache);
+                        let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
+                        self.chunk_sender.try_lock().map_or(0, |mut sender| {
+                            sender.commit_batch(&batch, &encoded, &self.client, current_epoch);
+                            sender.sent_chunks_count()
+                        })
+                    }
+                    ClientPlatform::Bedrock(_) => {
+                        // Bedrock has no batch acknowledgement, so the handed-over chunks are
+                        // recorded as sent here; otherwise the same chunks would be re-sent
+                        // every tick and the spawn gate below could never pass.
+                        // Like the Java commit, nothing is sent unless the bookkeeping lock is
+                        // free, so a chunk is never sent without being recorded.
+                        self.chunk_sender.try_lock().map_or(0, |mut sender| {
+                            sender.mark_sent(batch.chunks.iter().map(|c| c.position));
+                            let total = sender.sent_chunks_count();
+                            drop(sender);
+                            let chunks: Vec<_> =
+                                batch.chunks.into_iter().map(|c| c.chunk).collect();
+                            let client = self.client.clone();
+                            self.spawn_task(async move {
+                                client.send_chunks(&chunks).await;
+                            });
+                            total
+                        })
+                    }
                 }
-                ClientPlatform::Bedrock(_) => {
-                    // Bedrock has no batch acknowledgement, so the handed-over chunks are
-                    // recorded as sent here; otherwise the same chunks would be re-sent
-                    // every tick and the spawn gate below could never pass.
-                    // Like the Java commit, nothing is sent unless the bookkeeping lock is
-                    // free, so a chunk is never sent without being recorded.
-                    self.chunk_sender.try_lock().map_or(0, |mut sender| {
-                        sender.mark_sent(batch.chunks.iter().map(|c| c.position));
-                        let total = sender.sent_chunks_count();
-                        drop(sender);
-                        let chunks: Vec<_> = batch.chunks.into_iter().map(|c| c.chunk).collect();
-                        let client = self.client.clone();
-                        self.spawn_task(async move {
-                            client.send_chunks(&chunks).await;
-                        });
-                        total
-                    })
-                }
-            }
-        } else {
-            self.chunk_sender
-                .try_lock()
-                .map_or(0, |s| s.sent_chunks_count())
-        };
+            },
+        );
 
         if let ClientPlatform::Bedrock(bedrock_client) = self.client.as_ref()
             && !self.bedrock_spawned.load(Ordering::Relaxed)
@@ -9282,6 +9288,10 @@ impl TryFrom<i32> for ChatMode {
         }
     }
 }
+
+/// A player's chunk tickets: the centre they were added at, then the view and simulation
+/// ticket levels (`None` when that ticket is not held).
+pub type HeldChunkTickets = (Vector2<i32>, Option<i8>, Option<i8>);
 
 /// Player's current chat session
 pub struct ChatSession {
