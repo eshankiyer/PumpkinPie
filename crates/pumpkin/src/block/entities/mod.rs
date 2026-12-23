@@ -1058,10 +1058,14 @@ pub(crate) fn block_entity_data_component(
         // `DecoratedPotBlockEntity.java:126-129`.
         nbt.child_tags.remove("sherds");
         nbt.child_tags.remove("item");
-    } else if entity.as_any().is::<banner::BannerBlockEntity>() {
+    } else if let Some(banner) = entity.as_any().downcast_ref::<banner::BannerBlockEntity>() {
         // `BannerBlockEntity.removeComponentsFromTag` (`BannerBlockEntity.java:103-106`): both
-        // travel as BANNER_PATTERNS and CUSTOM_NAME.
-        nbt.child_tags.remove("patterns");
+        // travel as BANNER_PATTERNS and CUSTOM_NAME. Layers this build cannot read as
+        // BANNER_PATTERNS (an inline pattern) were not exported, so they stay in the raw tag
+        // rather than being lost.
+        if banner.banner_patterns().is_some() {
+            nbt.child_tags.remove("patterns");
+        }
         nbt.child_tags.remove("CustomName");
     } else if entity.as_any().is::<beacon::BeaconBlockEntity>() {
         // `BeaconBlockEntity.java:385-388` also discards `lock`; it is not exported as a

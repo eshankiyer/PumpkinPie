@@ -768,6 +768,44 @@ mod tests {
         assert_eq!(MapIdImpl { id: 10 }.get_hash(), -919192125i32);
     }
 
+    /// `BannerPatternLayers.CODEC` resolves each pattern through the registry: an unknown id,
+    /// an inline pattern or an unknown color fails the value, and a bare id is stored
+    /// namespaced (so it hashes and compares like the network-decoded value).
+    #[test]
+    fn banner_patterns_nbt_is_checked_against_the_registry() {
+        use pumpkin_nbt::compound::NbtCompound;
+        let layer = |pattern: NbtTag, color: &str| {
+            let mut compound = NbtCompound::new();
+            compound.put("pattern", pattern);
+            compound.put_string("color", color.to_string());
+            NbtTag::List(vec![NbtTag::Compound(compound)])
+        };
+        let bare =
+            BannerPatternsImpl::read_data(&layer(NbtTag::String("stripe_top".into()), "red"))
+                .unwrap();
+        let namespaced = BannerPatternsImpl::read_data(&layer(
+            NbtTag::String("minecraft:stripe_top".into()),
+            "red",
+        ))
+        .unwrap();
+        assert_eq!(bare.layers[0].pattern, "minecraft:stripe_top");
+        assert_eq!(bare, namespaced);
+        assert_eq!(bare.get_hash(), namespaced.get_hash());
+
+        for bad in [
+            layer(NbtTag::String("minecraft:strpe_top".into()), "red"),
+            layer(NbtTag::String("other:stripe_top".into()), "red"),
+            layer(NbtTag::String("minecraft:stripe_top".into()), "not_a_color"),
+            layer(NbtTag::Compound(NbtCompound::new()), "red"),
+        ] {
+            assert!(BannerPatternsImpl::read_data(&bad).is_none(), "{bad:?}");
+        }
+        assert_eq!(
+            BannerPatternsImpl::read_data(&NbtTag::List(Vec::new())),
+            Some(BannerPatternsImpl::EMPTY)
+        );
+    }
+
     /// Values computed with the 26.2 server's `HashOps.CRC32C_INSTANCE` on the list of
     /// `{pattern, color}` maps that `BannerPatternLayers.CODEC` encodes.
     #[test]

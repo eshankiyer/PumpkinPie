@@ -1413,7 +1413,7 @@ pub(crate) const PREALLOCATE_LIMIT: usize = 65536;
 /// The `maxSize` of an uncapped `ByteBufCodecs.list()` / `collection()` (`Integer.MAX_VALUE`).
 pub(crate) const MAX_UNBOUNDED_LIST_LEN: usize = i32::MAX as usize;
 
-/// `ByteBufCodecs.readCount` (`ByteBufCodecs.java:390-397`): reads a collection's VarInt count
+/// `ByteBufCodecs.readCount` (`ByteBufCodecs.java:390-397`): reads a collection's `VarInt` count
 /// and rejects it above `max` before anything is allocated. A negative count, which vanilla
 /// rejects when it builds the collection, is refused here too.
 pub(crate) fn read_list_len(
@@ -3037,23 +3037,6 @@ impl DataComponentCodec<Self> for NoteBlockSoundImpl {
     }
 }
 
-/// The synced `minecraft:banner_pattern` registry, in the order the server sends it in
-/// Registry Data. Every version with item components (1.20.5+) ships the same 43 entries.
-fn banner_pattern_registry() -> &'static [pumpkin_data::registry::StaticRegistryEntry] {
-    pumpkin_data::registry::REGISTRY_V_26_2
-        .iter()
-        .find(|registry| registry.registry_id == "banner_pattern")
-        .map_or(&[], |registry| registry.entries)
-}
-
-/// The network id of a banner pattern holder: its synced-registry index.
-fn banner_pattern_network_id(pattern: &str) -> Option<usize> {
-    let key = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
-    banner_pattern_registry()
-        .iter()
-        .position(|entry| entry.name == key)
-}
-
 impl DataComponentCodec<Self> for BannerPatternsImpl {
     /// `BannerPatternLayers.STREAM_CODEC` (`BannerPatternLayers.java:30-32, 88-94`): a list of
     /// layers, each `BannerPattern.STREAM_CODEC` then `DyeColor.STREAM_CODEC`. The pattern is a
@@ -3065,9 +3048,11 @@ impl DataComponentCodec<Self> for BannerPatternsImpl {
                 .map_err(|_| WritingError::Message("too many banner pattern layers".into()))?,
         )?;
         for layer in &self.layers {
-            let id = banner_pattern_network_id(&layer.pattern).ok_or_else(|| {
-                WritingError::Message(format!("unknown banner pattern {}", layer.pattern))
-            })?;
+            let id =
+                pumpkin_data::data_component_impl::banner_pattern_registry_index(&layer.pattern)
+                    .ok_or_else(|| {
+                        WritingError::Message(format!("unknown banner pattern {}", layer.pattern))
+                    })?;
             seq.write_var_int(&VarInt(id as i32 + 1))?;
             seq.write_var_int(&VarInt(i32::from(layer.color.id())))?;
         }
@@ -3085,7 +3070,7 @@ impl DataComponentCodec<Self> for BannerPatternsImpl {
                 // An inline pattern (id 0) has no registry key this server can store.
                 return Err(not_modelled_read("inline banner pattern"));
             }
-            let entry = banner_pattern_registry()
+            let entry = pumpkin_data::data_component_impl::banner_pattern_registry()
                 .get(holder as usize - 1)
                 .ok_or_else(|| {
                     ReadingError::Message(format!("unknown banner pattern id {holder}"))
@@ -3913,7 +3898,7 @@ mod tests {
         assert_eq!(entity_data.get_bool("HasNectar"), Some(true));
     }
 
-    /// VarInt 0x7FFFFFFF and VarInt -1.
+    /// `VarInt` 0x7FFFFFFF and `VarInt` -1.
     const HUGE: [u8; 5] = [0xFF, 0xFF, 0xFF, 0xFF, 0x07];
     const NEGATIVE: [u8; 5] = [0xFF, 0xFF, 0xFF, 0xFF, 0x0F];
 

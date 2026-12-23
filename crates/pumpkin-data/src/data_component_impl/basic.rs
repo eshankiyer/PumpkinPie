@@ -520,21 +520,48 @@ pub struct BannerPatternsImpl {
     pub layers: Vec<BannerPatternLayer>,
 }
 
+/// The synced `minecraft:banner_pattern` registry, in the order the server sends it in
+/// Registry Data. Every version with item components (1.20.5+) ships the same 43 entries.
+#[must_use]
+pub fn banner_pattern_registry() -> &'static [crate::registry::StaticRegistryEntry] {
+    crate::registry::REGISTRY_V_26_2
+        .iter()
+        .find(|registry| registry.registry_id == "banner_pattern")
+        .map_or(&[], |registry| registry.entries)
+}
+
+/// The synced-registry index of a banner pattern id (`minecraft:stripe_top` or the bare
+/// `stripe_top`), which is its network holder id minus one.
+#[must_use]
+pub fn banner_pattern_registry_index(pattern: &str) -> Option<usize> {
+    let key = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
+    banner_pattern_registry()
+        .iter()
+        .position(|entry| entry.name == key)
+}
+
 impl BannerPatternsImpl {
     pub const EMPTY: Self = Self { layers: Vec::new() };
 
+    /// `BannerPatternLayers.CODEC`: a list of `{pattern, color}` layers. The pattern goes
+    /// through `RegistryFileCodec`, so an id that names no registered pattern fails the whole
+    /// value, as does an unknown color. Ids are stored namespaced, as vanilla re-encodes them.
+    /// Inline (direct) patterns are not modelled and are refused too.
     #[must_use]
     pub fn read_data(data: &NbtTag) -> Option<Self> {
-        let mut layers = Vec::new();
-        if let NbtTag::List(list) = data {
-            for tag in list {
-                if let Some(compound) = tag.extract_compound() {
-                    let pattern = compound.get_string("pattern")?.to_string();
-                    let color_str = compound.get_string("color")?;
-                    let color = crate::dye_color::DyeColor::by_name(color_str).unwrap_or_default();
-                    layers.push(BannerPatternLayer { pattern, color });
-                }
-            }
+        let NbtTag::List(list) = data else {
+            return None;
+        };
+        let mut layers = Vec::with_capacity(list.len());
+        for tag in list {
+            let compound = tag.extract_compound()?;
+            let pattern = compound.get_string("pattern")?;
+            let index = banner_pattern_registry_index(pattern)?;
+            let color = crate::dye_color::DyeColor::by_name(compound.get_string("color")?)?;
+            layers.push(BannerPatternLayer {
+                pattern: format!("minecraft:{}", banner_pattern_registry()[index].name),
+                color,
+            });
         }
         Some(Self { layers })
     }

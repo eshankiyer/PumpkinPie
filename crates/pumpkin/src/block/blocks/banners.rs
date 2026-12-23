@@ -376,6 +376,29 @@ mod test {
         assert!(block_entity_data_component(&banner).is_none());
     }
 
+    /// Layers this build cannot read as BANNER_PATTERNS (here an inline pattern compound) are
+    /// not exported, so they must stay in BLOCK_ENTITY_DATA instead of vanishing on break.
+    #[test]
+    fn unreadable_banner_layers_stay_in_block_entity_data() {
+        let banner = BannerBlockEntity::new(BlockPos::new(0, 64, 0));
+        let mut inline = NbtCompound::new();
+        let mut pattern = NbtCompound::new();
+        pattern.put_string("asset_id", "minecraft:custom".to_string());
+        pattern.put_string(
+            "translation_key",
+            "block.minecraft.banner.custom".to_string(),
+        );
+        inline.put("pattern", NbtTag::Compound(pattern));
+        inline.put_string("color", "red".to_string());
+        *banner.patterns.lock().unwrap() = Some(vec![NbtTag::Compound(inline)]);
+
+        assert!(banner.banner_patterns().is_none());
+        let (_, data) = block_entity_data_component(&banner).expect("the raw layers are kept");
+        let data = data.unwrap();
+        let data = data.as_any().downcast_ref::<BlockEntityDataImpl>().unwrap();
+        assert!(data.nbt.get_list("patterns").is_some());
+    }
+
     #[test]
     fn plain_banner_pick_has_no_components() {
         let stack = banner_item_stack(&Item::WHITE_BANNER, None, None);
