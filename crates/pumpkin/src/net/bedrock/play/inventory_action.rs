@@ -438,12 +438,9 @@ impl BedrockClient {
                                     .item_registry
                                     .use_on_entity(&mut stack, player, target);
                             }
+                            // See the Java `interact` handler: one break report, no
+                            // ITEM_USED, and only a changed stack is written back.
                             if !stack.are_equal(&before) {
-                                player.increment_stat(
-                                    pumpkin_data::statistic::StatisticCategory::Used,
-                                    item_id as i32,
-                                    1,
-                                );
                                 if before.is_damageable() && stack.is_empty() {
                                     player.increment_stat(
                                         pumpkin_data::statistic::StatisticCategory::Broken,
@@ -458,8 +455,8 @@ impl BedrockClient {
                                         None,
                                     );
                                 }
+                                player.inventory().set_held_item(stack);
                             }
-                            player.inventory().set_held_item(stack);
                         }
                     }
                     // Attack

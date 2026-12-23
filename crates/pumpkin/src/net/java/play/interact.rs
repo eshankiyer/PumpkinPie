@@ -158,8 +158,12 @@ impl JavaClient {
                                     stack = original_stack;
                                 }
                             }
+                            // `hurtAndBreak` reports a break once (ITEM_BROKEN and the break
+                            // event); interactions that empty the passed stack leave that to
+                            // this one place. Vanilla `Player.interactOn` awards no ITEM_USED.
+                            // Only a changed stack is written back, so a handler that damaged
+                            // the held slot directly is not undone by the stale copy.
                             if !stack.are_equal(&before) {
-                                player.increment_stat(StatisticCategory::Used, item_id as i32, 1);
                                 if before.is_damageable() && stack.is_empty() {
                                     player.increment_stat(
                                         StatisticCategory::Broken,
@@ -172,8 +176,8 @@ impl JavaClient {
                                         None,
                                     );
                                 }
+                                player.inventory().set_held_item(stack);
                             }
-                            player.inventory().set_held_item(stack);
                         }
                     }
                 }
