@@ -31,6 +31,13 @@ impl BowAttackGoal {
     /// Vanilla arrow speed for mob shots.
     const ARROW_SPEED: f64 = 1.6;
 
+    /// `BowItem.getPowerForTime` for a full draw: the power the arrow's base damage uses.
+    fn shot_power() -> f64 {
+        f64::from(crate::item::items::bow::BowItem::get_power_for_time(
+            Self::DRAW_TIME,
+        ))
+    }
+
     #[must_use]
     pub fn new(speed: f64, attack_interval: i32, range: f32) -> Self {
         Self {
@@ -95,9 +102,11 @@ impl BowAttackGoal {
             ArrowPickup::Disallowed,
         );
 
-        // Vanilla scales base damage with power and world difficulty
+        // `RangedBowAttackGoal` calls `performRangedAttack(target,
+        // BowItem.getPowerForTime(useTicks))` and `ProjectileUtil.getMobArrow` feeds that
+        // power, not the 1.6 launch speed, to `setBaseDamageFromMob`.
         let difficulty = world.level_info.load().difficulty as i32;
-        arrow.set_base_damage_from_mob(Self::ARROW_SPEED, difficulty);
+        arrow.set_base_damage_from_mob(Self::shot_power(), difficulty);
 
         arrow.set_base_damage(crate::enchantment::EnchantmentHelper::modify_damage(
             &bow_item,
@@ -237,5 +246,17 @@ impl Goal for BowAttackGoal {
 
     fn controls(&self) -> Controls {
         self.goal_control
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BowAttackGoal;
+
+    /// A skeleton releases after a full draw, so its arrows use power 1.0 (base damage about
+    /// 2.0 plus the difficulty triangle), never the 1.6 launch speed.
+    #[test]
+    fn full_draw_shot_power_is_one() {
+        assert!((BowAttackGoal::shot_power() - 1.0).abs() < f64::EPSILON);
     }
 }
