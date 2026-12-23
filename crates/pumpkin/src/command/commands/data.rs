@@ -89,116 +89,176 @@ pub const ERROR_ENTITY_INVALID: CommandErrorType<0> = CommandErrorType::new(
     translation::java::COMMANDS_DATA_ENTITY_INVALID,
 );
 
-#[must_use]
-pub fn snbt_colorful_display(tag: &NbtTag, _depth: usize) -> TextComponent {
-    let folded = TextComponent::text("<...>").color_named(NamedColor::Gray);
-    match tag {
-        NbtTag::End => TextComponent::text(""),
-        NbtTag::Byte(value) => TextComponent::text(format!("{value}"))
-            .color_named(NamedColor::Gold)
-            .add_child(TextComponent::text("b").color_named(NamedColor::Red)),
-        NbtTag::Short(value) => TextComponent::text(format!("{value}"))
-            .color_named(NamedColor::Gold)
-            .add_child(TextComponent::text("s").color_named(NamedColor::Red)),
-        NbtTag::Int(value) => TextComponent::text(format!("{value}")).color_named(NamedColor::Gold),
-        NbtTag::Long(value) => TextComponent::text(format!("{value}"))
-            .color_named(NamedColor::Gold)
-            .add_child(TextComponent::text("L").color_named(NamedColor::Red)),
-        NbtTag::Float(value) => TextComponent::text(format!("{value}"))
-            .color_named(NamedColor::Gold)
-            .add_child(TextComponent::text("f").color_named(NamedColor::Red)),
-        NbtTag::Double(value) => TextComponent::text(format!("{value}"))
-            .color_named(NamedColor::Gold)
-            .add_child(TextComponent::text("d").color_named(NamedColor::Red)),
-        NbtTag::ByteArray(value) => {
-            let mut content = TextComponent::text("[")
-                .add_child(TextComponent::text("B").color_named(NamedColor::Red))
-                .add_child(TextComponent::text("; "));
+/// `TextComponentTagVisitor.MAX_DEPTH`: containers nested this deep are shown as `<...>`.
+const SNBT_MAX_DEPTH: usize = 64;
+/// `TextComponentTagVisitor.MAX_LENGTH`: elements shown of an array.
+const SNBT_MAX_LENGTH: usize = 128;
 
-            for (index, byte) in value.iter().take(128).enumerate() {
-                content = content
-                    .add_child(TextComponent::text(format!("{byte}")))
-                    .add_child(TextComponent::text("b").color_named(NamedColor::Red));
-                if index < value.len() - 1 {
-                    content = content.add_child(TextComponent::text(", "));
+/// `StringTag.quoteAndEscape` (`StringTag.java:107-143`): picks the quote that does not need
+/// escaping (the opposite of the first quote found, `"` by default) and escapes backslashes,
+/// that quote and control characters. Returns the quote and the escaped content.
+fn snbt_quote_and_escape(input: &str) -> (char, String) {
+    use std::fmt::Write;
+
+    let mut quote = None;
+    let mut result = String::with_capacity(input.len());
+    for c in input.chars() {
+        match c {
+            '\\' => result.push_str("\\\\"),
+            '"' | '\'' => {
+                let quote = *quote.get_or_insert(if c == '"' { '\'' } else { '"' });
+                if quote == c {
+                    result.push('\\');
                 }
+                result.push(c);
             }
-
-            if value.len() > 128 {
-                content = content.add_child(folded);
+            // SnbtGrammar.escapeControlCharacters (SnbtGrammar.java:149-158)
+            '\x08' => result.push_str("\\b"),
+            '\t' => result.push_str("\\t"),
+            '\n' => result.push_str("\\n"),
+            '\x0c' => result.push_str("\\f"),
+            '\r' => result.push_str("\\r"),
+            c if c < ' ' => {
+                let _ = write!(result, "\\x{:02X}", c as u32);
             }
-
-            content.add_child(TextComponent::text("]"))
+            c => result.push(c),
         }
-        NbtTag::String(value) => {
-            let escaped = value.replace('"', "\\\"");
-            TextComponent::text(format!("\"{escaped}\"")).color_named(NamedColor::Green)
+    }
+    (quote.unwrap_or('"'), result)
+}
+
+/// Java's `String.valueOf` for `float`/`double`, given Rust's shortest plain (`{:?}`) and
+/// scientific (`{:E}`) forms: plain with at least one decimal in `1e-3..1e7`, else `1.0E10`.
+fn java_decimal(magnitude: f64, plain: String, scientific: String) -> String {
+    if magnitude.is_nan() {
+        "NaN".to_string()
+    } else if magnitude.is_infinite() {
+        if plain.starts_with('-') {
+            "-Infinity".to_string()
+        } else {
+            "Infinity".to_string()
+        }
+    } else if magnitude == 0.0 || (1.0e-3..1.0e7).contains(&magnitude) {
+        plain
+    } else {
+        match scientific.split_once('E') {
+            Some((mantissa, exponent)) if !mantissa.contains('.') => {
+                format!("{mantissa}.0E{exponent}")
+            }
+            _ => scientific,
+        }
+    }
+}
+
+/// The text `/data get` shows for a tag: vanilla `TextComponentTagVisitor` with no indentation
+/// and `RichStyling`, as `NbtUtils.toPrettyComponent` builds it. `depth` is the nesting depth
+/// of `tag`; start at 0.
+#[must_use]
+pub fn snbt_colorful_display(tag: &NbtTag, depth: usize) -> TextComponent {
+    fn text(value: impl Into<String>) -> TextComponent {
+        TextComponent::text(value.into())
+    }
+    fn number(value: String, suffix: &'static str) -> TextComponent {
+        let number = TextComponent::empty().add_child(text(value).color_named(NamedColor::Gold));
+        if suffix.is_empty() {
+            number
+        } else {
+            number.add_child(text(suffix).color_named(NamedColor::Red))
+        }
+    }
+    fn quoted(value: &str, color: NamedColor) -> TextComponent {
+        let (quote, escaped) = snbt_quote_and_escape(value);
+        text(quote)
+            .add_child(text(escaped).color_named(color))
+            .add_child(text(quote))
+    }
+    fn folded() -> TextComponent {
+        text("<...>").color_named(NamedColor::Gray)
+    }
+    fn array<T: ToString>(prefix: &'static str, suffix: &'static str, data: &[T]) -> TextComponent {
+        let mut content = text("[")
+            .add_child(text(prefix).color_named(NamedColor::Red))
+            .add_child(text(";"));
+        for (index, value) in data.iter().take(SNBT_MAX_LENGTH).enumerate() {
+            content = content
+                .add_child(text(" "))
+                .add_child(number(value.to_string(), suffix));
+            if index + 1 != data.len() {
+                content = content.add_child(text(","));
+            }
+        }
+        if data.len() > SNBT_MAX_LENGTH {
+            content = content.add_child(folded());
+        }
+        content.add_child(text("]"))
+    }
+
+    match tag {
+        NbtTag::End => TextComponent::empty(),
+        NbtTag::Byte(value) => number(value.to_string(), "b"),
+        NbtTag::Short(value) => number(value.to_string(), "s"),
+        NbtTag::Int(value) => number(value.to_string(), ""),
+        NbtTag::Long(value) => number(value.to_string(), "L"),
+        NbtTag::Float(value) => number(
+            java_decimal(
+                f64::from(value.abs()),
+                format!("{value:?}"),
+                format!("{value:E}"),
+            ),
+            "f",
+        ),
+        NbtTag::Double(value) => number(
+            java_decimal(value.abs(), format!("{value:?}"), format!("{value:E}")),
+            "d",
+        ),
+        NbtTag::String(value) => quoted(value, NamedColor::Green),
+        NbtTag::ByteArray(value) => array("B", "b", value),
+        NbtTag::IntArray(value) => array("I", "", value),
+        NbtTag::LongArray(value) => array("L", "L", value),
+        NbtTag::List(value) if value.is_empty() => text("[]"),
+        NbtTag::List(_) if depth >= SNBT_MAX_DEPTH => {
+            text("[").add_child(folded()).add_child(text("]"))
         }
         NbtTag::List(value) => {
-            let mut content = TextComponent::text("[");
-            for (index, tag) in value.iter().take(128).enumerate() {
-                content = content.add_child(snbt_colorful_display(tag, 0));
-                if index < value.len() - 1 {
-                    content = content.add_child(TextComponent::text(", "));
+            // Vanilla only caps lists that `shouldWrapListElements` accepts, and those have fewer
+            // than 8 elements, so a list is never cut off.
+            let mut content = text("[");
+            for (index, element) in value.iter().enumerate() {
+                content = content.add_child(snbt_colorful_display(element, depth + 1));
+                if index + 1 != value.len() {
+                    content = content.add_child(text(", "));
                 }
             }
-            if value.len() > 128 {
-                content = content.add_child(folded);
-            }
-            content.add_child(TextComponent::text("]"))
+            content.add_child(text("]"))
+        }
+        NbtTag::Compound(value) if value.child_tags.is_empty() => text("{}"),
+        NbtTag::Compound(_) if depth >= SNBT_MAX_DEPTH => {
+            text("{").add_child(folded()).add_child(text("}"))
         }
         NbtTag::Compound(value) => {
-            let mut content = TextComponent::text("{");
-            let mut keys: Vec<&Box<str>> = value.child_tags.keys().collect();
-            keys.sort();
-            for (index, key) in keys.into_iter().take(128).enumerate() {
-                let tag = &value.child_tags[key];
+            let mut content = text("{");
+            let mut entries: Vec<_> = value.child_tags.iter().collect();
+            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            let last = entries.len() - 1;
+            for (index, (key, element)) in entries.into_iter().enumerate() {
+                // `handleEscapePretty`: keys outside `[A-Za-z0-9._+-]+` are quoted.
+                let simple = !key.is_empty()
+                    && key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b));
                 content = content
-                    .add_child(
-                        TextComponent::text(format!("{key}: ")).color_named(NamedColor::Aqua),
-                    )
-                    .add_child(snbt_colorful_display(tag, 0));
-                if index < value.child_tags.len() - 1 {
-                    content = content.add_child(TextComponent::text(", "));
+                    .add_child(if simple {
+                        text(key.to_string()).color_named(NamedColor::Aqua)
+                    } else {
+                        quoted(key, NamedColor::Aqua)
+                    })
+                    .add_child(text(": "))
+                    .add_child(snbt_colorful_display(element, depth + 1));
+                if index != last {
+                    content = content.add_child(text(", "));
                 }
             }
-            if value.child_tags.len() > 128 {
-                content = content.add_child(folded);
-            }
-            content.add_child(TextComponent::text("}"))
-        }
-        NbtTag::IntArray(value) => {
-            let mut content = TextComponent::text("[")
-                .add_child(TextComponent::text("I").color_named(NamedColor::Red))
-                .add_child(TextComponent::text("; "));
-            for (index, int) in value.iter().take(128).enumerate() {
-                content = content
-                    .add_child(TextComponent::text(format!("{int}")).color_named(NamedColor::Gold));
-                if index < value.len() - 1 {
-                    content = content.add_child(TextComponent::text(", "));
-                }
-            }
-            if value.len() > 128 {
-                content = content.add_child(folded);
-            }
-            content.add_child(TextComponent::text("]"))
-        }
-        NbtTag::LongArray(value) => {
-            let mut content = TextComponent::text("[")
-                .add_child(TextComponent::text("L").color_named(NamedColor::Red))
-                .add_child(TextComponent::text("; "));
-            for (index, long) in value.iter().take(128).enumerate() {
-                content = content
-                    .add_child(TextComponent::text(format!("{long}")).color_named(NamedColor::Gold))
-                    .add_child(TextComponent::text("L").color_named(NamedColor::Red));
-                if index < value.len() - 1 {
-                    content = content.add_child(TextComponent::text(", "));
-                }
-            }
-            if value.len() > 128 {
-                content = content.add_child(folded);
-            }
-            content.add_child(TextComponent::text("]"))
+            content.add_child(text("}"))
         }
     }
 }
@@ -1004,4 +1064,75 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
     }
 
     dispatcher.register(data_cmd);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{java_decimal, snbt_colorful_display};
+    use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
+
+    fn plain(tag: &NbtTag) -> String {
+        snbt_colorful_display(tag, 0).get_text()
+    }
+
+    /// `TextComponentTagVisitor.visitList`/`visitCompound` fold at depth 64. The merge ignored
+    /// the depth, so deeply nested data was expanded in full.
+    #[test]
+    fn nesting_folds_at_vanilla_max_depth() {
+        let nest =
+            |levels: usize| (0..levels).fold(NbtTag::Int(7), |inner, _| NbtTag::List(vec![inner]));
+        assert_eq!(
+            plain(&nest(64)),
+            format!("{}7{}", "[".repeat(64), "]".repeat(64))
+        );
+        assert_eq!(
+            plain(&nest(65)),
+            format!("{}<...>{}", "[".repeat(65), "]".repeat(65))
+        );
+        assert_eq!(plain(&nest(200)), plain(&nest(65)));
+
+        let mut compound = NbtTag::Int(7);
+        for _ in 0..65 {
+            let mut outer = NbtCompound::new();
+            outer.put("a", compound);
+            compound = NbtTag::Compound(outer);
+        }
+        assert!(plain(&compound).contains("{<...>}"));
+        // An empty container is shown as such at any depth.
+        let deep_empty = (0..64).fold(NbtTag::List(vec![]), |inner, _| NbtTag::List(vec![inner]));
+        assert!(!plain(&deep_empty).contains("<...>"));
+    }
+
+    /// `StringTag.quoteAndEscape`.
+    #[test]
+    fn strings_are_quoted_and_escaped() {
+        let show = |value: &str| plain(&NbtTag::String(value.into()));
+        assert_eq!(show("plain"), r#""plain""#);
+        assert_eq!(show(r"a\b"), r#""a\\b""#);
+        assert_eq!(show("a\nb\t\r\x0c\x08\x01"), r#""a\nb\t\r\f\b\x01""#);
+        // The other quote is used when the string holds one; only clashes are escaped.
+        assert_eq!(show(r#"say "hi""#), r#"'say "hi"'"#);
+        assert_eq!(show("it's"), r#""it's""#);
+        assert_eq!(show(r#"it's "x""#), r#""it's \"x\"""#);
+    }
+
+    #[test]
+    fn keys_numbers_and_arrays_match_vanilla() {
+        let mut compound = NbtCompound::new();
+        compound.put("minecraft:b", NbtTag::Double(1.0));
+        compound.put("a", NbtTag::Float(0.5));
+        assert_eq!(
+            plain(&NbtTag::Compound(compound)),
+            r#"{a: 0.5f, "minecraft:b": 1.0d}"#
+        );
+        assert_eq!(plain(&NbtTag::IntArray(vec![1, 2])), "[I; 1, 2]");
+        assert!(plain(&NbtTag::LongArray(vec![0; 129])).ends_with("0L,<...>]"));
+
+        let java = |v: f64| java_decimal(v.abs(), format!("{v:?}"), format!("{v:E}"));
+        assert_eq!(java(1.0e10), "1.0E10");
+        assert_eq!(java(-1.25e-5), "-1.25E-5");
+        assert_eq!(java(1234567.0), "1234567.0");
+        assert_eq!(java(0.001), "0.001");
+        assert_eq!(java(-0.0), "-0.0");
+    }
 }
