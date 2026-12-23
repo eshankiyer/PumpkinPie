@@ -84,6 +84,10 @@ pub struct CommandDispatcher {
     /// configuration. A disabled command behaves as if it does not exist: it
     /// cannot be executed and is left out of listings and suggestions.
     disabled: FxHashSet<String>,
+
+    /// Names of commands a plugin has unregistered. Like `disabled`, but registering the name
+    /// again brings it back.
+    unregistered: FxHashSet<String>,
 }
 
 impl Default for CommandDispatcher {
@@ -105,6 +109,7 @@ impl CommandDispatcher {
             tree,
             consumer: RESULT_DEFERRER.clone(),
             disabled: FxHashSet::default(),
+            unregistered: FxHashSet::default(),
         }
     }
 
@@ -118,8 +123,7 @@ impl CommandDispatcher {
     /// Turns a command off together with everything that reaches it: the name
     /// given (which may be an alias), the command's primary name, and every
     /// root alias redirecting to it (including the automatic `/x` <-> `//x`
-    /// alias). The node tree cannot free nodes, so this is how a command is
-    /// unregistered.
+    /// alias).
     pub fn disable_command_and_aliases(&mut self, name: &str) {
         let primary = self.primary_command_name(name);
         let aliases = self.tree_alias_names(&primary);
@@ -130,20 +134,31 @@ impl CommandDispatcher {
         }
     }
 
+    /// Unregisters a command together with everything that reaches it, see
+    /// [`Self::disable_command_and_aliases`]. Unlike a command disabled in the configuration, it
+    /// can be registered again.
+    pub fn unregister_command_and_aliases(&mut self, name: &str) {
+        let primary = self.primary_command_name(name);
+        self.unregistered.extend(self.tree_alias_names(&primary));
+        self.unregistered.insert(name.to_string());
+        self.unregistered.insert(primary);
+    }
+
     /// Returns `true` if the command with the given primary name has been turned
     /// off through the server configuration.
     #[must_use]
     pub fn is_disabled(&self, name: &str) -> bool {
-        if self.disabled.contains(name) {
+        let off = |name: &str| self.disabled.contains(name) || self.unregistered.contains(name);
+        if off(name) {
             return true;
         }
-        if name.starts_with('/') && self.disabled.contains(name.trim_start_matches('/')) {
+        if name.starts_with('/') && off(name.trim_start_matches('/')) {
             return true;
         }
         if !name.starts_with('/') {
             let single = format!("/{name}");
             let double = format!("//{name}");
-            if self.disabled.contains(&single) || self.disabled.contains(&double) {
+            if off(&single) || off(&double) {
                 return true;
             }
         }
@@ -216,6 +231,19 @@ impl CommandDispatcher {
     pub fn register(&mut self, command_node: impl Into<CommandDetachedNode>) -> CommandNodeId {
         let node = command_node.into();
         let name = node.meta.literal.to_string();
+
+        // A command that was unregistered starts over: its old nodes must not be merged in.
+        let bare = name.trim_start_matches('/');
+        let mut variants = vec![name.clone()];
+        if bare != name {
+            variants.extend([format!("/{bare}"), format!("//{bare}")]);
+        }
+        for variant in variants {
+            if self.unregistered.remove(&variant) {
+                self.tree.detach_from_root(&variant);
+            }
+        }
+
         let main_node_id = self.tree.add_child_to_root(node);
 
         // For double-slash or slash-prefixed commands (e.g. //set or /set),
@@ -559,7 +587,8 @@ impl CommandDispatcher {
         let message = error.message.color(Color::Named(NamedColor::Red));
 
         let context = error.context.map(|context| {
-            let i = context.input.len().min(context.cursor);
+            // Cursors are byte offsets: never cut a character in half.
+            let i = context.input.floor_char_boundary(context.cursor);
 
             let mut error_text = TextComponent::empty()
                 .color(Color::Named(NamedColor::Gray))
@@ -567,11 +596,15 @@ impl CommandDispatcher {
                     command: format!("/{command}").into(),
                 });
 
-            if i > 10 {
+            // The last 10 characters before the cursor.
+            let start = context.input[..i]
+                .char_indices()
+                .rev()
+                .nth(9)
+                .map_or(0, |(index, _)| index);
+            if start > 0 {
                 error_text = error_text.add_text("...");
             }
-
-            let start = i.saturating_sub(10);
 
             let command_snippet = &context.input[start..i];
             error_text = error_text.add_text(command_snippet.to_owned());
@@ -985,6 +1018,9 @@ mod test {
     use crate::command::argument_types::core::integer::IntegerArgumentType;
     use crate::command::context::command_context::CommandContext;
     use crate::command::context::command_source::CommandSource;
+    use crate::command::errors::command_syntax_error::{
+        CommandSyntaxError, CommandSyntaxErrorContext,
+    };
     use crate::command::errors::error_types::DISPATCHER_UNKNOWN_COMMAND;
     use crate::command::node::dispatcher::CommandDispatcher;
     use crate::command::node::{
@@ -1002,6 +1038,59 @@ mod test {
         let source = CommandSource::dummy();
         let result = dispatcher.execute_input("unknown", &source);
         assert!(result.is_err_and(|error| error.error_type == &DISPATCHER_UNKNOWN_COMMAND));
+    }
+
+    /// The snippet before an error counts characters; cutting it at a byte offset panicked.
+    #[test]
+    fn error_context_keeps_characters_whole() {
+        let input = "bossbar add a \"éééééé\" x";
+        for cursor in 0..=input.len() + 1 {
+            let error = CommandSyntaxError {
+                context: Some(CommandSyntaxErrorContext {
+                    input: input.to_string(),
+                    cursor,
+                }),
+                ..DISPATCHER_UNKNOWN_COMMAND.create_without_context()
+            };
+            let (_, context) = CommandDispatcher::render_error_messages(error, input);
+            let text = context.expect("the error has a context").get_text();
+            if cursor == input.len() {
+                assert!(text.starts_with("...\"éééééé\" x"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn unregistered_command_can_be_registered_again() {
+        let first: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(1);
+        let second: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(2);
+        let mut dispatcher = CommandDispatcher::new();
+        let source = CommandSource::dummy();
+        for name in ["foo", "//foo"] {
+            dispatcher.register_with_aliases(
+                CommandArgumentBuilder::new(name, "Old")
+                    .executes(first)
+                    .then(LiteralArgumentBuilder::new("old").executes(first)),
+                &["bar"],
+            );
+            dispatcher.unregister_command_and_aliases(name);
+            assert!(dispatcher.execute_input(name, &source).is_err());
+            assert!(dispatcher.execute_input("bar", &source).is_err());
+
+            dispatcher.register(CommandArgumentBuilder::new(name, "New").executes(second));
+            assert_eq!(dispatcher.execute_input(name, &source), Ok(2));
+            assert!(
+                dispatcher
+                    .execute_input(&format!("{name} old"), &source)
+                    .is_err()
+            );
+            assert!(dispatcher.execute_input("bar", &source).is_err());
+        }
+
+        // The server configuration still wins over a plugin.
+        dispatcher.disable_command_and_aliases("//foo");
+        dispatcher.register(CommandArgumentBuilder::new("//foo", "New").executes(second));
+        assert!(dispatcher.execute_input("//foo", &source).is_err());
     }
 
     #[test]

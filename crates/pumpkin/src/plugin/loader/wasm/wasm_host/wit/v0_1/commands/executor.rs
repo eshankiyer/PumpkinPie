@@ -7,10 +7,11 @@ use pumpkin_util::text::{
 
 use crate::{
     command::{
-        context::command_context::CommandContext,
+        context::{command_context::CommandContext, string_range::StringRange},
         errors::error_types::DISPATCHER_PARSE_EXCEPTION,
         node::{CommandExecutor, CommandExecutorResult},
         suggestion::{
+            Suggestion,
             provider::SuggestionProvider,
             suggestions::{Suggestions, SuggestionsBuilder},
         },
@@ -201,18 +202,22 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
                     }
                 };
 
-                let mut result_builder = builder;
-                for suggestion in response.values {
-                    if let Some(tooltip) = suggestion.tooltip {
-                        let text = tooltip.consume(store.data_mut()).provider;
-                        result_builder =
-                            result_builder.suggest_with_tooltip(suggestion.value, text);
-                    } else {
-                        result_builder = result_builder.suggest(suggestion.value);
-                    }
-                }
-
-                result_builder.build()
+                // The plugin says which part of the input its values replace; it may be less than
+                // the whole argument.
+                let start = input.floor_char_boundary(response.start as usize);
+                let end = (response.start as usize).saturating_add(response.length as usize);
+                let range = StringRange::between(start, input.floor_char_boundary(end).max(start));
+                let suggestions = response
+                    .values
+                    .into_iter()
+                    .map(|suggestion| {
+                        let tooltip = suggestion
+                            .tooltip
+                            .map(|tooltip| tooltip.consume(store.data_mut()).provider);
+                        Suggestion::new(range, suggestion.value, tooltip)
+                    })
+                    .collect();
+                Suggestions { range, suggestions }
             })
         })
     }
