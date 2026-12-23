@@ -26,14 +26,30 @@ impl VehicleEntity {
     }
 
     pub fn tick(&self) {
+        // `setHurtTime`/`setDamage` write through `entityData` (`VehicleEntity.java`), so the
+        // tracked values count down with the fields. Without that, the synched copy keeps the
+        // 10 from the first hit and every later `setHurtTime(10)` is deduplicated away: the
+        // vehicle never wobbles again.
+        let mut synced_changed = false;
         let current_hurt = self.hurt_time.load(Ordering::Relaxed);
         if current_hurt > 0 {
             self.hurt_time.store(current_hurt - 1, Ordering::Relaxed);
+            synced_changed |= self.entity.synched_data.set(
+                pumpkin_data::tracked_data::boat::ID_HURT,
+                VarInt(current_hurt - 1),
+            );
         }
 
         let current_damage = self.damage.load();
         if current_damage > 0.0 {
             self.damage.store(current_damage - 1.0);
+            synced_changed |= self.entity.synched_data.set(
+                pumpkin_data::tracked_data::boat::ID_DAMAGE,
+                current_damage - 1.0,
+            );
+        }
+        if synced_changed {
+            self.entity.send_dirty_entity_data();
         }
 
         let mut update_event =
