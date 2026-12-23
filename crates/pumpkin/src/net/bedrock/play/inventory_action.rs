@@ -283,19 +283,12 @@ impl BedrockClient {
                                 }
                             }
                         }
-                        if before.is_damageable() && stack.is_empty() {
-                            player.increment_stat(
-                                pumpkin_data::statistic::StatisticCategory::Broken,
-                                item_id as i32,
-                                1,
-                            );
-                            player.world().send_entity_status(
-                                player.get_entity(),
-                                crate::entity::equipment_break_status(&EquipmentSlot::MAIN_HAND),
-                                None,
-                            );
+                        // Tools damage the held slot directly (`damage_held_item`), which
+                        // reports their break; writing the stale copy back would undo that
+                        // damage or restore a broken tool, so only a changed stack is written.
+                        if !stack.are_equal(&before) {
+                            player.inventory().set_held_item(stack);
                         }
-                        player.inventory().set_held_item(stack);
                     }
                 } else if data.action_type.0 == 1 {
                     // ServerPlayerGameMode.useItem returns PASS for spectators before
@@ -428,7 +421,6 @@ impl BedrockClient {
                         let world = player.world();
                         if let Some(target) = world.get_entity_by_id(target_runtime_id) {
                             let mut stack = player.inventory().held_item();
-                            let item_id = stack.item.id;
                             let before = stack.clone();
                             if !target.interact(player, &mut stack) {
                                 let Some(server) = world.server.upgrade() else {
@@ -438,23 +430,10 @@ impl BedrockClient {
                                     .item_registry
                                     .use_on_entity(&mut stack, player, target);
                             }
-                            // See the Java `interact` handler: one break report, no
-                            // ITEM_USED, and only a changed stack is written back.
+                            // See the Java `interact` handler: breaks are reported by the
+                            // handler that damaged the stack, no ITEM_USED, and only a changed
+                            // stack is written back.
                             if !stack.are_equal(&before) {
-                                if before.is_damageable() && stack.is_empty() {
-                                    player.increment_stat(
-                                        pumpkin_data::statistic::StatisticCategory::Broken,
-                                        item_id as i32,
-                                        1,
-                                    );
-                                    player.world().send_entity_status(
-                                        player.get_entity(),
-                                        crate::entity::equipment_break_status(
-                                            &EquipmentSlot::MAIN_HAND,
-                                        ),
-                                        None,
-                                    );
-                                }
                                 player.inventory().set_held_item(stack);
                             }
                         }

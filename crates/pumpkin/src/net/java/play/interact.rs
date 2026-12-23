@@ -133,7 +133,6 @@ impl JavaClient {
                                 player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::CuredZombieVillager);
                             }
 
-                            let item_id = stack.item.id;
                             let before = stack.clone();
                             let interacted = event.target.interact(player, &mut stack);
                             if interacted {
@@ -158,24 +157,13 @@ impl JavaClient {
                                     stack = original_stack;
                                 }
                             }
-                            // `hurtAndBreak` reports a break once (ITEM_BROKEN and the break
-                            // event); interactions that empty the passed stack leave that to
-                            // this one place. Vanilla `Player.interactOn` awards no ITEM_USED.
+                            // A handler that damages the stack reports a break itself, as
+                            // vanilla `hurtAndBreak` does (`Player::damage_interaction_stack`);
+                            // a stack that is merely used up (item frame, allay, name tag) is
+                            // not a break. Vanilla `Player.interactOn` awards no ITEM_USED.
                             // Only a changed stack is written back, so a handler that damaged
                             // the held slot directly is not undone by the stale copy.
                             if !stack.are_equal(&before) {
-                                if before.is_damageable() && stack.is_empty() {
-                                    player.increment_stat(
-                                        StatisticCategory::Broken,
-                                        item_id as i32,
-                                        1,
-                                    );
-                                    player.world().send_entity_status(
-                                        player.get_entity(),
-                                        crate::entity::equipment_break_status(&EquipmentSlot::MAIN_HAND),
-                                        None,
-                                    );
-                                }
                                 player.inventory().set_held_item(stack);
                             }
                         }

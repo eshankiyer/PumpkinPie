@@ -373,12 +373,9 @@ impl Mob for CreeperEntity {
             if item_stack.item_count == 0 {
                 item_stack.clear();
             }
-        } else if player.gamemode.load() != pumpkin_util::GameMode::Creative
-            && item_stack.damage_item(1) == pumpkin_data::item_stack::DamageResult::Broken
+        } else if player.damage_interaction_stack(item_stack, 1)
+            == pumpkin_data::item_stack::DamageResult::Broken
         {
-            // The interact handler reports the break (ITEM_BROKEN and the break event) for a
-            // damageable stack this leaves empty; reporting it here as well doubled both.
-            *item_stack = ItemStack::EMPTY.clone();
             player.sync_hand_slot(
                 player.inventory.get_selected_slot() as usize,
                 item_stack.clone(),

@@ -426,7 +426,7 @@ impl Mob for SheepEntity {
                     pos,
                     &GameEventContext::of_entity(player.clone()),
                 );
-                let _ = item_stack.damage_item_unless_creative(player.gamemode.load(), 1);
+                let _ = player.damage_interaction_stack(item_stack, 1);
             }
             // Vanilla returns `InteractionResult.CONSUME` either way (sheared/baby just
             // blocks the default animal-interact path with no drop).

@@ -191,7 +191,7 @@ impl Mob for SnowGolemEntity {
             &GameEventContext::of_entity(player.clone()),
         );
         // `hurtAndBreak` is a no-op for players with infinite materials (creative).
-        let _ = item_stack.damage_item_unless_creative(player.gamemode.load(), 1);
+        let _ = player.damage_interaction_stack(item_stack, 1);
         true
     }
 }

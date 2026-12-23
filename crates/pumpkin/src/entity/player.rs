@@ -2205,6 +2205,51 @@ impl Player {
         }
     }
 
+    /// The break half of vanilla `ItemStack.hurtAndBreak` for a player
+    /// (`ItemStack.java:470-496`): the plugin break event, `ITEM_BROKEN`, and
+    /// `LivingEntity.onEquippedItemBroken`, which broadcasts the break status. Call it only
+    /// when durability damage actually broke `broken_item`, never because a stack ran out.
+    pub fn report_item_broken(&self, broken_item: &ItemStack, slot: &EquipmentSlot) {
+        if let Some(server) = self.world().server.upgrade()
+            && let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_item_break::PlayerItemBreakEvent::new(
+                    player_arc,
+                    broken_item.item.registry_key.to_string(),
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        self.increment_stat(
+            statistics::StatisticCategory::Broken,
+            broken_item.item.id as i32,
+            1,
+        );
+        // Vanilla `LivingEntity.onEquippedItemBroken` runs before the slot is cleared
+        // (`LivingEntity.java:3845-3848`), so remove the old item's effects at this
+        // point; the client then plays `breakItem`'s particles
+        // (`LivingEntity.java:1439-1448`) in response to the broadcast status.
+        self.living_entity
+            .on_equipped_item_broken(broken_item, slot);
+        self.living_entity.spawn_item_particles(broken_item, 5);
+    }
+
+    /// `ItemStack.hurtAndBreak(amount, player, hand)` on a stack an entity interaction was
+    /// handed (the main-hand item): no-op with infinite materials, and the break is reported
+    /// here, once, only when the damage broke the item.
+    pub fn damage_interaction_stack(
+        &self,
+        stack: &mut ItemStack,
+        amount: i32,
+    ) -> pumpkin_data::item_stack::DamageResult {
+        let before = stack.clone();
+        let result = stack.damage_item_unless_creative(self.gamemode.load(), amount);
+        if result == pumpkin_data::item_stack::DamageResult::Broken {
+            self.report_item_broken(&before, &EquipmentSlot::MAIN_HAND);
+        }
+        result
+    }
+
     /// Applies `amount` durability damage to the item in `slot`.
     /// Broadcasts an [`EntityStatus`] break event and syncs the slot if the item is destroyed.
     pub fn damage_item_in_slot(&self, slot: &EquipmentSlot, amount: i32) -> bool {
@@ -2248,27 +2293,7 @@ impl Player {
                 server.plugin_manager.fire_blocking(&server, &mut event);
             }
             if result == pumpkin_data::item_stack::DamageResult::Broken {
-                if let Some(server) = self.world().server.upgrade()
-                    && let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
-                {
-                    let mut event = crate::plugin::api::events::player::player_item_break::PlayerItemBreakEvent::new(
-                        player_arc,
-                        original_item.registry_key.to_string(),
-                    );
-                    server.plugin_manager.fire_blocking(&server, &mut event);
-                }
-                self.increment_stat(
-                    statistics::StatisticCategory::Broken,
-                    original_item.id as i32,
-                    1,
-                );
-                // Vanilla `LivingEntity.onEquippedItemBroken` runs before the slot is cleared
-                // (`LivingEntity.java:3845-3848`), so remove the old item's effects at this
-                // point; the client then plays `breakItem`'s particles
-                // (`LivingEntity.java:1439-1448`) in response to the broadcast status.
-                self.living_entity
-                    .on_equipped_item_broken(&broken_item, slot);
-                self.living_entity.spawn_item_particles(&broken_item, 5);
+                self.report_item_broken(&broken_item, slot);
             }
 
             self.try_send_slot_set_packet(&CSetPlayerInventory::new(
