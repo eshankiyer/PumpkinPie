@@ -4,10 +4,13 @@ use bytes::BufMut;
 use crossbeam::atomic::AtomicCell;
 use dashmap::DashMap;
 use dashmap::DashSet;
+use pumpkin_data::data_component_impl::EquipmentSlot;
+use pumpkin_protocol::bedrock::client::mob_equipment::CMobEquipment;
 use pumpkin_protocol::bedrock::client::remove_actor::CRemoveActor;
+use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
 use pumpkin_protocol::codec::var_long::VarLong;
 use pumpkin_protocol::java::client::play::{
-    CEntityVelocity, CHeadRot, CRemoveEntities, CSetEntityMetadata, Metadata,
+    CEntityVelocity, CHeadRot, CRemoveEntities, CSetEntityMetadata, CSetEquipment, Metadata,
 };
 use pumpkin_protocol::{BClientPacket, ClientPacket};
 use pumpkin_util::math::get_section_cord;
@@ -173,6 +176,39 @@ impl TrackedEntity {
                 );
                 if let Ok(data) = client.serialize_packet(&head_rot_packet) {
                     client.try_enqueue_packet(data);
+                }
+            }
+
+            // `ServerEntity.sendPairingData` sends every non-empty equipment slot, and a
+            // player's main hand is its selected hotbar slot, which lives in the inventory
+            // rather than the shared armor/off-hand equipment sent by `send_pairing_data_to`.
+            let held_item = target_player.inventory.held_item();
+            match player.client.as_ref() {
+                ClientPlatform::Java(client) => {
+                    if !held_item.is_empty() {
+                        let packet = CSetEquipment::new(
+                            target_id.into(),
+                            vec![(
+                                EquipmentSlot::MAIN_HAND.discriminant(),
+                                ItemStackSerializer::from(held_item),
+                            )],
+                        );
+                        if let Ok(data) = client.serialize_packet(&packet) {
+                            client.try_enqueue_packet(data);
+                        }
+                    }
+                }
+                ClientPlatform::Bedrock(client) => {
+                    let packet = CMobEquipment {
+                        target_runtime_id: (target_id as u64).into(),
+                        item: (&held_item).into(),
+                        slot: 0,
+                        selected_slot: 0,
+                        container_id: 0,
+                    };
+                    if let Ok(data) = client.serialize_packet(&packet) {
+                        client.try_enqueue_packet(data);
+                    }
                 }
             }
         } else if self.entity.get_living_entity().is_some()

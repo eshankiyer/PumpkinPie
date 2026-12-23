@@ -8941,7 +8941,62 @@ const fn player_on_climbable(flying: bool, spectator: bool, climbing: bool) -> b
     !flying && !spectator && climbing
 }
 
+impl Player {
+    /// The Bedrock `AddPlayer` packet that spawns this player for other Bedrock clients. Bedrock
+    /// only creates remote players from `AddPlayer`, never from the generic `AddActor`.
+    #[must_use]
+    pub fn bedrock_add_player_packet(
+        &self,
+    ) -> pumpkin_protocol::bedrock::client::add_player::CAddPlayer {
+        use pumpkin_protocol::bedrock::client::common::BuildPlatform;
+        let entity = self.get_entity();
+        let runtime_id = self.entity_id();
+        let pos = entity.pos.load();
+        let velocity = entity.velocity.load();
+        pumpkin_protocol::bedrock::client::add_player::CAddPlayer {
+            uuid: self.gameprofile.id,
+            player_name: self.gameprofile.name.clone(),
+            target_runtime_id: VarULong(runtime_id as u64),
+            platform_chat_id: String::new(),
+            position: pos.to_f32_lossy(),
+            velocity: velocity.to_f32_lossy(),
+            rotation: Vector2::new(entity.pitch.load(), entity.yaw.load()),
+            y_head_rotation: entity.head_yaw.load(),
+            carried_item:
+                pumpkin_protocol::bedrock::network_item::NetworkItemStackDescriptor::default(),
+            player_game_type: self.gamemode.load().into(),
+            entity_data: entity.bedrock_metadata(),
+            synced_properties:
+                pumpkin_protocol::bedrock::client::set_actor_data::PropertySyncData::default(),
+            abilities_data: SerializedAbilitiesData {
+                target_player_raw_id: i64::from(runtime_id),
+                player_permissions: PlayerPermissionLevel::Visitor,
+                command_permissions: CommandPermissionLevel::Any,
+                layers: vec![SerializedAbilitiesDataSerializedLayer {
+                    serialized_layer: 0,
+                    abilities_set: 0,
+                    ability_value: 0,
+                    fly_speed: 0.05,
+                    vertical_fly_speed: 0.05,
+                    walk_speed: 0.1,
+                }],
+            },
+            actor_links: Vec::new(),
+            device_id: String::new(),
+            build_platform: BuildPlatform::Unknown,
+        }
+    }
+}
+
 impl EntityBase for Player {
+    /// The entity tracker spawns players for Bedrock clients through `AddPlayer`; the generic
+    /// `AddActor` spawn is not accepted for player entities.
+    fn send_bedrock_spawn_packet(&self, client: &crate::net::bedrock::BedrockClient) {
+        if let Ok(data) = client.serialize_packet(&self.bedrock_add_player_packet()) {
+            client.try_enqueue_packet(data);
+        }
+    }
+
     /// Vanilla `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1171-1177`): `this` is the
     /// tracked player, so the camera compared is this player's own spectate target.
     fn broadcast_to_player(&self, player: &Player) -> bool {
