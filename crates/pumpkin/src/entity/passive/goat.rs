@@ -308,11 +308,6 @@ impl Mob for GoatEntity {
         &self.mob_entity
     }
 
-    /// `AgeableMob.aiStep` (`AgeableMob.java:196-216`) advances the age clock every tick.
-    fn mob_tick(&self, _caller: &dyn crate::entity::EntityBase) {
-        self.ageable_ai_step();
-    }
-
     /// `Goat.calculateFallDamage` (`Goat.java:123-125`): goats take 10 less fall damage.
     fn mob_calculate_fall_damage(&self, fall_distance: f64, damage_modifier: f32) -> i32 {
         self.mob_entity
