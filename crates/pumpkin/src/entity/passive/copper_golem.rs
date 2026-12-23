@@ -519,7 +519,12 @@ impl Mob for CopperGolemEntity {
     /// synched animation state snaps back to IDLE, cancelling any in-progress chest
     /// interaction animation. `Mob::on_damage` only runs after the damage landed, which is
     /// exactly vanilla's `actuallyHurt` position in the hurt pipeline.
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
         self.set_state(CopperGolemState::Idle);
     }
 

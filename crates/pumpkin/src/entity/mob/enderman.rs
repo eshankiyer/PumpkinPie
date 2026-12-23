@@ -564,7 +564,12 @@ impl Mob for EndermanEntity {
         true
     }
 
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         let living = &self.mob_entity.living_entity;
         if living.health.load() <= 0.0
             && living.dead.load(Ordering::Relaxed)

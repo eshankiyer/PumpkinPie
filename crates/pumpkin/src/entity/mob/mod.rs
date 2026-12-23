@@ -2387,7 +2387,18 @@ pub trait Mob: EntityBase + Send + Sync {
         false
     }
 
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {}
+    /// Species hook run after an accepted hit. `direct` is vanilla's
+    /// `DamageSource.getDirectEntity()` (the arrow, fangs, bullet, or the melee attacker
+    /// itself); `source` is the causing entity, vanilla's `DamageSource.getEntity()` (the
+    /// shooter, evoker, or shulker). Retaliation, anger and reinforcement logic reads
+    /// `source`; only direct-contact effects such as guardian thorns read `direct`.
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
+    }
 
     /// Vanilla `LivingEntity.setLastHurtByMob(hurtBy)` as reached from
     /// `resolveMobResponsibleForDamage` (`LivingEntity.java:1354-1360`): called after an
@@ -3541,9 +3552,13 @@ impl<T: Mob + Send + 'static> EntityBase for T {
             // shared successful-mob-damage path applies the hook to every Animal implementor
             // without duplicating damage overrides across the species.
             self.get_mob_entity().reset_love_ticks();
-            self.on_damage(damage_type, source);
+            // `source` here is the direct entity and `cause` the causing one (see
+            // `LivingEntity::damage_with_context`); the hook gets both, with the causing
+            // entity falling back to the direct one exactly as for `hurt_by` below.
+            let causing = cause.or(source);
+            self.on_damage(damage_type, source, causing);
             // `resolveMobResponsibleForDamage` (`LivingEntity.java:1354-1360`).
-            if let Some(hurt_by) = cause.or(source)
+            if let Some(hurt_by) = causing
                 && hurt_by.get_living_entity().is_some()
                 && !damage_type.has_tag(&pumpkin_data::tag::DamageType::MINECRAFT_NO_ANGER)
                 && (damage_type != DamageType::WIND_CHARGE

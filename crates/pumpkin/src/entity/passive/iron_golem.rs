@@ -357,7 +357,12 @@ impl Mob for IronGolemEntity {
 
     /// `IronGolem.hurtServer` (`IronGolem.java:210-212`): crossing a crackiness threshold plays
     /// the golem's cracking sound on top of the normal hurt sound.
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
         let living = &self.mob_entity.living_entity;
         let max_health = living.get_max_health();
         let before = golem_crackiness(self.health_before_damage.load(), max_health);

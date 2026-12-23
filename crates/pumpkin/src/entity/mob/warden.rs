@@ -888,7 +888,12 @@ impl Mob for WardenEntity {
         self.try_sonic_boom();
     }
 
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if self.mob_entity.is_no_ai() || self.is_emerging() {
             return;
         }

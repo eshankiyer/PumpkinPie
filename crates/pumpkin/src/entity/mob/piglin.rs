@@ -654,7 +654,12 @@ impl Mob for PiglinEntity {
     /// (100-tick flee instead of retaliating) and the hoglin-outnumbered retreat
     /// branch -- both need per-mob-type special-casing beyond this goal-based
     /// approximation of `maybeRetaliate`.
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if let Some(source) = source
             && source.get_entity().entity_type.id == EntityType::PIGLIN.id
         {

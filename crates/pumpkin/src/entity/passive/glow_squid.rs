@@ -184,7 +184,12 @@ impl Mob for GlowSquidEntity {
 
     /// `GlowSquid.hurtServer`: on a successful hit, resets dark ticks to 100 (renders the
     /// squid non-glowing for ~5s).
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if source.is_none() {
             return;
         }

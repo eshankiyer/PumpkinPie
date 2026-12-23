@@ -338,7 +338,12 @@ impl Mob for HoglinEntity {
     /// piglin's baby-flee branch was skipped (`PiglinEntity::on_damage`) -- no way to hand
     /// `AvoidEntityGoal` an explicit target -- so they keep the pacification reset but do
     /// not switch behaviour. Adults run `maybeRetaliate` (L195-206).
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         let Some(source) = source else {
             return;
         };

@@ -581,7 +581,12 @@ impl Mob for ZombieVillagerEntity {
 
     /// `Zombie::hurtServer`'s reinforcement half (`Zombie.java:288-340`), inherited by
     /// `ZombieVillager`.
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         crate::entity::mob::zombie::try_spawn_reinforcements(&self.mob_entity.mob_entity, source);
     }
 

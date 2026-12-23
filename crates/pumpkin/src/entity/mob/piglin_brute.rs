@@ -154,7 +154,12 @@ impl Mob for PiglinBruteEntity {
     /// `PiglinBruteAi.wasHurtBy`: unlike `Piglin`, brutes have no baby-flee or
     /// hoglin-outnumbered branch -- any non-piglin attacker is retaliated against
     /// directly via the same `maybeRetaliate`/`broadcastAngerTarget` piglins use.
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if let Some(source) = source {
             if source.get_entity().entity_type.id == EntityType::PIGLIN.id
                 || source.get_entity().entity_type.id == EntityType::PIGLIN_BRUTE.id

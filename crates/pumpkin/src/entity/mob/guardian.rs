@@ -181,8 +181,16 @@ impl Mob for GuardianEntity {
         &self.mob_entity
     }
 
-    fn on_damage(&self, damage_type: DamageType, source: Option<&dyn EntityBase>) {
-        guardian_thorns(&self.moving, damage_type, source);
+    fn on_damage(
+        &self,
+        damage_type: DamageType,
+        direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
+        // `Guardian.hurtServer` (`Guardian.java:311-317`) thorns the *direct* entity:
+        // `source.getDirectEntity() instanceof LivingEntity`, so an arrow never thorns
+        // its shooter.
+        guardian_thorns(&self.moving, damage_type, direct);
     }
 
     fn custom_travel(&self, caller: &dyn EntityBase) -> bool {

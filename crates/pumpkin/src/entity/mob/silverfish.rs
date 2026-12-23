@@ -92,7 +92,12 @@ impl Mob for SilverfishEntity {
 
     /// Vanilla `Silverfish.hurtServer`: only alerts nearby infested blocks when the damage came
     /// from an entity, or is tagged `#minecraft:always_triggers_silverfish`.
-    fn on_damage(&self, damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if source.is_some()
             || damage_type.has_tag(&tag::DamageType::MINECRAFT_ALWAYS_TRIGGERS_SILVERFISH)
         {

@@ -145,7 +145,12 @@ impl Mob for SquidEntity {
     /// plays the squirt sound. The exact "behind and below" rotated-cone particle placement
     /// from vanilla's `spawnInk` isn't ported (no body-rotation state is tracked without the
     /// jet-propulsion physics above); particles are emitted at the squid's own position.
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         if source.is_none() {
             return;
         }

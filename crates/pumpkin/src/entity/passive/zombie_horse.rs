@@ -247,7 +247,12 @@ impl Mob for ZombieHorseEntity {
     }
 
     /// `AbstractHorse.hurtServer` (`AbstractHorse.java:319-327`).
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
         AbstractHorse::horse_on_damage(self);
     }
 

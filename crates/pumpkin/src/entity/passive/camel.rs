@@ -460,7 +460,12 @@ impl Mob for CamelEntity {
 
     /// `Camel.actuallyHurt` (`Camel.java:489-493`) stands the camel before the damage is applied;
     /// this hook only runs for accepted damage, which is when vanilla reaches `actuallyHurt`.
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
         self.stand_up_instantly();
     }
 

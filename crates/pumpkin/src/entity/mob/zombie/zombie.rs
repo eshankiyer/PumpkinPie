@@ -256,7 +256,12 @@ impl Mob for ZombieEntity {
     /// `Zombie::hurtServer`'s reinforcement half (`Zombie.java:288-340`). `on_damage` only runs
     /// once the hit landed, which is what vanilla's `if (!super.hurtServer(...)) return false;`
     /// guarantees.
-    fn on_damage(&self, _damage_type: DamageType, source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+    ) {
         try_spawn_reinforcements(&self.entity.mob_entity, source);
     }
 

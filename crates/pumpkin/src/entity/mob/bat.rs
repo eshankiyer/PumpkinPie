@@ -277,7 +277,12 @@ impl Mob for BatEntity {
         Some(0.6)
     }
 
-    fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+    fn on_damage(
+        &self,
+        _damage_type: DamageType,
+        _direct: Option<&dyn EntityBase>,
+        _source: Option<&dyn EntityBase>,
+    ) {
         if self.is_roosting() {
             // `Bat.hurtServer` clears the roosting flag, but does not emit the
             // liftoff world event. The event is only emitted by the AI transition
