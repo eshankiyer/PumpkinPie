@@ -5963,6 +5963,34 @@ impl LivingEntity {
 }
 
 impl LivingEntity {
+    /// `LivingEntity.resolvePlayerResponsibleForDamage` (`LivingEntity.java:1362-1375`): a
+    /// player-caused hit starts a hundred-tick window in which a death still counts as that
+    /// player's kill; a tamed wolf credits its owner, an ownerless tame wolf clears it.
+    fn resolve_player_responsible_for_damage(&self, attacker: Option<&dyn EntityBase>) {
+        let Some(attacker) = attacker else {
+            return;
+        };
+        let attacker_entity = attacker.get_entity();
+        if attacker_entity.entity_type == &EntityType::PLAYER {
+            self.last_hurt_by_player
+                .store(Some(attacker_entity.entity_uuid));
+            self.last_hurt_by_player_time
+                .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+        } else if attacker_entity.entity_type == &EntityType::WOLF
+            && let Some(wolf) = attacker.get_mob()
+            && wolf.is_tamed()
+        {
+            if let Some(owner) = wolf.get_owner_uuid() {
+                self.last_hurt_by_player.store(Some(owner));
+                self.last_hurt_by_player_time
+                    .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
+            } else {
+                self.last_hurt_by_player.store(None);
+                self.last_hurt_by_player_time.store(0, Relaxed);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     pub fn damage_with_context(
         &self,
@@ -6322,6 +6350,22 @@ impl LivingEntity {
                     }
                 }
 
+                // `LivingEntity.hurtServer:1200-1234`: a fully blocked hit is not an early exit in
+                // vanilla; it carries on with zero damage through the hurt-cooldown gate. Inside
+                // the invulnerability window `0 <= lastHurt` rejects it (no kill credit);
+                // otherwise it restarts the window (`lastHurt = 0`, `invulnerableTime = 20`) and
+                // then `resolvePlayerResponsibleForDamage` credits the attacker.
+                let bypasses_cooldown_protection = damage_type == DamageType::GENERIC_KILL
+                    || damage_type == DamageType::OUT_OF_WORLD;
+                if blocked_hit_passes_hurt_cooldown(
+                    self.hurt_cooldown.load(Relaxed),
+                    bypasses_cooldown_protection,
+                ) {
+                    self.hurt_cooldown.store(20, Relaxed);
+                    self.last_damage_taken.store(0.0);
+                    self.resolve_player_responsible_for_damage(cause.or(source));
+                }
+
                 return false;
             }
         }
@@ -6368,32 +6412,10 @@ impl LivingEntity {
         let damage_sequence = self.last_damage_sequence.fetch_add(1, Relaxed) + 1;
         self.last_damage_taken.store(amount);
 
-        // `LivingEntity.resolvePlayerResponsibleForDamage` (`LivingEntity.java:1363-1375`): a
-        // player-caused hit starts a hundred-tick window in which a death still counts as that
-        // player's kill; a tamed wolf credits its owner, an ownerless tame wolf clears it. Vanilla
-        // resolves this only once the hit survived the hurt-cooldown gate (`hurtServer:1214-1234`),
-        // so a rejected tap during the invulnerability window never steals kill credit.
-        if let Some(attacker) = cause.or(source) {
-            let attacker_entity = attacker.get_entity();
-            if attacker_entity.entity_type == &EntityType::PLAYER {
-                self.last_hurt_by_player
-                    .store(Some(attacker_entity.entity_uuid));
-                self.last_hurt_by_player_time
-                    .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
-            } else if attacker_entity.entity_type == &EntityType::WOLF
-                && let Some(wolf) = attacker.get_mob()
-                && wolf.is_tamed()
-            {
-                if let Some(owner) = wolf.get_owner_uuid() {
-                    self.last_hurt_by_player.store(Some(owner));
-                    self.last_hurt_by_player_time
-                        .store(PLAYER_KILL_MEMORY_TICKS, Relaxed);
-                } else {
-                    self.last_hurt_by_player.store(None);
-                    self.last_hurt_by_player_time.store(0, Relaxed);
-                }
-            }
-        }
+        // Vanilla resolves kill credit only once the hit survived the hurt-cooldown gate
+        // (`hurtServer:1217-1234`), so a rejected tap during the invulnerability window never
+        // steals kill credit. Shield-blocked hits resolve it in the blocking branch above.
+        self.resolve_player_responsible_for_damage(cause.or(source));
 
         // Armor, enchantment protection and resistance reduce only the incremental
         // damage actually dealt this hit, not the full raw amount (actuallyHurt calls
@@ -8351,6 +8373,15 @@ fn hurt_armor_slot(
         && (entity_type == &EntityType::WOLF || entity_type == &EntityType::HORSE)
 }
 
+/// Whether a shield-blocked hit (zero damage left after `applyItemBlocking`) gets past the
+/// hurt-cooldown gate in `LivingEntity.hurtServer` (`LivingEntity.java:1217-1220`). Inside the
+/// window (`invulnerableTime > 10`) `0 <= lastHurt` always rejects it, since `lastHurt` is never
+/// negative; outside it, or for `BYPASSES_COOLDOWN` damage, it proceeds to
+/// `resolvePlayerResponsibleForDamage` (`LivingEntity.java:1234`).
+const fn blocked_hit_passes_hurt_cooldown(hurt_cooldown: i32, bypasses_cooldown: bool) -> bool {
+    hurt_cooldown <= 10 || bypasses_cooldown
+}
+
 /// Returns whether vanilla damage tags prevent shield blocking.
 pub(crate) const fn bypasses_shield(damage_type: &DamageType) -> bool {
     matches!(
@@ -8575,6 +8606,18 @@ mod tests {
         );
         assert_eq!(fall_location_id(&Block::SCAFFOLDING), "scaffolding");
         assert_eq!(fall_location_id(&Block::STONE), "other_climbable");
+    }
+
+    /// A fully shield-blocked hit reaches `resolvePlayerResponsibleForDamage` only outside the
+    /// invulnerability window (`LivingEntity.java:1217-1234`): a fresh block gives kill credit,
+    /// a block within ten ticks of the last accepted hit does not.
+    #[test]
+    fn blocked_hit_kill_credit_respects_hurt_cooldown() {
+        assert!(blocked_hit_passes_hurt_cooldown(0, false));
+        assert!(blocked_hit_passes_hurt_cooldown(10, false));
+        assert!(!blocked_hit_passes_hurt_cooldown(11, false));
+        assert!(!blocked_hit_passes_hurt_cooldown(20, false));
+        assert!(blocked_hit_passes_hurt_cooldown(20, true));
     }
 
     /// `BowItem.getAllSupportedProjectiles` accepts arrows, tipped arrows, and spectral arrows
