@@ -100,6 +100,7 @@ impl Slot for AnvilResultSlot {
         }
 
         self.cost.store(0, Ordering::Relaxed);
+        self.repair_item_count_cost.store(0, Ordering::Relaxed);
         self.inventory.set_stack(0, ItemStack::EMPTY.clone());
         player.use_anvil();
         self.mark_dirty();
@@ -913,5 +914,32 @@ mod tests {
         // Renaming only is capped at 39 even with high repair cost
         assert_eq!(handler.get_cost(), 39);
         assert!(!anvil_inv.get_stack(2).is_empty());
+    }
+
+    /// `AbstractContainerMenu.doClick` THROW drops what `safeTake` returned; `safeTake` already
+    /// ran `onTake`, so the repair material is charged once and the XP once.
+    #[test]
+    fn throwing_the_result_charges_the_repair_once() {
+        let player = DummyPlayer::new(10, false);
+        let anvil_inv = Arc::new(SimpleInventory::new(3));
+        let mut handler = AnvilScreenHandler::new(1, &player.inventory, anvil_inv.clone());
+
+        let mut damaged_sword = ItemStack::new(1, &Item::IRON_SWORD);
+        let max_damage = damaged_sword.get_max_damage().unwrap();
+        damaged_sword.set_damage(max_damage / 2);
+        anvil_inv.set_stack(0, damaged_sword);
+        anvil_inv.set_stack(1, ItemStack::new(10, &Item::IRON_INGOT));
+        handler.create_result(false);
+        assert_eq!(handler.repair_item_count_cost.load(Ordering::Relaxed), 3);
+
+        handler.on_slot_click(
+            2,
+            0,
+            pumpkin_protocol::java::server::play::SlotActionType::Throw,
+            &player,
+        );
+
+        assert_eq!(anvil_inv.get_stack(1).item_count, 7);
+        assert_eq!(player.experience_level(), 7);
     }
 }

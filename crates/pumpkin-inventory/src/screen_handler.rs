@@ -1077,9 +1077,11 @@ pub trait ScreenHandler: Send + Sync {
                             // player.handleCreativeModeItemDrop(itemStack);
                         }
                     } else {
+                        // `safeTake` already runs `Slot.onTake`; vanilla's THROW branch
+                        // (`AbstractContainerMenu.doClick`) only drops the result, so a
+                        // second call would consume anvil/loom/grindstone inputs twice.
                         let drop_stack = slot.safe_take(1, u8::MAX, player);
                         if !drop_stack.is_empty() {
-                            slot.on_take_item(player, &drop_stack);
                             player.drop_item(drop_stack, true);
                         }
                     }
