@@ -143,11 +143,17 @@ fn convert_argument(
             // Plugins have no entity value yet, but a selection made only of players is one
             // they can use.
             let entities = EntityArgumentType::get_optional_entities(context, name)?;
-            let players = EntityArgumentType::get_optional_players(context, name)?;
-            if !players.is_empty() && players.len() == entities.len() {
-                OwnedArg::Players(players)
-            } else {
-                OwnedArg::Entities(entities)
+            // Taken from the same result: selecting again could pick someone else.
+            let players: Option<Vec<_>> = entities
+                .iter()
+                .map(|entity| {
+                    let player = entity.get_player()?;
+                    source.server().get_player_by_uuid(player.gameprofile.id)
+                })
+                .collect();
+            match players {
+                Some(players) if !players.is_empty() => OwnedArg::Players(players),
+                _ => OwnedArg::Entities(entities),
             }
         }
         JavaClientArgumentType::BlockPos => {
