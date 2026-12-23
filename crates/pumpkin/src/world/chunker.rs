@@ -121,12 +121,16 @@ pub fn update_position(player: &Arc<Player>) {
             lock.add_ticket(new_chunk_center, sim);
         }
 
-        if let Some((held_view, held_sim)) = held_tickets.replace((new_view_level, new_sim_level)) {
+        // The held tickets remember the centre they were added at, so they come off exactly
+        // there even if the watched section was reset or moved in between.
+        if let Some((held_center, held_view, held_sim)) =
+            held_tickets.replace((new_chunk_center, new_view_level, new_sim_level))
+        {
             if let Some(view) = held_view {
-                lock.remove_ticket(old_cylindrical.center, view);
+                lock.remove_ticket(held_center, view);
             }
             if let Some(sim) = held_sim {
-                lock.remove_ticket(old_cylindrical.center, sim);
+                lock.remove_ticket(held_center, sim);
             }
         }
         lock.send_change();

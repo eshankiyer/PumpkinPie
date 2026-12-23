@@ -639,7 +639,9 @@ pub struct Player {
     pub experience_pick_up_delay: Mutex<u32>,
     pub chunk_sender: Mutex<crate::net::ChunkSender>,
     pub chunk_listener: Mutex<Receiver<(Vector2<i32>, Weak<ChunkData>)>>,
-    pub held_chunk_tickets: Mutex<Option<(Option<i8>, Option<i8>)>>,
+    /// The player's chunk tickets: the centre they were added at, then the view and
+    /// simulation ticket levels. Lock order: this before the level's `chunk_loading`.
+    pub held_chunk_tickets: Mutex<Option<(Vector2<i32>, Option<i8>, Option<i8>)>>,
     pub chunk_send_epoch: AtomicU32,
     pub has_played_before: AtomicBool,
     /// `ServerPlayer.seenCredits`: whether this player has ever crossed the End's exit portal.
@@ -1660,17 +1662,18 @@ impl Player {
     }
 
     pub fn clean_up_chunk_tickets(&self, level: &Arc<pumpkin_world::level::Level>) {
+        // Same lock order as `chunker::update_position` (held tickets, then the level's
+        // `chunk_loading`), so the two cannot deadlock, and an update running at the same
+        // time cannot re-add tickets between the take and the removal.
+        let mut held_tickets = self
+            .held_chunk_tickets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut lock = level
             .chunk_loading
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let held = self
-            .held_chunk_tickets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some((view_level, sim_level)) = held {
-            let center = self.get_entity().chunk_pos.load();
+        if let Some((center, view_level, sim_level)) = held_tickets.take() {
             if let Some(view) = view_level {
                 lock.remove_ticket(center, view);
             }
@@ -1679,6 +1682,8 @@ impl Player {
             }
         }
         lock.send_change();
+        drop(lock);
+        drop(held_tickets);
         level.should_unload.store(true, Ordering::Relaxed);
         level.level_channel.notify();
     }
