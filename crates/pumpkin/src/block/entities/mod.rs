@@ -2,8 +2,9 @@ use std::{any::Any, sync::Arc};
 
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
-    BeesImpl, BlockEntityDataImpl, ContainerImpl, ContainerLootImpl, CustomNameImpl,
-    DataComponentImpl, NoteBlockSoundImpl, PotDecorationsImpl, ProfileImpl, read_data,
+    BannerPatternsImpl, BeesImpl, BlockEntityDataImpl, ContainerImpl, ContainerLootImpl,
+    CustomNameImpl, DataComponentImpl, NoteBlockSoundImpl, PotDecorationsImpl, ProfileImpl,
+    read_data,
 };
 use pumpkin_data::{Block, BlockStateId, block_properties::BLOCK_ENTITY_TYPES};
 use pumpkin_nbt::compound::NbtCompound;
@@ -452,10 +453,16 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
     let container = is_container
         .then(|| stack.get_data_component::<ContainerImpl>())
         .flatten();
+    // `BannerBlockEntity.applyImplicitComponents` reads BANNER_PATTERNS
+    // (`BannerBlockEntity.java:89-93`).
+    let banner_patterns = (entity.resource_location() == banner::BannerBlockEntity::ID)
+        .then(|| stack.get_data_component::<BannerPatternsImpl>())
+        .flatten();
     if block_entity_data.is_none()
         && container_loot.is_none()
         && custom_name.is_none()
         && container.is_none()
+        && banner_patterns.is_none()
     {
         return None;
     }
@@ -512,6 +519,17 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
             && let Ok(name) = serde_json::to_string(&name.name)
         {
             nbt.put_string("CustomName", name);
+        }
+    }
+    if entity.resource_location() == banner::BannerBlockEntity::ID {
+        // `components.getOrDefault(BANNER_PATTERNS, EMPTY)` replaces whatever `patterns` the
+        // typed payload carried (`BannerBlockEntity.java:89-93`).
+        nbt.child_tags.remove("patterns");
+        if let Some(patterns) = banner_patterns
+            && !patterns.layers.is_empty()
+            && let NbtTag::List(layers) = patterns.write_data()
+        {
+            nbt.put_list("patterns", layers);
         }
     }
     let rebuilt = block_entity_from_nbt_at(&nbt, position)?;
@@ -901,15 +919,24 @@ pub(crate) fn collect_components_from_block_entity(
 
     if let Some(banner) = entity.as_any().downcast_ref::<banner::BannerBlockEntity>() {
         // `BannerBlockEntity.collectImplicitComponents` exports BANNER_PATTERNS and CUSTOM_NAME
-        // (`BannerBlockEntity.java:96-100`). `BannerPatternsImpl` has no payload yet, so the
-        // layers stay in the raw tag (see `block_entity_data_component`) and only the name is
-        // exported.
+        // (`BannerBlockEntity.java:96-100`). An empty layer list equals the banner item's
+        // default, so it adds nothing to the stack's patch.
         let name = banner
             .custom_name
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        return name.map(custom_name_component).into_iter().collect();
+        let mut components: Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)> = Vec::new();
+        if let Some(patterns) = banner.banner_patterns()
+            && !patterns.layers.is_empty()
+        {
+            components.push((
+                DataComponent::BannerPatterns,
+                Some(Box::new(patterns).to_dyn()),
+            ));
+        }
+        components.extend(name.map(custom_name_component));
+        return components;
     }
 
     if let Some(beacon) = entity.as_any().downcast_ref::<beacon::BeaconBlockEntity>() {
@@ -1031,11 +1058,14 @@ pub(crate) fn block_entity_data_component(
         // `DecoratedPotBlockEntity.java:126-129`.
         nbt.child_tags.remove("sherds");
         nbt.child_tags.remove("item");
-    } else if entity.as_any().is::<banner::BannerBlockEntity>()
-        || entity.as_any().is::<beacon::BeaconBlockEntity>()
-    {
-        // `BannerBlockEntity.java:103-106` and `BeaconBlockEntity.java:385-388` also discard
-        // `patterns` and `lock`; those are not exported as components yet, so they stay.
+    } else if entity.as_any().is::<banner::BannerBlockEntity>() {
+        // `BannerBlockEntity.removeComponentsFromTag` (`BannerBlockEntity.java:103-106`): both
+        // travel as BANNER_PATTERNS and CUSTOM_NAME.
+        nbt.child_tags.remove("patterns");
+        nbt.child_tags.remove("CustomName");
+    } else if entity.as_any().is::<beacon::BeaconBlockEntity>() {
+        // `BeaconBlockEntity.java:385-388` also discards `lock`; it is not exported as a
+        // component yet, so it stays.
         nbt.child_tags.remove("CustomName");
     } else if entity.as_any().is::<command_block::CommandBlockEntity>() {
         // `CommandBlockEntity.java:173-177`.

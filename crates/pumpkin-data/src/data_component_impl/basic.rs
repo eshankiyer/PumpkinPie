@@ -552,6 +552,30 @@ impl DataComponentImpl for BannerPatternsImpl {
         NbtTag::List(list)
     }
 
+    /// `BannerPatternLayers.CODEC` hashed through HashOps (`HashedPatchMap`): a list
+    /// (`HashOps.createList`, tags 4 and 5) of `{pattern, color}` maps
+    /// (`BannerPatternLayers.Layer.CODEC`), the pattern being its registry id string and the
+    /// color its serialized name.
+    fn get_hash(&self) -> i32 {
+        let mut digest = crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32Iscsi);
+        digest.update(&[4u8]);
+        for layer in &self.layers {
+            let element = super::get_map_hash(&mut [
+                (
+                    super::get_str_hash("pattern"),
+                    super::get_str_hash(&layer.pattern),
+                ),
+                (
+                    super::get_str_hash("color"),
+                    super::get_str_hash(layer.color.name()),
+                ),
+            ]);
+            digest.update(&element.to_le_bytes());
+        }
+        digest.update(&[5u8]);
+        digest.finalize() as i32
+    }
+
     default_impl!(BannerPatterns);
 }
 

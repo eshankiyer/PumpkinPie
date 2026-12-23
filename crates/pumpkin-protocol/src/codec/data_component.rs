@@ -1402,6 +1402,32 @@ fn not_modelled_write(component: &str) -> WritingError {
     WritingError::Message(format!("{component} network encoding not implemented"))
 }
 
+/// `ByteBufCodecs.MAX_INITIAL_COLLECTION_SIZE` (`ByteBufCodecs.java:55`): a decoded collection
+/// never preallocates more than this, whatever count the peer announced.
+pub(crate) const PREALLOCATE_LIMIT: usize = 65536;
+
+/// The `maxSize` of an uncapped `ByteBufCodecs.list()` / `collection()` (`Integer.MAX_VALUE`).
+pub(crate) const MAX_UNBOUNDED_LIST_LEN: usize = i32::MAX as usize;
+
+/// `ByteBufCodecs.readCount` (`ByteBufCodecs.java:390-397`): reads a collection's VarInt count
+/// and rejects it above `max` before anything is allocated. A negative count, which vanilla
+/// rejects when it builds the collection, is refused here too.
+pub(crate) fn read_list_len(
+    seq: &mut impl NetworkReadExt,
+    max: usize,
+    what: &str,
+) -> Result<usize, ReadingError> {
+    let count = seq.get_var_int()?.0;
+    let count = usize::try_from(count)
+        .map_err(|_| ReadingError::Message(format!("{what}: negative count {count}")))?;
+    if count > max {
+        return Err(ReadingError::Message(format!(
+            "{what}: {count} elements exceeded max size of: {max}"
+        )));
+    }
+    Ok(count)
+}
+
 fn not_modelled_read(component: &str) -> ReadingError {
     ReadingError::Message(format!("{component} network decoding not implemented"))
 }
@@ -2959,31 +2985,70 @@ impl DataComponentCodec<Self> for NoteBlockSoundImpl {
     }
 }
 
+/// The synced `minecraft:banner_pattern` registry, in the order the server sends it in
+/// Registry Data. Every version with item components (1.20.5+) ships the same 43 entries.
+fn banner_pattern_registry() -> &'static [pumpkin_data::registry::StaticRegistryEntry] {
+    pumpkin_data::registry::REGISTRY_V_26_2
+        .iter()
+        .find(|registry| registry.registry_id == "banner_pattern")
+        .map_or(&[], |registry| registry.entries)
+}
+
+/// The network id of a banner pattern holder: its synced-registry index.
+fn banner_pattern_network_id(pattern: &str) -> Option<usize> {
+    let key = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
+    banner_pattern_registry()
+        .iter()
+        .position(|entry| entry.name == key)
+}
+
 impl DataComponentCodec<Self> for BannerPatternsImpl {
-    /// Vanilla `BannerPattern.STREAM_CODEC` is a registry holder: id 0 announces an inline
-    /// pattern (asset id and translation key), and a reference is the pattern's synced-registry
-    /// index plus one. The placeholder this replaced wrote id 0 with no inline data, so clients
-    /// failed to decode the packet and disconnected (the merged loom produces such banners).
-    /// Until the registry index lookup exists, refuse to encode non-empty layers, so the
-    /// packet is dropped as it was before the upstream merge. An empty list is still exact.
+    /// `BannerPatternLayers.STREAM_CODEC` (`BannerPatternLayers.java:30-32, 88-94`): a list of
+    /// layers, each `BannerPattern.STREAM_CODEC` then `DyeColor.STREAM_CODEC`. The pattern is a
+    /// registry holder (`ByteBufCodecs.holder`): a reference is written as the synced-registry
+    /// index plus one (0 announces an inline pattern, which this server never holds).
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        if !self.layers.is_empty() {
-            return Err(WritingError::Message(
-                "banner_patterns network encoding not implemented".into(),
-            ));
+        seq.write_var_int(
+            &VarInt::try_from(self.layers.len())
+                .map_err(|_| WritingError::Message("too many banner pattern layers".into()))?,
+        )?;
+        for layer in &self.layers {
+            let id = banner_pattern_network_id(&layer.pattern).ok_or_else(|| {
+                WritingError::Message(format!("unknown banner pattern {}", layer.pattern))
+            })?;
+            seq.write_var_int(&VarInt(id as i32 + 1))?;
+            seq.write_var_int(&VarInt(i32::from(layer.color.id())))?;
         }
-        seq.write_var_int(&VarInt(0))
+        Ok(())
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        // A layer's pattern is a registry holder the server cannot map back to a pattern id
-        // yet; keeping the layer with an empty pattern (what this replaced) saved banners that
-        // no longer load. Refuse non-empty lists, mirroring `serialize`.
-        let len = seq.get_var_int()?.0;
-        if len != 0 {
-            return Err(not_modelled_read("banner_patterns"));
+        // `ByteBufCodecs.list()` has no maximum, but vanilla never preallocates more than
+        // 65536 entries (`ByteBufCodecs.java`, `list`), and each layer is at least two bytes.
+        let len = read_list_len(seq, MAX_UNBOUNDED_LIST_LEN, "banner_patterns")?;
+        let mut layers = Vec::with_capacity(len.min(PREALLOCATE_LIMIT));
+        for _ in 0..len {
+            let holder = seq.get_var_int()?.0;
+            if holder <= 0 {
+                // An inline pattern (id 0) has no registry key this server can store.
+                return Err(not_modelled_read("inline banner pattern"));
+            }
+            let entry = banner_pattern_registry()
+                .get(holder as usize - 1)
+                .ok_or_else(|| {
+                    ReadingError::Message(format!("unknown banner pattern id {holder}"))
+                })?;
+            let color_id = seq.get_var_int()?.0;
+            let color = u8::try_from(color_id)
+                .ok()
+                .and_then(pumpkin_data::dye_color::DyeColor::by_id)
+                .ok_or_else(|| ReadingError::Message(format!("unknown dye color {color_id}")))?;
+            layers.push(pumpkin_data::data_component_impl::BannerPatternLayer {
+                pattern: format!("minecraft:{}", entry.name),
+                color,
+            });
         }
-        Ok(Self { layers: Vec::new() })
+        Ok(Self { layers })
     }
 }
 
@@ -3189,26 +3254,59 @@ mod tests {
     };
     use std::borrow::Cow;
 
-    /// A malformed holder (id 0 with no inline pattern) disconnects the client, so a banner
-    /// with layers must fail to encode (the packet is dropped) until registry ids are
-    /// written; no layers is still the exact empty list.
+    /// `BannerPatternLayers.STREAM_CODEC`: each layer is the pattern's synced-registry index
+    /// plus one (`stripe_top` is entry 38 of the alphabetical `banner_pattern` registry the
+    /// server sends) followed by the dye color id (red is 14). An inline holder (0), an unknown
+    /// id and an oversized or negative count are refused before anything is allocated.
     #[test]
-    fn banner_patterns_with_layers_refuse_to_encode() {
+    fn banner_patterns_use_registry_holders() {
         use pumpkin_data::data_component_impl::{BannerPatternLayer, BannerPatternsImpl};
-        let mut bytes = Vec::new();
         let layered = BannerPatternsImpl {
-            layers: vec![BannerPatternLayer {
-                pattern: "minecraft:stripe_top".into(),
-                color: pumpkin_data::dye_color::DyeColor::Red,
-            }],
+            layers: vec![
+                BannerPatternLayer {
+                    pattern: "minecraft:stripe_top".into(),
+                    color: pumpkin_data::dye_color::DyeColor::Red,
+                },
+                BannerPatternLayer {
+                    pattern: "minecraft:base".into(),
+                    color: pumpkin_data::dye_color::DyeColor::White,
+                },
+            ],
         };
-        assert!(layered.serialize(&mut bytes).is_err());
+        let mut bytes = Vec::new();
+        layered.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes, [2, 39, 14, 1, 0]);
+        let decoded = BannerPatternsImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        assert_eq!(decoded, layered);
 
         let mut bytes = Vec::new();
         BannerPatternsImpl { layers: Vec::new() }
             .serialize(&mut bytes)
             .unwrap();
         assert_eq!(bytes, [0]);
+
+        let unknown = BannerPatternsImpl {
+            layers: vec![BannerPatternLayer {
+                pattern: "minecraft:not_a_pattern".into(),
+                color: pumpkin_data::dye_color::DyeColor::Red,
+            }],
+        };
+        assert!(unknown.serialize(&mut Vec::new()).is_err());
+
+        // Inline holder, out-of-range holder, bad color.
+        assert!(BannerPatternsImpl::deserialize(&mut [1u8, 0, 14].as_slice()).is_err());
+        assert!(BannerPatternsImpl::deserialize(&mut [1u8, 44, 14].as_slice()).is_err());
+        assert!(BannerPatternsImpl::deserialize(&mut [1u8, 39, 16].as_slice()).is_err());
+        // Count 0x7FFFFFFF with no body: fails on the missing data, not on allocation.
+        assert!(
+            BannerPatternsImpl::deserialize(&mut [0xFFu8, 0xFF, 0xFF, 0xFF, 0x07].as_slice())
+                .is_err()
+        );
+        // Count -1.
+        assert!(
+            BannerPatternsImpl::deserialize(&mut [0xFFu8, 0xFF, 0xFF, 0xFF, 0x0F].as_slice())
+                .is_err()
+        );
     }
 
     /// Air x0 projectiles overwrote the client's correct prediction of a loaded crossbow.

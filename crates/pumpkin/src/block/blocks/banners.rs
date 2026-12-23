@@ -5,7 +5,7 @@ use crate::block::{
 use crate::entity::EntityBase;
 use pumpkin_data::block_properties::{WallTorchLikeProperties, WhiteBannerLikeProperties};
 use pumpkin_data::data_component::DataComponent;
-use pumpkin_data::data_component_impl::{BlockEntityDataImpl, DataComponentImpl};
+use pumpkin_data::data_component_impl::{BannerPatternsImpl, DataComponentImpl};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{Block, BlockDirection, BlockStateId, HorizontalFacingExt};
@@ -16,8 +16,6 @@ use pumpkin_world::world::{BlockAccessor, BlockFlags};
 
 use crate::block::entities::banner::BannerBlockEntity;
 use crate::block::entities::custom_name_component;
-use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_nbt::tag::NbtTag;
 use std::sync::Arc;
 
 /// `BannerBlock` and `WallBannerBlock`, both of which extend `AbstractBannerBlock`
@@ -67,7 +65,11 @@ impl BlockBehaviour for BannerBlock {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        Some(banner_item_stack(item, banner.get_patterns(), custom_name))
+        Some(banner_item_stack(
+            item,
+            banner.banner_patterns(),
+            custom_name,
+        ))
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
@@ -142,22 +144,18 @@ impl BlockBehaviour for BannerBlock {
 /// component, which placement reads instead of a raw `CustomName` (`BannerBlockEntity.java:89-93`).
 fn banner_item_stack(
     item: &'static Item,
-    patterns: Option<Vec<NbtTag>>,
+    patterns: Option<BannerPatternsImpl>,
     custom_name: Option<String>,
 ) -> ItemStack {
     let mut components = Vec::new();
-    if let Some(patterns) = patterns {
-        let mut nbt = NbtCompound::new();
-        // `TypedEntityData` always carries its type (`BannerBlockEntity.getItem` builds it
-        // with `TypedEntityData.of(BlockEntityType.BANNER, tag)`); the network codec needs it.
-        nbt.put_string(
-            "id",
-            crate::block::entities::banner::BannerBlockEntity::ID.to_string(),
-        );
-        nbt.put_list("patterns", patterns);
+    // `BannerBlockEntity.getItem` applies `collectComponents`, so the layers travel as
+    // BANNER_PATTERNS (`BannerBlockEntity.java:74-81, 96-100`), not as block-entity data.
+    if let Some(patterns) = patterns
+        && !patterns.layers.is_empty()
+    {
         components.push((
-            DataComponent::BlockEntityData,
-            Some(Box::new(BlockEntityDataImpl { nbt }).to_dyn()),
+            DataComponent::BannerPatterns,
+            Some(Box::new(patterns).to_dyn()),
         ));
     }
     if let Some(name) = custom_name {
@@ -189,12 +187,22 @@ fn can_survive(
 #[cfg(test)]
 mod test {
     use super::{banner_item_stack, is_wall_banner, wall_support_direction};
-    use crate::block::entities::apply_components_from_item_stack;
     use crate::block::entities::banner::BannerBlockEntity;
+    use crate::block::entities::{
+        BlockEntity, apply_components_from_item_stack, block_entity_data_component,
+        collect_components_from_block_entity,
+    };
     use pumpkin_data::block_properties::{HorizontalFacing, WallTorchLikeProperties};
+    use pumpkin_data::data_component::DataComponent;
+    use pumpkin_data::data_component_impl::{
+        BannerPatternLayer, BannerPatternsImpl, DataComponentImpl,
+    };
     use pumpkin_data::data_component_impl::{BlockEntityDataImpl, CustomNameImpl};
+    use pumpkin_data::dye_color::DyeColor;
     use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
     use pumpkin_data::{Block, BlockDirection};
+    use pumpkin_nbt::compound::NbtCompound;
     use pumpkin_nbt::tag::NbtTag;
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::text::TextComponent;
@@ -235,15 +243,23 @@ mod test {
         assert_eq!(Block::WHITE_BANNER.states.len(), 16);
     }
 
+    fn red_stripe_top() -> BannerPatternsImpl {
+        BannerPatternsImpl {
+            layers: vec![BannerPatternLayer {
+                pattern: "minecraft:stripe_top".into(),
+                color: DyeColor::Red,
+            }],
+        }
+    }
+
     /// `AbstractBannerBlock.getCloneItemStack` returns `BannerBlockEntity.getItem` in every pick
-    /// mode, so a plain middle-click item carries `CUSTOM_NAME` as a component and placing it must
-    /// keep the name (`BannerBlockEntity.java:89-100`).
+    /// mode, so a plain middle-click item carries `CUSTOM_NAME` and `BANNER_PATTERNS` as
+    /// components and placing it must keep both (`BannerBlockEntity.java:74-100`).
     #[test]
     fn picked_banner_keeps_its_name_and_patterns_when_placed() {
-        let layers = vec![NbtTag::String("stripe".into())];
         let stack = banner_item_stack(
             &Item::WHITE_BANNER,
-            Some(layers.clone()),
+            Some(red_stripe_top()),
             Some("\"Flag\"".to_string()),
         );
 
@@ -251,10 +267,15 @@ mod test {
             .get_data_component::<CustomNameImpl>()
             .expect("the picked banner should carry CUSTOM_NAME");
         assert_eq!(name.name.clone().get_text(), "Flag");
-        let data = stack
-            .get_data_component::<BlockEntityDataImpl>()
-            .expect("the picked banner should carry its layers");
-        assert!(!data.nbt.has("CustomName"));
+        assert_eq!(
+            stack.get_data_component::<BannerPatternsImpl>(),
+            Some(&red_stripe_top()),
+            "the picked banner should carry BANNER_PATTERNS"
+        );
+        assert!(
+            stack.get_data_component::<BlockEntityDataImpl>().is_none(),
+            "the layers travel as BANNER_PATTERNS, not as block-entity data"
+        );
 
         let placed = apply_components_from_item_stack(
             &BannerBlockEntity::new(BlockPos::new(0, 64, 0)),
@@ -274,7 +295,85 @@ mod test {
         let stored = serde_json::from_str::<TextComponent>(&stored)
             .expect("the stored name should be a text component");
         assert_eq!(stored.get_text(), "Flag");
-        assert_eq!(placed.get_patterns(), Some(layers));
+        assert_eq!(placed.banner_patterns(), Some(red_stripe_top()));
+        // The entity sends its layers to clients in the vanilla `patterns` form.
+        let chunk_nbt = placed.chunk_data_nbt().unwrap();
+        let layer = chunk_nbt.get_list("patterns").unwrap()[0]
+            .extract_compound()
+            .unwrap()
+            .clone();
+        assert_eq!(layer.get_string("pattern"), Some("minecraft:stripe_top"));
+        assert_eq!(layer.get_string("color"), Some("red"));
+    }
+
+    /// `applyImplicitComponents` sets the layers from BANNER_PATTERNS alone
+    /// (`getOrDefault(BANNER_PATTERNS, EMPTY)`), overriding `patterns` in typed block-entity
+    /// data. This is how a loom-made banner keeps its pattern when placed.
+    #[test]
+    fn banner_patterns_component_overrides_block_entity_data_layers() {
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("id", BannerBlockEntity::ID.to_string());
+        nbt.put_list("patterns", vec![NbtTag::String("bogus".into())]);
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::WHITE_BANNER,
+            vec![
+                (
+                    DataComponent::BlockEntityData,
+                    Some(Box::new(BlockEntityDataImpl { nbt }).to_dyn()),
+                ),
+                (
+                    DataComponent::BannerPatterns,
+                    Some(Box::new(red_stripe_top()).to_dyn()),
+                ),
+            ],
+        );
+        let placed = apply_components_from_item_stack(
+            &BannerBlockEntity::new(BlockPos::new(0, 64, 0)),
+            &stack,
+        )
+        .unwrap();
+        let placed = placed.as_any().downcast_ref::<BannerBlockEntity>().unwrap();
+        assert_eq!(placed.banner_patterns(), Some(red_stripe_top()));
+
+        // A loom result carries BANNER_PATTERNS only.
+        let loom_result = ItemStack::new_with_component(
+            1,
+            &Item::WHITE_BANNER,
+            vec![(
+                DataComponent::BannerPatterns,
+                Some(Box::new(red_stripe_top()).to_dyn()),
+            )],
+        );
+        let placed = apply_components_from_item_stack(
+            &BannerBlockEntity::new(BlockPos::new(0, 64, 0)),
+            &loom_result,
+        )
+        .expect("a banner with only BANNER_PATTERNS must still apply them");
+        let placed = placed.as_any().downcast_ref::<BannerBlockEntity>().unwrap();
+        assert_eq!(placed.banner_patterns(), Some(red_stripe_top()));
+    }
+
+    /// `collectComponents` exports the layers as BANNER_PATTERNS, and
+    /// `removeComponentsFromTag` keeps them out of BLOCK_ENTITY_DATA, so a broken banner's
+    /// `copy_components` drop keeps its pattern.
+    #[test]
+    fn banner_exports_its_layers_as_banner_patterns() {
+        let banner = BannerBlockEntity::new(BlockPos::new(0, 64, 0));
+        let NbtTag::List(layers) = red_stripe_top().write_data() else {
+            unreachable!()
+        };
+        *banner.patterns.lock().unwrap() = Some(layers);
+
+        let components = collect_components_from_block_entity(&banner);
+        let exported = components
+            .iter()
+            .find(|(component, _)| *component == DataComponent::BannerPatterns)
+            .and_then(|(_, data)| data.as_ref())
+            .and_then(|data| data.as_any().downcast_ref::<BannerPatternsImpl>())
+            .cloned();
+        assert_eq!(exported, Some(red_stripe_top()));
+        assert!(block_entity_data_component(&banner).is_none());
     }
 
     #[test]

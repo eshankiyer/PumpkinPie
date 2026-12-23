@@ -1,4 +1,5 @@
 use super::BlockEntity;
+use pumpkin_data::data_component_impl::BannerPatternsImpl;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
@@ -74,6 +75,20 @@ impl BannerBlockEntity {
             .try_lock()
             .ok()
             .and_then(|patterns| patterns.clone())
+    }
+
+    /// The stored layers as the `BANNER_PATTERNS` component value
+    /// (`BannerBlockEntity.collectImplicitComponents`, `BannerBlockEntity.java:96-100`).
+    /// `None` when the stored `patterns` tag cannot be read as layers.
+    #[must_use]
+    pub fn banner_patterns(&self) -> Option<BannerPatternsImpl> {
+        let patterns = self
+            .patterns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or_default();
+        BannerPatternsImpl::read_data(&NbtTag::List(patterns))
     }
 
     #[must_use]

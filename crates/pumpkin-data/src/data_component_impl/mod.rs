@@ -768,6 +768,35 @@ mod tests {
         assert_eq!(MapIdImpl { id: 10 }.get_hash(), -919192125i32);
     }
 
+    /// Values computed with the 26.2 server's `HashOps.CRC32C_INSTANCE` on the list of
+    /// `{pattern, color}` maps that `BannerPatternLayers.CODEC` encodes.
+    #[test]
+    fn banner_patterns_hash_matches_vanilla() {
+        use crate::dye_color::DyeColor;
+        let stripe = BannerPatternLayer {
+            pattern: "minecraft:stripe_top".into(),
+            color: DyeColor::Red,
+        };
+        let base = BannerPatternLayer {
+            pattern: "minecraft:base".into(),
+            color: DyeColor::White,
+        };
+        assert_eq!(
+            BannerPatternsImpl {
+                layers: vec![stripe.clone()]
+            }
+            .get_hash(),
+            -792141411
+        );
+        assert_eq!(
+            BannerPatternsImpl {
+                layers: vec![stripe, base]
+            }
+            .get_hash(),
+            -126126497
+        );
+    }
+
     fn assert_round_trip<T: DataComponentImpl + Clone + 'static>(
         value: T,
         read: impl Fn(&NbtTag) -> Option<T>,
