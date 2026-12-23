@@ -83,7 +83,6 @@ pub mod carved_pumpkin;
 pub mod dried_ghast;
 pub mod dripstone;
 pub mod farmland;
-pub mod hanging_roots;
 pub mod hay;
 pub mod leaves;
 pub mod logs;
