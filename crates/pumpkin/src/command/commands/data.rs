@@ -30,7 +30,7 @@ use crate::command::argument_types::entity::EntityArgumentType;
 use crate::command::argument_types::identifier::IdentifierArgumentType;
 use crate::command::argument_types::nbt::{NbtCompoundArgumentType, NbtTagArgumentType};
 use crate::command::argument_types::nbt_path::{
-    ERROR_DATA_TOO_DEEP, NbtPath, NbtPathArgumentType, is_too_deep,
+    ERROR_DATA_TOO_DEEP, NbtPath, NbtPathArgumentType, is_too_deep, merge_compound,
 };
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
@@ -238,7 +238,7 @@ pub fn snbt_colorful_display(tag: &NbtTag, depth: usize) -> TextComponent {
         NbtTag::Compound(value) => {
             let mut content = text("{");
             let mut entries: Vec<_> = value.child_tags.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            entries.sort_by_key(|(key, _)| *key);
             let last = entries.len() - 1;
             for (index, (key, element)) in entries.into_iter().enumerate() {
                 // `handleEscapePretty`: keys outside `[A-Za-z0-9._+-]+` are quoted.
@@ -640,9 +640,7 @@ fn execute_merge(context: &CommandContext, target_kind: TargetKind) -> CommandEx
     }
     let old = accessor.get_data()?;
     let mut updated = old.clone();
-    for (k, v) in nbt.child_tags {
-        updated.child_tags.insert(k, v);
-    }
+    merge_compound(&mut updated, &nbt);
     if old == updated {
         return Err(ERROR_MERGE_UNCHANGED.create_without_context());
     }
@@ -778,16 +776,17 @@ fn execute_modify(
                     return Err(ERROR_DATA_TOO_DEEP.create_without_context());
                 }
                 if let NbtTag::Compound(c) = tag {
-                    for (k, v) in &c.child_tags {
-                        combined.child_tags.insert(k.clone(), v.clone());
-                    }
+                    merge_compound(&mut combined, c);
                 } else {
                     return Err(ERROR_EXPECTED_OBJECT
                         .create_without_context(TextComponent::text(format!("{tag:?}"))));
                 }
             }
 
-            target_path.set(&mut root, NbtTag::Compound(combined))?
+            target_path.merge(&mut root, &combined)?.ok_or_else(|| {
+                ERROR_EXPECTED_OBJECT
+                    .create_without_context(TextComponent::text(target_path.as_str().to_string()))
+            })?
         }
     };
 
@@ -1068,7 +1067,9 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
 
 #[cfg(test)]
 mod tests {
-    use super::{java_decimal, snbt_colorful_display};
+    use super::{NbtPathArgumentType, NbtTagArgumentType, java_decimal, snbt_colorful_display};
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::string_reader::StringReader;
     use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 
     fn plain(tag: &NbtTag) -> String {
@@ -1114,6 +1115,49 @@ mod tests {
         assert_eq!(show(r#"say "hi""#), r#"'say "hi"'"#);
         assert_eq!(show("it's"), r#""it's""#);
         assert_eq!(show(r#"it's "x""#), r#""it's \"x\"""#);
+    }
+
+    /// `/data ... merge` keeps what the source does not mention, at every level.
+    #[test]
+    fn merging_keeps_other_keys() {
+        let tag = |snbt: &str| {
+            NbtTagArgumentType
+                .parse(&mut StringReader::new(snbt))
+                .expect("valid SNBT")
+        };
+        let NbtTag::Compound(source) = tag("{count:5,components:{b:2}}") else {
+            panic!("expected a compound");
+        };
+        for (path, root, expected) in [
+            (
+                "Item",
+                "{Item:{id:\"a\",components:{a:1}},x:1}",
+                "{Item:{id:\"a\",count:5,components:{a:1,b:2}},x:1}",
+            ),
+            (
+                "l[]",
+                "{l:[{n:1},{n:2,count:0}]}",
+                "{l:[{n:1,count:5,components:{b:2}},{n:2,count:5,components:{b:2}}]}",
+            ),
+            ("new", "{}", "{new:{count:5,components:{b:2}}}"),
+            ("{}", "{y:1}", "{y:1,count:5,components:{b:2}}"),
+        ] {
+            let path = NbtPathArgumentType
+                .parse(&mut StringReader::new(path))
+                .expect("valid path");
+            let mut root = tag(root);
+            assert!(
+                path.merge(&mut root, &source)
+                    .unwrap()
+                    .is_some_and(|n| n > 0)
+            );
+            assert_eq!(root, tag(expected));
+            assert_eq!(path.merge(&mut root, &source).unwrap(), Some(0));
+        }
+        let path = NbtPathArgumentType
+            .parse(&mut StringReader::new("x"))
+            .expect("valid path");
+        assert_eq!(path.merge(&mut tag("{x:1}"), &source).unwrap(), None);
     }
 
     #[test]

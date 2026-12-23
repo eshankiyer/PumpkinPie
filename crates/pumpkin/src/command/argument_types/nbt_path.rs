@@ -54,6 +54,19 @@ pub const ERROR_INVALID_INDEX: CommandErrorType<1> = CommandErrorType::new(
 );
 
 /// Checks if an NBT tag exceeds the maximum nesting depth (512).
+/// `CompoundTag.merge`: compounds present on both sides are merged, anything else is replaced.
+pub fn merge_compound(target: &mut NbtCompound, source: &NbtCompound) {
+    for (key, value) in &source.child_tags {
+        if let NbtTag::Compound(value) = value
+            && let Some(NbtTag::Compound(existing)) = target.child_tags.get_mut(key)
+        {
+            merge_compound(existing, value);
+        } else {
+            target.child_tags.insert(key.clone(), value.clone());
+        }
+    }
+}
+
 pub fn is_too_deep(tag: &NbtTag, depth: usize) -> bool {
     if depth >= 512 {
         return true;
@@ -566,6 +579,54 @@ impl NbtPath {
             changed_count += last_node.set_tag(parent, &mut || val_clone.clone());
         }
         Ok(changed_count)
+    }
+
+    /// Merges `source` into every compound at this path, creating it if it is missing. Returns
+    /// how many of them changed, or `None` if a target is not a compound.
+    ///
+    /// Port of the `merge` branch in `DataCommands.java:125-160`.
+    pub fn merge(
+        &self,
+        tag: &mut NbtTag,
+        source: &NbtCompound,
+    ) -> Result<Option<i32>, CommandSyntaxError> {
+        let Some(last_node) = self.nodes.last() else {
+            return Ok(Some(0));
+        };
+        let mut changed_count = 0;
+        for parent_ptr in self.get_or_create_parents(tag)? {
+            // SAFETY: as in `set`, the parents are distinct tags inside `tag`, which is
+            // exclusively borrowed and not touched otherwise while they are used.
+            let parent = unsafe { &mut *parent_ptr };
+            let mut targets = Vec::new();
+            last_node.get_tag(parent, &mut targets);
+            if targets.is_empty() {
+                changed_count +=
+                    last_node.set_tag(parent, &mut || NbtTag::Compound(source.clone()));
+                continue;
+            }
+            for target in &mut targets {
+                let NbtTag::Compound(target) = target else {
+                    return Ok(None);
+                };
+                let old = target.clone();
+                merge_compound(target, source);
+                changed_count += i32::from(old != *target);
+            }
+            if matches!(last_node, NbtPathNode::MatchRootObject(_)) {
+                // The root is its own target.
+                *parent = targets.swap_remove(0);
+            } else {
+                // `set_tag` visits the targets in the order `get_tag` lists them.
+                let mut merged = targets.into_iter();
+                last_node.set_tag(parent, &mut || {
+                    merged
+                        .next()
+                        .unwrap_or_else(|| NbtTag::Compound(source.clone()))
+                });
+            }
+        }
+        Ok(Some(changed_count))
     }
 
     /// Inserts elements at the given index into list targets matching this path.
