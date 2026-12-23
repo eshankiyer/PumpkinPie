@@ -1913,18 +1913,7 @@ impl LivingEntity {
 
     pub fn reset_effects_and_attributes(&self) {
         self.clear_equipment_attribute_snapshot();
-        // Clear active effects and reset modified attributes
-        let effects_to_remove: Vec<_> = {
-            let lock = self
-                .active_effects
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            lock.keys().copied().collect()
-        };
-
-        for effect_type in effects_to_remove {
-            self.remove_effect(effect_type);
-        }
+        self.remove_all_effects();
     }
 
     pub const fn entity_id(&self) -> i32 {
@@ -7569,7 +7558,7 @@ impl LivingEntity {
                     }
                 }
                 ConsumeEffect::ClearAllEffects => {
-                    self.reset_effects_and_attributes();
+                    self.remove_all_effects();
                 }
                 ConsumeEffect::RemoveEffects(idset) => {
                     if let pumpkin_data::data_component_impl::IDSet::IDs(ids) = idset {
