@@ -99,8 +99,11 @@ impl DataComponentImpl for WrittenBookContentImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct DebugStickStateImpl;
 impl DebugStickStateImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for DebugStickStateImpl {

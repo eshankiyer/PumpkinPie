@@ -353,8 +353,11 @@ impl DataComponentImpl for CustomModelDataImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct TooltipDisplayImpl;
 impl TooltipDisplayImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for TooltipDisplayImpl {
@@ -364,8 +367,10 @@ impl DataComponentImpl for TooltipDisplayImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct CreativeSlotLockImpl;
 impl CreativeSlotLockImpl {
+    /// Vanilla registers this component as transient (network only, no persistent codec), so
+    /// saved item NBT never carries it and the component-map codec rejects it.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for CreativeSlotLockImpl {
@@ -374,12 +379,21 @@ impl DataComponentImpl for CreativeSlotLockImpl {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct EnchantmentGlintOverrideImpl;
+/// `enchantment_glint_override` is `Codec.BOOL` (`DataComponents.java:164-166`). The unit
+/// struct stands for `true`, the value every vanilla prototype carries; `false` cannot be
+/// represented, so it is refused rather than silently turned into `true`.
 impl EnchantmentGlintOverrideImpl {
-    pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+    pub fn read_data(data: &NbtTag) -> Option<Self> {
+        match data {
+            NbtTag::Byte(1) => Some(Self),
+            _ => None,
+        }
     }
 }
 impl DataComponentImpl for EnchantmentGlintOverrideImpl {
+    fn write_data(&self) -> NbtTag {
+        NbtTag::Byte(1)
+    }
     default_impl!(EnchantmentGlintOverride);
 }
 
@@ -447,8 +461,11 @@ impl DataComponentImpl for BaseColorImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct InstrumentImpl;
 impl InstrumentImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for InstrumentImpl {
@@ -481,8 +498,11 @@ impl DataComponentImpl for ProvidesTrimMaterialImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct ProvidesBannerPatternsImpl;
 impl ProvidesBannerPatternsImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for ProvidesBannerPatternsImpl {
@@ -589,8 +609,11 @@ impl DataComponentImpl for LockImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct BreakSoundImpl;
 impl BreakSoundImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for BreakSoundImpl {

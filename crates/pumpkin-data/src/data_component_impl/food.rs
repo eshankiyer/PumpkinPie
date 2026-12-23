@@ -385,8 +385,11 @@ impl Hash for ConsumableImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct UseEffectsImpl;
 impl UseEffectsImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for UseEffectsImpl {
@@ -396,8 +399,11 @@ impl DataComponentImpl for UseEffectsImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct UseRemainderImpl;
 impl UseRemainderImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for UseRemainderImpl {

@@ -1398,6 +1398,14 @@ impl DataComponentCodec<Self> for UseCooldownImpl {
     }
 }
 
+fn not_modelled_write(component: &str) -> WritingError {
+    WritingError::Message(format!("{component} network encoding not implemented"))
+}
+
+fn not_modelled_read(component: &str) -> ReadingError {
+    ReadingError::Message(format!("{component} network decoding not implemented"))
+}
+
 fn deserialize_item_stack_template(
     seq: &mut impl NetworkReadExt,
 ) -> Result<pumpkin_data::item_stack::ItemStack, ReadingError> {
@@ -1431,8 +1439,9 @@ fn deserialize_item_stack_template(
         let id = DataComponent::try_from_id(id_val as u8)
             .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
 
-        let _byte_len = seq.get_var_int()?;
-
+        // `ItemStackTemplate.STREAM_CODEC` uses the non-delimited
+        // `DataComponentPatch.STREAM_CODEC` (`ItemStackTemplate.java:30-38`): no byte length
+        // precedes each value, matching `serialize_item_stack_template`.
         let component_impl = deserialize(id, seq)?;
         patch.push((id, Some(component_impl)));
     }
@@ -1825,18 +1834,16 @@ impl DataComponentCodec<Self> for MaxDamageImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for UseEffectsImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_bool(false)?;
-        seq.write_bool(true)?;
-        seq.write_f32(0.2)
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("use_effects"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _can_sprint = seq.get_bool()?;
-        let _interact_vibrations = seq.get_bool()?;
-        let _speed_multiplier = seq.get_f32()?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("use_effects"))
     }
 }
 
@@ -1864,121 +1871,29 @@ impl DataComponentCodec<Self> for DamageTypeImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for CanPlaceOnImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("can_place_on"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let count = seq.get_var_int()?.0;
-        for _ in 0..count {
-            let has_blocks = seq.get_bool()?;
-            if has_blocks {
-                let id_type = seq.get_var_int()?.0;
-                if id_type == 0 {
-                    let _ = seq.get_str()?;
-                } else if id_type > 0 {
-                    for _ in 0..(id_type - 1) {
-                        let _ = seq.get_var_int()?;
-                    }
-                }
-            }
-            let has_props = seq.get_bool()?;
-            if has_props {
-                let props_len = seq.get_var_int()?.0;
-                for _ in 0..props_len {
-                    let _ = seq.get_str()?;
-                    let is_exact = seq.get_bool()?;
-                    if is_exact {
-                        let _ = seq.get_str()?;
-                    } else {
-                        if seq.get_bool()? {
-                            let _ = seq.get_str()?;
-                        }
-                        if seq.get_bool()? {
-                            let _ = seq.get_str()?;
-                        }
-                    }
-                }
-            }
-            let has_nbt = seq.get_bool()?;
-            if has_nbt {
-                let _ = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-            }
-            let exact_len = seq.get_var_int()?.0;
-            for _ in 0..exact_len {
-                let comp_id = seq.get_var_int()?.0 as u8;
-                if let Some(comp) = DataComponent::try_from_id(comp_id) {
-                    let _ = deserialize(comp, seq)?;
-                }
-            }
-            let partial_len = seq.get_var_int()?.0;
-            for _ in 0..partial_len {
-                let _ = seq.get_var_int()?;
-            }
-        }
-        Ok(Self {
-            predicate: NbtTag::List(Vec::new()),
-        })
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("can_place_on"))
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for CanBreakImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("can_break"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let count = seq.get_var_int()?.0;
-        for _ in 0..count {
-            let has_blocks = seq.get_bool()?;
-            if has_blocks {
-                let id_type = seq.get_var_int()?.0;
-                if id_type == 0 {
-                    let _ = seq.get_str()?;
-                } else if id_type > 0 {
-                    for _ in 0..(id_type - 1) {
-                        let _ = seq.get_var_int()?;
-                    }
-                }
-            }
-            let has_props = seq.get_bool()?;
-            if has_props {
-                let props_len = seq.get_var_int()?.0;
-                for _ in 0..props_len {
-                    let _ = seq.get_str()?;
-                    let is_exact = seq.get_bool()?;
-                    if is_exact {
-                        let _ = seq.get_str()?;
-                    } else {
-                        if seq.get_bool()? {
-                            let _ = seq.get_str()?;
-                        }
-                        if seq.get_bool()? {
-                            let _ = seq.get_str()?;
-                        }
-                    }
-                }
-            }
-            let has_nbt = seq.get_bool()?;
-            if has_nbt {
-                let _ = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-            }
-            let exact_len = seq.get_var_int()?.0;
-            for _ in 0..exact_len {
-                let comp_id = seq.get_var_int()?.0 as u8;
-                if let Some(comp) = DataComponent::try_from_id(comp_id) {
-                    let _ = deserialize(comp, seq)?;
-                }
-            }
-            let partial_len = seq.get_var_int()?.0;
-            for _ in 0..partial_len {
-                let _ = seq.get_var_int()?;
-            }
-        }
-        Ok(Self {
-            predicate: NbtTag::List(Vec::new()),
-        })
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("can_break"))
     }
 }
 
@@ -2010,17 +1925,12 @@ impl DataComponentCodec<Self> for AttributeModifiersImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
-        for _ in 0..len {
-            let _attr_id = seq.get_var_int()?;
-            let _id = seq.get_str()?;
-            let _amount = seq.get_f64()?;
-            let _operation = seq.get_var_int()?;
-            let _slot = seq.get_var_int()?;
-            let display_type = seq.get_var_int()?.0;
-            if display_type == 2 {
-                let _ = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-            }
+        // Decoding into an empty list (what this replaced) wiped the item's default attack
+        // damage and armor, as `AttributeModifiersImpl::read_data` explains. Only an empty
+        // override is exact until the modifiers are kept.
+        let len = seq.get_var_int()?.0;
+        if len != 0 {
+            return Err(not_modelled_read("attribute_modifiers"));
         }
         Ok(Self {
             attribute_modifiers: Cow::Borrowed(&[]),
@@ -2079,19 +1989,16 @@ impl DataComponentCodec<Self> for CustomModelDataImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for TooltipDisplayImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_bool(false)?;
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("tooltip_display"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _hide_tooltip = seq.get_bool()?;
-        let len = seq.get_var_int()?.0 as usize;
-        for _ in 0..len {
-            let _comp_id = seq.get_var_int()?;
-        }
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("tooltip_display"))
     }
 }
 
@@ -2110,19 +2017,31 @@ impl DataComponentCodec<Self> for EnchantmentGlintOverrideImpl {
         seq.write_bool(true)
     }
 
+    /// The unit struct stands for `true`; an override of `false` cannot be kept, so it is
+    /// refused rather than turned into `true`.
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_bool()?;
-        Ok(Self)
+        if seq.get_bool()? {
+            Ok(Self)
+        } else {
+            Err(not_modelled_read("enchantment_glint_override=false"))
+        }
     }
 }
 
+// `intangible_projectile` is `persistent(Unit.CODEC)` with no stream codec
+// (`DataComponents.java:167`), so the network form is the unit's NBT: an empty compound.
 impl DataComponentCodec<Self> for IntangibleProjectileImpl {
-    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Ok(())
+    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        seq.write_nbt(NbtTag::Compound(pumpkin_nbt::compound::NbtCompound::new()))
     }
 
-    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Ok(Self)
+    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        match seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)? {
+            Some(NbtTag::Compound(_)) => Ok(Self),
+            _ => Err(ReadingError::Message(
+                "intangible_projectile must be a compound".into(),
+            )),
+        }
     }
 }
 
@@ -2145,30 +2064,29 @@ impl DataComponentCodec<Self> for FoodImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for UseRemainderImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("use_remainder"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = deserialize_item_stack_template(seq)?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("use_remainder"))
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for DamageResistantImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_string(self.res_type.as_str())
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("damage_resistant"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let tag = seq.get_str()?;
-        Ok(Self {
-            res_type: DamageResistantType::from_tag(&tag),
-        })
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("damage_resistant"))
     }
 }
 
@@ -2300,72 +2218,29 @@ impl DataComponentCodec<Self> for TooltipStyleImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for DeathProtectionImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("death_protection"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
-        for _ in 0..len {
-            let _ = deserialize_consume_effect(seq)?;
-        }
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("death_protection"))
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for BlocksAttacksImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_f32(0.0)?;
-        seq.write_f32(1.0)?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_bool(false)?;
-        seq.write_bool(false)?;
-        seq.write_bool(false)
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("blocks_attacks"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _block_delay = seq.get_f32()?;
-        let _disable_scale = seq.get_f32()?;
-        let red_len = seq.get_var_int()?.0 as usize;
-        for _ in 0..red_len {
-            let _ = seq.get_f32()?;
-            if seq.get_bool()? {
-                let id_type = seq.get_var_int()?.0;
-                if id_type == 0 {
-                    let _ = seq.get_str()?;
-                } else if id_type > 0 {
-                    for _ in 0..(id_type - 1) {
-                        let _ = seq.get_var_int()?;
-                    }
-                }
-            }
-            let _ = seq.get_f32()?;
-            let _ = seq.get_f32()?;
-        }
-        let item_damage_type = seq.get_var_int()?.0;
-        if item_damage_type == 1 {
-            let _ = seq.get_f32()?;
-            let _ = seq.get_f32()?;
-        }
-        if seq.get_bool()? {
-            let id_type = seq.get_var_int()?.0;
-            if id_type == 0 {
-                let _ = seq.get_str()?;
-            } else if id_type > 0 {
-                for _ in 0..(id_type - 1) {
-                    let _ = seq.get_var_int()?;
-                }
-            }
-        }
-        if seq.get_bool()? {
-            let _ = seq.get_var_int()?;
-        }
-        if seq.get_bool()? {
-            let _ = seq.get_var_int()?;
-        }
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("blocks_attacks"))
     }
 }
 
@@ -2555,25 +2430,29 @@ impl DataComponentCodec<Self> for KineticWeaponImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for AdditionalTradeCostImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("additional_trade_cost"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("additional_trade_cost"))
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for DyeImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("dye"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("dye"))
     }
 }
 
@@ -2625,8 +2504,11 @@ impl DataComponentCodec<Self> for ChargedProjectilesImpl {
         let len = seq.get_var_int()?.0 as usize;
         let mut projectiles = Vec::with_capacity(len);
         for _ in 0..len {
-            let _ = deserialize_item_stack_template(seq)?;
-            projectiles.push(pumpkin_nbt::compound::NbtCompound::new());
+            // Stored like `CrossbowItem` stores a loaded projectile: the stack's item NBT.
+            let stack = deserialize_item_stack_template(seq)?;
+            let mut projectile = pumpkin_nbt::compound::NbtCompound::new();
+            stack.write_item_stack(&mut projectile);
+            projectiles.push(projectile);
         }
         Ok(Self { projectiles })
     }
@@ -2785,33 +2667,61 @@ impl DataComponentCodec<Self> for EntityDataImpl {
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for BucketEntityDataImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_nbt(NbtTag::Compound(pumpkin_nbt::compound::NbtCompound::new()))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("bucket_entity_data"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _nbt = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("bucket_entity_data"))
     }
 }
 
+// `TypedEntityData.streamCodec(ByteBufCodecs.registry(BLOCK_ENTITY_TYPE))`
+// (`TypedEntityData.java:72-90`): the type's registry id, then the tag without its `id`.
 impl DataComponentCodec<Self> for BlockEntityDataImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_nbt(NbtTag::Compound(self.nbt.clone()))
+        let type_id = typed_entity_data_type(&self.nbt, |name| {
+            pumpkin_data::block_properties::BLOCK_ENTITY_TYPES
+                .iter()
+                .position(|known| *known == name)
+        })
+        .ok_or_else(|| WritingError::Message("block_entity_data without a known id".into()))?;
+        seq.write_var_int(&VarInt(type_id as i32))?;
+        let mut nbt = self.nbt.clone();
+        nbt.child_tags.remove("id");
+        seq.write_nbt(NbtTag::Compound(nbt))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _type_id = seq.get_var_int()?;
-        let tag = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-        let nbt = if let Some(NbtTag::Compound(c)) = tag {
-            c
-        } else {
-            pumpkin_nbt::compound::NbtCompound::new()
+        let type_id = seq.get_var_int()?.0;
+        let name = usize::try_from(type_id)
+            .ok()
+            .and_then(|id| pumpkin_data::block_properties::BLOCK_ENTITY_TYPES.get(id))
+            .ok_or_else(|| ReadingError::Message(format!("unknown block entity type {type_id}")))?;
+        let Some(NbtTag::Compound(mut nbt)) =
+            seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?
+        else {
+            return Err(ReadingError::Message(
+                "block_entity_data must be a compound".into(),
+            ));
         };
+        nbt.put_string("id", format!("minecraft:{name}"));
         Ok(Self { nbt })
     }
+}
+
+/// The registry id of a `TypedEntityData` tag's `id` (with or without the `minecraft:`
+/// namespace), looked up with `index_of`.
+fn typed_entity_data_type(
+    nbt: &pumpkin_nbt::compound::NbtCompound,
+    index_of: impl Fn(&str) -> Option<usize>,
+) -> Option<usize> {
+    let id = nbt.get_string("id")?;
+    index_of(id.strip_prefix("minecraft:").unwrap_or(id))
 }
 
 // `Instrument.STREAM_CODEC` is a `ByteBufCodecs.holder`; `InstrumentImpl` keeps no
@@ -2898,9 +2808,12 @@ impl DataComponentCodec<Self> for ProvidesBannerPatternsImpl {
     }
 }
 
+// `ResolvableProfile.STREAM_CODEC` (`ResolvableProfile.java:36-42`): `ByteBufCodecs.either`
+// (a bool, true = full `GAME_PROFILE`, false = `Partial`), then `PlayerSkin.Patch`.
 impl DataComponentCodec<Self> for ProfileImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(1))?;
+        // The fields below are the `Partial` layout (optional name, optional id, properties).
+        seq.write_bool(false)?;
         if let Some(name) = &self.name {
             seq.write_bool(true)?;
             seq.write_string(name)?;
@@ -2948,9 +2861,10 @@ impl DataComponentCodec<Self> for ProfileImpl {
         } else {
             seq.write_bool(false)?;
         }
-        if self.model.is_some() {
+        if let Some(model) = &self.model {
+            // `PlayerModelType.STREAM_CODEC` is a bool, true for slim (`PlayerModelType.java:18`).
             seq.write_bool(true)?;
-            seq.write_var_int(&VarInt(0))?;
+            seq.write_bool(model == "slim")?;
         } else {
             seq.write_bool(false)?;
         }
@@ -2958,11 +2872,11 @@ impl DataComponentCodec<Self> for ProfileImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let either = seq.get_var_int()?.0;
+        let is_full_profile = seq.get_bool()?;
         let mut name = None;
         let mut id = None;
         let mut properties = Vec::new();
-        if either == 0 {
+        if is_full_profile {
             let uuid = seq.get_uuid()?;
             let u = uuid.as_u128();
             id = Some([
@@ -3018,8 +2932,7 @@ impl DataComponentCodec<Self> for ProfileImpl {
             None
         };
         let model = if seq.get_bool()? {
-            let _ = seq.get_var_int()?;
-            Some("wide".to_string())
+            Some(if seq.get_bool()? { "slim" } else { "wide" }.to_string())
         } else {
             None
         };
@@ -3063,18 +2976,14 @@ impl DataComponentCodec<Self> for BannerPatternsImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let len = seq.get_var_int()?.0 as usize;
-        let mut layers = Vec::with_capacity(len);
-        for _ in 0..len {
-            let _pattern = seq.get_var_int()?.0;
-            let color_id = seq.get_var_int()?.0 as u8;
-            let color = pumpkin_data::dye_color::DyeColor::by_id(color_id).unwrap_or_default();
-            layers.push(pumpkin_data::data_component_impl::BannerPatternLayer {
-                pattern: String::new(),
-                color,
-            });
+        // A layer's pattern is a registry holder the server cannot map back to a pattern id
+        // yet; keeping the layer with an empty pattern (what this replaced) saved banners that
+        // no longer load. Refuse non-empty lists, mirroring `serialize`.
+        let len = seq.get_var_int()?.0;
+        if len != 0 {
+            return Err(not_modelled_read("banner_patterns"));
         }
-        Ok(Self { layers })
+        Ok(Self { layers: Vec::new() })
     }
 }
 
@@ -3116,10 +3025,28 @@ impl DataComponentCodec<Self> for PotDecorationsImpl {
 
 impl DataComponentCodec<Self> for ContainerImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt::from(self.items.len() as i32))?;
-        for (_slot, stack) in &self.items {
-            seq.write_bool(true)?;
-            serialize_item_stack_template(stack, seq)?;
+        // `ItemContainerContents.STREAM_CODEC` (`ItemContainerContents.java:31-34`): one
+        // optional stack per slot up to the last non-empty one, empty slots as absent.
+        let slots = self
+            .items
+            .iter()
+            .filter(|(_, stack)| !stack.is_empty())
+            .map(|(slot, _)| usize::from(*slot) + 1)
+            .max()
+            .unwrap_or(0);
+        seq.write_var_int(&VarInt::from(slots as i32))?;
+        for slot in 0..slots {
+            match self
+                .items
+                .iter()
+                .find(|(s, stack)| usize::from(*s) == slot && !stack.is_empty())
+            {
+                Some((_, stack)) => {
+                    seq.write_bool(true)?;
+                    serialize_item_stack_template(stack, seq)?;
+                }
+                None => seq.write_bool(false)?,
+            }
         }
         Ok(())
     }
@@ -3137,72 +3064,120 @@ impl DataComponentCodec<Self> for ContainerImpl {
     }
 }
 
+// `Bees.STREAM_CODEC` (`Bees.java:18-19`): a list of `Occupant.STREAM_CODEC`
+// (`BeehiveBlockEntity.java:376-383`): `TypedEntityData` of the entity type, then the two
+// tick counters as VarInts.
 impl DataComponentCodec<Self> for BeesImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        seq.write_var_int(&VarInt::from(self.bees.len() as i32))?;
+        for occupant in self.bees.iter() {
+            let malformed = || WritingError::Message("malformed bees occupant".into());
+            let entity_data = occupant.get_compound("entity_data").ok_or_else(malformed)?;
+            let type_id = typed_entity_data_type(entity_data, |name| {
+                EntityType::from_name(name).map(|entity_type| usize::from(entity_type.id))
+            })
+            .ok_or_else(malformed)?;
+            seq.write_var_int(&VarInt(type_id as i32))?;
+            let mut entity_data = entity_data.clone();
+            entity_data.child_tags.remove("id");
+            seq.write_nbt(NbtTag::Compound(entity_data))?;
+            seq.write_var_int(&VarInt(
+                occupant.get_int("ticks_in_hive").ok_or_else(malformed)?,
+            ))?;
+            seq.write_var_int(&VarInt(
+                occupant
+                    .get_int("min_ticks_in_hive")
+                    .ok_or_else(malformed)?,
+            ))?;
+        }
+        Ok(())
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        const MAX_BEES: usize = 256;
         let len = seq.get_var_int()?.0 as usize;
+        if len > MAX_BEES {
+            return Err(ReadingError::TooLarge("bees".into()));
+        }
+        let mut bees = Vec::with_capacity(len);
         for _ in 0..len {
-            let _entity_type = seq.get_var_int()?;
-            let _nbt = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
-            let _ticks = seq.get_var_int()?;
-            let _min_ticks = seq.get_var_int()?;
+            let type_id = seq.get_var_int()?.0;
+            let entity_type = u16::try_from(type_id)
+                .ok()
+                .and_then(EntityType::from_raw)
+                .ok_or_else(|| ReadingError::Message(format!("unknown entity type {type_id}")))?;
+            let Some(NbtTag::Compound(mut entity_data)) =
+                seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?
+            else {
+                return Err(ReadingError::Message(
+                    "bee entity_data must be a compound".into(),
+                ));
+            };
+            entity_data.put_string("id", format!("minecraft:{}", entity_type.resource_name));
+            let mut occupant = pumpkin_nbt::compound::NbtCompound::new();
+            occupant.put_compound("entity_data", entity_data);
+            occupant.put_int("ticks_in_hive", seq.get_var_int()?.0);
+            occupant.put_int("min_ticks_in_hive", seq.get_var_int()?.0);
+            bees.push(occupant);
         }
         Ok(Self {
-            bees: Cow::Borrowed(&[]),
+            bees: Cow::Owned(bees),
         })
     }
 }
 
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
 impl DataComponentCodec<Self> for SulfurCubeContentImpl {
-    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))?;
-        seq.write_var_int(&VarInt(0))
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("sulfur_cube_content"))
     }
 
-    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = deserialize_item_stack_template(seq)?;
-        Ok(Self)
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("sulfur_cube_content"))
     }
 }
 
+// `lock` registers no stream codec, so `DataComponentType.Builder.build` falls back to
+// `ByteBufCodecs.fromCodecWithRegistries`: the persistent `LockCode` predicate as network NBT.
 impl DataComponentCodec<Self> for LockImpl {
-    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Ok(())
-    }
-
-    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Ok(Self {
-            predicate: pumpkin_nbt::compound::NbtCompound::new(),
-        })
-    }
-}
-
-impl DataComponentCodec<Self> for ContainerLootImpl {
-    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Ok(())
-    }
-
-    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Ok(Self {
-            loot_table: String::new(),
-            seed: 0,
-        })
-    }
-}
-
-impl DataComponentCodec<Self> for BreakSoundImpl {
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt(0))
+        seq.write_nbt(NbtTag::Compound(self.predicate.clone()))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let _ = seq.get_var_int()?;
-        Ok(Self)
+        match seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)? {
+            Some(NbtTag::Compound(predicate)) => Ok(Self { predicate }),
+            _ => Err(ReadingError::Message("lock must be a compound".into())),
+        }
+    }
+}
+
+// `container_loot` has no stream codec either: `SeededContainerLoot.CODEC` as network NBT.
+impl DataComponentCodec<Self> for ContainerLootImpl {
+    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        seq.write_nbt(self.write_data())
+    }
+
+    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?
+            .as_ref()
+            .and_then(Self::read_data)
+            .ok_or_else(|| ReadingError::Message("malformed container_loot".into()))
+    }
+}
+
+// The server does not model this value, so the codec upstream added sent or kept a dummy in
+// place of the real one. Refuse it (the packet is dropped or rejected), as the fork did before
+// the upstream merge, until the component is modelled.
+impl DataComponentCodec<Self> for BreakSoundImpl {
+    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        Err(not_modelled_write("break_sound"))
+    }
+
+    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        Err(not_modelled_read("break_sound"))
     }
 }
 
@@ -3644,5 +3619,168 @@ mod tests {
                 Some(&MapPostProcessingImpl::SCALE)
             );
         }
+    }
+
+    /// Codecs the merge brought in as dummies now refuse, as the fork did, instead of putting
+    /// bytes on the wire that do not describe the value.
+    #[test]
+    fn unmodelled_components_refuse_both_directions() {
+        use pumpkin_data::data_component_impl::{BreakSoundImpl, DyeImpl, UseRemainderImpl};
+        let mut bytes = Vec::new();
+        assert!(DyeImpl.serialize(&mut bytes).is_err());
+        assert!(BreakSoundImpl.serialize(&mut bytes).is_err());
+        assert!(UseRemainderImpl.serialize(&mut bytes).is_err());
+        assert!(bytes.is_empty());
+        assert!(DyeImpl::deserialize(&mut [0u8].as_slice()).is_err());
+        assert!(BreakSoundImpl::deserialize(&mut [1u8].as_slice()).is_err());
+    }
+
+    /// `intangible_projectile` and `lock` have no stream codec, so they travel as network NBT.
+    #[test]
+    fn nbt_fallback_components_round_trip() {
+        use pumpkin_data::data_component_impl::{IntangibleProjectileImpl, LockImpl};
+        let mut bytes = Vec::new();
+        IntangibleProjectileImpl.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes, [0x0A, 0x00]);
+        assert!(IntangibleProjectileImpl::deserialize(&mut bytes.as_slice()).is_ok());
+
+        let mut predicate = pumpkin_nbt::compound::NbtCompound::new();
+        predicate.put_string("items", "minecraft:stick".to_string());
+        let lock = LockImpl { predicate };
+        let mut bytes = Vec::new();
+        lock.serialize(&mut bytes).unwrap();
+        assert_eq!(LockImpl::deserialize(&mut bytes.as_slice()).unwrap(), lock);
+    }
+
+    /// `ResolvableProfile.STREAM_CODEC` starts with the `either` bool; the partial form is
+    /// `false`, and the skin model is a bool that is true for slim.
+    #[test]
+    fn profile_uses_the_partial_branch_and_keeps_a_slim_model() {
+        use pumpkin_data::data_component_impl::ProfileImpl;
+        let profile = ProfileImpl {
+            name: Some("Steve".to_string()),
+            id: None,
+            properties: Vec::new(),
+            texture: None,
+            cape: None,
+            elytra: None,
+            model: Some("slim".to_string()),
+        };
+        let mut bytes = Vec::new();
+        profile.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes[0], 0, "partial profile");
+        assert_eq!(&bytes[bytes.len() - 2..], [1, 1], "present, slim");
+        let read_back = ProfileImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        assert_eq!(read_back.name.as_deref(), Some("Steve"));
+        assert_eq!(read_back.model.as_deref(), Some("slim"));
+    }
+
+    /// `SwingAnimationType.java:12-14`: none 0, whack 1, stab 2.
+    #[test]
+    fn swing_animation_uses_vanilla_ids() {
+        use pumpkin_data::data_component_impl::{SwingAnimationImpl, SwingAnimationType};
+        let mut bytes = Vec::new();
+        SwingAnimationImpl {
+            animation_type: SwingAnimationType::Stab,
+            duration: 7,
+        }
+        .serialize(&mut bytes)
+        .unwrap();
+        assert_eq!(bytes, [2, 7]);
+        let read = SwingAnimationImpl::deserialize(&mut [0u8, 6].as_slice()).unwrap();
+        assert_eq!(read.animation_type, SwingAnimationType::None);
+    }
+
+    /// Empty slots before or between items are sent as absent entries, so the client sees
+    /// each stack in its own slot.
+    #[test]
+    fn container_keeps_sparse_slots() {
+        use pumpkin_data::data_component_impl::ContainerImpl;
+        use pumpkin_data::item::Item;
+        use pumpkin_data::item_stack::ItemStack;
+        let container = ContainerImpl {
+            items: vec![
+                (1, ItemStack::new(3, &Item::STONE)),
+                (4, ItemStack::new(1, &Item::DIAMOND)),
+            ],
+        };
+        let mut bytes = Vec::new();
+        container.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes[0], 5, "slots 0..=4");
+        let read_back = ContainerImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        let slots: Vec<(u8, u16, u8)> = read_back
+            .items
+            .iter()
+            .map(|(slot, stack)| (*slot, stack.item.id, stack.item_count))
+            .collect();
+        assert_eq!(slots, [(1, Item::STONE.id, 3), (4, Item::DIAMOND.id, 1)]);
+    }
+
+    /// `TypedEntityData`: the registry id of the tag's `id`, then the tag without `id`.
+    #[test]
+    fn block_entity_data_sends_its_type_id() {
+        use pumpkin_data::data_component_impl::BlockEntityDataImpl;
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        nbt.put_string("id", "minecraft:chest".to_string());
+        nbt.put_string("CustomName", "\"Loot\"".to_string());
+        let value = BlockEntityDataImpl { nbt };
+        let mut bytes = Vec::new();
+        value.serialize(&mut bytes).unwrap();
+        let chest = pumpkin_data::block_properties::BLOCK_ENTITY_TYPES
+            .iter()
+            .position(|name| *name == "chest")
+            .unwrap();
+        assert_eq!(usize::from(bytes[0]), chest);
+        let read_back = BlockEntityDataImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        assert_eq!(read_back.nbt.get_string("id"), Some("minecraft:chest"));
+        assert_eq!(read_back.nbt.get_string("CustomName"), Some("\"Loot\""));
+    }
+
+    #[test]
+    fn bees_round_trip() {
+        use pumpkin_data::data_component_impl::BeesImpl;
+        let mut entity_data = pumpkin_nbt::compound::NbtCompound::new();
+        entity_data.put_string("id", "minecraft:bee".to_string());
+        entity_data.put_bool("HasNectar", true);
+        let mut occupant = pumpkin_nbt::compound::NbtCompound::new();
+        occupant.put_compound("entity_data", entity_data);
+        occupant.put_int("ticks_in_hive", 30);
+        occupant.put_int("min_ticks_in_hive", 600);
+        let bees = BeesImpl {
+            bees: Cow::Owned(vec![occupant]),
+        };
+        let mut bytes = Vec::new();
+        bees.serialize(&mut bytes).unwrap();
+        let read_back = BeesImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        assert_eq!(read_back.bees.len(), 1);
+        let bee = &read_back.bees[0];
+        assert_eq!(bee.get_int("ticks_in_hive"), Some(30));
+        assert_eq!(bee.get_int("min_ticks_in_hive"), Some(600));
+        let entity_data = bee.get_compound("entity_data").unwrap();
+        assert_eq!(entity_data.get_string("id"), Some("minecraft:bee"));
+        assert_eq!(entity_data.get_bool("HasNectar"), Some(true));
+    }
+
+    /// `ItemStackTemplate` uses the non-delimited patch codec: no byte length before each
+    /// component value, so what `serialize_item_stack_template` writes reads back.
+    #[test]
+    fn item_stack_template_with_components_round_trips() {
+        use pumpkin_data::data_component::DataComponent;
+        use pumpkin_data::data_component_impl::{DataComponentImpl, MaxStackSizeImpl};
+        use pumpkin_data::item::Item;
+        use pumpkin_data::item_stack::ItemStack;
+        let mut stack = ItemStack::new(2, &Item::STICK);
+        stack.patch.push((
+            DataComponent::MaxStackSize,
+            Some(MaxStackSizeImpl { size: 16 }.to_dyn()),
+        ));
+        let mut bytes = Vec::new();
+        super::serialize_item_stack_template(&stack, &mut bytes).unwrap();
+        let mut slice = bytes.as_slice();
+        let read_back = super::deserialize_item_stack_template(&mut slice).unwrap();
+        assert!(slice.is_empty(), "every byte consumed");
+        assert_eq!(read_back.item.id, Item::STICK.id);
+        assert_eq!(read_back.item_count, 2);
+        assert_eq!(read_back.patch.len(), 1);
     }
 }

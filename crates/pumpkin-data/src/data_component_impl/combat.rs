@@ -791,8 +791,11 @@ impl DataComponentImpl for GliderImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct DeathProtectionImpl;
 impl DeathProtectionImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for DeathProtectionImpl {
@@ -802,8 +805,11 @@ impl DataComponentImpl for DeathProtectionImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct BlocksAttacksImpl;
 impl BlocksAttacksImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for BlocksAttacksImpl {
@@ -995,20 +1001,21 @@ impl Hash for KineticWeaponImpl {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+/// `SwingAnimationType.java:12-14`: the ids are the network ids (`ByteBufCodecs.idMapper`).
 pub enum SwingAnimationType {
+    None = 0,
     #[default]
-    Whack = 0,
-    Stab = 1,
-    None = 2,
+    Whack = 1,
+    Stab = 2,
 }
 
 impl SwingAnimationType {
     #[must_use]
     pub fn from_id(id: i32) -> Option<Self> {
         match id {
-            0 => Some(Self::Whack),
-            1 => Some(Self::Stab),
-            2 => Some(Self::None),
+            0 => Some(Self::None),
+            1 => Some(Self::Whack),
+            2 => Some(Self::Stab),
             _ => None,
         }
     }
@@ -1058,26 +1065,24 @@ impl SwingAnimationImpl {
 
     pub fn read_data(data: &NbtTag) -> Option<Self> {
         match data {
+            // `SwingAnimation.CODEC`: optional `type` (a `StringRepresentable` name, default
+            // whack) and optional `duration` (default 6). A malformed value fails the codec.
             NbtTag::Compound(compound) => {
-                let animation_type = compound
-                    .get("type")
-                    .and_then(|tag| match tag {
-                        NbtTag::String(name) => SwingAnimationType::from_name(name),
-                        NbtTag::Int(id) => SwingAnimationType::from_id(*id),
-                        NbtTag::Byte(id) => SwingAnimationType::from_id(*id as i32),
-                        _ => None,
-                    })
-                    .unwrap_or(Self::DEFAULT.animation_type);
-                let duration = compound
-                    .get("duration")
-                    .and_then(|tag| tag.extract_int())
-                    .unwrap_or(Self::DEFAULT.duration);
+                let animation_type = match compound.get("type") {
+                    None => Self::DEFAULT.animation_type,
+                    Some(NbtTag::String(name)) => SwingAnimationType::from_name(name)?,
+                    Some(_) => return None,
+                };
+                let duration = match compound.get("duration") {
+                    None => Self::DEFAULT.duration,
+                    Some(tag) => tag.extract_int()?,
+                };
                 Some(Self {
                     animation_type,
                     duration,
                 })
             }
-            _ => Some(Self::DEFAULT),
+            _ => None,
         }
     }
 }
@@ -1096,8 +1101,10 @@ impl DataComponentImpl for SwingAnimationImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct AdditionalTradeCostImpl;
 impl AdditionalTradeCostImpl {
+    /// Vanilla registers this component as transient (network only, no persistent codec), so
+    /// saved item NBT never carries it and the component-map codec rejects it.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for AdditionalTradeCostImpl {

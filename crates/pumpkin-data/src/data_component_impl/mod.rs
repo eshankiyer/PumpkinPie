@@ -1102,4 +1102,50 @@ mod tests {
         );
         assert_round_trip(SwingAnimationImpl::DEFAULT, SwingAnimationImpl::read_data);
     }
+
+    /// Components the server does not model refuse to load (the fork's `_ => None`), so an
+    /// item never carries a value that would save as `TAG_End`.
+    #[test]
+    fn unmodelled_components_refuse_to_load() {
+        let tag = NbtTag::String("minecraft:red".into());
+        for id in [
+            DataComponent::Dye,
+            DataComponent::BreakSound,
+            DataComponent::UseRemainder,
+            DataComponent::SulfurCubeContent,
+            DataComponent::BucketEntityData,
+            DataComponent::TooltipDisplay,
+            DataComponent::DebugStickState,
+            DataComponent::CreativeSlotLock,
+        ] {
+            assert!(read_data(id, &tag).is_none(), "{}", id.to_name());
+        }
+        assert!(
+            read_data(
+                DataComponent::BucketEntityData,
+                &NbtTag::Compound(NbtCompound::new())
+            )
+            .is_none()
+        );
+    }
+
+    /// The unit glint override stands for `true`: it reads and writes `1b` and refuses `0b`.
+    #[test]
+    fn enchantment_glint_override_keeps_true_and_refuses_false() {
+        let value = EnchantmentGlintOverrideImpl::read_data(&NbtTag::Byte(1)).expect("true");
+        assert!(matches!(value.write_data(), NbtTag::Byte(1)));
+        assert!(EnchantmentGlintOverrideImpl::read_data(&NbtTag::Byte(0)).is_none());
+    }
+
+    #[test]
+    fn swing_animation_refuses_malformed_values() {
+        let mut compound = NbtCompound::new();
+        compound.put_string("type", "spin".to_string());
+        assert!(SwingAnimationImpl::read_data(&NbtTag::Compound(compound)).is_none());
+        assert!(SwingAnimationImpl::read_data(&NbtTag::Int(1)).is_none());
+        assert_eq!(
+            SwingAnimationImpl::read_data(&NbtTag::Compound(NbtCompound::new())),
+            Some(SwingAnimationImpl::DEFAULT)
+        );
+    }
 }

@@ -28,8 +28,11 @@ impl DataComponentImpl for BlockEntityDataImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct EntityDataImpl;
 impl EntityDataImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for EntityDataImpl {
@@ -39,8 +42,11 @@ impl DataComponentImpl for EntityDataImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct BucketEntityDataImpl;
 impl BucketEntityDataImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for BucketEntityDataImpl {
@@ -214,8 +220,11 @@ impl DataComponentImpl for ContainerLootImpl {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct SulfurCubeContentImpl;
 impl SulfurCubeContentImpl {
+    /// The value is not modelled (unit struct), so it cannot be read without losing it and
+    /// would save as `TAG_End`. Refuse it, as the fork did before the upstream merge, until a
+    /// real codec exists.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self)
+        None
     }
 }
 impl DataComponentImpl for SulfurCubeContentImpl {

@@ -1093,6 +1093,11 @@ impl ItemStack {
         let mut tag = NbtCompound::new();
 
         for (id, data) in &self.patch {
+            // `DataComponentPatch.CODEC` (`DataComponentPatch.java:41-56`) skips transient
+            // components: they have no persistent codec and never reach saved NBT.
+            if is_transient_component(*id) {
+                continue;
+            }
             if let Some(data) = data {
                 tag.put(id.to_name(), data.write_data());
             } else {
@@ -1137,6 +1142,18 @@ impl ItemStack {
 
         Some(item_stack)
     }
+}
+
+/// `DataComponentType.isTransient`: the vanilla 26.2 components registered without a
+/// persistent codec (`DataComponents.java`: `creative_slot_lock`, `map_post_processing`,
+/// `additional_trade_cost`).
+const fn is_transient_component(id: DataComponent) -> bool {
+    matches!(
+        id,
+        DataComponent::CreativeSlotLock
+            | DataComponent::MapPostProcessing
+            | DataComponent::AdditionalTradeCost
+    )
 }
 
 fn block_name_matches_predicate(name: &str, block: &'static Block) -> bool {
