@@ -16,9 +16,9 @@ use crate::generation::surface::{MaterialRuleContext, steep_material_condition};
 use pumpkin_data::block_state::BlockState;
 use pumpkin_data::carver::{CANYON, CAVE, CAVE_EXTRA_UNDERGROUND, NETHER_CAVE};
 use pumpkin_data::carver::{CarverAdditionalConfig, CarverConfig};
+use pumpkin_data::chunk_gen_settings::MaterialRule;
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::fluid::Fluid;
-use pumpkin_data::material_rule::MaterialRule;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
@@ -165,7 +165,7 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
         secondary_noise: &generator.terrain_cache.secondary_noise,
         terrain_builder: &generator.terrain_cache.terrain_builder,
         sea_level: generator.settings.sea_level,
-        surface_rule: generator.surface_rule,
+        surface_rule: &generator.settings.surface_rule,
         surface_height_sampler,
         carver_aquifer,
     };
@@ -408,7 +408,7 @@ fn with_carve_run_options<F>(
         secondary_noise: &generator.terrain_cache.secondary_noise,
         terrain_builder: &generator.terrain_cache.terrain_builder,
         sea_level: generator.settings.sea_level,
-        surface_rule: surface_rule.unwrap_or(generator.surface_rule),
+        surface_rule: surface_rule.unwrap_or(&generator.settings.surface_rule),
         surface_height_sampler,
         carver_aquifer,
     };
@@ -425,7 +425,7 @@ fn with_carve_run_options<F>(
 mod tests {
     use super::*;
     use pumpkin_data::Block;
-    use pumpkin_data::material_rule::{
+    use pumpkin_data::chunk_gen_settings::{
         BlockMaterialRule, ConditionMaterialRule, MaterialCondition, SequenceMaterialRule,
         WaterMaterialCondition,
     };

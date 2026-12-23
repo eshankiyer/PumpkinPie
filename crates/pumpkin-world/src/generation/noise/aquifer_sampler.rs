@@ -1,4 +1,4 @@
-use pumpkin_data::{Block, BlockState, noise_settings::NoiseSettings};
+use pumpkin_data::{Block, BlockState, chunk_gen_settings::GenerationSettings};
 use pumpkin_util::{
     math::{clamped_map, floor_div, vector3::Vector3},
     random::{RandomImpl, xoroshiro128::XoroshiroSplitter},
@@ -77,7 +77,7 @@ impl<'a> CarverAquiferSampler<'a> {
         chunk_z: i32,
         base_router: &'a ProtoNoiseRouters,
         random_config: &GlobalRandomConfig,
-        settings: &NoiseSettings,
+        settings: &GenerationSettings,
     ) -> Self {
         let shape = &settings.shape;
         let horizontal_cell_count = CHUNK_DIM / shape.horizontal_cell_block_count();
@@ -142,7 +142,7 @@ impl<'a> CarverAquiferSampler<'a> {
         }
     }
 
-    pub fn compute(&mut self, pos: &Vector3<i32>, density: f32) -> CarverAquiferResult {
+    pub fn compute(&mut self, pos: &Vector3<i32>, density: f64) -> CarverAquiferResult {
         let (state, should_schedule_fluid_update) = self.aquifer.apply_internal(
             &mut self.router,
             pos,
@@ -207,7 +207,7 @@ pub struct WorldAquiferSampler {
 // Vanilla Aquifer.java's flowing-update similarity constant (vanilla misspells the field name):
 // `similarity(square(10), square(12))`, where `similarity(a, b) = 1.0 - (b - a) / 25.0`,
 // i.e. `1.0 - (144 - 100) / 25.0 = -0.76`.
-const FLOWING_UPDATE_SIMILARITY: f32 = 1.0 - (144.0 - 100.0) / 25.0;
+const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - (144.0 - 100.0) / 25.0;
 
 impl WorldAquiferSampler {
     const CHUNK_POS_OFFSETS: [(i8, i8); 13] = [
@@ -372,18 +372,18 @@ impl WorldAquiferSampler {
     }
 
     #[inline]
-    fn max_distance(i: i32, a: i32) -> f32 {
-        1.0 - ((a - i).abs() as f32) / 25.0
+    fn max_distance(i: i32, a: i32) -> f64 {
+        1f64 - ((a - i).abs() as f64) / 25f64
     }
 
     fn calculate_density(
-        barrier_sample: &mut Option<f32>,
+        barrier_sample: &mut Option<f64>,
         pos: &Vector3<i32>,
         router: &mut ChunkNoiseRouter,
         sample_options: &ChunkNoiseFunctionSampleOptions,
         level_1: &FluidLevel,
         level_2: &FluidLevel,
-    ) -> f32 {
+    ) -> f64 {
         let y = pos.y;
         let block_state1 = level_1.get_block(y);
         let block_state2 = level_2.get_block(y);
@@ -393,30 +393,30 @@ impl WorldAquiferSampler {
         {
             let level_diff = (level_1.max_y - level_2.max_y).abs();
             if level_diff == 0 {
-                0.0
+                0f64
             } else {
-                let avg_level = 0.5 * (level_1.max_y + level_2.max_y) as f32;
-                let scaled_level = y as f32 + 0.5 - avg_level;
-                let halved_diff = level_diff as f32 / 2.0;
+                let avg_level = 0.5f64 * (level_1.max_y + level_2.max_y) as f64;
+                let scaled_level = y as f64 + 0.5f64 - avg_level;
+                let halved_diff = level_diff as f64 / 2f64;
 
                 let o = halved_diff - scaled_level.abs();
-                let q = if scaled_level > 0.0 {
-                    if o > 0.0 { o / 1.5 } else { o / 2.5 }
+                let q = if scaled_level > 0f64 {
+                    if o > 0f64 { o / 1.5f64 } else { o / 2.5f64 }
                 } else {
-                    let p = 3.0 + o;
-                    if p > 0.0 { p / 3.0 } else { p / 10.0 }
+                    let p = 3f64 + o;
+                    if p > 0f64 { p / 3f64 } else { p / 10f64 }
                 };
 
-                let r = if (-2.0..=2.0).contains(&q) {
+                let r = if (-2f64..=2f64).contains(&q) {
                     *barrier_sample.get_or_insert_with(|| router.barrier_noise(pos, sample_options))
                 } else {
-                    0.0
+                    0f64
                 };
 
-                2.0 * (r + q)
+                2f64 * (r + q)
             }
         } else {
-            2.0
+            2f64
         }
     }
 
@@ -546,31 +546,31 @@ impl WorldAquiferSampler {
     ) -> i32 {
         let pos = Vector3::new(block_x, block_y, block_z);
 
-        let is_deep_dark = router.erosion(&pos, sample_options) < -0.225
-            && router.depth(&pos, sample_options) > 0.9;
+        let is_deep_dark = router.erosion(&pos, sample_options) < -0.225f32 as f64
+            && router.depth(&pos, sample_options) > 0.9f32 as f64;
 
         let (d, e) = if is_deep_dark {
-            (-1.0, -1.0)
+            (-1f64, -1f64)
         } else {
             let top_y = surface_height_estimate + 8 - block_y;
             let f = if map_y {
-                clamped_map(top_y as f32, 0.0, 64.0, 1.0, 0.0)
+                clamped_map(top_y as f64, 0f64, 64f64, 1f64, 0f64)
             } else {
-                0.0
+                0f64
             };
 
             let g = router
                 .fluid_level_floodedness_noise(&pos, sample_options)
-                .clamp(-1.0, 1.0);
-            let h = pumpkin_util::math::map(f, 1.0, 0.0, -0.3, 0.8);
-            let k = pumpkin_util::math::map(f, 1.0, 0.0, -0.8, 0.4);
+                .clamp(-1f64, 1f64);
+            let h = pumpkin_util::math::map(f, 1f64, 0f64, -0.3f64, 0.8f64);
+            let k = pumpkin_util::math::map(f, 1f64, 0f64, -0.8f64, 0.4f64);
 
             (g - k, g - h)
         };
 
-        if e > 0.0 {
+        if e > 0f64 {
             default_level.max_y
-        } else if d > 0.0 {
+        } else if d > 0f64 {
             Self::get_noise_based_fluid_level(
                 block_x,
                 block_y,
@@ -598,8 +598,9 @@ impl WorldAquiferSampler {
 
         let local_y = y * 40 + 20;
 
-        let sample = router.fluid_level_spread_noise(&Vector3::new(x, y, z), sample_options) * 10.0;
-        let to_nearest_multiple_of_three = (sample / 3.0).floor() as i32 * 3;
+        let sample =
+            router.fluid_level_spread_noise(&Vector3::new(x, y, z), sample_options) * 10f64;
+        let to_nearest_multiple_of_three = (sample / 3f64).floor() as i32 * 3;
         let local_height = to_nearest_multiple_of_three + local_y;
 
         surface_height_estimate.min(local_height)
@@ -621,7 +622,7 @@ impl WorldAquiferSampler {
 
             let sample = router.lava_noise(&Vector3::new(x, y, z), sample_options);
 
-            if sample.abs() > 0.3 {
+            if sample.abs() > 0.3f64 {
                 return &LAVA_BLOCK;
             }
         }
@@ -636,9 +637,9 @@ impl WorldAquiferSampler {
         pos: &Vector3<i32>,
         sample_options: &ChunkNoiseFunctionSampleOptions,
         height_estimator: &mut SurfaceHeightEstimateSampler,
-        density: f32,
+        density: f64,
     ) -> (Option<&'static BlockState>, bool) {
-        if density > 0.0 {
+        if density > 0f64 {
             return (None, false);
         }
 
@@ -713,7 +714,7 @@ impl WorldAquiferSampler {
         let block_state = fluid_level2.get_block(sample_y);
         let sim12 = Self::max_distance(nearest[0].1, nearest[1].1);
 
-        if sim12 <= 0.0 {
+        if sim12 <= 0f64 {
             let should_schedule = if sim12 >= FLOWING_UPDATE_SIMILARITY {
                 let fluid_level3 =
                     self.get_water_level(nearest[1].0, router, height_estimator, sample_options);
@@ -747,14 +748,14 @@ impl WorldAquiferSampler {
                 &fluid_level3,
             );
 
-        if density + barrier12 > 0.0 {
+        if density + barrier12 > 0f64 {
             return (None, false);
         }
 
         let fluid_level4 =
             self.get_water_level(nearest[2].0, router, height_estimator, sample_options);
         let sim13 = Self::max_distance(nearest[0].1, nearest[2].1);
-        if sim13 > 0.0 {
+        if sim13 > 0f64 {
             let barrier13 = sim12
                 * sim13
                 * Self::calculate_density(
@@ -765,13 +766,13 @@ impl WorldAquiferSampler {
                     &fluid_level2,
                     &fluid_level4,
                 );
-            if density + barrier13 > 0.0 {
+            if density + barrier13 > 0f64 {
                 return (None, false);
             }
         }
 
         let sim23 = Self::max_distance(nearest[1].1, nearest[2].1);
-        if sim23 > 0.0 {
+        if sim23 > 0f64 {
             let barrier23 = sim12
                 * sim23
                 * Self::calculate_density(
@@ -782,7 +783,7 @@ impl WorldAquiferSampler {
                     &fluid_level3,
                     &fluid_level4,
                 );
-            if density + barrier23 > 0.0 {
+            if density + barrier23 > 0f64 {
                 return (None, false);
             }
         }
@@ -845,7 +846,7 @@ impl AquiferSamplerImpl for SeaLevelAquiferSampler {
         _height_estimator: &mut SurfaceHeightEstimateSampler,
     ) -> (Option<&'static BlockState>, bool) {
         let sample = router.final_density(pos, sample_options);
-        if sample > 0.0 {
+        if sample > 0f64 {
             (None, false)
         } else {
             (
@@ -888,13 +889,12 @@ impl AquiferSamplerImpl for AquiferSampler {
 }
 
 #[cfg(test)]
-#[allow(clippy::excessive_precision)]
 mod random_positions_and_hypot {
     use std::sync::LazyLock;
 
     use pumpkin_data::{
-        BlockStateId, dimension::Dimension, noise_router::OVERWORLD_BASE_NOISE_ROUTER,
-        noise_settings::NoiseSettings,
+        BlockStateId, chunk_gen_settings::GenerationSettings, dimension::Dimension,
+        noise_router::OVERWORLD_BASE_NOISE_ROUTER,
     };
     use pumpkin_util::math::vector3::Vector3;
 
@@ -936,7 +936,7 @@ mod random_positions_and_hypot {
     ) {
         const CHUNK_WIDTH: usize = 16;
 
-        let surface_config = NoiseSettings::from_dimension(&Dimension::OVERWORLD);
+        let surface_config = GenerationSettings::from_dimension(&Dimension::OVERWORLD);
         let shape = &surface_config.shape;
         let chunk_x = 7;
         let chunk_z = 4;
@@ -995,7 +995,7 @@ mod random_positions_and_hypot {
     }
 
     fn create_carver_aquifer() -> CarverAquiferSampler<'static> {
-        let settings = NoiseSettings::from_dimension(&Dimension::OVERWORLD);
+        let settings = GenerationSettings::from_dimension(&Dimension::OVERWORLD);
         CarverAquiferSampler::new(7, 4, &PROTO_ROUTER, &RANDOM_CONFIG, settings)
     }
 
@@ -1046,7 +1046,7 @@ mod random_positions_and_hypot {
     }
 
     #[test]
-    #[expect(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, clippy::large_stack_arrays)]
     fn get_fluid_block_state() {
         let (_, mut router, _, options) = create_aquifer(&PROTO_ROUTER);
         let level = FluidLevel::new(0, &WATER_BLOCK);
@@ -1638,7 +1638,7 @@ mod random_positions_and_hypot {
     }
 
     #[test]
-    #[expect(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, clippy::large_stack_arrays)]
     fn get_fluid_level() {
         let (aquifer, mut router, mut height_estimator, env) = create_aquifer(&PROTO_ROUTER);
         let values = [
@@ -1735,7 +1735,7 @@ mod random_positions_and_hypot {
             ((50, 50, -100), (-32512, WATER_BLOCK)),
             ((50, 50, -50), (63, WATER_BLOCK)),
             ((50, 50, 0), (63, WATER_BLOCK)),
-            ((50, 50, 50), (-32512, WATER_BLOCK)),
+            ((50, 50, 50), (63, WATER_BLOCK)),
             ((50, 50, 100), (-32512, WATER_BLOCK)),
             ((50, 100, -100), (-32512, WATER_BLOCK)),
             ((50, 100, -50), (63, WATER_BLOCK)),
@@ -1757,7 +1757,7 @@ mod random_positions_and_hypot {
             ((100, 0, 0), (-32512, WATER_BLOCK)),
             ((100, 0, 50), (-32512, WATER_BLOCK)),
             ((100, 0, 100), (-32512, WATER_BLOCK)),
-            ((100, 50, -100), (-32512, WATER_BLOCK)),
+            ((100, 50, -100), (63, WATER_BLOCK)),
             ((100, 50, -50), (63, WATER_BLOCK)),
             ((100, 50, 0), (63, WATER_BLOCK)),
             ((100, 50, 50), (63, WATER_BLOCK)),
@@ -1802,9 +1802,9 @@ mod random_positions_and_hypot {
             ((-100, -50, 50, 50, 0), -9.3),
             ((-100, -50, 100, 0, 0), 0.0),
             ((-100, 0, -100, 0, 0), 0.0),
-            ((-100, 0, -50, -50, 0), 0.20838508),
+            ((-100, 0, -50, -50, 0), 0.2083850667904572),
             ((-100, 0, 0, 0, 0), 0.0),
-            ((-100, 0, 50, 50, 0), 2.069189),
+            ((-100, 0, 50, 50, 0), 2.069189235272414),
             ((-100, 0, 100, 0, 0), 0.0),
             ((-100, 50, -100, 0, 0), 0.0),
             ((-100, 50, -50, -50, 0), -40.4),
@@ -1826,7 +1826,7 @@ mod random_positions_and_hypot {
             ((-50, -50, 0, 0, -50), 2.2042949518442185),
             ((-50, -50, 50, 50, -50), 1.8767275908406176),
             ((-50, -50, 100, 0, -50), 2.3399656359995133),
-            ((-50, 0, -100, 0, -50), -0.08405951),
+            ((-50, 0, -100, 0, -50), -0.08405949841069171),
             ((-50, 0, -50, -50, -50), 0.0),
             ((-50, 0, 0, 0, -50), 0.3902410585192353),
             ((-50, 0, 50, 50, -50), 66.0),
@@ -1924,23 +1924,22 @@ mod random_positions_and_hypot {
             let pos = Vector3::new(x, y, z);
             let mut sample = None;
 
-            let calculated = WorldAquiferSampler::calculate_density(
-                &mut sample,
-                &pos,
-                &mut router,
-                &env,
-                &level1,
-                &level2,
-            );
-            assert!(
-                (calculated - result as f32).abs() < 1e-4,
-                "Failed at pos={pos:?}: got {calculated}, expected {result}"
+            assert_eq!(
+                WorldAquiferSampler::calculate_density(
+                    &mut sample,
+                    &pos,
+                    &mut router,
+                    &env,
+                    &level1,
+                    &level2
+                ),
+                result
             );
         }
     }
 
     #[test]
-    #[expect(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, clippy::large_stack_arrays)]
     fn apply() {
         let (mut aquifer, mut router, mut height_estimator, env) = create_aquifer(&PROTO_ROUTER);
         let values = [

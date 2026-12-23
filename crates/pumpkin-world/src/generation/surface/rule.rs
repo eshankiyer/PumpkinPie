@@ -1,6 +1,6 @@
 use pumpkin_data::{
     BlockState,
-    material_rule::{ConditionMaterialRule, MaterialRule, SequenceMaterialRule},
+    chunk_gen_settings::{ConditionMaterialRule, MaterialRule, SequenceMaterialRule},
 };
 
 use super::MaterialRuleContext;

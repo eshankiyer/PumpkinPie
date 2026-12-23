@@ -41,8 +41,7 @@ default = [
     "structures",
     "potion",
     "recipe_remainder",
-    "material_rule",
-    "noise_settings",
+    "chunk_gen_settings",
     "advancement",
     "carver",
     "villager",
@@ -97,9 +96,7 @@ effect = []
 structures = []
 potion = ["potion_brewing"]
 recipe_remainder = []
-material_rule = []
-noise_settings = []
-chunk_gen_settings = ["noise_settings", "material_rule"]
+chunk_gen_settings = []
 carver = []
 villager = ["item", "sound"]
 slot_ranges = []

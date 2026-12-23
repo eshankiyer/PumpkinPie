@@ -430,18 +430,10 @@ pub use block_state::{BlockState, BlockStateId, light_shape_occludes};
 #[cfg(feature = "block")]
 pub use blocks::{Block, BlockId};
 
-#[cfg(feature = "material_rule")]
-#[rustfmt::skip]
-#[path = "generated/material_rule.rs"]
-pub mod material_rule;
-
-#[cfg(feature = "noise_settings")]
-#[rustfmt::skip]
-#[path = "generated/noise_settings.rs"]
-pub mod noise_settings;
-
 #[cfg(feature = "chunk_gen_settings")]
-pub use noise_settings as chunk_gen_settings;
+#[rustfmt::skip]
+#[path = "generated/chunk_gen_settings.rs"]
+pub mod chunk_gen_settings;
 
 #[cfg(feature = "carver")]
 #[rustfmt::skip]

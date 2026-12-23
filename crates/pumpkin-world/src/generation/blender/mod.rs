@@ -344,7 +344,7 @@ impl Blender {
         if closest_distance == f64::INFINITY {
             None
         } else {
-            let shift = shift_noise.sample_f64(quart_x as f64, 0.0, quart_z as f64) * 12.0;
+            let shift = shift_noise.sample(quart_x as f64, 0.0, quart_z as f64) * 12.0;
             let alpha = ((closest_distance + shift) / (HEIGHT_BLENDING_RANGE_CELLS + 1) as f64)
                 .clamp(0.0, 1.0);
             if alpha > 0.5 { None } else { closest_biome }
@@ -368,9 +368,9 @@ fn old_chunk_carving_mask_filter(
         let x = x as f64;
         let y = y as f64;
         let z = z as f64;
-        let shifted_x = x + 0.5 + shift_noise.sample_f64(x, y, z) * 4.0;
-        let shifted_y = y + 0.5 + shift_noise.sample_f64(y, z, x) * 4.0;
-        let shifted_z = z + 0.5 + shift_noise.sample_f64(z, x, y) * 4.0;
+        let shifted_x = x + 0.5 + shift_noise.sample(x, y, z) * 4.0;
+        let shifted_y = y + 0.5 + shift_noise.sample(y, z, x) * 4.0;
+        let shifted_z = z + 0.5 + shift_noise.sample(z, x, y) * 4.0;
 
         old_chunks
             .iter()

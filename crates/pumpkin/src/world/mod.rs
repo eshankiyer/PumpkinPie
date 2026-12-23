@@ -65,12 +65,12 @@ pub use explosion::{
 use pumpkin_config::BasicConfiguration;
 use pumpkin_data::block_properties::{SnowLikeProperties, blocks_movement, is_air};
 use pumpkin_data::block_rotation::{Mirror, Rotation};
+use pumpkin_data::chunk_gen_settings::GenerationSettings;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::entity::MobCategory;
 use pumpkin_data::fluid::{Falling, FluidProperties, FluidState};
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
-use pumpkin_data::noise_settings::NoiseSettings;
 use pumpkin_data::{
     Block, BlockId, BlockStateId,
     entity::{EntityStatus, EntityType},
@@ -470,7 +470,7 @@ impl World {
         block_registry: Arc<BlockRegistry>,
         server: Weak<Server>,
     ) -> Self {
-        let generation_settings = NoiseSettings::from_dimension(&dimension);
+        let generation_settings = GenerationSettings::from_dimension(&dimension);
         let persisted_level_info = level_info.load();
         let level_time = LevelTime::with_time_of_day(persisted_level_info.day_time);
         let weather = Weather::from_persisted(

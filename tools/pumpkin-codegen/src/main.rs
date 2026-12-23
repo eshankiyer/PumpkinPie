@@ -34,6 +34,7 @@ mod bitsets;
 mod block;
 mod block_transformer;
 mod carver;
+mod chunk_gen_settings;
 mod chunk_status;
 mod chunk_view_lut;
 mod composter_increase_chance;
@@ -57,12 +58,10 @@ mod jukebox_song;
 pub mod loot_table;
 mod map_color;
 mod map_decoration;
-mod material_rule;
 mod message_type;
 mod meta_data_type;
 mod noise_parameter;
 mod noise_router;
-mod noise_settings;
 mod packet;
 mod particle;
 mod placed_feature;
@@ -133,8 +132,7 @@ pub fn main() {
         (block::build, "block.rs"),
         (item::build, "item.rs"),
         (structures::build, "structures.rs"),
-        (material_rule::build, "material_rule.rs"),
-        (noise_settings::build, "noise_settings.rs"),
+        (chunk_gen_settings::build, "chunk_gen_settings.rs"),
         (fluid::build, "fluid.rs"),
         (entity_status::build, "entity_status.rs"),
         (tag::build, "tag.rs"),
