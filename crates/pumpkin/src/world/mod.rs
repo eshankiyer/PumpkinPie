@@ -7601,6 +7601,26 @@ impl World {
         }
     }
 
+    /// `Level.updateNeighboursOnBlockSet`: the deferred neighbour pass for a block that was set
+    /// without `UPDATE_NEIGHBORS` (as `/fill` does). A changed block first lets the old state
+    /// affect its neighbours after removal, then neighbours and comparators are notified.
+    pub fn update_neighbors_on_block_set(
+        self: &Arc<Self>,
+        position: &BlockPos,
+        old_state_id: BlockStateId,
+    ) {
+        let (new_block, _) = self.get_block_and_state_id(position);
+        let old_block = Block::from_state_id(old_state_id);
+        if old_block != new_block {
+            self.block_registry
+                .on_state_replaced(self, old_block, position, old_state_id, false);
+        }
+        self.update_neighbors(position, None);
+        if crate::block::has_analog_output_signal(new_block) {
+            self.update_comparators(position, new_block);
+        }
+    }
+
     /// Notifies comparators adjacent to a changed block and those reached through one solid
     /// conductor, matching `Level.updateNeighbourForOutputSignal`.
     pub fn update_comparators(self: &Arc<Self>, position: &BlockPos, changed_block: &Block) {
