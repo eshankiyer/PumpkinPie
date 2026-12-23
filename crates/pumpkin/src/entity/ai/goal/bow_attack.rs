@@ -40,7 +40,7 @@ impl BowAttackGoal {
 
     /// Vanilla `WitherSkeleton.getArrow` is the only `AbstractSkeleton.getArrow` override
     /// that sets its arrows on fire.
-    fn shooter_ignites_arrows(entity_type: &EntityType) -> bool {
+    const fn shooter_ignites_arrows(entity_type: &EntityType) -> bool {
         entity_type.id == EntityType::WITHER_SKELETON.id
     }
 

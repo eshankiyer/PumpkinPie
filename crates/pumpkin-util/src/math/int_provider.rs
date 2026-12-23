@@ -840,7 +840,7 @@ mod tests {
         use crate::random::xoroshiro128::Xoroshiro;
         for (min, max) in [(-3, 3), (0, 0)] {
             let provider = TrapezoidIntProvider::new(min, max, 0);
-            for seed in 0..32_u64 {
+            for seed in 0..32u64 {
                 let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed));
                 let mut expected_random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed));
                 let value = provider.get(&mut random);
