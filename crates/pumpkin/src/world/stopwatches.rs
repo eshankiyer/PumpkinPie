@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::LazyLock;
+use std::time::Instant;
 
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
@@ -59,10 +60,10 @@ impl Stopwatches {
 
     #[must_use]
     pub fn current_time() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64
+        // Monotonic, so a clock adjustment never changes a running stopwatch. Only elapsed
+        // time is saved, so the base does not have to survive a restart.
+        static BASE: LazyLock<Instant> = LazyLock::new(Instant::now);
+        BASE.elapsed().as_millis() as u64
     }
 
     #[must_use]
