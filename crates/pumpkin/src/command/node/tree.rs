@@ -191,11 +191,14 @@ impl Tree {
         node
     }
 
-    /// Makes a command unreachable from the root. Its nodes stay allocated, as other nodes may
+    /// Makes a command unreachable from the root, whatever the case of its name. Its nodes stay allocated, as other nodes may
     /// still redirect to them.
     pub fn detach_from_root(&mut self, name: &str) {
-        self.command_node_mappings.remove(name);
-        self[ROOT_NODE_ID].children_mut_ref().remove(name);
+        self.command_node_mappings
+            .retain(|existing, _| !existing.eq_ignore_ascii_case(name));
+        self[ROOT_NODE_ID]
+            .children_mut_ref()
+            .retain(|existing, _| !existing.eq_ignore_ascii_case(name));
     }
 
     /// Adds a child to a given node.

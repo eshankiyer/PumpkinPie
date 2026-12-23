@@ -86,7 +86,7 @@ pub struct CommandDispatcher {
     disabled: FxHashSet<String>,
 
     /// Names of commands a plugin has unregistered. Like `disabled`, but registering the name
-    /// again brings it back.
+    /// again brings it back. Lowercase, as listings look names up that way.
     unregistered: FxHashSet<String>,
 }
 
@@ -140,7 +140,7 @@ impl CommandDispatcher {
     pub fn unregister_command_and_aliases(&mut self, name: &str) {
         let primary = self.primary_command_name(name);
         self.unregistered.extend(self.tree_alias_names(&primary));
-        self.unregistered.insert(name.to_string());
+        self.unregistered.insert(name.to_ascii_lowercase());
         self.unregistered.insert(primary);
     }
 
@@ -148,7 +148,9 @@ impl CommandDispatcher {
     /// off through the server configuration.
     #[must_use]
     pub fn is_disabled(&self, name: &str) -> bool {
-        let off = |name: &str| self.disabled.contains(name) || self.unregistered.contains(name);
+        let off = |name: &str| {
+            self.disabled.contains(name) || self.unregistered.contains(&name.to_ascii_lowercase())
+        };
         if off(name) {
             return true;
         }
@@ -181,10 +183,17 @@ impl CommandDispatcher {
     /// could still reach the live executor through one of them.
     #[must_use]
     pub fn tree_alias_names(&self, primary: &str) -> Vec<String> {
-        let Some(primary_id) = self.tree.get(primary) else {
+        // Primary names are resolved to lowercase, but a plugin may register `Foo`.
+        let primary_node = self.tree.get(primary).map(NodeId::from).or_else(|| {
+            self.tree
+                .get_root_children()
+                .into_iter()
+                .map(NodeId::from)
+                .find(|id| self.tree[*id].name().eq_ignore_ascii_case(primary))
+        });
+        let Some(primary_node) = primary_node else {
             return Vec::new();
         };
-        let primary_node: NodeId = primary_id.into();
 
         let mut names = Vec::new();
         for child in self.tree.get_root_children() {
@@ -239,7 +248,7 @@ impl CommandDispatcher {
             variants.extend([format!("/{bare}"), format!("//{bare}")]);
         }
         for variant in variants {
-            if self.unregistered.remove(&variant) {
+            if self.unregistered.remove(&variant.to_ascii_lowercase()) {
                 self.tree.detach_from_root(&variant);
             }
         }
@@ -1064,33 +1073,34 @@ mod test {
     fn unregistered_command_can_be_registered_again() {
         let first: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(1);
         let second: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(2);
-        let mut dispatcher = CommandDispatcher::new();
         let source = CommandSource::dummy();
-        for name in ["foo", "//foo"] {
+        for name in ["foo", "Foo", "//foo"] {
+            let mut dispatcher = CommandDispatcher::new();
             dispatcher.register_with_aliases(
                 CommandArgumentBuilder::new(name, "Old")
                     .executes(first)
                     .then(LiteralArgumentBuilder::new("old").executes(first)),
-                &["bar"],
+                &["Bar"],
             );
             dispatcher.unregister_command_and_aliases(name);
             assert!(dispatcher.execute_input(name, &source).is_err());
-            assert!(dispatcher.execute_input("bar", &source).is_err());
+            assert!(dispatcher.execute_input("Bar", &source).is_err());
 
             dispatcher.register(CommandArgumentBuilder::new(name, "New").executes(second));
             assert_eq!(dispatcher.execute_input(name, &source), Ok(2));
+            assert!(!dispatcher.is_disabled(&name.to_ascii_lowercase()));
             assert!(
                 dispatcher
                     .execute_input(&format!("{name} old"), &source)
                     .is_err()
             );
-            assert!(dispatcher.execute_input("bar", &source).is_err());
-        }
+            assert!(dispatcher.execute_input("Bar", &source).is_err());
 
-        // The server configuration still wins over a plugin.
-        dispatcher.disable_command_and_aliases("//foo");
-        dispatcher.register(CommandArgumentBuilder::new("//foo", "New").executes(second));
-        assert!(dispatcher.execute_input("//foo", &source).is_err());
+            // The server configuration still wins over a plugin.
+            dispatcher.disable_command_and_aliases(name);
+            dispatcher.register(CommandArgumentBuilder::new(name, "New").executes(second));
+            assert!(dispatcher.execute_input(name, &source).is_err());
+        }
     }
 
     #[test]

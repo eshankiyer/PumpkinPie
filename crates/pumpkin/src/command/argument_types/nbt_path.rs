@@ -601,6 +601,30 @@ impl NbtPath {
             let mut targets = Vec::new();
             last_node.get_tag(parent, &mut targets);
             if targets.is_empty() {
+                // `getOrCreateTag` of a pattern node creates a copy of the pattern.
+                let from_pattern = |pattern: &NbtCompound| {
+                    let mut created = pattern.clone();
+                    merge_compound(&mut created, source);
+                    let changed = i32::from(created != *pattern);
+                    (NbtTag::Compound(created), changed)
+                };
+                match (last_node, &mut *parent) {
+                    (NbtPathNode::MatchElement(pattern), NbtTag::List(list)) => {
+                        let (created, changed) = from_pattern(pattern);
+                        list.push(created);
+                        changed_count += changed;
+                        continue;
+                    }
+                    (NbtPathNode::MatchObject(name, pattern), NbtTag::Compound(compound))
+                        if !compound.child_tags.contains_key(name.as_str()) =>
+                    {
+                        let (created, changed) = from_pattern(pattern);
+                        compound.child_tags.insert(name.clone().into(), created);
+                        changed_count += changed;
+                        continue;
+                    }
+                    _ => {}
+                }
                 changed_count +=
                     last_node.set_tag(parent, &mut || NbtTag::Compound(source.clone()));
                 continue;

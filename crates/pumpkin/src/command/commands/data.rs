@@ -1139,6 +1139,16 @@ mod tests {
                 "{l:[{n:1},{n:2,count:0}]}",
                 "{l:[{n:1,count:5,components:{b:2}},{n:2,count:5,components:{b:2}}]}",
             ),
+            (
+                "l[{id:\"x\"}]",
+                "{l:[{id:\"y\"}]}",
+                "{l:[{id:\"y\"},{id:\"x\",count:5,components:{b:2}}]}",
+            ),
+            (
+                "o{id:\"x\"}",
+                "{}",
+                "{o:{id:\"x\",count:5,components:{b:2}}}",
+            ),
             ("new", "{}", "{new:{count:5,components:{b:2}}}"),
             ("{}", "{y:1}", "{y:1,count:5,components:{b:2}}"),
         ] {
