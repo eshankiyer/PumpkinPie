@@ -118,7 +118,9 @@ impl TridentEntity {
         }
     }
 
-    /// Applies projectile-spawned enchantment effects matching vanilla `Projectile::applyOnProjectileSpawned`.
+    /// The aiming half of vanilla `Projectile.shootFromRotation` (`Projectile.java:152-156`):
+    /// derives the direction from the rotation and calls `shoot`, without inheriting the
+    /// shooter's movement (see `shoot_from_rotation` for that).
     pub fn set_velocity_from_rotation(
         &self,
         pitch: f32,

@@ -311,6 +311,8 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(FletchingTableBlock);
     manager.register(StructureBlock);
     manager.register(TestBlock);
+    // `TestInstanceBlock.useWithoutItem` (`TestInstanceBlock.java:28-45`) is dispatched by the
+    // existing normal-use path once this server block behavior is registered.
     manager.register(TestInstanceBlock);
     manager.register(ShortPlantBlock);
     manager.register(DryVegetationBlock);
@@ -447,8 +449,6 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(LeverBlock);
     manager.register(LightningRodBlock);
     manager.register(SculkSensorBlock);
-    // `TestInstanceBlock.useWithoutItem` (`TestInstanceBlock.java:28-45`) is dispatched by the
-    // existing normal-use path once this server block behavior is registered.
     manager.register(SculkCatalystBlock);
     manager.register(SculkShriekerBlock);
     manager.register(ObserverBlock);
