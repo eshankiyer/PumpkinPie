@@ -5265,6 +5265,11 @@ impl World {
             .await;
 
         player.living_entity.reset_state();
+        // `data_kept` never carries `KEEP_ENTITY_DATA`, so the client built its new local
+        // player from default entity data. Vanilla's fresh `ServerPlayer` re-dirties every
+        // restored value (`restoreFrom`); the reused synched data here would deduplicate them,
+        // so replay all non-default values (skin layers, main hand, ...) to the client.
+        player.get_entity().send_tracked_data_to(&player.client);
 
         player.send_permission_lvl_update();
 

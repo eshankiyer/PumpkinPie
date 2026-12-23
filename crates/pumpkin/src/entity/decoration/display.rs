@@ -97,7 +97,9 @@ impl DisplayEntity {
     pub fn set_interpolation_start_delta_ticks(&self, ticks: i32) {
         self.interpolation_start_delta_ticks
             .store(ticks, Ordering::Relaxed);
-        self.entity.set_synced_data(
+        // `Display.setTransformationInterpolationDelay` uses the forced
+        // `entityData.set(..., true)`: the client restarts the interpolation on every receipt.
+        self.entity.set_synced_data_forced(
             pumpkin_data::tracked_data::display::START_INTERPOLATION,
             VarInt(ticks),
         );

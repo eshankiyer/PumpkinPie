@@ -175,6 +175,69 @@ impl SynchedEntityData {
         Some(buf.into_boxed_slice())
     }
 
+    /// Packs the dirty items for each of `versions` and clears every dirty flag inside one
+    /// critical section, so a concurrent [`Self::set`] is either in this pack or stays dirty
+    /// for the next one; packing and clearing under separate locks could drop it.
+    pub fn take_dirty_for_versions(
+        &self,
+        versions: &[JavaMinecraftVersion],
+    ) -> Vec<Option<Box<[u8]>>> {
+        let mut items = self
+            .items
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let packed = versions
+            .iter()
+            .map(|version| {
+                let mut buf = Vec::new();
+                let mut has_any = false;
+                for item in items.values() {
+                    if item.dirty {
+                        let before_len = buf.len();
+                        if item
+                            .serializer
+                            .write(item.tracked.id, item.tracked.r#type, &mut buf, version)
+                            .is_ok()
+                            && buf.len() > before_len
+                        {
+                            has_any = true;
+                        }
+                    }
+                }
+                has_any.then(|| {
+                    buf.put_u8(255);
+                    buf.into_boxed_slice()
+                })
+            })
+            .collect();
+        for item in items.values_mut() {
+            item.dirty = false;
+        }
+        self.is_dirty.store(false, Ordering::Release);
+        packed
+    }
+
+    /// Vanilla `SynchedEntityData.set(key, value, true)`: marks the item dirty even when the
+    /// value is unchanged, for keys the client reacts to on every receipt (a display's
+    /// interpolation start, the shared-flags resync after a refused glide).
+    pub fn set_forced<T: MetadataSerializer + Clone + Send + Sync + 'static>(
+        &self,
+        tracked: TrackedData,
+        value: T,
+    ) {
+        if !self.set(tracked, value) {
+            let mut items = self
+                .items
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(item) = items.get_mut(&tracked.id.v26_2) {
+                item.dirty = true;
+            }
+            drop(items);
+            self.is_dirty.store(true, Ordering::Release);
+        }
+    }
+
     pub fn clear_dirty(&self) {
         let mut items = self
             .items

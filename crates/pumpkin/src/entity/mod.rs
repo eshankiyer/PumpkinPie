@@ -5113,7 +5113,11 @@ impl Entity {
         self.fall_flying.store(false, Relaxed);
         let index = Flag::FallFlying as u8;
         let mask = (1i8).wrapping_shl(index as u32);
-        self.flags.fetch_or(mask, Relaxed);
+        // Arm the bit in the synched copy as well, so clearing it is a real change that the
+        // deduplicating synched data sends (vanilla sets flag 7 true, then false).
+        let armed = self.flags.fetch_or(mask, Relaxed) | mask;
+        self.synched_data
+            .set(tracked_data::entity::DATA_SHARED_FLAGS_ID, armed);
         self.set_flag(Flag::FallFlying, false);
     }
 
@@ -5401,14 +5405,21 @@ impl Entity {
             return;
         }
 
-        let recipients_by_version =
-            World::collect_java_recipients_by_version(java_recipients.into_iter());
+        let recipients_by_version: Vec<_> =
+            World::collect_java_recipients_by_version(java_recipients.into_iter())
+                .into_iter()
+                .filter(|(version, _)| *version >= JavaMinecraftVersion::V_1_21)
+                .collect();
+        let versions: Vec<_> = recipients_by_version
+            .iter()
+            .map(|(version, _)| *version)
+            .collect();
+        // One lock for pack and clear: a value set meanwhile by another thread is either in
+        // these packets or stays dirty for its own send.
+        let packed = self.synched_data.take_dirty_for_versions(&versions);
 
-        for (version, recipients) in recipients_by_version {
-            if version < JavaMinecraftVersion::V_1_21 {
-                continue;
-            }
-            if let Some(buf) = self.synched_data.pack_dirty_for_version(&version) {
+        for ((version, recipients), buf) in recipients_by_version.into_iter().zip(packed) {
+            if let Some(buf) = buf {
                 let packet = CSetEntityMetadata::new(self.entity_id.into(), buf);
                 if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version)
                 {
@@ -5418,7 +5429,17 @@ impl Entity {
                 }
             }
         }
-        self.synched_data.clear_dirty();
+    }
+
+    /// [`Self::set_synced_data`] that sends even an unchanged value (vanilla
+    /// `entityData.set(key, value, true)`).
+    pub fn set_synced_data_forced<T: MetadataSerializer + Clone + Send + Sync + 'static>(
+        &self,
+        tracked: pumpkin_data::tracked_data::TrackedData,
+        value: T,
+    ) {
+        self.synched_data.set_forced(tracked, value);
+        self.send_dirty_entity_data();
     }
 
     pub fn set_pose(&self, pose: EntityPose) {
@@ -8035,6 +8056,38 @@ mod tracked_data_replay_tests {
     /// player who only later starts seeing the entity. Without this the
     /// enters-view path had nothing to send and the client kept its default
     /// (slime size 1, sheep white, creeper not ignited, ...).
+    /// `set(key, value, true)`: an unchanged value still goes out, a plain `set` does not.
+    #[test]
+    fn forced_set_marks_an_unchanged_value_dirty() {
+        let data = SynchedEntityData::new();
+        assert!(data.set(tracked_data::display::START_INTERPOLATION, VarInt(0)));
+        data.clear_dirty();
+        assert!(!data.set(tracked_data::display::START_INTERPOLATION, VarInt(0)));
+        assert!(!data.is_dirty());
+
+        data.set_forced(tracked_data::display::START_INTERPOLATION, VarInt(0));
+        assert!(data.is_dirty());
+        let packed = data.take_dirty_for_versions(&[JavaMinecraftVersion::V_26_2]);
+        assert!(packed[0].is_some());
+    }
+
+    /// Packing and clearing happen together: afterwards nothing is dirty, and a value set
+    /// after the take is dirty again for the next send.
+    #[test]
+    fn take_dirty_packs_every_version_then_clears() {
+        let data = SynchedEntityData::new();
+        data.set(tracked_data::slime::ID_SIZE, VarInt(4));
+        let packed = data
+            .take_dirty_for_versions(&[JavaMinecraftVersion::V_1_21, JavaMinecraftVersion::V_26_2]);
+        assert_eq!(packed.len(), 2);
+        assert!(packed.iter().all(Option::is_some));
+        assert!(!data.is_dirty());
+        assert!(data.take_dirty_for_versions(&[JavaMinecraftVersion::V_26_2])[0].is_none());
+
+        data.set(tracked_data::slime::ID_SIZE, VarInt(2));
+        assert!(data.is_dirty());
+    }
+
     #[test]
     fn published_values_are_retained_and_replayable() {
         let data = SynchedEntityData::new();
