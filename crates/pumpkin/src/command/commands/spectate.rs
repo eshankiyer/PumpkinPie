@@ -43,7 +43,6 @@ impl CommandExecutor for StopSpectateExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
         let player = context
             .source
-            .output
             .as_player()
             .ok_or_else(|| ERROR_NOT_PLAYER.create_without_context())?;
 
@@ -81,7 +80,6 @@ impl CommandExecutor for SpectateTargetExecutor {
         let player = if self.is_self {
             context
                 .source
-                .output
                 .as_player()
                 .ok_or_else(|| ERROR_NOT_PLAYER.create_without_context())?
         } else {

@@ -33,7 +33,6 @@ impl CommandExecutor for GamemodeExecutor {
         let targets = if self.is_self {
             let player = context
                 .source
-                .output
                 .as_player()
                 .ok_or_else(|| ERROR_NOT_PLAYER.create_without_context())?;
             vec![player]
@@ -56,7 +55,6 @@ impl CommandExecutor for GamemodeExecutor {
                     TextComponent::translate_cross(gamemode_string.clone(), gamemode_string, []);
                 let is_self = context
                     .source
-                    .output
                     .as_player()
                     .is_some_and(|p| Arc::ptr_eq(&p, target));
                 if is_self {

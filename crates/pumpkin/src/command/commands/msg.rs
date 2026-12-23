@@ -62,13 +62,12 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         PermissionDefault::Op(PermissionLvl::Zero),
     ));
 
-    for name in NAMES {
-        dispatcher.register(
-            command(name, DESCRIPTION).requires(PERMISSION).then(
-                argument("targets", EntityArgumentType::Players).then(
-                    argument("message", StringArgumentType::GreedyPhrase).executes(MsgExecutor),
-                ),
-            ),
-        );
-    }
+    // Aliases of one command, so a config override of any name covers all of them.
+    dispatcher.register_with_aliases(
+        command(NAMES[0], DESCRIPTION).requires(PERMISSION).then(
+            argument("targets", EntityArgumentType::Players)
+                .then(argument("message", StringArgumentType::GreedyPhrase).executes(MsgExecutor)),
+        ),
+        &NAMES[1..],
+    );
 }

@@ -1,3 +1,4 @@
+use crate::entity::EntityBase;
 use std::sync::Arc;
 
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -13,6 +14,7 @@ use pumpkin_util::text::TextComponent;
 use crate::command::argument_builder::{
     ArgumentBuilder, LiteralArgumentBuilder, argument, command, literal,
 };
+use crate::command::argument_types::argument_type::WithClientSuggestions;
 use crate::command::argument_types::coordinates::vec3::Vec3ArgumentType;
 use crate::command::argument_types::core::float::FloatArgumentType;
 use crate::command::argument_types::entity::EntityArgumentType;
@@ -24,6 +26,7 @@ use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::entity::player::Player;
+use pumpkin_protocol::java::client::play::SuggestionProviders;
 
 const DESCRIPTION: &str = "Plays a sound at a position.";
 const PERMISSION: &str = "minecraft:command.playsound";
@@ -123,15 +126,12 @@ fn play_sound(
 
     let sound_str = sound.to_string();
     if count == 1 {
-        let player_name = played_for[0].gameprofile.name.clone();
+        let player_name = played_for[0].get_display_name();
         source.send_feedback(
             TextComponent::translate_cross(
                 translation::java::COMMANDS_PLAYSOUND_SUCCESS_SINGLE,
                 translation::java::COMMANDS_PLAYSOUND_SUCCESS_SINGLE,
-                [
-                    TextComponent::text(sound_str),
-                    TextComponent::text(player_name),
-                ],
+                [TextComponent::text(sound_str), player_name],
             ),
             true,
         );
@@ -173,7 +173,6 @@ impl CommandExecutor for PlaySoundExecutor {
         let sound = IdentifierArgumentType::get(context, "sound")?;
         let caller_players = context
             .source
-            .output
             .as_player()
             .map_or_else(Vec::new, |p| vec![p]);
 
@@ -321,7 +320,11 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         PermissionDefault::Op(PermissionLvl::Two),
     ));
 
-    let mut sound_arg = argument("sound", IdentifierArgumentType).executes(PlaySoundExecutor {
+    let mut sound_arg = argument(
+        "sound",
+        WithClientSuggestions(IdentifierArgumentType, SuggestionProviders::AvailableSounds),
+    )
+    .executes(PlaySoundExecutor {
         step: PlaySoundStep::SoundOnly,
     });
 

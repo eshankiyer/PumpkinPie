@@ -261,13 +261,12 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         PermissionDefault::Op(PermissionLvl::Zero),
     ));
 
-    for name in NAMES {
-        dispatcher.register(
-            command(name, DESCRIPTION)
-                .requires(PERMISSION)
-                .executes(Executor),
-        );
-    }
+    dispatcher.register_with_aliases(
+        command(NAMES[0], DESCRIPTION)
+            .requires(PERMISSION)
+            .executes(Executor),
+        &NAMES[1..],
+    );
 }
 
 #[cfg(test)]

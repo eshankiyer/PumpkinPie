@@ -1,3 +1,4 @@
+use crate::entity::EntityBase;
 use std::sync::Arc;
 
 use pumpkin_data::item_stack::ItemStack;
@@ -214,8 +215,8 @@ fn clear_inventory(
 
     if total_count == 0 {
         if players.len() == 1 {
-            let player_name = players[0].gameprofile.name.clone();
-            Err(ERROR_SINGLE.create_without_context(TextComponent::text(player_name)))
+            let player_name = players[0].get_display_name();
+            Err(ERROR_SINGLE.create_without_context(player_name))
         } else {
             Err(ERROR_MULTIPLE
                 .create_without_context(TextComponent::text(players.len().to_string())))
@@ -223,15 +224,12 @@ fn clear_inventory(
     } else {
         if max_count == 0 {
             if players.len() == 1 {
-                let player_name = players[0].gameprofile.name.clone();
+                let player_name = players[0].get_display_name();
                 source.send_feedback(
                     TextComponent::translate_cross(
                         translation::java::COMMANDS_CLEAR_TEST_SINGLE,
                         translation::java::COMMANDS_CLEAR_TEST_SINGLE,
-                        [
-                            TextComponent::text(total_count.to_string()),
-                            TextComponent::text(player_name),
-                        ],
+                        [TextComponent::text(total_count.to_string()), player_name],
                     ),
                     true,
                 );
@@ -249,15 +247,12 @@ fn clear_inventory(
                 );
             }
         } else if players.len() == 1 {
-            let player_name = players[0].gameprofile.name.clone();
+            let player_name = players[0].get_display_name();
             source.send_feedback(
                 TextComponent::translate_cross(
                     translation::java::COMMANDS_CLEAR_SUCCESS_SINGLE,
                     translation::java::COMMANDS_CLEAR_SUCCESS_SINGLE,
-                    [
-                        TextComponent::text(total_count.to_string()),
-                        TextComponent::text(player_name),
-                    ],
+                    [TextComponent::text(total_count.to_string()), player_name],
                 ),
                 true,
             );
@@ -297,7 +292,6 @@ impl CommandExecutor for ClearExecutor {
             ClearStep::CallerOnly => {
                 let player = context
                     .source
-                    .output
                     .as_player()
                     .ok_or_else(|| ERROR_NOT_PLAYER.create_without_context())?;
                 clear_inventory(

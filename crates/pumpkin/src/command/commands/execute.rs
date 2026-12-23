@@ -47,6 +47,7 @@ use crate::entity::r#type::from_type;
 use crate::world::stopwatches::Stopwatches;
 use pumpkin_data::biome::Biome;
 use pumpkin_data::tag::{self, RegistryKey};
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::identifier::Identifier;
@@ -738,10 +739,18 @@ fn execute_unless_score_ge_modifier(
     Ok(vec![])
 }
 
+/// `ExecuteCommand.MAX_TEST_AREA` (`ExecuteCommand.java:129`)
+const MAX_TEST_AREA: i64 = 32768;
+
+const ERROR_AREA_TOO_LARGE: CommandErrorType<2> = CommandErrorType::new(
+    pumpkin_data::translation::java::COMMANDS_EXECUTE_BLOCKS_TOOBIG,
+    pumpkin_data::translation::java::COMMANDS_EXECUTE_BLOCKS_TOOBIG,
+);
+
 fn check_blocks_match(context: &CommandContext, masked: bool) -> Result<bool, CommandSyntaxError> {
-    let start = BlockPosArgumentType::get_block_pos(context, "start")?;
-    let end = BlockPosArgumentType::get_block_pos(context, "end")?;
-    let destination = BlockPosArgumentType::get_block_pos(context, "destination")?;
+    let start = BlockPosArgumentType::get_loaded_block_pos(context, "start")?;
+    let end = BlockPosArgumentType::get_loaded_block_pos(context, "end")?;
+    let destination = BlockPosArgumentType::get_loaded_block_pos(context, "destination")?;
 
     if let Some(ref world) = context.source.world {
         let min_x = start.0.x.min(end.0.x);
@@ -750,6 +759,24 @@ fn check_blocks_match(context: &CommandContext, masked: bool) -> Result<bool, Co
         let max_y = start.0.y.max(end.0.y);
         let min_z = start.0.z.min(end.0.z);
         let max_z = start.0.z.max(end.0.z);
+
+        let span = |min: i32, max: i32| i64::from(max) - i64::from(min) + 1;
+        let area = span(min_x, max_x)
+            .saturating_mul(span(min_y, max_y))
+            .saturating_mul(span(min_z, max_z));
+        if area > MAX_TEST_AREA {
+            return Err(ERROR_AREA_TOO_LARGE.create_without_context(
+                TextComponent::text(MAX_TEST_AREA.to_string()),
+                TextComponent::text(area.to_string()),
+            ));
+        }
+        let block_entity_data = |pos: &BlockPos| {
+            world.get_block_entity(pos).map(|block_entity| {
+                let mut nbt = NbtCompound::new();
+                block_entity.write_nbt(&mut nbt);
+                nbt
+            })
+        };
 
         let dx = destination.0.x - min_x;
         let dy = destination.0.y - min_y;
@@ -760,13 +787,17 @@ fn check_blocks_match(context: &CommandContext, masked: bool) -> Result<bool, Co
                 for x in min_x..=max_x {
                     let src_pos = BlockPos::new(x, y, z);
                     let dst_pos = BlockPos::new(x + dx, y + dy, z + dz);
-                    let src_block = world.get_block(&src_pos);
-                    let dst_block = world.get_block(&dst_pos);
+                    let (src_block, src_state) = world.get_block_and_state_id(&src_pos);
 
                     if masked && src_block.is_air() {
                         continue;
                     }
-                    if src_block != dst_block {
+                    if src_state != world.get_block_state_id(&dst_pos) {
+                        return Ok(false);
+                    }
+                    if let Some(src_data) = block_entity_data(&src_pos)
+                        && block_entity_data(&dst_pos).as_ref() != Some(&src_data)
+                    {
                         return Ok(false);
                     }
                 }

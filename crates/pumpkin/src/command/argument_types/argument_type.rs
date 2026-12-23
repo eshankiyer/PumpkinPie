@@ -68,6 +68,47 @@ pub trait ArgumentType: Send + Sync {
     }
 }
 
+/// Parses like the wrapped argument type, but tells clients to complete it with one of their own
+/// built-in suggestion lists.
+#[derive(Clone)]
+pub struct WithClientSuggestions<A>(pub A, pub SuggestionProviders);
+
+impl<A: ArgumentType> ArgumentType for WithClientSuggestions<A> {
+    type Item = A::Item;
+
+    fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {
+        self.0.parse(reader)
+    }
+
+    fn parse_with_source(
+        &self,
+        reader: &mut StringReader,
+        source: &CommandSource,
+    ) -> Result<Self::Item, CommandSyntaxError> {
+        self.0.parse_with_source(reader, source)
+    }
+
+    fn list_suggestions(
+        &self,
+        context: &CommandContext,
+        builder: SuggestionsBuilder,
+    ) -> Suggestions {
+        self.0.list_suggestions(context, builder)
+    }
+
+    fn client_side_parser(&self) -> JavaClientArgumentType {
+        self.0.client_side_parser()
+    }
+
+    fn override_suggestion_providers(&self) -> Option<SuggestionProviders> {
+        Some(self.1)
+    }
+
+    fn examples(&self) -> Vec<String> {
+        self.0.examples()
+    }
+}
+
 // Prevent other crates from using this trait
 // Thus, we can effectively 'seal' our trait meant
 // only for `AnyArgumentType`.

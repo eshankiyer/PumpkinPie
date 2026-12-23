@@ -279,16 +279,27 @@ fn apply_command_overrides(
 
 /// Finds the permission node associated with a command name.
 ///
-/// Follows the `<namespace>:command.<name>` convention by probing the registry.
+/// Follows the `<namespace>:command.<name>` convention by probing the registry, first for the
+/// name itself and then for the other names of the same command. Nodes are named without the dash of
+/// commands such as `ban-ip`.
 fn resolve_permission_node(
-    _dispatcher: &CommandDispatcher,
+    dispatcher: &CommandDispatcher,
     registry: &PermissionRegistry,
     name: &str,
 ) -> Option<String> {
-    for namespace in ["minecraft", "pumpkin"] {
-        let candidate = format!("{namespace}:command.{name}");
-        if registry.get_permission(&candidate).is_some() {
-            return Some(candidate);
+    let primary = dispatcher.primary_command_name(name);
+    let aliases = dispatcher.tree_alias_names(&primary);
+    for command in [name, primary.as_str()]
+        .into_iter()
+        .chain(aliases.iter().map(String::as_str))
+    {
+        for namespace in ["minecraft", "pumpkin"] {
+            for node in [command.to_string(), command.replace('-', "")] {
+                let candidate = format!("{namespace}:command.{node}");
+                if registry.get_permission(&candidate).is_some() {
+                    return Some(candidate);
+                }
+            }
         }
     }
 
@@ -375,6 +386,34 @@ mod override_tests {
         assert!(dispatcher.is_disabled("help"));
         assert!(dispatcher.is_disabled("h"));
         assert!(dispatcher.is_disabled("?"));
+    }
+
+    /// Owners write the name they type, which can be an alias or contain a dash.
+    #[test]
+    fn permission_override_finds_the_node_of_aliases() {
+        for (name, node) in [
+            ("tp", "minecraft:command.teleport"),
+            ("xp", "minecraft:command.experience"),
+            ("tell", "minecraft:command.msg"),
+            ("w", "minecraft:command.msg"),
+            ("ban-ip", "minecraft:command.banip"),
+            ("pardon-ip", "minecraft:command.pardonip"),
+            ("ver", "pumpkin:command.pumpkin"),
+        ] {
+            let mut commands = CommandsConfig::default();
+            permission(&mut commands, name, PermissionLvl::Four);
+            let manager = PermissionManager::new();
+            let _ = default_dispatcher(&manager, &commands);
+            let default = manager
+                .registry
+                .get_permission(node)
+                .map(|permission| permission.default.clone());
+            assert_eq!(
+                default,
+                Some(PermissionDefault::Op(PermissionLvl::Four)),
+                "/{name}"
+            );
+        }
     }
 
     #[test]

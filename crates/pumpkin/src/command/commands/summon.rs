@@ -5,12 +5,14 @@ use pumpkin_util::text::TextComponent;
 use uuid::Uuid;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command};
+use crate::command::argument_types::argument_type::WithClientSuggestions;
 use crate::command::argument_types::coordinates::vec3::Vec3ArgumentType;
 use crate::command::argument_types::resource::{ENTITY_TYPE_ARGUMENT, ResourceArgument};
 use crate::command::context::command_context::CommandContext;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::entity::r#type::from_type;
+use pumpkin_protocol::java::client::play::SuggestionProviders;
 
 const DESCRIPTION: &str = "Spawns an entity at position.";
 const PERMISSION: &str = "minecraft:command.summon";
@@ -55,12 +57,18 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
 
     dispatcher.register(
         command("summon", DESCRIPTION).requires(PERMISSION).then(
-            argument("entity", ENTITY_TYPE_ARGUMENT.clone())
-                .executes(SummonExecutor { has_pos: false })
-                .then(
-                    argument("pos", Vec3ArgumentType::Default)
-                        .executes(SummonExecutor { has_pos: true }),
+            argument(
+                "entity",
+                WithClientSuggestions(
+                    ENTITY_TYPE_ARGUMENT.clone(),
+                    SuggestionProviders::SummonableEntities,
                 ),
+            )
+            .executes(SummonExecutor { has_pos: false })
+            .then(
+                argument("pos", Vec3ArgumentType::Default)
+                    .executes(SummonExecutor { has_pos: true }),
+            ),
         ),
     );
 }

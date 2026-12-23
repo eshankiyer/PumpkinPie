@@ -232,7 +232,11 @@ pub fn send_bedrock_commands_packet(
             AttachedNode::Command(cmd) => (
                 cmd.meta.literal.to_string(),
                 cmd.owned.command.is_some(),
-                node.children_ref()
+                // Aliases such as `/tp` redirect to the real command and have no children.
+                node.redirect()
+                    .and_then(|redirect| dispatcher.tree.resolve(redirect))
+                    .map_or(*node, |target| &dispatcher.tree[target])
+                    .children_ref()
                     .values()
                     .copied()
                     .filter(|id| permitted_nodes.contains(id))

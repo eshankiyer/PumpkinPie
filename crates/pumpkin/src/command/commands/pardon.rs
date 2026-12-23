@@ -9,6 +9,8 @@ use crate::command::context::command_context::CommandContext;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
+use crate::command::suggestion::provider::{SuggestionProvider, SuggestionProviderResult};
+use crate::command::suggestion::suggestions::SuggestionsBuilder;
 use crate::data::SaveJSONConfiguration;
 
 const DESCRIPTION: &str = "unbans a player";
@@ -60,6 +62,28 @@ impl CommandExecutor for PardonExecutor {
     }
 }
 
+/// Suggests the banned players, as `PardonCommand` does.
+struct PardonSuggestionProvider;
+
+impl SuggestionProvider for PardonSuggestionProvider {
+    fn suggest(
+        &self,
+        context: &CommandContext,
+        mut builder: SuggestionsBuilder,
+    ) -> SuggestionProviderResult {
+        let banned = context
+            .server()
+            .data
+            .banned_player_list
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for entry in &banned.banned_players {
+            builder = builder.filter_and_suggest_one(entry.name.clone());
+        }
+        builder.build()
+    }
+}
+
 pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistry) {
     registry.register_permission_or_panic(Permission::new(
         PERMISSION,
@@ -68,8 +92,10 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
     ));
 
     dispatcher.register(
-        command("pardon", DESCRIPTION)
-            .requires(PERMISSION)
-            .then(argument("targets", GameProfileArgumentType).executes(PardonExecutor)),
+        command("pardon", DESCRIPTION).requires(PERMISSION).then(
+            argument("targets", GameProfileArgumentType)
+                .suggests(PardonSuggestionProvider)
+                .executes(PardonExecutor),
+        ),
     );
 }

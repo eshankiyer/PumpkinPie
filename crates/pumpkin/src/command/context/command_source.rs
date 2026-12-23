@@ -383,10 +383,19 @@ impl CommandSource {
         self.entity.as_ref().and_then(|entity| entity.get_player())
     }
 
-    /// Gets the player as an `Arc<Player>` from the underlying output sender.
+    /// Gets the executing player, vanilla `CommandSourceStack.getPlayer`. This is the source's
+    /// *entity*, not whoever typed the command: `/execute as Bob run clear` acts on Bob.
     #[must_use]
     pub fn as_player(&self) -> Option<Arc<Player>> {
-        self.output.as_player()
+        let player = self.player_or_none()?;
+        if let Some(sender) = self.output.as_player()
+            && std::ptr::eq(sender.as_ref(), player)
+        {
+            return Some(sender);
+        }
+        self.server
+            .as_ref()?
+            .get_player_by_uuid(player.gameprofile.id)
     }
 
     /// Gets the player as a result:

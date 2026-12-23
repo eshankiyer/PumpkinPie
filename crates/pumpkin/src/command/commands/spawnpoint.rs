@@ -36,7 +36,6 @@ impl CommandExecutor for SpawnpointExecutor {
             SpawnpointMode::SelfDefault => {
                 let player = context
                     .source
-                    .output
                     .as_player()
                     .ok_or_else(|| ERROR_NOT_PLAYER.create_without_context())?;
                 vec![player]
