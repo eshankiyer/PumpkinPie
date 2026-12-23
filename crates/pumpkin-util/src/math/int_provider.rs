@@ -516,12 +516,17 @@ impl TrapezoidIntProvider {
     /// # Returns
     /// A random integer from the source provider, clamped to [`min_inclusive`, `max_inclusive`].
     pub fn get(&self, random: &mut impl RandomImpl) -> i32 {
-        if self.min_inclusive >= self.max_inclusive {
-            return self.min_inclusive;
+        // Vanilla `TrapezoidInt.sample` (`TrapezoidInt.java:52-65`). The symmetric
+        // zero-plateau case draws two values, even for `0..=0`, so the random sequence
+        // stays in step with vanilla.
+        if self.plateau == 0 && self.max_inclusive == -self.min_inclusive {
+            return random.next_bounded_i32(self.max_inclusive + 1)
+                - random.next_bounded_i32(self.max_inclusive + 1);
         }
         let range = self.max_inclusive - self.min_inclusive;
-        if self.plateau >= range {
-            return self.min_inclusive + random.next_bounded_i32(range + 1);
+        if self.plateau == range {
+            return random.next_bounded_i32(self.max_inclusive - self.min_inclusive + 1)
+                + self.min_inclusive;
         }
         let plateau_start = (range - self.plateau) / 2;
         let plateau_end = range - plateau_start;
@@ -824,6 +829,27 @@ mod tests {
         assert_eq!(provider.get_max(), 42);
         assert_eq!(provider.get(&mut random), 42);
         assert_eq!(provider.get(&mut random), 42); // Should always return the same value
+    }
+
+    /// Vanilla `TrapezoidInt.sample` takes `nextInt(max + 1) - nextInt(max + 1)` for a
+    /// symmetric range with no plateau, including the degenerate `0..=0`, which still draws
+    /// twice and so keeps later worldgen draws in step.
+    #[test]
+    fn trapezoid_int_provider_symmetric_zero_plateau() {
+        use crate::random::RandomImpl;
+        use crate::random::xoroshiro128::Xoroshiro;
+        for (min, max) in [(-3, 3), (0, 0)] {
+            let provider = TrapezoidIntProvider::new(min, max, 0);
+            for seed in 0..32_u64 {
+                let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed));
+                let mut expected_random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(seed));
+                let value = provider.get(&mut random);
+                let expected = expected_random.next_bounded_i32(max + 1)
+                    - expected_random.next_bounded_i32(max + 1);
+                assert_eq!(value, expected);
+                assert_eq!(random.next_i64(), expected_random.next_i64());
+            }
+        }
     }
 
     #[test]
