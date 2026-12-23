@@ -6259,9 +6259,19 @@ impl LivingEntity {
             if source_to_player.dot(&look_vec) < 0.0 {
                 world.play_sound(Sound::ItemShieldBlock, SoundCategory::Players, &player_pos);
 
+                // `LivingEntity.applyItemBlocking` (`LivingEntity.java:1336-1337`) only calls
+                // `blockUsingItem` for non-projectile damage whose *direct* entity is living:
+                // a blocked arrow never notifies (or disables the shield of) its shooter.
+                // `damage_with_context` callers pass the direct entity as `source` and the
+                // causing entity as `cause` (melee passes the attacker as both; projectiles
+                // that only pass themselves use `cause`).
+                let shield_attacker = source
+                    .or(cause)
+                    .filter(|_| !damage_type.has_tag(&tag::DamageType::MINECRAFT_IS_PROJECTILE));
+
                 // Vanilla: `LivingEntity.blockUsingShield` -> `attacker.blockedByItem(this,
                 // source, damage)`. Called on the attacker, not the defender.
-                if let Some(attacker_mob) = cause.and_then(EntityBase::get_mob) {
+                if let Some(attacker_mob) = shield_attacker.and_then(EntityBase::get_mob) {
                     attacker_mob.blocked_by_item(caller, amount);
                 }
 
@@ -6279,7 +6289,7 @@ impl LivingEntity {
                 // reads the active attacker's `Weapon.disableBlockingForSeconds`, and
                 // `Player.blockUsingItem` (`Player.java:716-720`) passes it to
                 // `BlocksAttacks.disable` (`BlocksAttacks.java:81-99`).
-                if let Some(attacker) = cause
+                if let Some(attacker) = shield_attacker
                     && let Some(victim_player) = caller.get_player()
                     && let Some(attacker_living) = attacker.get_living_entity()
                 {
@@ -6628,11 +6638,14 @@ impl LivingEntity {
             );
         }
 
+        // `ClientboundDamageEventPacket`: the causing entity (`cause`), then the direct entity
+        // (`source`). Projectiles that pass only themselves (as `cause`) are sent as the
+        // direct entity with no causing entity, as before.
         world.broadcast_damage_event(
             &self.entity,
             i32::from(damage_type.id),
-            source.map(|e| e.get_entity().entity_id),
-            cause.map(|e| e.get_entity().entity_id),
+            source.and(cause).map(|e| e.get_entity().entity_id),
+            source.or(cause).map(|e| e.get_entity().entity_id),
             position,
         );
 
@@ -6706,14 +6719,13 @@ impl LivingEntity {
             // knockback follows *the projectile's own flight direction*
             // (`Projectile.calculateHorizontalHurtKnockbackDirection`,
             // `Projectile.java:380-384`, the default returning `-deltaMovement.{x,z}`), not
-            // the position of whoever fired it. `cause` here is the direct/physical hit
-            // cause (e.g. the arrow itself - see `projectile_owner_id`'s doc comment above),
-            // matching vanilla's `directEntity`. Without this branch every arrow hit fell
-            // through with no `source` at all (arrow.rs passes `source: None`) and applied
-            // no base knockback whatsoever - only the separate Punch-enchantment bonus
-            // (`AbstractArrow.doKnockback`) still landed.
-            let knockback_direction = cause
-                .filter(|c| crate::entity::projectile::is_projectile(c.get_entity().entity_type))
+            // the position of whoever fired it. The direct entity is `source` for callers
+            // that pass both (arrows: the arrow as `source`, its owner as `cause`) and `cause`
+            // for projectiles that only pass themselves.
+            let knockback_direction = source
+                .into_iter()
+                .chain(cause)
+                .find(|c| crate::entity::projectile::is_projectile(c.get_entity().entity_type))
                 .map(|projectile| {
                     let (x, z) = projectile.calculate_horizontal_hurt_knockback_direction(self);
                     (-x, -z)
