@@ -148,6 +148,13 @@ pub struct PropagationEntry {
     /// Vanilla `QueueEntry.increaseSkipOneDirection`: the direction the entry
     /// was reached from, which can never be brightened by it.
     skip_direction: Option<BlockDirection>,
+    /// Vanilla `QueueEntry.getFromLevel`: the level the position held when
+    /// this entry was queued. `skip_direction` is only valid while the stored
+    /// level still equals it; vanilla drops such stale entries
+    /// (`LightEngine.java:167`) and relies on the re-enqueued one, whereas the
+    /// visited set here deduplicates, so a raised position instead propagates
+    /// in every direction. Unused when `skip_direction` is `None`.
+    level: u8,
 }
 
 /// Dense "currently queued" set over the cache's block volume.
@@ -330,8 +337,14 @@ impl<P: LightProvider> LightPropagator<P> {
 
             let from_state = cache.get_block_state(&pos.0).to_state();
 
+            // The position may have been raised by another neighbour after it
+            // was queued; its skip direction then points at a weaker node that
+            // the stronger light must still reach.
+            let skip_direction = entry
+                .skip_direction
+                .filter(|_| current_light == entry.level);
             for dir in BlockDirection::all() {
-                if let Some(skip_dir) = entry.skip_direction
+                if let Some(skip_dir) = skip_direction
                     && dir == skip_dir
                 {
                     continue;
@@ -406,6 +419,7 @@ impl<P: LightProvider> LightPropagator<P> {
                         self.queue.push_back(PropagationEntry {
                             pos: neighbor_pos,
                             skip_direction: Some(dir.opposite()),
+                            level: new_level,
                         });
                     }
                 }
@@ -461,6 +475,7 @@ impl<P: LightProvider> LightPropagator<P> {
                     self.queue.push_back(PropagationEntry {
                         pos: neighbor_pos,
                         skip_direction: None,
+                        level: neighbor_light,
                     });
                 }
             }
@@ -533,6 +548,7 @@ impl BlockLightPropagator {
                                     self.queue.push_back(PropagationEntry {
                                         pos,
                                         skip_direction: None,
+                                        level: emission,
                                     });
                                 }
                             }
@@ -564,6 +580,7 @@ impl BlockLightPropagator {
                                     self.queue.push_back(PropagationEntry {
                                         pos,
                                         skip_direction: None,
+                                        level: emission,
                                     });
                                 }
                             }
@@ -803,6 +820,7 @@ impl SkyLightPropagator {
                         self.queue.push_back(PropagationEntry {
                             pos,
                             skip_direction: skip_dir,
+                            level: light,
                         });
                     }
                 }
@@ -882,6 +900,7 @@ impl LightEngine {
                 self.block_light.queue.push_back(PropagationEntry {
                     pos,
                     skip_direction: None,
+                    level: new_luminance,
                 });
             }
         }
@@ -1083,6 +1102,44 @@ mod sky_light_heightmap_tests {
             get_block_light(&cache, BlockPos(Vector3::new(8, 100, 8))),
             0
         );
+    }
+
+    /// Vanilla `LightEngine.propagateIncreases` (`LightEngine.java:155-173`)
+    /// ignores a queue entry whose stored level no longer matches the level it
+    /// was queued with, so a node raised while queued spreads in every
+    /// direction, including back toward the weaker node that first reached it
+    /// (`BlockLightEngine.java:46-79`).
+    #[test]
+    fn light_raised_while_queued_spreads_back_toward_weaker_source() {
+        // Stone up to y=0, open air above.
+        let mut cache = ocean_cache(0, 0);
+        let y = 64;
+        let weak = BlockPos(Vector3::new(0, y, 0));
+        let strong = BlockPos(Vector3::new(2, y, 0));
+        set_block_light(&mut cache, weak, 5);
+        set_block_light(&mut cache, strong, 15);
+
+        let mut propagator = BlockLightPropagator::new();
+        // The weak node is processed first: (1, y, 0) is queued at level 4
+        // with its west side (toward `weak`) skipped, then raised to 14 by
+        // `strong` before it is popped.
+        for pos in [weak, strong] {
+            propagator.queue.push_back(PropagationEntry {
+                pos,
+                skip_direction: None,
+                level: get_block_light(&cache, pos),
+            });
+        }
+        propagator.propagate(&mut cache);
+
+        let at = |x: i32| get_block_light(&cache, BlockPos(Vector3::new(x, y, 0)));
+        assert_eq!(at(1), 14);
+        assert_eq!(
+            at(0),
+            13,
+            "the 14 between the sources must spread back over the weak one"
+        );
+        assert_eq!(at(-1), 12);
     }
 
     #[test]
