@@ -186,11 +186,7 @@ impl PistonBlock {
                 return false;
             }
             props.extended = true;
-            world.set_block_state(
-                pos,
-                props.to_state_id(block),
-                BlockFlags::NOTIFY_ALL | BlockFlags::MOVED,
-            );
+            world.set_block_state(pos, props.to_state_id(block), BlockFlags::MOVED);
             // Play piston extend sound
             let pitch = rand::rng().random_range(0.6f32..0.85);
             world.play_sound_fine(
@@ -235,7 +231,8 @@ impl PistonBlock {
         world.set_block_state(
             pos,
             props.to_state_id(&Block::MOVING_PISTON),
-            BlockFlags::NOTIFY_ALL | BlockFlags::FORCE_STATE,
+            // PistonBaseBlock.java:183 (276): no neighbour or client update here.
+            BlockFlags::FORCE_STATE,
         );
 
         let mut props = PistonProps::default(block);
@@ -438,11 +435,9 @@ fn move_piston(
         props.facing = dir.to_facing();
         let state = props.to_state_id(&Block::MOVING_PISTON);
 
-        world.set_block_state(
-            &target_pos,
-            state,
-            BlockFlags::NOTIFY_ALL | BlockFlags::MOVED,
-        );
+        // PistonBaseBlock.java:318 (324): neighbours are only updated once the whole structure
+        // has moved, so a BUD-powered piston next to it fires when vanilla's does.
+        world.set_block_state(&target_pos, state, BlockFlags::MOVED);
 
         if let Some(moved_state) = moved_block_states.get(moved_blocks.len() - 1 - index) {
             world.add_block_entity(Arc::new(PistonBlockEntity {
@@ -471,7 +466,7 @@ fn move_piston(
         world.set_block_state(
             &extended_pos,
             props.to_state_id(&Block::MOVING_PISTON),
-            BlockFlags::NOTIFY_ALL | BlockFlags::MOVED,
+            BlockFlags::MOVED,
         );
         let mut props = PistonHeadLikeProperties::default(&Block::PISTON_HEAD);
         props.facing = dir.to_facing();
