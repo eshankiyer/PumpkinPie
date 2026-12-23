@@ -2607,15 +2607,18 @@ impl DataComponentCodec<Self> for MapDecorationsImpl {
 }
 
 impl DataComponentCodec<Self> for ChargedProjectilesImpl {
+    /// Vanilla writes each projectile as a non-empty `ItemStackTemplate`. The projectiles are
+    /// stored as NBT here, and writing them as air x0 (the placeholder this replaced)
+    /// overwrote the client's own correct prediction of the loaded projectile. Until they are
+    /// converted to real stacks, refuse to encode, so the packet is dropped as it was before
+    /// the upstream merge. An empty list is still exact.
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt::from(self.projectiles.len() as i32))?;
-        for _ in &self.projectiles {
-            seq.write_var_int(&VarInt(0))?;
-            seq.write_var_int(&VarInt(0))?;
-            seq.write_var_int(&VarInt(0))?;
-            seq.write_var_int(&VarInt(0))?;
+        if !self.projectiles.is_empty() {
+            return Err(WritingError::Message(
+                "charged_projectiles network encoding not implemented".into(),
+            ));
         }
-        Ok(())
+        seq.write_var_int(&VarInt(0))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
@@ -3044,13 +3047,19 @@ impl DataComponentCodec<Self> for NoteBlockSoundImpl {
 }
 
 impl DataComponentCodec<Self> for BannerPatternsImpl {
+    /// Vanilla `BannerPattern.STREAM_CODEC` is a registry holder: id 0 announces an inline
+    /// pattern (asset id and translation key), and a reference is the pattern's synced-registry
+    /// index plus one. The placeholder this replaced wrote id 0 with no inline data, so clients
+    /// failed to decode the packet and disconnected (the merged loom produces such banners).
+    /// Until the registry index lookup exists, refuse to encode non-empty layers, so the
+    /// packet is dropped as it was before the upstream merge. An empty list is still exact.
     fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        seq.write_var_int(&VarInt::from(self.layers.len() as i32))?;
-        for layer in &self.layers {
-            seq.write_var_int(&VarInt(0))?;
-            seq.write_var_int(&VarInt::from(layer.color.id() as i32))?;
+        if !self.layers.is_empty() {
+            return Err(WritingError::Message(
+                "banner_patterns network encoding not implemented".into(),
+            ));
         }
-        Ok(())
+        seq.write_var_int(&VarInt(0))
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
@@ -3204,6 +3213,47 @@ mod tests {
         SuspiciousStewEffect, SuspiciousStewEffectsImpl,
     };
     use std::borrow::Cow;
+
+    /// A malformed holder (id 0 with no inline pattern) disconnects the client, so a banner
+    /// with layers must fail to encode (the packet is dropped) until registry ids are
+    /// written; no layers is still the exact empty list.
+    #[test]
+    fn banner_patterns_with_layers_refuse_to_encode() {
+        use pumpkin_data::data_component_impl::{BannerPatternLayer, BannerPatternsImpl};
+        let mut bytes = Vec::new();
+        let layered = BannerPatternsImpl {
+            layers: vec![BannerPatternLayer {
+                pattern: "minecraft:stripe_top".into(),
+                color: pumpkin_data::dye_color::DyeColor::Red,
+            }],
+        };
+        assert!(layered.serialize(&mut bytes).is_err());
+
+        let mut bytes = Vec::new();
+        BannerPatternsImpl { layers: Vec::new() }
+            .serialize(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, [0]);
+    }
+
+    /// Air x0 projectiles overwrote the client's correct prediction of a loaded crossbow.
+    #[test]
+    fn charged_projectiles_refuse_placeholder_encoding() {
+        use pumpkin_data::data_component_impl::ChargedProjectilesImpl;
+        let mut bytes = Vec::new();
+        let loaded = ChargedProjectilesImpl {
+            projectiles: vec![pumpkin_nbt::compound::NbtCompound::new()],
+        };
+        assert!(loaded.serialize(&mut bytes).is_err());
+
+        let mut bytes = Vec::new();
+        ChargedProjectilesImpl {
+            projectiles: Vec::new(),
+        }
+        .serialize(&mut bytes)
+        .unwrap();
+        assert_eq!(bytes, [0]);
+    }
 
     /// The NBT tag `Recipe.KEY_CODEC.listOf()` produces, written by `tagCodec` -
     /// `0x09` `TAG_List`, `0x08` `TAG_String` element type, big-endian `i32` count, then

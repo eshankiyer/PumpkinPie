@@ -49,10 +49,12 @@ pub struct AttributeModifiersImpl {
     pub attribute_modifiers: Cow<'static, [Modifier]>,
 }
 impl AttributeModifiersImpl {
+    /// Parsing the `ItemAttributeModifiers` codec is not implemented. Returning an empty list
+    /// (the placeholder this replaced) put an empty override in the item's patch, wiping its
+    /// default attack damage and armor; `None` reports a malformed component to `/give` and
+    /// leaves NBT-loaded items with their defaults, as before the upstream merge.
     pub const fn read_data(_data: &NbtTag) -> Option<Self> {
-        Some(Self {
-            attribute_modifiers: Cow::Borrowed(&[]),
-        })
+        None
     }
 }
 impl DataComponentImpl for AttributeModifiersImpl {
