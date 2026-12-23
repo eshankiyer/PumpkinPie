@@ -592,8 +592,12 @@ impl World {
     pub fn update_active_chunks(&self) {
         let mut active_chunks = FxHashSet::default();
         let server = self.server.upgrade();
+        // `ChunkMap.skipPlayer`: only spectators with `spectatorsGenerateChunks` off (it
+        // defaults to on) are left out of the distance manager's ticking area.
+        let spectators_generate_chunks =
+            self.level_info.load().game_rules.spectators_generate_chunks;
         for player in self.players.load().iter() {
-            if player.is_spectator() {
+            if player.is_spectator() && !spectators_generate_chunks {
                 continue;
             }
             let center = player.get_entity().chunk_pos.load();

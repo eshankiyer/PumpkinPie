@@ -93,13 +93,15 @@ pub fn update_position(player: &Arc<Player>) {
         .game_rules
         .spectators_generate_chunks;
 
-    let new_view_level = (!is_spectator || spectators_generate_chunks).then(|| {
+    // `ChunkMap.skipPlayer` drops both the player ticket and the simulation ticket together.
+    let generates_chunks = !is_spectator || spectators_generate_chunks;
+    let new_view_level = generates_chunks.then(|| {
         pumpkin_world::chunk_system::ChunkLoading::get_level_from_view_distance(
             u8::from(view_distance) + 1,
         )
     });
 
-    let new_sim_level = (!is_spectator).then(|| {
+    let new_sim_level = generates_chunks.then(|| {
         let sim_dist = world.server.upgrade().map_or(10, |s| {
             s.advanced_config.networking.java.simulation_distance.get()
         });
