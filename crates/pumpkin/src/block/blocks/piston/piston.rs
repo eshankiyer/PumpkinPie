@@ -186,7 +186,12 @@ impl PistonBlock {
                 return false;
             }
             props.extended = true;
-            world.set_block_state(pos, props.to_state_id(block), BlockFlags::MOVED);
+            // PistonBaseBlock.java:171 (67): the push is complete, so this one does update.
+            world.set_block_state(
+                pos,
+                props.to_state_id(block),
+                BlockFlags::NOTIFY_ALL | BlockFlags::MOVED,
+            );
             // Play piston extend sound
             let pitch = rand::rng().random_range(0.6f32..0.85);
             world.play_sound_fine(
