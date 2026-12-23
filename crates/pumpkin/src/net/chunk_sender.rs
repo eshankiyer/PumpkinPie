@@ -296,16 +296,93 @@ impl ChunkSender {
                 java_client.try_send_packet(&CChunkBatchEnd::new(sent_count as u16));
             }
 
-            self.in_flight_batches = self.in_flight_batches.saturating_add(1);
+            // Only 1.20.2+ clients acknowledge batches (`ServerboundChunkBatchReceivedPacket`).
+            // Older ones never would, so counting their batches as in flight would stop
+            // chunk streaming after the first one; they stay limited by `send_quota` alone.
+            if counts_in_flight_batches(version) {
+                self.in_flight_batches = self.in_flight_batches.saturating_add(1);
+            }
             self.send_quota -= sent_count as f32;
         }
 
         dispatched_positions
     }
+
+    /// Records chunks a non-batching client (Bedrock) was handed outside `commit_batch`:
+    /// they leave the pending set, count as sent, and use up send quota. No batch goes in
+    /// flight, since nothing will acknowledge it.
+    pub fn mark_sent(&mut self, positions: impl IntoIterator<Item = Vector2<i32>>) {
+        let mut sent_count = 0usize;
+        for pos in positions {
+            if self.pending_chunks.remove(&pos) {
+                self.sent_chunks.insert(pos);
+                sent_count += 1;
+            }
+        }
+        self.send_quota -= sent_count as f32;
+    }
+
+    /// Drops a pending chunk without sending it, e.g. when a plugin cancelled its
+    /// `ChunkSend`. It is only queued again if it re-enters the view.
+    pub fn skip_pending(&mut self, pos: &Vector2<i32>) {
+        self.pending_chunks.remove(pos);
+    }
+}
+
+/// Whether `commit_batch` waits for a batch acknowledgement from a client of `version`.
+#[must_use]
+pub fn counts_in_flight_batches(version: JavaMinecraftVersion) -> bool {
+    version >= JavaMinecraftVersion::V_1_20_2
 }
 
 impl Default for ChunkSender {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChunkSender, counts_in_flight_batches};
+    use pumpkin_util::math::vector2::Vector2;
+    use pumpkin_util::version::JavaMinecraftVersion;
+
+    #[test]
+    fn only_batching_clients_hold_batches_in_flight() {
+        assert!(counts_in_flight_batches(JavaMinecraftVersion::V_1_20_2));
+        assert!(counts_in_flight_batches(JavaMinecraftVersion::V_26_2));
+        assert!(!counts_in_flight_batches(JavaMinecraftVersion::V_1_19_4));
+        assert!(!counts_in_flight_batches(JavaMinecraftVersion::V_1_7_2));
+    }
+
+    #[test]
+    fn mark_sent_moves_pending_chunks_without_a_batch_in_flight() {
+        let mut sender = ChunkSender::new();
+        let a = Vector2::new(0, 0);
+        let b = Vector2::new(1, 0);
+        let c = Vector2::new(5, 5);
+        sender.enqueue_chunk(a);
+        sender.enqueue_chunk(b);
+        sender.send_quota = 9.0;
+
+        // `c` was never pending (e.g. unloaded meanwhile), so it is not counted.
+        sender.mark_sent([a, b, c]);
+
+        assert!(sender.pending_chunks.is_empty());
+        assert_eq!(sender.sent_chunks_count(), 2);
+        assert!(sender.is_chunk_sent(&a) && sender.is_chunk_sent(&b));
+        assert!(!sender.is_chunk_sent(&c));
+        assert_eq!(sender.in_flight_batches, 0);
+        assert!((sender.send_quota - 7.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn skipped_chunk_is_neither_pending_nor_sent() {
+        let mut sender = ChunkSender::new();
+        let a = Vector2::new(2, 3);
+        sender.enqueue_chunk(a);
+        sender.skip_pending(&a);
+        assert!(sender.pending_chunks.is_empty());
+        assert!(!sender.is_chunk_sent(&a));
     }
 }

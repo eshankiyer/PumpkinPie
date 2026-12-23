@@ -3584,6 +3584,43 @@ impl Player {
             sender.prepare_batch(&world.level, player_chunk, epoch, version)
         });
 
+        // Plugins can inspect and cancel every streamed chunk (`ChunkSend`), as they could
+        // when all chunks went through `ClientPlatform::send_chunks`. Cancelled chunks leave
+        // the pending set unsent. Skipped entirely when nothing listens.
+        let prepared_batch = prepared_batch.and_then(|mut batch| {
+            if matches!(self.client.as_ref(), ClientPlatform::Bedrock(_)) {
+                // Bedrock's `send_chunks` fires the event itself.
+                return Some(batch);
+            }
+            let server = world.server.upgrade()?;
+            if !server
+                .plugin_manager
+                .has_handlers::<crate::plugin::api::events::world::chunk_send::ChunkSend>()
+            {
+                return Some(batch);
+            }
+            let mut cancelled = Vec::new();
+            batch.chunks.retain(|prepared| {
+                let mut event = crate::plugin::api::events::world::chunk_send::ChunkSend::new(
+                    world.clone(),
+                    prepared.chunk.clone(),
+                );
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    cancelled.push(prepared.position);
+                }
+                !event.cancelled
+            });
+            if !cancelled.is_empty()
+                && let Ok(mut sender) = self.chunk_sender.try_lock()
+            {
+                for pos in &cancelled {
+                    sender.skip_pending(pos);
+                }
+            }
+            (!batch.chunks.is_empty()).then_some(batch)
+        });
+
         let total_sent_chunks = if let Some(batch) = prepared_batch {
             match self.client.as_ref() {
                 ClientPlatform::Java(_) => {
@@ -3597,14 +3634,22 @@ impl Player {
                     })
                 }
                 ClientPlatform::Bedrock(_) => {
-                    let chunks: Vec<_> = batch.chunks.into_iter().map(|c| c.chunk).collect();
-                    let client = self.client.clone();
-                    self.spawn_task(async move {
-                        client.send_chunks(&chunks).await;
-                    });
-                    self.chunk_sender
-                        .try_lock()
-                        .map_or(0, |s| s.sent_chunks_count())
+                    // Bedrock has no batch acknowledgement, so the handed-over chunks are
+                    // recorded as sent here; otherwise the same chunks would be re-sent
+                    // every tick and the spawn gate below could never pass.
+                    // Like the Java commit, nothing is sent unless the bookkeeping lock is
+                    // free, so a chunk is never sent without being recorded.
+                    self.chunk_sender.try_lock().map_or(0, |mut sender| {
+                        sender.mark_sent(batch.chunks.iter().map(|c| c.position));
+                        let total = sender.sent_chunks_count();
+                        drop(sender);
+                        let chunks: Vec<_> = batch.chunks.into_iter().map(|c| c.chunk).collect();
+                        let client = self.client.clone();
+                        self.spawn_task(async move {
+                            client.send_chunks(&chunks).await;
+                        });
+                        total
+                    })
                 }
             }
         } else {
