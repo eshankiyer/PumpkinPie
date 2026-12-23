@@ -591,14 +591,14 @@ pub(crate) mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI32;
 
-    pub(crate) struct DummyPlayer {
+    pub struct DummyPlayer {
         pub exp_level: AtomicI32,
         pub creative: bool,
         pub inventory: Arc<PlayerInventory>,
     }
 
     impl DummyPlayer {
-        pub(crate) fn new(exp_level: i32, creative: bool) -> Self {
+        pub fn new(exp_level: i32, creative: bool) -> Self {
             Self {
                 exp_level: AtomicI32::new(exp_level),
                 creative,
