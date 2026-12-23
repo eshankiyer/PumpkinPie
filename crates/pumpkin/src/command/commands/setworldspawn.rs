@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use pumpkin_data::dimension::Dimension;
 use pumpkin_data::translation;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::math::position::BlockPos;
@@ -10,12 +11,20 @@ use crate::command::argument_builder::{ArgumentBuilder, argument, command};
 use crate::command::argument_types::coordinates::block_pos::BlockPosArgumentType;
 use crate::command::argument_types::coordinates::rotation::RotationArgumentType;
 use crate::command::context::command_context::CommandContext;
+use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::plugin::world::spawn_change::SpawnChangeEvent;
 
 const DESCRIPTION: &str = "Sets the world spawn point.";
 const PERMISSION: &str = "minecraft:command.setworldspawn";
+
+/// The world spawn lives in the level data, which records no dimension, so it can only be
+/// set from the overworld.
+const ERROR_NOT_OVERWORLD: CommandErrorType<0> = CommandErrorType::new(
+    translation::java::COMMANDS_SETWORLDSPAWN_FAILURE_NOT_OVERWORLD,
+    translation::java::COMMANDS_SETWORLDSPAWN_FAILURE_NOT_OVERWORLD,
+);
 
 enum SetWorldSpawnMode {
     SelfPos,
@@ -44,6 +53,9 @@ impl CommandExecutor for SetWorldSpawnExecutor {
         };
 
         let world = context.source.world();
+        if !sets_world_spawn_in(&world.dimension) {
+            return Err(ERROR_NOT_OVERWORLD.create_without_context());
+        }
         let server = context.source.server();
         let current_info = server.level_info.load();
         let previous_position = BlockPos::new(
@@ -87,8 +99,10 @@ impl CommandExecutor for SetWorldSpawnExecutor {
 
         context.source.send_feedback(
             TextComponent::translate_cross(
-                translation::java::COMMANDS_SETWORLDSPAWN_SUCCESS,
-                translation::bedrock::COMMANDS_SETWORLDSPAWN_SUCCESS,
+                // The six-argument "[yaw, pitch] in dimension" message; the plain
+                // `success` key only has four placeholders.
+                translation::java::COMMANDS_SETWORLDSPAWN_SUCCESS_NEW,
+                translation::java::COMMANDS_SETWORLDSPAWN_SUCCESS_NEW,
                 [
                     TextComponent::text(new_position.0.x.to_string()),
                     TextComponent::text(new_position.0.y.to_string()),
@@ -103,6 +117,11 @@ impl CommandExecutor for SetWorldSpawnExecutor {
 
         Ok(1)
     }
+}
+
+/// Whether `/setworldspawn` may run in `dimension`.
+fn sets_world_spawn_in(dimension: &Dimension) -> bool {
+    *dimension == Dimension::OVERWORLD || *dimension == Dimension::OVERWORLD_CAVES
 }
 
 pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistry) {
@@ -125,4 +144,18 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                     ),
             ),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sets_world_spawn_in;
+    use pumpkin_data::dimension::Dimension;
+
+    #[test]
+    fn world_spawn_is_overworld_only() {
+        assert!(sets_world_spawn_in(&Dimension::OVERWORLD));
+        assert!(sets_world_spawn_in(&Dimension::OVERWORLD_CAVES));
+        assert!(!sets_world_spawn_in(&Dimension::THE_NETHER));
+        assert!(!sets_world_spawn_in(&Dimension::THE_END));
+    }
 }
