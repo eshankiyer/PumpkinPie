@@ -207,11 +207,21 @@ pub trait RandomImpl {
 
     fn next_bounded_i32(&mut self, bound: i32) -> i32;
 
+    /// Vanilla `Mth.randomBetweenInclusive` (`Mth.java:690-692`). It draws even when
+    /// `min == max`; skipping that draw would shift every later value of the same random.
     fn next_inbetween_i32(&mut self, min: i32, max: i32) -> i32 {
-        if min >= max {
-            return min;
-        }
         self.next_bounded_i32(max - min + 1) + min
+    }
+
+    /// Vanilla `Mth.nextInt(random, min, max)` (`Mth.java:146-148`): like
+    /// [`Self::next_inbetween_i32`], but an empty or single-value range returns `min` without
+    /// drawing. Which of the two vanilla calls decides the draw order, so use the matching one.
+    fn next_i32_or_min(&mut self, min: i32, max: i32) -> i32 {
+        if min >= max {
+            min
+        } else {
+            self.next_inbetween_i32(min, max)
+        }
     }
 
     fn next_inbetween_f32(&mut self, min: f32, max: f32) -> f32 {
@@ -436,6 +446,23 @@ mod tests {
                 "first nextInt for seed {seed} at ({x}, {z})"
             );
         }
+    }
+
+    /// `Mth.randomBetweenInclusive` draws for a single-value range, `Mth.nextInt` does not.
+    /// Large dripstone in low caves asks for (3, 3), so a skipped draw changes its shape.
+    #[test]
+    fn single_value_range_draws_like_vanilla() {
+        let mut reference = LegacyRand::from_seed(42);
+        reference.next_bounded_i32(1);
+        let after_one_draw = reference.next_i32();
+
+        let mut random = LegacyRand::from_seed(42);
+        assert_eq!(random.next_inbetween_i32(3, 3), 3);
+        assert_eq!(random.next_i32(), after_one_draw);
+
+        let mut random = LegacyRand::from_seed(42);
+        assert_eq!(random.next_i32_or_min(3, 3), 3);
+        assert_eq!(random.next_i32(), LegacyRand::from_seed(42).next_i32());
     }
 
     #[test]

@@ -100,7 +100,7 @@ impl WeepingVinesFeature {
                 continue;
             }
 
-            let mut vine_height = random.next_inbetween_i32(1, 8);
+            let mut vine_height = random.next_i32_or_min(1, 8);
             if random.next_bounded_i32(6) == 0 {
                 vine_height *= 2;
             }
@@ -128,7 +128,7 @@ impl WeepingVinesFeature {
             }
 
             if height == total_height || !chunk.is_air(&current_pos.down().0) {
-                let age = random.next_inbetween_i32(min_age, max_age);
+                let age = random.next_i32_or_min(min_age, max_age);
                 let state = set_growing_plant_age(Block::WEEPING_VINES.default_state, age);
                 chunk.set_block_state(&current_pos.0, state);
                 break;

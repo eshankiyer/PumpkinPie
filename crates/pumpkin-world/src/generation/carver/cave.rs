@@ -431,9 +431,9 @@ pub fn get_height(p: &HeightProvider, random: &mut RandomGenerator, min_y: i8, h
             if max - min - inner < 0 {
                 min
             } else {
-                let upper_inclusive = random.next_inbetween_i32(min + inner, max);
-                let biased_upper_inclusive = random.next_inbetween_i32(min, upper_inclusive - 1);
-                random.next_inbetween_i32(min, biased_upper_inclusive - 1 + inner)
+                let upper_inclusive = random.next_i32_or_min(min + inner, max);
+                let biased_upper_inclusive = random.next_i32_or_min(min, upper_inclusive - 1);
+                random.next_i32_or_min(min, biased_upper_inclusive - 1 + inner)
             }
         }
     }

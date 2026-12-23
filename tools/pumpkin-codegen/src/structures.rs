@@ -1111,9 +1111,9 @@ pub fn build() -> TokenStream {
                     return min;
                 }
 
-                let upper_inclusive = random.next_inbetween_i32(min + inner, max);
-                let biased_upper_inclusive = random.next_inbetween_i32(min, upper_inclusive - 1);
-                random.next_inbetween_i32(min, biased_upper_inclusive - 1 + inner)
+                let upper_inclusive = random.next_i32_or_min(min + inner, max);
+                let biased_upper_inclusive = random.next_i32_or_min(min, upper_inclusive - 1);
+                random.next_i32_or_min(min, biased_upper_inclusive - 1 + inner)
             }
         }
 

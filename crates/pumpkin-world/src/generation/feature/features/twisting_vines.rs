@@ -28,16 +28,16 @@ impl TwistingVinesFeature {
         }
 
         for _ in 0..self.spread_width * self.spread_width {
-            let offset_x = random.next_inbetween_i32(-self.spread_width, self.spread_width);
-            let offset_y = random.next_inbetween_i32(-self.spread_height, self.spread_height);
-            let offset_z = random.next_inbetween_i32(-self.spread_width, self.spread_width);
+            let offset_x = random.next_i32_or_min(-self.spread_width, self.spread_width);
+            let offset_y = random.next_i32_or_min(-self.spread_height, self.spread_height);
+            let offset_z = random.next_i32_or_min(-self.spread_width, self.spread_width);
 
             let mut place_pos = pos.add(offset_x, offset_y, offset_z);
 
             if Self::find_first_air_block_above_ground(chunk, &mut place_pos)
                 && !Self::is_invalid_placement_location(chunk, &place_pos)
             {
-                let mut vine_height = random.next_inbetween_i32(1, self.max_height);
+                let mut vine_height = random.next_i32_or_min(1, self.max_height);
                 if random.next_bounded_i32(6) == 0 {
                     vine_height *= 2;
                 }
@@ -74,7 +74,7 @@ impl TwistingVinesFeature {
                     .to_state()
                     .is_air()
             {
-                let age = random.next_inbetween_i32(min_age, max_age);
+                let age = random.next_i32_or_min(min_age, max_age);
                 let state = set_growing_plant_age(Block::TWISTING_VINES.default_state, age);
                 chunk.set_block_state(&current_pos.0, state);
                 break;
