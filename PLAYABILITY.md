@@ -7,11 +7,13 @@ claims do not count. The planner works this list top to bottom. Agents tick an i
 commit that adds or fixes its scenario.
 
 ## Tier 0: instruments
-- [ ] `tools/playtest/run.sh --bin <server> --port N --out results.json` boots a scratch server,
+- [x] `tools/playtest/run.sh --bin <server> --port N --out results.json` boots a scratch server,
       drives a headless 26.2 client through scripted actions, and writes
       `{"scenarios": {"<name>": "pass"|"fail"}}`; each scenario asserts on what the client
       observes, and its expected values are recorded from the vanilla oracle, not from PumpkinPie
-- [ ] The same scenarios run unchanged against the vanilla oracle and all pass there
+      (`tier1_join_spawn_solid_ground`, `tier1_stay_connected_short`, `tier1_rejoin_same_position`)
+- [x] The same scenarios run unchanged against the vanilla oracle and all pass there
+      (the same three, with `run.sh --addr host:port`)
 
 ## Tier 1: get in and stay in
 - [ ] Join, spawn on solid ground, receive chunks, stay connected 10 minutes
