@@ -36,9 +36,7 @@ impl RunFunction {
             return;
         };
 
-        let rotation = entity.map_or_else(Vector2::default, |e| {
-            Vector2::new(e.yaw.load(), e.pitch.load())
-        });
+        let rotation = entity.map_or_else(Vector2::default, Entity::rotation_vector);
 
         let source = owner.map_or_else(
             || {

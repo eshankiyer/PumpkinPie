@@ -92,6 +92,7 @@ pub struct CommandSource {
     pub world: Option<Arc<World>>,
     pub entity: Option<Arc<dyn EntityBase>>,
     pub position: Vector3<f64>,
+    /// Pitch, then yaw, like vanilla `CommandSourceStack.rotation`.
     pub rotation: Vector2<f32>,
     pub name: String,
     pub display_name: TextComponent,

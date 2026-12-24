@@ -2782,6 +2782,12 @@ impl Entity {
         position
     }
 
+    /// Pitch, then yaw, in degrees: vanilla `Entity.getRotationVector` (`Entity.java:2585`), the
+    /// order every command source uses.
+    pub fn rotation_vector(&self) -> Vector2<f32> {
+        Vector2::new(self.pitch.load(), self.yaw.load())
+    }
+
     /// Returns entity rotation as vector
     pub fn rotation(&self) -> Vector3<f32> {
         let pitch_rad = self.pitch.load().to_radians();
@@ -6906,8 +6912,9 @@ impl NBTStorage for Entity {
             .store(nbt.get_int("TicksFrozen").unwrap_or(0), Relaxed);
         self.set_glowing_tag(nbt.get_bool("Glowing").unwrap_or(false));
         // A tag without a name clears it (`Entity.load`).
-        self.custom_name
-            .store(Arc::new(nbt.get("CustomName").and_then(read_custom_name)));
+        self.custom_name.store(Arc::new(
+            nbt.get("CustomName").and_then(read_text_component),
+        ));
         self.custom_name_visible
             .store(nbt.get_bool("CustomNameVisible").unwrap_or(false), Relaxed);
 
@@ -7105,9 +7112,9 @@ pub fn save_entity_nbt(entity: &dyn EntityBase) -> NbtCompound {
     nbt
 }
 
-/// Reads `CustomName` as `ComponentSerialization.CODEC` does: a plain string, a compound or a
-/// list. This server saves the name as a JSON string, so a string is tried as JSON first.
-fn read_custom_name(tag: &NbtTag) -> Option<TextComponent> {
+/// Reads text as `ComponentSerialization.CODEC` does: a plain string, a compound or a
+/// list. This server saves text as a JSON string, so a string is tried as JSON first.
+pub(crate) fn read_text_component(tag: &NbtTag) -> Option<TextComponent> {
     match tag {
         NbtTag::String(name) => Some(
             pumpkin_util::serde_json::from_str(name)

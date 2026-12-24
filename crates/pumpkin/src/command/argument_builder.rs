@@ -2,6 +2,7 @@ use crate::command::argument_builder::private::Sealed;
 use crate::command::argument_types::argument_type::AnyArgumentType;
 use crate::command::node::detached::{
     ArgumentDetachedNode, CommandDetachedNode, DetachedNode, GlobalNodeId, LiteralDetachedNode,
+    add_child,
 };
 use crate::command::node::{
     Command, CommandExecutor, RedirectModifier, Redirection, Requirement, Requirements,
@@ -134,6 +135,8 @@ mod private {
 pub trait ArgumentBuilder<N: Into<DetachedNode>>: Sized + Sealed {
     /// Puts an argument to be specified, right after this one is specified.
     ///
+    /// A child whose name is already taken is merged into the existing one, as Brigadier does.
+    ///
     /// # Panics
     ///
     /// Panics if this node is redirected to another node, or the child
@@ -239,7 +242,7 @@ macro_rules! impl_boilerplate_argument_builder {
                 "Cannot add a CommandDetachedNode as a child of a builder"
             );
 
-            self.common.arguments.insert(node.name(), node);
+            add_child(&mut self.common.arguments, node);
             self
         }
 
@@ -449,10 +452,12 @@ mod test {
     use crate::command::argument_types::core::double::DoubleArgumentType;
     use crate::command::argument_types::core::integer::IntegerArgumentType;
     use crate::command::argument_types::core::string::StringArgumentType;
+    use crate::command::context::command_context::CommandContext;
     use crate::command::errors::error_types;
-    use crate::command::node::Redirection;
     use crate::command::node::attached::AttachedNode;
+    use crate::command::node::detached::DetachedNode;
     use crate::command::node::tree::Tree;
+    use crate::command::node::{CommandExecutorResult, Redirection};
     use crate::command::string_reader::StringReader;
 
     #[test]
@@ -512,6 +517,27 @@ mod test {
 
         let node = builder.build();
         assert_eq!(node.children.len(), 2);
+    }
+
+    #[test]
+    fn same_named_children_are_merged() {
+        let executor: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(3);
+        let node = command("data", "A test command")
+            .then(literal("get").then(literal("entity").then(literal("deep"))))
+            .then(literal("get").then(literal("block")).executes(executor))
+            .then(literal("get").then(literal("entity").then(literal("other"))))
+            .build();
+
+        assert_eq!(node.children.len(), 1);
+        let DetachedNode::Literal(get) = &node.children["get"] else {
+            panic!("expected a literal");
+        };
+        assert!(get.owned.command.is_some());
+        assert_eq!(get.children.len(), 2);
+        let DetachedNode::Literal(entity) = &get.children["entity"] else {
+            panic!("expected a literal");
+        };
+        assert_eq!(entity.children.len(), 2);
     }
 
     #[test]

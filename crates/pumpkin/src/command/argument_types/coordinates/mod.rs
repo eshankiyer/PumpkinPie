@@ -361,3 +361,42 @@ fn convert_local_coordinates(
         forward_vector.z * forward + up_vector.z * up + left_vector.z * left,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Coordinates, WorldCoordinate};
+    use crate::command::context::command_source::CommandSource;
+    use pumpkin_util::math::vector2::Vector2;
+    use pumpkin_util::math::vector3::Vector3;
+
+    /// A source's rotation is pitch, then yaw. Yaw 90 faces west and pitch 90 straight down.
+    #[test]
+    fn local_coordinates_follow_the_source_rotation() {
+        let ahead = |pitch, yaw| {
+            let source = CommandSource::dummy().with_rotation(Vector2::new(pitch, yaw));
+            let forward = Coordinates::Local {
+                left: 0.0,
+                up: 0.0,
+                forward: 3.0,
+            };
+            let position = forward.resolve(&source);
+            [position.x, position.y, position.z].map(|value| value.round() as i32)
+        };
+        assert_eq!(ahead(0.0, 0.0), [0, 0, 3]);
+        assert_eq!(ahead(0.0, 90.0), [-3, 0, 0]);
+        assert_eq!(ahead(90.0, 0.0), [0, -3, 0]);
+    }
+
+    #[test]
+    fn facing_a_position_stores_pitch_then_yaw() {
+        let source = CommandSource::dummy().with_looking_at_pos(Vector3::new(-5.0, 0.0, 0.0));
+        assert_eq!(source.rotation, Vector2::new(0.0, 90.0));
+
+        let relative = Coordinates::World(Vector3::new(
+            WorldCoordinate::Relative(10.0),
+            WorldCoordinate::Relative(0.0),
+            WorldCoordinate::Relative(0.0),
+        ));
+        assert_eq!(relative.rotation(&source), Vector2::new(10.0, 90.0));
+    }
+}

@@ -6,6 +6,7 @@ use crate::command::node::{
 use crate::command::suggestion::provider::SuggestionProvider;
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -207,7 +208,33 @@ impl From<ArgumentDetachedNode> for DetachedNode {
     }
 }
 
+/// Adds `node` to `children`. A node of the same name takes over its command and children, like
+/// Brigadier's `CommandNode.addChild`.
+pub(crate) fn add_child(children: &mut FxHashMap<String, DetachedNode>, node: DetachedNode) {
+    match children.entry(node.name()) {
+        Entry::Vacant(entry) => {
+            entry.insert(node);
+        }
+        Entry::Occupied(mut entry) => entry.get_mut().merge(node),
+    }
+}
+
 impl DetachedNode {
+    fn merge(&mut self, other: Self) {
+        let other = other.decompose();
+        let (owned, children) = match self {
+            Self::Literal(node) => (&mut node.owned, &mut node.children),
+            Self::Command(node) => (&mut node.owned, &mut node.children),
+            Self::Argument(node) => (&mut node.owned, &mut node.children),
+        };
+        if other.owned.command.is_some() {
+            owned.command = other.owned.command;
+        }
+        for child in other.children.into_values() {
+            add_child(children, child);
+        }
+    }
+
     /// Irreversibly decomposes this [`DetachedNode`] into its constituent elements.
     /// This allows it to then be recast into a new `AttachedNode`.
     #[must_use]
