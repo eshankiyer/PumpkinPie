@@ -43,7 +43,7 @@ const NAUSEA_DURATION_TICKS: i32 = 200;
 /// That attribute defaults to `true` (`EnvironmentAttributes.java:135-137`) and is set to
 /// `false` by exactly one built-in dimension type, `minecraft:the_nether`
 /// (`DimensionTypes.java:94`).
-fn dimension_zombifies_piglins(world: &World) -> bool {
+const fn dimension_zombifies_piglins(world: &World) -> bool {
     world.dimension.piglins_zombify
 }
 
@@ -381,9 +381,13 @@ mod tests {
     fn only_the_nether_suppresses_zombification() {
         // `DimensionTypes.java:94` sets `PIGLINS_ZOMBIFY` false for the nether only; the
         // attribute default is `true` (`EnvironmentAttributes.java:135-137`).
-        assert!(Dimension::OVERWORLD.piglins_zombify);
-        assert!(Dimension::THE_END.piglins_zombify);
-        assert!(!Dimension::THE_NETHER.piglins_zombify);
+        for (dimension, zombifies) in [
+            (&Dimension::OVERWORLD, true),
+            (&Dimension::THE_END, true),
+            (&Dimension::THE_NETHER, false),
+        ] {
+            assert_eq!(dimension.piglins_zombify, zombifies);
+        }
     }
 
     #[test]

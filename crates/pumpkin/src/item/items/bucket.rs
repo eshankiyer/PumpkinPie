@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::plugin::api::events::player::player_bucket_entity::PlayerBucketEntityEvent;
 use crate::{
     block::blocks::campfire::CampfireBlock,
     block::blocks::candles::CandleBlock,
@@ -771,6 +772,22 @@ impl ItemBehaviour for EmptyBucketItem {
             // SulfurCube.java:928-930 (`canBePickedFromInside`): carrying an item blocks
             // empty-bucket capture.
             return;
+        }
+
+        let world = player.world();
+        if let Some(server) = world.server.upgrade()
+            && let Some(player) = world.get_player_by_uuid(player.gameprofile.id)
+        {
+            let mut event = PlayerBucketEntityEvent {
+                player,
+                entity_id: entity.get_entity().entity_id,
+                bucket_item: bucket_item.registry_key.to_string(),
+                cancelled: false,
+            };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
         }
 
         if let Some(sound) = pickup_sound_for_entity_type(entity_type) {

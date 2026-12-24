@@ -648,20 +648,20 @@ impl World {
                 pumpkin_world::level::LoadedChunkChange::Loaded(pos) => {
                     // A chunk that was unloaded and loaded again since the last update is still
                     // listed as loaded, but its block entities have to be woken again.
-                    if self.level.is_chunk_loaded(&pos) && tracker.is_active(&pos) {
+                    if self.level.is_chunk_loaded(&pos) && tracker.is_active(pos) {
                         tracker.set_loaded(pos);
                         pending_migrations.insert(pos);
                     }
                 }
                 pumpkin_world::level::LoadedChunkChange::Unloaded(pos) => {
                     if !self.level.is_chunk_loaded(&pos) {
-                        tracker.set_unloaded(&pos);
+                        tracker.set_unloaded(pos);
                     }
                 }
             }
         }
         while let Some(pos) = self.pending_block_entity_migrations.pop() {
-            if tracker.is_active(&pos) && self.level.is_chunk_loaded(&pos) {
+            if tracker.is_active(pos) && self.level.is_chunk_loaded(&pos) {
                 pending_migrations.insert(pos);
             }
         }

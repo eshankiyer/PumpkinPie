@@ -9,7 +9,7 @@ pub(super) struct ActivePlayerArea {
 }
 
 impl ActivePlayerArea {
-    fn contains(self, pos: Vector2<i32>) -> bool {
+    const fn contains(self, pos: Vector2<i32>) -> bool {
         (pos.x - self.center.x).abs() <= self.simulation_distance
             && (pos.y - self.center.y).abs() <= self.simulation_distance
     }
@@ -119,8 +119,8 @@ impl ActiveChunkTracker {
         }
     }
 
-    pub fn is_active(&self, pos: &Vector2<i32>) -> bool {
-        self.watcher_counts.contains_key(pos)
+    pub fn is_active(&self, pos: Vector2<i32>) -> bool {
+        self.watcher_counts.contains_key(&pos)
     }
 
     /// Marks an active chunk as loaded. Returns `false` if it already was.
@@ -128,8 +128,8 @@ impl ActiveChunkTracker {
         self.loaded_active_chunks.insert(pos)
     }
 
-    pub fn set_unloaded(&mut self, pos: &Vector2<i32>) {
-        self.loaded_active_chunks.remove(pos);
+    pub fn set_unloaded(&mut self, pos: Vector2<i32>) {
+        self.loaded_active_chunks.remove(&pos);
     }
 
     pub fn loaded_active_chunk_count(&self) -> usize {

@@ -128,14 +128,14 @@ fn env_i32(key: &str, default: i32) -> i32 {
         .unwrap_or(default)
 }
 
-fn census_gen() -> Box<pumpkin_world::generation::generator::WorldGenerator> {
+fn census_gen() -> pumpkin_world::generation::generator::WorldGenerator {
     let seed = Seed(
         std::env::var("CENSUS_SEED")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(42),
     );
-    get_world_gen(seed, Dimension::OVERWORLD, false, Vec::new(), String::new())
+    *get_world_gen(seed, Dimension::OVERWORLD, false, Vec::new(), String::new())
 }
 
 #[derive(Default)]

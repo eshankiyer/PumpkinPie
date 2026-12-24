@@ -47,7 +47,10 @@ impl JavaClient {
                 // The generated synced-registry table can lag behind the current protocol.
                 // ResourceSelectorArgument validates /test names against this registry on the
                 // client, so always provide it even when the static table omitted it.
-                if !sent_test_instance {
+                // The registry exists since 1.21.5; older clients do not know it.
+                if !sent_test_instance
+                    && version >= pumpkin_util::version::JavaMinecraftVersion::V_1_21_5
+                {
                     let test_instance = "minecraft:test_instance".to_string();
                     let packet = CRegistryData::new(&test_instance, &test_instance_entries);
 
