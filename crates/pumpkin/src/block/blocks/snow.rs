@@ -51,6 +51,9 @@ impl BlockBehaviour for LayeredSnowBlock {
                         Block::SNOW_BLOCK.default_state.id,
                         BlockFlags::NOTIFY_ALL,
                     );
+                    // `BlockItem.place` consumes the layer in vanilla.
+                    args.item_stack
+                        .decrement_unless_creative(args.player.gamemode.load(), 1);
                     return BlockActionResult::Success;
                 }
                 props.layers += 1;
@@ -58,6 +61,8 @@ impl BlockBehaviour for LayeredSnowBlock {
                 let state_id = props.to_state_id(&Block::SNOW);
                 args.world
                     .set_block_state(pos, state_id, BlockFlags::NOTIFY_ALL);
+                args.item_stack
+                    .decrement_unless_creative(args.player.gamemode.load(), 1);
                 return BlockActionResult::Success;
             }
             BlockActionResult::Pass

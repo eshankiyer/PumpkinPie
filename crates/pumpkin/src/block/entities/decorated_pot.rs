@@ -98,6 +98,19 @@ impl BlockEntity for DecoratedPotBlockEntity {
         Some(nbt)
     }
 
+    /// Vanilla's pot is a one-slot `Container`, so `BlockEntity.preRemoveSideEffects`
+    /// (`BlockEntity.java:233-237`) drops the stored stack.
+    fn pre_remove_side_effects(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        if let Some(stack) = self.take_item() {
+            world.scatter_stack(
+                f64::from(position.0.x),
+                f64::from(position.0.y),
+                f64::from(position.0.z),
+                stack,
+            );
+        }
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

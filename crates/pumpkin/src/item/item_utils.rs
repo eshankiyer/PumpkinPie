@@ -37,5 +37,13 @@ pub fn create_filled_result(
         *held = new_stack;
         return;
     }
-    player.inventory.offer_or_drop_stack(new_stack, player);
+    // `Inventory.add` swallows what does not fit for infinite materials, so only a survival
+    // player drops the result.
+    let mut new_stack = new_stack;
+    if !player
+        .inventory
+        .add(-1, &mut new_stack, player.has_infinite_materials())
+    {
+        player.drop_item_not_thrown(new_stack);
+    }
 }

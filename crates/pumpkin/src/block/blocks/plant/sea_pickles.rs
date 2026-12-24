@@ -91,6 +91,9 @@ impl BlockBehaviour for SeaPickleBlock {
                 sea_pickle_prop.to_state_id(args.block),
                 BlockFlags::NOTIFY_LISTENERS,
             );
+            // `BoneMealItem.growCrop` shrinks the stack.
+            args.item_stack
+                .decrement_unless_creative(args.player.gamemode.load(), 1);
 
             BlockActionResult::Consume
         }

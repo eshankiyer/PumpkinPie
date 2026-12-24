@@ -194,6 +194,9 @@ impl BlockBehaviour for VineBlock {
                     with_face(props, direction, true).to_state_id(args.block),
                     BlockFlags::NOTIFY_ALL,
                 );
+                // `BlockItem.place` consumes the vine in vanilla.
+                args.item_stack
+                    .decrement_unless_creative(args.player.gamemode.load(), 1);
                 return BlockActionResult::Consume;
             }
         }

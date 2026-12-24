@@ -1,9 +1,51 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// Whether the transaction is a right click on a block (`UseItem` action 0).
+const fn is_block_click(transaction: &TransactionData) -> bool {
+    matches!(transaction, TransactionData::UseItem(data) if data.action_type.0 == 0)
+}
+
 impl BedrockClient {
-    #[allow(clippy::too_many_lines, clippy::collapsible_if, clippy::unreachable)]
     pub fn handle_inventory_action(&self, player: &Arc<Player>, packet: SInventoryTransaction) {
+        let is_block_click = is_block_click(&packet.transaction_data);
+        let has_prediction = packet
+            .actions
+            .iter()
+            .any(|action| action.window_id.is_some());
+        let held_before = player.inventory().held_item();
+        self.apply_inventory_action(player, packet);
+        // The client already shows its own prediction of the click, so it needs the result even
+        // when nothing changed here.
+        if is_block_click
+            && (has_prediction || !player.inventory().held_item().are_equal(&held_before))
+        {
+            self.send_main_inventory(player);
+        }
+    }
+
+    fn send_main_inventory(&self, player: &Player) {
+        let slots = player
+            .inventory()
+            .main_inventory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(NetworkItemStackDescriptor::from)
+            .collect();
+        self.try_enqueue_client_packet(&CInventoryContent {
+            container_id: VarUInt(0),
+            slots,
+            full_container_name: FullContainerName {
+                container_name: ContainerName::Inventory,
+                dynamic_id: None,
+            },
+            storage_item: NetworkItemStackDescriptor::default(),
+        });
+    }
+
+    #[allow(clippy::too_many_lines, clippy::collapsible_if, clippy::unreachable)]
+    fn apply_inventory_action(&self, player: &Arc<Player>, packet: SInventoryTransaction) {
         tracing::debug!("handle_inventory_action: packet={:?}", packet);
         let mut inventory_updated = false;
         let mut updates = Vec::new();
@@ -67,7 +109,11 @@ impl BedrockClient {
                 if old_stack.is_empty() && !new_stack.is_empty() {
                     player.drop_item(new_stack);
                 }
-            } else if let Some(window_id) = action.window_id {
+            } else if let Some(window_id) = action.window_id
+                // For a click on a block this is only what the client expects to happen. The
+                // interaction below changes the server's stack itself.
+                && !is_block_click(&packet.transaction_data)
+            {
                 if let Some(screen_slot) =
                     map_bedrock_slot_to_screen_handler(window_id, action.inventory_slot)
                 {
@@ -117,23 +163,7 @@ impl BedrockClient {
         }
 
         if inventory_updated {
-            let slots = player
-                .inventory()
-                .main_inventory
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .iter()
-                .map(NetworkItemStackDescriptor::from)
-                .collect();
-            self.try_enqueue_client_packet(&CInventoryContent {
-                container_id: VarUInt(0),
-                slots,
-                full_container_name: FullContainerName {
-                    container_name: ContainerName::Inventory,
-                    dynamic_id: None,
-                },
-                storage_item: NetworkItemStackDescriptor::default(),
-            });
+            self.send_main_inventory(player);
         }
 
         match packet.transaction_data {
@@ -293,7 +323,12 @@ impl BedrockClient {
                         // reports their break; writing the stale copy back would undo that
                         // damage or restore a broken tool, so only a changed stack is written.
                         if !stack.are_equal(&before) {
-                            player.inventory().set_held_item(stack);
+                            player.inventory().set_held_item(stack.clone());
+                            // Also shows the new stack to the players around.
+                            player.sync_hand_slot(
+                                player.inventory().get_selected_slot() as usize,
+                                stack,
+                            );
                         }
                     }
                 } else if data.action_type.0 == 1 {
