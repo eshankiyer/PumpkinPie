@@ -19,11 +19,6 @@ pub const ERROR_UNKNOWN_FUNCTION: CommandErrorType<1> = CommandErrorType::new(
     translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
 );
 
-pub const ERROR_UNKNOWN_TAG: CommandErrorType<1> = CommandErrorType::new(
-    translation::java::ARGUMENTS_FUNCTION_TAG_UNKNOWN,
-    translation::java::ARGUMENTS_FUNCTION_TAG_UNKNOWN,
-);
-
 /// The id of a datapack function, or of a function tag when written with a leading `#`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionId {
@@ -32,16 +27,11 @@ pub struct FunctionId {
 }
 
 impl FunctionId {
-    /// The `arguments.function.unknown` or `arguments.function.tag.unknown` error for this id
-    /// (`FunctionArgument.java:72-83`).
+    /// The `arguments.function.unknown` error for this id (`FunctionArgument.java:72-76`). Its
+    /// tag variant never happens: vanilla reads an unknown tag as an empty one.
     #[must_use]
     pub fn unknown_error(&self) -> CommandSyntaxError {
-        let id = TextComponent::text(self.id.to_string());
-        if self.is_tag {
-            ERROR_UNKNOWN_TAG.create_without_context(id)
-        } else {
-            ERROR_UNKNOWN_FUNCTION.create_without_context(id)
-        }
+        ERROR_UNKNOWN_FUNCTION.create_without_context(TextComponent::text(self.id.to_string()))
     }
 }
 

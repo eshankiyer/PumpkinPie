@@ -590,6 +590,9 @@ impl Server {
     }
 
     pub fn reload_datapacks(&self, server: &Arc<Self>) {
+        if self.datapack_manager.defer_reload() {
+            return;
+        }
         let enabled_packs = self.level_info.load().data_packs.enabled.clone();
         let world_path = self.basic_config.get_world_path();
         self.datapack_manager
@@ -1182,6 +1185,9 @@ impl Server {
     /// Main server tick method. This now handles both player/network ticking (which always runs)
     /// and world/game logic ticking (which is affected by freeze state).
     pub fn tick(self: &Arc<Self>) {
+        if self.datapack_manager.take_deferred_reload() {
+            self.reload_datapacks(self);
+        }
         if self.tick_rate_manager.runs_normally() || self.tick_rate_manager.is_sprinting() {
             self.tick_worlds();
             // Always run player and network ticking, even when game is frozen
@@ -1209,9 +1215,20 @@ impl Server {
         }
     }
 
+    /// The overworld's game time (`Level.getGameTime`), which vanilla shares between dimensions.
+    #[must_use]
+    pub fn game_time(&self) -> u64 {
+        self.get_world_from_dimension(&Dimension::OVERWORLD)
+            .get_world_age()
+            .max(0) as u64
+    }
+
     /// Ticks the game logic for all worlds. This is the part that is affected by `/tick freeze`.
     pub fn tick_worlds(self: &Arc<Self>) {
         self.task_scheduler.tick(self);
+        // `ServerLevel.tickTime` runs the queue with the new game time before anything else in
+        // the tick. The worlds advance their clocks to that time when they tick below.
+        self.scheduled_functions.tick(self, self.game_time() + 1);
 
         let worlds = self.worlds.load();
         let handle = self.runtime.clone();
@@ -1220,13 +1237,6 @@ impl Server {
             let _guard = handle.enter();
             world.tick(self);
         });
-
-        // Due functions are compared with the game time this tick just advanced to, the clock
-        // `/schedule` counts from (`ServerLevel.tickTime`).
-        let game_time = self
-            .get_world_from_dimension(&Dimension::OVERWORLD)
-            .get_world_age();
-        self.scheduled_functions.tick(self, game_time.max(0) as u64);
 
         // Global tasks
         self.player_data_storage.tick(self);

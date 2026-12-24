@@ -18,6 +18,12 @@ use crate::data::datapack::ExecuteFunctionError;
 const DESCRIPTION: &str = "Runs commands found in the corresponding function files.";
 const PERMISSION: &str = "minecraft:command.function";
 
+/// `FunctionCommand.ERROR_NO_FUNCTIONS`: the tag is unknown or empty.
+static ERROR_NO_FUNCTIONS: CommandErrorType<1> = CommandErrorType::new(
+    translation::java::COMMANDS_FUNCTION_SCHEDULED_NO_FUNCTIONS,
+    translation::java::COMMANDS_FUNCTION_SCHEDULED_NO_FUNCTIONS,
+);
+
 /// Port of vanilla's `ERROR_FUNCTION_INSTANTATION_FAILURE`
 /// (`FunctionCommand.java:49-51`): wraps a `MacroFunction.instantiate` failure
 /// (`MacroFunction.java:52-82`) raised while queueing the function
@@ -118,12 +124,16 @@ fn send_success_feedback(context: &CommandContext<'_>, executed_count: usize, na
 }
 
 /// Maps execution failures to their vanilla counterparts: unknown ids surface
-/// as `arguments.function.unknown` (or its tag variant) and macro instantiation failures as
+/// as `arguments.function.unknown`, tags without a function as
+/// `commands.function.scheduled.no_functions` and macro instantiation failures as
 /// `commands.function.instantiationFailure` (`FunctionCommand.java:49-51`,
 /// raised at `:139-141`).
 fn map_error(error: ExecuteFunctionError, requested: &FunctionId) -> CommandSyntaxError {
     match error {
         ExecuteFunctionError::Unknown(_) => requested.unknown_error(),
+        ExecuteFunctionError::NoFunctions(_) => {
+            ERROR_NO_FUNCTIONS.create_without_context(TextComponent::text(requested.id.to_string()))
+        }
         ExecuteFunctionError::InstantiationFailure {
             function_id,
             reason,

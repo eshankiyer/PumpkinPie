@@ -53,7 +53,6 @@ pub const ERROR_INVALID_INDEX: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_DATA_MODIFY_INVALID_INDEX,
 );
 
-/// Checks if an NBT tag exceeds the maximum nesting depth (512).
 /// `CompoundTag.merge`: compounds present on both sides are merged, anything else is replaced.
 pub fn merge_compound(target: &mut NbtCompound, source: &NbtCompound) {
     for (key, value) in &source.child_tags {
@@ -67,6 +66,7 @@ pub fn merge_compound(target: &mut NbtCompound, source: &NbtCompound) {
     }
 }
 
+/// Checks if an NBT tag exceeds the maximum nesting depth (512).
 pub fn is_too_deep(tag: &NbtTag, depth: usize) -> bool {
     if depth >= 512 {
         return true;

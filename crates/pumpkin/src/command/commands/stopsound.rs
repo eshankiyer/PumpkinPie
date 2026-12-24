@@ -1,9 +1,11 @@
 use pumpkin_data::translation;
+use pumpkin_protocol::java::client::play::SuggestionProviders;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use pumpkin_util::text::TextComponent;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
+use crate::command::argument_types::argument_type::WithClientSuggestions;
 use crate::command::argument_types::entity::EntityArgumentType;
 use crate::command::argument_types::identifier::IdentifierArgumentType;
 use crate::command::argument_types::sound_category::SoundCategoryArgumentType;
@@ -79,6 +81,11 @@ impl CommandExecutor for StopSoundExecutor {
     }
 }
 
+/// A sound id completed from the client's own list (`StopSoundCommand.java:27,38`).
+const fn sound_argument() -> WithClientSuggestions<IdentifierArgumentType> {
+    WithClientSuggestions(IdentifierArgumentType, SuggestionProviders::AvailableSounds)
+}
+
 pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistry) {
     registry.register_permission_or_panic(Permission::new(
         PERMISSION,
@@ -92,7 +99,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                 .executes(StopSoundExecutor(StopSoundMode::All))
                 .then(
                     literal("*").then(
-                        argument("sound", IdentifierArgumentType)
+                        argument("sound", sound_argument())
                             .executes(StopSoundExecutor(StopSoundMode::Sound)),
                     ),
                 )
@@ -100,7 +107,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                     argument("source", SoundCategoryArgumentType)
                         .executes(StopSoundExecutor(StopSoundMode::Category))
                         .then(
-                            argument("sound", IdentifierArgumentType)
+                            argument("sound", sound_argument())
                                 .executes(StopSoundExecutor(StopSoundMode::CategoryAndSound)),
                         ),
                 ),

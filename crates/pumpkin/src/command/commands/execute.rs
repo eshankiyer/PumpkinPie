@@ -384,7 +384,9 @@ fn map_function_condition_error(
     function: &FunctionId,
 ) -> CommandSyntaxError {
     match error {
-        ExecuteFunctionError::Unknown(_) => function.unknown_error(),
+        ExecuteFunctionError::Unknown(_) | ExecuteFunctionError::NoFunctions(_) => {
+            function.unknown_error()
+        }
         ExecuteFunctionError::InstantiationFailure {
             function_id,
             reason,
@@ -404,16 +406,16 @@ fn execute_function_modifier(
     expected: bool,
 ) -> crate::command::node::RedirectModifierResult {
     let function = FunctionArgumentType::get(context, "name")?;
-    let executed_count = context
+    let result = context
         .server()
         .datapack_manager
-        .execute_function(
-            context.server(),
-            &context.source,
-            &function.to_string(),
-            None,
-        )
-        .map_err(|error| map_function_condition_error(error, function))?;
+        .execute_function_condition(context.server(), &context.source, &function.to_string());
+    // `ExecuteCommand.java:1078-1079`: without a function to run, neither `if` nor `unless`
+    // continues, and there is no error.
+    if matches!(result, Err(ExecuteFunctionError::NoFunctions(_))) {
+        return Ok(vec![]);
+    }
+    let executed_count = result.map_err(|error| map_function_condition_error(error, function))?;
 
     if function_condition_matches(executed_count, expected) {
         Ok(vec![context.source.clone()])

@@ -1,4 +1,3 @@
-use pumpkin_data::dimension::Dimension;
 use pumpkin_data::translation;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
@@ -70,10 +69,7 @@ fn execute_schedule(context: &CommandContext, replace: bool) -> Result<i32, Comm
     }
 
     // `ScheduleCommand.schedule` counts from the level's game time, which every dimension shares.
-    let game_time = server
-        .get_world_from_dimension(&Dimension::OVERWORLD)
-        .get_world_age();
-    let tick_time = game_time.max(0) as u64 + time as u64;
+    let tick_time = server.scheduled_functions.now(server.game_time()) + time as u64;
 
     server.scheduled_functions.schedule(
         function_name.clone(),

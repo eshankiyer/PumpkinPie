@@ -2,12 +2,13 @@ pub mod function_loader;
 pub mod macro_function;
 pub mod recipe_loader;
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
 use pumpkin_data::translation;
@@ -22,8 +23,7 @@ use crate::server::recipe::RecipeManager;
 use macro_function::{InstantiationCache, InstantiationError, LoadedFunction};
 
 thread_local! {
-    /// Remaining command quota of the currently running function chain, or `None`
-    /// when no chain is running on this thread.
+    /// The function chain running on this thread, or `None` when no chain is running.
     ///
     /// Vanilla executes every function line through an `ExecutionContext` holding a
     /// `Deque<CommandQueueEntry>` and a `commandQuota` decremented once per queued
@@ -35,24 +35,140 @@ thread_local! {
     /// getting a fresh quota (`Commands.java:396-414`). Command execution is
     /// synchronous, so every nesting level between `execute_function` and the
     /// dispatcher runs on the same thread and a thread-local is the direct analogue.
-    static REMAINING_COMMAND_QUOTA: Cell<Option<i64>> = const { Cell::new(None) };
+    static FUNCTION_CHAIN: RefCell<Option<FunctionChain>> = const { RefCell::new(None) };
 }
 
-/// Clears the ambient command quota when the outermost function chain ends,
-/// including on unwind, so the next chain on this thread starts fresh.
-struct CommandQuotaScope;
+/// How deep `execute if|unless function` conditions may nest. A condition needs its result
+/// before the command can go on, so it runs on the native stack where vanilla queues it.
+const MAX_CONDITION_DEPTH: u32 = 64;
 
-impl CommandQuotaScope {
+/// How many called functions may wait to run. Vanilla allows 10,000,000
+/// (`ExecutionContext.java`), but an entry here owns its source and lines, so that many would not
+/// fit in memory.
+const MAX_QUEUED_CALLS: usize = 500_000;
+
+struct FunctionChain {
+    /// Commands the chain may still run.
+    remaining: i64,
+    limit: i64,
+    condition_depth: u32,
+    /// Functions called by the line that is running, in call order.
+    called: Vec<FunctionCall<CommandSource>>,
+    /// Calls waiting to run besides `called`, over all condition levels.
+    waiting: usize,
+    /// Too many calls were queued, so the whole chain ends.
+    overflowed: bool,
+}
+
+impl FunctionChain {
+    const fn new(limit: i64) -> Self {
+        Self {
+            remaining: limit,
+            limit,
+            condition_depth: 0,
+            called: Vec::new(),
+            waiting: 0,
+            overflowed: false,
+        }
+    }
+
+    /// `ExecutionContext.queueNext`: a function that forks over many entities queues calls far
+    /// faster than the quota ends them, so the queue has a limit of its own.
+    fn queue(&mut self, calls: Vec<FunctionCall<CommandSource>>) {
+        if self.overflowed {
+            return;
+        }
+        if self.waiting + self.called.len() + calls.len() > MAX_QUEUED_CALLS {
+            error!(
+                "Command execution stopped due to command queue overflow (max {MAX_QUEUED_CALLS})"
+            );
+            self.overflowed = true;
+            self.called = Vec::new();
+            return;
+        }
+        self.called.extend(calls);
+    }
+
+    /// Takes one command from the quota, or stops the whole chain once it is spent
+    /// (`ExecutionContext.java:88-92`).
+    fn take_quota(&mut self) -> bool {
+        if self.overflowed {
+            return false;
+        }
+        if self.remaining <= 0 {
+            // Vanilla logs the configured limit here (`ExecutionContext.java:89-91`).
+            info!(
+                "Command execution stopped due to limit (executed {} commands)",
+                self.limit
+            );
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
+/// Runs `action` on the ambient chain. `None` when no chain is running on this thread.
+fn with_chain<T>(action: impl FnOnce(&mut FunctionChain) -> T) -> Option<T> {
+    FUNCTION_CHAIN.with(|chain| chain.borrow_mut().as_mut().map(action))
+}
+
+/// Clears the ambient chain when the outermost function call ends, including on unwind, so the
+/// next chain on this thread starts fresh.
+struct FunctionChainScope;
+
+impl FunctionChainScope {
     fn enter(limit: i64) -> Self {
-        REMAINING_COMMAND_QUOTA.with(|quota| quota.set(Some(limit)));
+        FUNCTION_CHAIN.with(|chain| {
+            *chain.borrow_mut() = Some(FunctionChain::new(limit));
+        });
         Self
     }
 }
 
-impl Drop for CommandQuotaScope {
+impl Drop for FunctionChainScope {
     fn drop(&mut self) {
-        REMAINING_COMMAND_QUOTA.with(|quota| quota.set(None));
+        FUNCTION_CHAIN.with(|chain| *chain.borrow_mut() = None);
     }
+}
+
+/// One function being run: the source of its commands and the lines still to run.
+struct FunctionCall<S> {
+    source: S,
+    lines: std::vec::IntoIter<String>,
+}
+
+/// Runs `calls` in order. A function called by a line runs right after that line, before the
+/// rest of the caller, like vanilla's `ExecutionControl.queueNext`. It is not a native
+/// recursion, so only the quota limits how deep functions can call each other.
+///
+/// `run_line` also gets the number of calls still waiting, and returns the functions the line
+/// called. Returns how many lines of `calls`
+/// themselves ran.
+fn run_function_calls<S>(
+    calls: Vec<FunctionCall<S>>,
+    mut take_quota: impl FnMut() -> bool,
+    mut run_line: impl FnMut(&S, &str, usize) -> Vec<FunctionCall<S>>,
+) -> usize {
+    let mut executed = 0;
+    let mut stack: Vec<_> = calls.into_iter().rev().map(|call| (call, true)).collect();
+    while let Some((mut call, is_outermost)) = stack.pop() {
+        let Some(line) = call.lines.next() else {
+            continue;
+        };
+        if !take_quota() {
+            break;
+        }
+        let called = run_line(&call.source, &line, stack.len() + 1);
+        executed += usize::from(is_outermost);
+        // A finished caller is dropped first, so a function ending in a call to itself does not
+        // grow the stack.
+        if call.lines.len() > 0 {
+            stack.push((call, is_outermost));
+        }
+        stack.extend(called.into_iter().rev().map(|call| (call, false)));
+    }
+    executed
 }
 
 #[derive(Clone, Debug)]
@@ -69,9 +185,12 @@ pub struct LoadedDatapack {
 /// Why [`DatapackManager::execute_function`] failed.
 #[derive(Debug)]
 pub enum ExecuteFunctionError {
-    /// No function or function tag exists under this id (vanilla
-    /// `arguments.function.unknown`, raised by `FunctionArgument`).
+    /// No function exists under this id (vanilla `arguments.function.unknown`, raised by
+    /// `FunctionArgument`).
     Unknown(String),
+    /// The function tag is unknown or holds no loaded function. Vanilla does not tell the two
+    /// apart: `ServerFunctionLibrary.getTag` returns an empty list for an unknown tag.
+    NoFunctions(String),
     /// Macro instantiation failed. Port of
     /// `ERROR_FUNCTION_INSTANTATION_FAILURE`
     /// (`FunctionCommand.java:49-51`, raised at `:139-141`) wrapping the
@@ -86,7 +205,7 @@ pub enum ExecuteFunctionError {
 impl std::fmt::Display for ExecuteFunctionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unknown(id) if id.starts_with('#') => write!(f, "Unknown function tag: {id}"),
+            Self::NoFunctions(id) => write!(f, "No functions in tag: {id}"),
             Self::Unknown(id) => write!(f, "Unknown function: {id}"),
             Self::InstantiationFailure { reason, .. } => {
                 write!(f, "{}", reason.clone().get_text())
@@ -123,6 +242,8 @@ pub struct DatapackManager {
     /// `MacroFunction` object (`MacroFunction.java:36`), whose lifetime also
     /// ends on reload.
     instantiation_caches: Mutex<HashMap<String, InstantiationCache>>,
+    /// A reload that a running function asked for. See [`Self::defer_reload`].
+    reload_pending: AtomicBool,
 }
 
 impl Default for DatapackManager {
@@ -139,6 +260,7 @@ impl DatapackManager {
             functions: RwLock::new(HashMap::new()),
             function_tags: RwLock::new(HashMap::new()),
             instantiation_caches: Mutex::new(HashMap::new()),
+            reload_pending: AtomicBool::new(false),
         }
     }
 
@@ -304,16 +426,13 @@ impl DatapackManager {
     }
 
     /// Looks up a function (`namespace:path`) or function tag (`#namespace:path`). Returns
-    /// whether it is a function that needs macro arguments, or `None` if there is no such id.
+    /// whether it is a function that needs macro arguments, or `None` if there is no such
+    /// function. Every tag is found, because vanilla treats an unknown one as empty
+    /// (`ServerFunctionLibrary.getTag`).
     #[must_use]
     pub fn find_function(&self, name: &str) -> Option<bool> {
-        if let Some(tag_name) = name.strip_prefix('#') {
-            return self
-                .function_tags
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .contains_key(tag_name)
-                .then_some(false);
+        if name.starts_with('#') {
+            return Some(false);
         }
         self.functions
             .read()
@@ -322,8 +441,28 @@ impl DatapackManager {
             .map(LoadedFunction::is_macro)
     }
 
+    /// Whether a reload has to wait because a function is running on this thread. If so, it is
+    /// left for [`Self::take_deferred_reload`]: vanilla reloads asynchronously, so the running
+    /// functions finish first, and a `#minecraft:load` function that reloads does not recurse.
+    pub fn defer_reload(&self) -> bool {
+        let in_function = with_chain(|_| ()).is_some();
+        if in_function {
+            self.reload_pending.store(true, Ordering::Relaxed);
+        }
+        in_function
+    }
+
+    /// Whether a function asked for a reload since the last call.
+    pub fn take_deferred_reload(&self) -> bool {
+        self.reload_pending.swap(false, Ordering::Relaxed)
+    }
+
     /// Executes a function or function tag, optionally supplying macro
     /// arguments (vanilla `/function <name> <compound>`).
+    ///
+    /// Called by a function that is already running, it joins that chain: the lines run as soon
+    /// as the calling line is done, like vanilla reuses the ambient `ExecutionContext`
+    /// (`Commands.java:412-414`). Returns the number of lines run or queued.
     pub fn execute_function(
         &self,
         server: &Arc<Server>,
@@ -331,107 +470,108 @@ impl DatapackManager {
         name: &str,
         arguments: Option<&NbtCompound>,
     ) -> Result<usize, ExecuteFunctionError> {
-        // `FunctionCommand.modifySenderForExecution` suppresses output from commands dispatched
-        // by a function (`FunctionCommand.java:106-108`). Keep the original source for the
-        // caller's result/feedback and use the suppressed copy for every function line.
-        let function_source = function_source_for_execution(source);
+        let calls = self.instantiate_calls(source, name, arguments)?;
+        let line_count = calls.iter().map(|call| call.lines.len()).sum();
+        let mut calls = Some(calls);
+        with_chain(|chain| chain.queue(calls.take().unwrap_or_default()));
+        let Some(calls) = calls else {
+            return Ok(line_count);
+        };
 
-        // Vanilla clamps the chain limit to at least 1
-        // (`Commands.java:400`).
-        let fallback_registry = GameRuleRegistry::default();
-        let default_limit = fallback_registry.max_command_sequence_length.max(1);
-        let limit = source.world.as_ref().map_or(default_limit, |world| {
-            match world.get_game_rule(&GameRule::MaxCommandSequenceLength) {
-                GameRuleValue::Int(v) => v.max(1),
-                GameRuleValue::Bool(_) => default_limit,
-            }
-        });
-
-        // A nested call (function invoking `function ...`) joins the ambient
-        // chain and shares its quota, like vanilla reuses the ambient
-        // ExecutionContext (`Commands.java:412-414`).
-        if REMAINING_COMMAND_QUOTA.with(Cell::get).is_some() {
-            return self.execute_function_in_context(
-                server,
-                &function_source,
-                name,
-                arguments,
-                limit,
-            );
-        }
-
-        let _scope = CommandQuotaScope::enter(limit);
-        self.execute_function_in_context(server, &function_source, name, arguments, limit)
+        let _scope = FunctionChainScope::enter(command_limit(source));
+        Ok(run_in_chain(server, calls))
     }
 
-    /// Runs one function or function tag inside the current command chain.
-    ///
-    /// Port of the per-entry execution of vanilla's command queue
-    /// (`ExecutionContext.runCommandQueue`, `ExecutionContext.java:88-105`,
-    /// entries dispatched through `CommandQueueEntry.execute`,
-    /// `CommandQueueEntry.java:4-6`): every executed line costs one unit of the
-    /// chain quota, and an exhausted quota aborts the whole remaining chain with
-    /// vanilla's log message. Functions containing `$` macro lines are
-    /// instantiated first (`MacroFunction.instantiate`,
-    /// `MacroFunction.java:52-82`).
-    fn execute_function_in_context(
+    /// Runs a function or function tag for `execute if|unless function` and returns how many of
+    /// its lines ran. Unlike [`Self::execute_function`] it is finished when this returns.
+    pub fn execute_function_condition(
         &self,
         server: &Arc<Server>,
         source: &CommandSource,
         name: &str,
-        arguments: Option<&NbtCompound>,
-        limit: i64,
     ) -> Result<usize, ExecuteFunctionError> {
-        let (functions_to_run, is_tag) = if let Some(tag_name) = name.strip_prefix('#') {
-            let tags = self
-                .function_tags
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(fns) = tags.get(tag_name) else {
-                return Err(ExecuteFunctionError::Unknown(format!("#{tag_name}")));
-            };
-            (fns.clone(), true)
-        } else {
-            (vec![name.to_string()], false)
+        let calls = self.instantiate_calls(source, name, None)?;
+        let outer_calls = with_chain(|chain| {
+            if chain.condition_depth >= MAX_CONDITION_DEPTH {
+                return None;
+            }
+            chain.condition_depth += 1;
+            let outer_calls = std::mem::take(&mut chain.called);
+            let outer_waiting = chain.waiting;
+            chain.waiting += outer_calls.len();
+            Some((outer_calls, outer_waiting))
+        });
+        let Some(outer_calls) = outer_calls else {
+            let _scope = FunctionChainScope::enter(command_limit(source));
+            return Ok(run_in_chain(server, calls));
+        };
+        let Some((outer_calls, outer_waiting)) = outer_calls else {
+            warn!(
+                "Command execution stopped: function conditions nested deeper than {MAX_CONDITION_DEPTH}"
+            );
+            with_chain(|chain| chain.remaining = 0);
+            return Ok(0);
         };
 
-        let all_fns = self
+        let executed = run_in_chain(server, calls);
+        with_chain(|chain| {
+            chain.condition_depth -= 1;
+            chain.called = outer_calls;
+            chain.waiting = outer_waiting;
+        });
+        Ok(executed)
+    }
+
+    /// Resolves a function or function tag and instantiates everything it runs. No lock is held
+    /// afterwards, so the commands are free to reload datapacks.
+    fn instantiate_calls(
+        &self,
+        source: &CommandSource,
+        name: &str,
+        arguments: Option<&NbtCompound>,
+    ) -> Result<Vec<FunctionCall<CommandSource>>, ExecuteFunctionError> {
+        // `FunctionCommand.modifySenderForExecution` suppresses output from commands dispatched
+        // by a function (`FunctionCommand.java:106-108`). Keep the original source for the
+        // caller's result/feedback and use the suppressed copy for every function line.
+        let function_source = function_source_for_execution(source);
+        let tag = name.strip_prefix('#');
+        let ids = tag.map_or_else(
+            || vec![name.to_string()],
+            |tag| {
+                self.function_tags
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(tag)
+                    .cloned()
+                    .unwrap_or_default()
+            },
+        );
+
+        let functions = self
             .functions
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut total_executed = 0;
-
-        for fn_id in functions_to_run {
-            let Some(function) = all_fns.get(&fn_id) else {
-                if !is_tag {
-                    return Err(ExecuteFunctionError::Unknown(fn_id));
+        let mut calls = Vec::with_capacity(ids.len());
+        for id in ids {
+            let Some(function) = functions.get(&id) else {
+                if tag.is_none() {
+                    return Err(ExecuteFunctionError::Unknown(id));
                 }
                 continue;
             };
-
-            let lines = self.instantiate_lines(&fn_id, function, arguments)?;
-            for line in lines {
-                // Vanilla checks the quota before polling each queued entry and
-                // breaks out of the entire queue once it is spent
-                // (`ExecutionContext.java:89-92`).
-                let remaining = REMAINING_COMMAND_QUOTA.with(Cell::get).unwrap_or(limit);
-                if remaining <= 0 {
-                    // Vanilla logs the configured limit here
-                    // (`ExecutionContext.java:89-91`).
-                    info!("Command execution stopped due to limit (executed {limit} commands)");
-                    return Ok(total_executed);
-                }
-                REMAINING_COMMAND_QUOTA.with(|quota| quota.set(Some(remaining - 1)));
-
-                server
-                    .command_dispatcher
-                    .load()
-                    .handle_command(source, &line);
-                total_executed += 1;
-            }
+            calls.push(FunctionCall {
+                source: function_source.clone(),
+                lines: self
+                    .instantiate_lines(&id, function, arguments)?
+                    .into_iter(),
+            });
         }
+        drop(functions);
 
-        Ok(total_executed)
+        if calls.is_empty() {
+            return Err(ExecuteFunctionError::NoFunctions(name.to_string()));
+        }
+        Ok(calls)
     }
 
     /// Instantiates a function into the concrete command lines to dispatch.
@@ -794,6 +934,37 @@ impl DatapackManager {
     }
 }
 
+/// The `max_command_sequence_length` gamerule; vanilla clamps it to at least 1
+/// (`Commands.java:400`).
+fn command_limit(source: &CommandSource) -> i64 {
+    let default_limit = GameRuleRegistry::default()
+        .max_command_sequence_length
+        .max(1);
+    source.world.as_ref().map_or(default_limit, |world| {
+        match world.get_game_rule(&GameRule::MaxCommandSequenceLength) {
+            GameRuleValue::Int(v) => v.max(1),
+            GameRuleValue::Bool(_) => default_limit,
+        }
+    })
+}
+
+/// Dispatches the lines of `calls`, and of every function they call, on the ambient chain.
+fn run_in_chain(server: &Arc<Server>, calls: Vec<FunctionCall<CommandSource>>) -> usize {
+    let outer_waiting = with_chain(|chain| chain.waiting).unwrap_or_default();
+    run_function_calls(
+        calls,
+        || with_chain(FunctionChain::take_quota).unwrap_or(false),
+        |source, line, waiting| {
+            with_chain(|chain| chain.waiting = outer_waiting + waiting);
+            server
+                .command_dispatcher
+                .load()
+                .handle_command(source, line);
+            with_chain(|chain| std::mem::take(&mut chain.called)).unwrap_or_default()
+        },
+    )
+}
+
 /// Builds the execution source used by `FunctionCommand.runGuarded` after
 /// `modifySenderForExecution` (`FunctionCommand.java:235-264`, with source modification at
 /// `:106-108`).
@@ -883,7 +1054,89 @@ fn load_recipes_from_dir(
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandSource, function_source_for_execution};
+    use super::{
+        CommandSource, FunctionCall, FunctionChain, MAX_QUEUED_CALLS,
+        function_source_for_execution, run_function_calls,
+    };
+
+    fn call(lines: &[&str]) -> FunctionCall<()> {
+        FunctionCall {
+            source: (),
+            lines: lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .into_iter(),
+        }
+    }
+
+    /// `ExecutionControl.queueNext`: called functions run in call order, before the rest of the
+    /// function that called them.
+    #[test]
+    fn called_functions_run_before_the_rest_of_the_caller() {
+        let mut ran = Vec::new();
+        let executed = run_function_calls(
+            vec![call(&["a1", "call", "a2"]), call(&["b1"])],
+            || true,
+            |(), line, _| {
+                ran.push(line.to_string());
+                if line == "call" {
+                    vec![call(&["c1", "c2"]), call(&["d1"])]
+                } else {
+                    Vec::new()
+                }
+            },
+        );
+
+        assert_eq!(ran, ["a1", "call", "c1", "c2", "d1", "a2", "b1"]);
+        // Only the lines of the functions that were asked for count.
+        assert_eq!(executed, 4);
+    }
+
+    /// `ExecutionContext.handleQueueOverflow`: an overflow drops the queue and ends the chain.
+    #[test]
+    fn a_queue_overflow_ends_the_chain() {
+        let calls = || {
+            vec![FunctionCall {
+                source: CommandSource::dummy(),
+                lines: Vec::new().into_iter(),
+            }]
+        };
+        let mut chain = FunctionChain::new(10);
+        chain.waiting = MAX_QUEUED_CALLS - 1;
+        chain.queue(calls());
+        assert_eq!(chain.called.len(), 1);
+        assert!(chain.take_quota());
+
+        chain.queue(calls());
+        assert!(chain.overflowed && chain.called.is_empty());
+        chain.queue(calls());
+        assert!(chain.called.is_empty());
+        assert!(!chain.take_quota());
+    }
+
+    /// A function that calls itself ends at the command limit instead of the stack's.
+    #[test]
+    fn endless_recursion_stops_at_the_quota() {
+        let mut quota = 65536;
+        let mut ran = 0;
+        run_function_calls(
+            vec![call(&["say hi", "function self", "say bye"])],
+            || {
+                quota -= 1;
+                quota >= 0
+            },
+            |(), line, _| {
+                ran += 1;
+                if line == "function self" {
+                    vec![call(&["say hi", "function self", "say bye"])]
+                } else {
+                    Vec::new()
+                }
+            },
+        );
+        assert_eq!(ran, 65536);
+    }
 
     /// `FunctionCommand.modifySenderForExecution` (`FunctionCommand.java:106-108`) suppresses
     /// output on the function execution source while leaving the caller's source unchanged.
