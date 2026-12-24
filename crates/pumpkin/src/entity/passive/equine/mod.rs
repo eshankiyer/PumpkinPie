@@ -897,7 +897,7 @@ pub trait AbstractHorse: Animal {
     /// saddled horse-family mob, regardless of the player's held item.
     fn has_saddled_player_passenger(&self) -> bool {
         if !AbstractHorse::is_saddled(self) {
-            return Mob::has_controlling_passenger(self);
+            return self.default_has_controlling_passenger();
         }
         let passenger = self
             .get_entity()
@@ -909,7 +909,7 @@ pub trait AbstractHorse: Animal {
         if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
             return true;
         }
-        Mob::has_controlling_passenger(self)
+        self.default_has_controlling_passenger()
     }
 
     fn equip_saddle(&self, player: &Arc<Player>, item_stack: &mut ItemStack) {

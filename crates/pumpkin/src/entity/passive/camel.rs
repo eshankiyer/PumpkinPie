@@ -333,7 +333,7 @@ impl Mob for CamelEntity {
     /// inherits unchanged: a saddled camel is controlled by its first player passenger.
     fn has_controlling_passenger(&self) -> bool {
         if !self.is_saddled() {
-            return Mob::has_controlling_passenger(self);
+            return self.default_has_controlling_passenger();
         }
         let passenger = self
             .get_entity()
@@ -345,7 +345,7 @@ impl Mob for CamelEntity {
         if passenger.is_some_and(|passenger| passenger.get_player().is_some()) {
             return true;
         }
-        Mob::has_controlling_passenger(self)
+        self.default_has_controlling_passenger()
     }
 
     /// `Camel.mobInteract` (`Camel.java:380-401`). Vanilla needs no saddle to mount and seats two

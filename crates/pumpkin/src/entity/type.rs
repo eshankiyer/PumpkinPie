@@ -1232,3 +1232,67 @@ mod squid_spawn_rule_tests {
         assert!(is_below_glow_squid_y_threshold(sea_level - 100, sea_level));
     }
 }
+
+#[cfg(test)]
+mod controlling_passenger_tests {
+    use std::sync::{Arc, Weak, mpsc};
+    use std::time::Duration;
+
+    use arc_swap::ArcSwap;
+    use pumpkin_config::world::LevelConfig;
+    use pumpkin_data::{dimension::Dimension, entity::EntityType};
+    use pumpkin_util::math::vector3::Vector3;
+    use pumpkin_util::world_seed::Seed;
+    use pumpkin_world::{dimension::into_level, world_info::LevelData};
+
+    use super::from_type;
+    use crate::{block::registry::default_registry, entity::mob::Mob, world::World};
+
+    /// `Mob.getControllingPassenger` (`Mob.java:221-224`) and every override of it return null for
+    /// a mob nobody rides. An override that means to call `super` but dispatches back to itself
+    /// never returns, and takes the world tick with it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_mob_without_a_rider_has_a_controlling_passenger() {
+        let temp = tempfile::tempdir().unwrap();
+        let world = Arc::new(World::load(
+            into_level(
+                Dimension::OVERWORLD,
+                &LevelConfig::default(),
+                temp.path().to_path_buf(),
+                0,
+            ),
+            Arc::new(ArcSwap::from_pointee(LevelData::default(Seed(0)))),
+            Arc::default(),
+            Dimension::OVERWORLD,
+            default_registry(),
+            Weak::new(),
+        ));
+
+        let mut mobs = 0;
+        for entity_type in (0..).map_while(EntityType::from_raw) {
+            let entity = from_type(
+                entity_type,
+                Vector3::new(0.0, 64.0, 0.0),
+                &world,
+                uuid::Uuid::new_v4(),
+            );
+            if entity.get_mob().is_none() {
+                continue;
+            }
+            mobs += 1;
+            // On a thread of its own, because the failure is an endless loop.
+            let (answer_tx, answer_rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let answer = entity.get_mob().map(Mob::has_controlling_passenger);
+                let _ = answer_tx.send(answer);
+            });
+            assert_eq!(
+                answer_rx.recv_timeout(Duration::from_secs(10)),
+                Ok(Some(false)),
+                "{}",
+                entity_type.resource_name
+            );
+        }
+        assert!(mobs > 80, "only {mobs} mobs were checked");
+    }
+}

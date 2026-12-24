@@ -96,8 +96,11 @@ Consequences that have already bitten:
 - Overriding a trait method bypasses bookkeeping the default wrapper performed. When you
   override, check what the default did (`last_attack_time`, `on_successful_attack`) and
   either replicate it or confirm it is inert for your type.
-- A vanilla `super.method()` call has no direct analogue. Call the trait default
-  explicitly, or restructure.
+- A vanilla `super.method()` call has no direct analogue. `Trait::method(self)` inside an
+  override is not one: it dispatches to the same override and never returns. An optimized
+  build turns that into a silent endless loop, so one horse that wanted to stroll froze the
+  world tick (`has_controlling_passenger`). Give the default body its own name
+  (`default_has_controlling_passenger`) and call that.
 
 ### Vanilla stubs and client-only methods
 

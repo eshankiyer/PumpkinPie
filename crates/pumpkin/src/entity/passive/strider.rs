@@ -267,7 +267,7 @@ impl Mob for StriderEntity {
             && super::equine::is_valid_saddle_item(&saddle, self.get_entity().entity_type);
         drop(equipment);
         if !saddled {
-            return Mob::has_controlling_passenger(self);
+            return self.default_has_controlling_passenger();
         }
 
         let passenger = self
@@ -278,17 +278,17 @@ impl Mob for StriderEntity {
             .first()
             .cloned();
         let Some(passenger) = passenger else {
-            return Mob::has_controlling_passenger(self);
+            return self.default_has_controlling_passenger();
         };
         let Some(player) = passenger.get_player() else {
-            return Mob::has_controlling_passenger(self);
+            return self.default_has_controlling_passenger();
         };
         let main_hand = player.inventory().held_item().item.id;
         if main_hand == Item::WARPED_FUNGUS_ON_A_STICK.id {
             return true;
         }
         player.inventory().off_hand_item().item.id == Item::WARPED_FUNGUS_ON_A_STICK.id
-            || Mob::has_controlling_passenger(self)
+            || self.default_has_controlling_passenger()
     }
 
     /// `Strider.tick` before `super.tick()` (`Strider.java:298-312`); `mob_tick` is skipped for
