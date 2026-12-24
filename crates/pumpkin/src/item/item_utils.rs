@@ -3,11 +3,12 @@ use pumpkin_inventory::screen_handler::InventoryPlayer;
 
 use crate::entity::player::Player;
 
-/// `ItemUtils.createFilledResult(itemStack, player, newItemStack, limitCreativeStackSize)`
-/// (`ItemUtils.java:15-37`). One held item is consumed, unless the player has infinite
-/// materials; the result replaces an emptied stack, and otherwise goes to the inventory or is
-/// dropped. With `limit_creative_stack_size` an infinite-materials player keeps the held stack
-/// and only receives the result if no equal stack is already in the inventory.
+/// `ItemUtils.createFilledResult` (`ItemUtils.java:15-37`): swaps one held item for its result.
+///
+/// One held item is consumed, unless the player has infinite materials; the result replaces an
+/// emptied stack, and otherwise goes to the inventory or is dropped. With
+/// `limit_creative_stack_size` an infinite-materials player keeps the held stack and only
+/// receives the result if no equal stack is already in the inventory.
 ///
 /// `held` is the caller's copy of the hand stack, so the caller has to write it back.
 pub fn create_filled_result(

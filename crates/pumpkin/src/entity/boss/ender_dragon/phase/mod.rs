@@ -130,12 +130,10 @@ pub(super) fn sitting_on_hurt(direct: Option<&dyn EntityBase>, damage: f32) -> f
             || id == EntityType::WIND_CHARGE.id
     });
 
-    if let Some(projectile) = arrow_or_wind_charge {
+    arrow_or_wind_charge.map_or(damage, |projectile| {
         projectile.set_on_fire_for(1.0);
         0.0
-    } else {
-        damage
-    }
+    })
 }
 
 pub struct PhaseManager {
