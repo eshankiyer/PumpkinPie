@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::num::NonZeroI32;
+use std::sync::{Arc, Mutex};
 
 use bytes::BufMut;
 use crossbeam::atomic::AtomicCell;
@@ -26,6 +27,28 @@ use crate::net::java::JavaClient;
 use crate::world::World;
 use crate::world::chunker::{get_view_distance, is_within_view_distance};
 
+/// A player that may see tracked entities, with what [`TrackedEntity::update_viewer`] needs of it
+/// read once instead of once per entity.
+struct Viewer<'a> {
+    player: &'a Arc<Player>,
+    view_distance: i32,
+}
+
+impl<'a> Viewer<'a> {
+    /// `None` for a joining player: it is in `World::players` before its client has a level and
+    /// the player-info entries; pairing then would send spawns the client drops, and `seen_by`
+    /// would stop them from ever being resent (`World::track_joined_player`).
+    fn new(player: &'a Arc<Player>) -> Option<Self> {
+        player
+            .entity_tracking_ready
+            .load(std::sync::atomic::Ordering::Acquire)
+            .then(|| Self {
+                player,
+                view_distance: NonZeroI32::from(get_view_distance(player)).get(),
+            })
+    }
+}
+
 pub struct TrackedEntity {
     pub entity: Arc<dyn EntityBase>,
     pub entity_id: i32,
@@ -37,6 +60,10 @@ pub struct TrackedEntity {
     /// The [`viewer_state`] seen by the last [`EntityTracker::update_all`]; `None` for
     /// anything but a player.
     last_viewer_state: AtomicCell<Option<(bool, i32)>>,
+    /// Whether the entity left the tracker. Held while a viewer is added or removed together
+    /// with the packet that tells it, because players are updated from several threads:
+    /// otherwise a spawn could overtake a removal and leave a ghost on the client.
+    removed: Mutex<bool>,
 }
 
 /// What `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1171-1177`) reads from a player:
@@ -79,6 +106,7 @@ impl TrackedEntity {
             seen_by: DashSet::new(),
             last_section_pos: AtomicCell::new(last_section_pos),
             last_viewer_state,
+            removed: Mutex::new(false),
         }
     }
 
@@ -86,11 +114,15 @@ impl TrackedEntity {
         entity: &Arc<dyn EntityBase>,
         result: &mut Vec<Arc<dyn EntityBase>>,
     ) {
-        if let Ok(passengers) = entity.get_entity().passengers.try_lock() {
-            for passenger in passengers.iter() {
-                result.push(passenger.clone());
-                Self::collect_indirect_passengers(passenger, result);
-            }
+        let passengers = entity
+            .get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for passenger in passengers {
+            Self::collect_indirect_passengers(&passenger, result);
+            result.push(passenger);
         }
     }
 
@@ -114,50 +146,66 @@ impl TrackedEntity {
         self.entity.broadcast_to_player(player)
     }
 
-    pub fn update_player(&self, player: &Arc<Player>, _world: &World) {
+    /// Vanilla `ChunkMap.TrackedEntity.updatePlayer`.
+    fn update_viewer(&self, viewer: &Viewer<'_>) {
+        let player = viewer.player;
         if player.get_entity().entity_id == self.entity_id {
             return;
         }
-        // A joining player is in `World::players` before its client has a level and the
-        // player-info entries; pairing then would send spawns the client drops, and
-        // `seen_by` would stop them from ever being resent (`World::track_joined_player`).
-        if !player
-            .entity_tracking_ready
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
+        let player_id = &player.gameprofile.id;
+        // Most pairs are far apart. They are settled without the lock or a look at passengers.
+        if !self.is_in_view_distance(viewer) && !self.seen_by.contains(player_id) {
             return;
         }
 
-        let player_entity = player.get_entity();
-        let player_pos = player_entity.pos.load();
+        let removed = self
+            .removed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *removed {
+            return;
+        }
+        let is_visible = self.is_in_view_distance(viewer)
+            && self.is_in_tracking_range(player)
+            && self.broadcast_to_player(player);
+        if is_visible {
+            if self.seen_by.insert(*player_id) {
+                self.add_pairing(player);
+            }
+        } else if self.seen_by.remove(player_id).is_some() {
+            self.remove_pairing(player);
+        }
+        drop(removed);
+    }
+
+    fn horizontal_distance_squared(&self, player: &Player) -> f64 {
+        let player_pos = player.get_entity().pos.load();
         let entity_pos = self.entity.get_entity().pos.load();
         let dx = player_pos.x - entity_pos.x;
         let dz = player_pos.z - entity_pos.z;
-        let dist_sq = dx.mul_add(dx, dz * dz);
-
-        let player_vd = get_view_distance(player).get() as i32;
-        let effective_range = self.get_effective_range();
-        let visible_range_blocks = f64::from((effective_range as i32).min(player_vd) * 16);
-        let range_sq = visible_range_blocks * visible_range_blocks;
-
-        let entity_chunk = self.entity.get_entity().chunk_pos.load();
-        let player_chunk = player_entity.chunk_pos.load();
-        let in_view = is_within_view_distance(entity_chunk, player_chunk, player_vd);
-
-        let is_visible = dist_sq <= range_sq && self.broadcast_to_player(player) && in_view;
-
-        if is_visible {
-            if self.seen_by.insert(player.gameprofile.id) {
-                self.add_pairing(player);
-            }
-        } else if self.seen_by.remove(&player.gameprofile.id).is_some() {
-            self.remove_pairing(player);
-        }
+        dx.mul_add(dx, dz * dz)
     }
 
-    pub fn update_players(&self, players: &[Arc<Player>], world: &World) {
-        for player in players {
-            self.update_player(player, world);
+    fn is_in_view_distance(&self, viewer: &Viewer<'_>) -> bool {
+        self.horizontal_distance_squared(viewer.player)
+            <= chunks_to_blocks_squared(viewer.view_distance)
+            && is_within_view_distance(
+                self.entity.get_entity().chunk_pos.load(),
+                viewer.player.get_entity().chunk_pos.load(),
+                viewer.view_distance,
+            )
+    }
+
+    /// Passengers can only extend the range, so they matter only beyond the entity's own.
+    fn is_in_tracking_range(&self, player: &Player) -> bool {
+        let distance_squared = self.horizontal_distance_squared(player);
+        distance_squared <= chunks_to_blocks_squared(self.tracking_range as i32)
+            || distance_squared <= chunks_to_blocks_squared(self.get_effective_range() as i32)
+    }
+
+    fn update_viewers(&self, viewers: &[Viewer<'_>]) {
+        for viewer in viewers {
+            self.update_viewer(viewer);
         }
     }
 
@@ -283,6 +331,11 @@ impl TrackedEntity {
     }
 
     pub fn broadcast_removed(&self, world: &World) {
+        let mut removed = self
+            .removed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *removed = true;
         let entity_ids = [self.entity_id.into()];
         let je_packet = CRemoveEntities::new(&entity_ids);
         let be_packet = CRemoveActor::new(VarLong(i64::from(self.entity_id)));
@@ -306,6 +359,7 @@ impl TrackedEntity {
         World::broadcast_bedrock_grouped(&be_packet, bedrock_recipients.into_iter());
 
         self.seen_by.clear();
+        drop(removed);
     }
 
     pub fn remove_player(&self, player_uuid: &Uuid) {
@@ -434,6 +488,15 @@ impl TrackedEntity {
     }
 }
 
+fn viewers(players: &[Arc<Player>]) -> Vec<Viewer<'_>> {
+    players.iter().filter_map(Viewer::new).collect()
+}
+
+fn chunks_to_blocks_squared(chunks: i32) -> f64 {
+    let blocks = f64::from(chunks * 16);
+    blocks * blocks
+}
+
 /// Vanilla `ChunkMap.addEntity` never tracks `EnderDragonPart`s (they live in
 /// `ServerLevel.dragonParts` and are hit through the dragon) and skips entity types whose
 /// client tracking range is zero.
@@ -443,7 +506,10 @@ pub const fn chunk_map_tracks(is_dragon_part: bool, client_tracking_range: u32) 
 }
 
 pub struct EntityTracker {
-    pub entity_map: DashMap<i32, Arc<TrackedEntity>>,
+    entity_map: DashMap<i32, Arc<TrackedEntity>>,
+    /// The values of `entity_map`, built when asked for and dropped when an entity is added or
+    /// removed. Every movement packet walks them.
+    snapshot: Mutex<Option<Arc<[Arc<TrackedEntity>]>>>,
 }
 
 impl Default for EntityTracker {
@@ -457,6 +523,7 @@ impl EntityTracker {
     pub fn new() -> Self {
         Self {
             entity_map: DashMap::new(),
+            snapshot: Mutex::new(None),
         }
     }
 
@@ -479,11 +546,25 @@ impl EntityTracker {
 
     /// The tracked entities, copied out so that pairing never runs while a shard of the map is
     /// locked: the callbacks look entities up again, which deadlocks once a writer is waiting.
-    fn snapshot(&self) -> Vec<Arc<TrackedEntity>> {
-        self.entity_map
-            .iter()
-            .map(|entry| entry.value().clone())
-            .collect()
+    fn snapshot(&self) -> Arc<[Arc<TrackedEntity>]> {
+        self.snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert_with(|| {
+                self.entity_map
+                    .iter()
+                    .map(|entry| entry.value().clone())
+                    .collect()
+            })
+            .clone()
+    }
+
+    /// Has to follow every change of `entity_map`.
+    fn invalidate_snapshot(&self) {
+        *self
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub fn for_each_entity_tracked_by<F: FnMut(&Arc<dyn EntityBase>)>(
@@ -491,7 +572,7 @@ impl EntityTracker {
         player: &Player,
         mut f: F,
     ) {
-        for tracked in self.snapshot() {
+        for tracked in self.snapshot().iter() {
             if tracked.seen_by.contains(&player.gameprofile.id) {
                 f(&tracked.entity);
             }
@@ -515,17 +596,17 @@ impl EntityTracker {
             track_deltas,
         ));
         self.entity_map.insert(entity_id, tracked.clone());
+        self.invalidate_snapshot();
 
         let players = world.players.load();
-        tracked.update_players(players.as_ref(), world);
+        tracked.update_viewers(&viewers(&players));
 
         if let Some(player) = entity.get_player()
             && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+            && let Some(viewer) = Viewer::new(&player_arc)
         {
-            for other in self.snapshot() {
-                if other.entity_id != entity_id {
-                    other.update_player(&player_arc, world);
-                }
+            for other in self.snapshot().iter() {
+                other.update_viewer(&viewer);
             }
         }
     }
@@ -534,12 +615,13 @@ impl EntityTracker {
         let entity_id = entity.get_entity().entity_id;
         if let Some(player) = entity.get_player() {
             let player_id = player.gameprofile.id;
-            for entry in &self.entity_map {
-                entry.value().remove_player(&player_id);
+            for tracked in self.snapshot().iter() {
+                tracked.remove_player(&player_id);
             }
         }
 
         if let Some((_, tracked)) = self.entity_map.remove(&entity_id) {
+            self.invalidate_snapshot();
             tracked.broadcast_removed(world);
         }
     }
@@ -556,12 +638,12 @@ impl EntityTracker {
         if let Some(tracked) = self.entity_map.get(&player.get_entity().entity_id) {
             tracked.last_section_pos.store(new_pos);
         }
-        for tracked in self.snapshot() {
+        let viewer = Viewer::new(player);
+        for tracked in self.snapshot().iter() {
             if tracked.entity_id == player.get_entity().entity_id {
-                let players = world.players.load();
-                tracked.update_players(players.as_ref(), world);
-            } else {
-                tracked.update_player(player, world);
+                tracked.update_viewers(&viewers(&world.players.load()));
+            } else if let Some(viewer) = &viewer {
+                tracked.update_viewer(viewer);
             }
         }
     }
@@ -575,17 +657,17 @@ impl EntityTracker {
                 get_section_cord(pos.z.floor() as i32),
             );
             tracked.last_section_pos.store(new_pos);
-            let players = world.players.load();
-            tracked.update_players(players.as_ref(), world);
+            tracked.update_viewers(&viewers(&world.players.load()));
         }
     }
 
     pub fn update_all(&self, world: &World) {
         let players = world.players.load();
+        let all_viewers = viewers(&players);
         let mut moved_players = Vec::new();
         let tracked_entities = self.snapshot();
 
-        for tracked in &tracked_entities {
+        for tracked in tracked_entities.iter() {
             let pos = tracked.entity.get_entity().pos.load();
             let new_pos = Vector3::new(
                 get_section_cord(pos.x.floor() as i32),
@@ -596,7 +678,7 @@ impl EntityTracker {
             let viewer_state = viewer_state(tracked.entity.as_ref());
             let viewer_changed = tracked.last_viewer_state.swap(viewer_state) != viewer_state;
             if old_pos != new_pos || viewer_changed {
-                tracked.update_players(players.as_ref(), world);
+                tracked.update_viewers(&all_viewers);
                 if let Some(player) = tracked.entity.get_player()
                     && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
                 {
@@ -607,12 +689,13 @@ impl EntityTracker {
         }
 
         if !moved_players.is_empty() {
-            for tracked in &tracked_entities {
-                tracked.update_players(&moved_players, world);
+            let moved_viewers = viewers(&moved_players);
+            for tracked in tracked_entities.iter() {
+                tracked.update_viewers(&moved_viewers);
             }
         }
 
-        for tracked in &tracked_entities {
+        for tracked in tracked_entities.iter() {
             if tracked.entity.get_entity().synched_data.is_dirty() {
                 tracked.entity.get_entity().send_dirty_entity_data();
             }
