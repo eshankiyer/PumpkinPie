@@ -75,6 +75,8 @@ pub struct ArrowEntity {
     /// arrow can notice when that block is replaced and fall.
     pub last_block_state_id: AtomicCell<Option<BlockStateId>>,
     pierced_entity_ids: Mutex<HashSet<i32>>,
+    /// Vanilla `AbstractArrow.piercedAndKilledEntities`, as entity type ids.
+    pierced_and_killed: Mutex<Vec<u16>>,
     /// Vanilla `AbstractArrow.firedFromWeapon`: the weapon whose enchantments apply on spawn.
     pub weapon: RwLock<Option<ItemStack>>,
 }
@@ -120,6 +122,7 @@ impl ArrowEntity {
             last_block_pos: Arc::new(std::sync::RwLock::new(None)),
             last_block_state_id: AtomicCell::new(None),
             pierced_entity_ids: Mutex::new(HashSet::new()),
+            pierced_and_killed: Mutex::new(Vec::new()),
             weapon: RwLock::new(None),
         }
     }
@@ -167,6 +170,7 @@ impl ArrowEntity {
             last_block_pos: Arc::new(std::sync::RwLock::new(None)),
             last_block_state_id: AtomicCell::new(None),
             pierced_entity_ids: Mutex::new(HashSet::new()),
+            pierced_and_killed: Mutex::new(Vec::new()),
             weapon: RwLock::new(None),
         }
     }
@@ -387,6 +391,10 @@ impl ArrowEntity {
     /// Vanilla `AbstractArrow.resetPiercedEntities` (`AbstractArrow.java:388-396`).
     fn reset_pierced_entities(&self) {
         self.pierced_entity_ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.pierced_and_killed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
@@ -992,6 +1000,14 @@ impl EntityBase for ArrowEntity {
                     }
                 }
 
+                // `LivingEntity.isAlive`: a killed mob stays in the world while it falls over.
+                if target
+                    .get_living_entity()
+                    .is_some_and(|living| living.health.load() <= 0.0)
+                {
+                    self.on_target_killed(target.get_entity().entity_type.id, pierce, &world);
+                }
+
                 // `AbstractArrow.java:500`: played for every target the damage landed on,
                 // living or not, at a random pitch and only to nearby players.
                 world.play_sound_fine(
@@ -1068,6 +1084,41 @@ impl EntityBase for ArrowEntity {
 }
 
 impl ArrowEntity {
+    /// `CriteriaTriggers.KILLED_BY_ARROW` (`AbstractArrow.java:489-499`): a piercing arrow
+    /// reports everything it has killed so far, any other arrow only this target.
+    fn on_target_killed(&self, victim: u16, pierce: u8, world: &crate::world::World) {
+        let victims = if pierce > 0 {
+            let mut killed = self
+                .pierced_and_killed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            killed.push(victim);
+            killed.clone()
+        } else {
+            vec![victim]
+        };
+        // Both advancements ask for `fired_from_weapon: minecraft:crossbow`.
+        if self
+            .get_weapon_item()
+            .is_none_or(|weapon| weapon.item.id != Item::CROSSBOW.id)
+        {
+            return;
+        }
+        let Some(player) = self.owner_id.and_then(|id| world.get_player_by_id(id)) else {
+            return;
+        };
+        if killed_two_phantoms(&victims) {
+            player.trigger_advancement(
+                crate::entity::player::advancement::trigger::AdvancementTrigger::TwoBirdsOneArrow,
+            );
+        }
+        if killed_five_entity_types(&victims) {
+            player.trigger_advancement(
+                crate::entity::player::advancement::trigger::AdvancementTrigger::Arbalistic,
+            );
+        }
+    }
+
     fn register_piercing_hit(&self, target_id: i32, pierce: u8) -> bool {
         let Ok(mut pierced_entity_ids) = self.pierced_entity_ids.lock() else {
             tracing::error!("arrow pierced-entity set is poisoned");
@@ -1210,6 +1261,20 @@ const fn arrow_flags_byte(critical: bool) -> u8 {
     if critical { 0x01 } else { 0 }
 }
 
+/// `two_birds_one_arrow.json`: two phantoms among the victims.
+fn killed_two_phantoms(victims: &[u16]) -> bool {
+    victims
+        .iter()
+        .filter(|id| **id == EntityType::PHANTOM.id)
+        .count()
+        >= 2
+}
+
+/// `arbalistic.json`: `unique_entity_types` is exactly 5.
+fn killed_five_entity_types(victims: &[u16]) -> bool {
+    victims.iter().collect::<HashSet<_>>().len() == 5
+}
+
 const fn piercing_hit_limit(pierce_level: u8) -> usize {
     pierce_level as usize + 1
 }
@@ -1218,7 +1283,7 @@ const fn piercing_hit_limit(pierce_level: u8) -> usize {
 mod tests {
     use super::{
         ArrowEntity, arrow_flags_byte, arrow_hit_pitch, block_hit_offset, calculate_arrow_damage,
-        crit_bonus_bound, piercing_hit_limit,
+        crit_bonus_bound, killed_five_entity_types, killed_two_phantoms, piercing_hit_limit,
     };
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::{
@@ -1374,6 +1439,27 @@ mod tests {
     fn arrow_damage_uses_configured_base_damage() {
         assert_eq!(calculate_arrow_damage(1.5, 2.0), 3);
         assert_eq!(calculate_arrow_damage(1.5, 4.0), 6);
+    }
+
+    #[test]
+    fn crossbow_advancements_need_every_victim() {
+        let phantom = EntityType::PHANTOM.id;
+        let zombie = EntityType::ZOMBIE.id;
+        assert!(!killed_two_phantoms(&[phantom]));
+        assert!(!killed_two_phantoms(&[phantom, zombie]));
+        assert!(killed_two_phantoms(&[phantom, zombie, phantom]));
+
+        let mut victims = vec![
+            zombie,
+            phantom,
+            EntityType::SKELETON.id,
+            EntityType::CREEPER.id,
+        ];
+        assert!(!killed_five_entity_types(&victims));
+        victims.push(zombie);
+        assert!(!killed_five_entity_types(&victims));
+        victims[4] = EntityType::SPIDER.id;
+        assert!(killed_five_entity_types(&victims));
     }
 
     #[test]

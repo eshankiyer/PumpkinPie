@@ -266,6 +266,25 @@ const fn default_attack_range(interaction_range: f64) -> AttackRangeImpl {
     }
 }
 
+/// Whether vanilla calls `EnchantmentHelper.doPostAttackEffects`, which is what runs Thorns, for
+/// this damage. It does for melee hits and most projectiles, but fireworks, splash water, the
+/// warden's sonic boom and Thorns itself only call `hurtServer`.
+fn runs_post_attack_effects(damage_type: &DamageType, direct: Option<&dyn EntityBase>) -> bool {
+    if [
+        DamageType::FIREWORKS,
+        DamageType::SONIC_BOOM,
+        DamageType::THORNS,
+    ]
+    .contains(damage_type)
+    {
+        return false;
+    }
+    !direct.is_some_and(|direct| {
+        let direct = direct.get_entity().entity_type;
+        direct == &EntityType::SPLASH_POTION || direct == &EntityType::LINGERING_POTION
+    })
+}
+
 fn armor_resists_damage(stack: &ItemStack, damage_type: &DamageType) -> bool {
     let Some(resistant) = stack.get_data_component::<DamageResistantImpl>() else {
         return false;
@@ -4016,18 +4035,6 @@ impl LivingEntity {
                         killer_player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::SniperDuel);
                     }
                 }
-
-                if resource_name == "phantom" {
-                    killer_player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::TwoBirdsOneArrow);
-                }
-
-                let held_item = killer_player.inventory().held_item();
-                let is_crossbow = held_item.item.registry_key == "crossbow";
-                if is_crossbow {
-                    killer_player.trigger_advancement(
-                        crate::entity::player::advancement::trigger::AdvancementTrigger::Arbalistic,
-                    );
-                }
             }
             killer_player.increment_stat(
                 StatisticCategory::Killed,
@@ -6854,7 +6861,8 @@ impl LivingEntity {
             // with Thorns rolls independently, chance = 0.15 * level. On success it
             // damages the attacker (DamageType::THORNS, uniform 1.0-5.0) and wears
             // 2 durability off that armor piece.
-            if let Some(attacker) = cause {
+            if let Some(attacker) = cause.filter(|_| runs_post_attack_effects(&damage_type, source))
+            {
                 // The thorns hits are dealt after the equipment guard is released: the
                 // attacker's damage path (death drops reading the killer's held item, its own
                 // thorns retaliating against this entity) can lock this entity's equipment, and

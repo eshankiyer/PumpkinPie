@@ -789,7 +789,9 @@ impl EntityBase for MinecartEntity {
             && damage_type == DamageType::ARROW
             && self.vehicle.entity.fire_ticks.load(Ordering::Relaxed) > 0
         {
-            let projectile_speed_squared = cause
+            // `MinecartTNT.hurtServer` reads the speed of the projectile, not of its shooter.
+            let projectile_speed_squared = source
+                .or(cause)
                 .map(|entity| entity.get_entity().velocity.load().length_squared())
                 .unwrap_or_default();
             minecart.explode(&self.vehicle.entity, projectile_speed_squared);
