@@ -287,6 +287,7 @@ impl EntityBase for SplashPotionEntity {
         self
     }
 
+    #[allow(clippy::too_many_lines)]
     fn on_hit(&self, hit: crate::entity::projectile::ProjectileHit) {
         let world = self.get_entity().world.load();
         let hit_pos = hit.hit_pos();
@@ -355,22 +356,46 @@ impl EntityBase for SplashPotionEntity {
             / 20.0)
             .clamp(0.0, 0.3) as f64;
 
+        let mut affected: Vec<(Arc<dyn EntityBase>, f32)> = Vec::new();
         for cand in candidates {
             // `ThrownSplashPotion.hitBlock`: an entity that is not affected by potions,
             // such as an armour stand, is skipped before the range test.
-            if let Some(living) = cand
+            if cand
                 .get_living_entity()
-                .filter(|living| living.is_affected_by_potions())
+                .is_none_or(|living| !living.is_affected_by_potions())
             {
-                let target_aabb = cand.get_entity().bounding_box.load().expand_all(margin);
-                let dist_sq = potion_aabb.squared_distance_to_box(&target_aabb);
-                if dist_sq >= 16.0 {
-                    continue;
-                }
-
+                continue;
+            }
+            let target_aabb = cand.get_entity().bounding_box.load().expand_all(margin);
+            let dist_sq = potion_aabb.squared_distance_to_box(&target_aabb);
+            if dist_sq < 16.0 {
                 // Distance scaling
                 let scale = (1.0f32 - (dist_sq.sqrt() as f32 / 4.0)).max(0.0);
+                affected.push((cand, scale));
+            }
+        }
 
+        let affected_ids: Vec<i32> = affected
+            .iter()
+            .map(|(c, _)| c.get_entity().entity_id)
+            .collect();
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::entity::potion_splash::PotionSplashEvent::new(
+                    self.get_entity().entity_id,
+                    block_pos,
+                    stack.item.registry_key.to_string(),
+                    affected_ids,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+            affected.retain(|(c, _)| event.affected_entities.contains(&c.get_entity().entity_id));
+        }
+
+        for (cand, scale) in affected {
+            if let Some(living) = cand.get_living_entity() {
                 crate::item::potion::PotionContents::apply_effects_to(
                     living,
                     effects.clone(),

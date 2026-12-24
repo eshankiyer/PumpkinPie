@@ -37,7 +37,6 @@ use crate::command::argument_types::nbt_path::{
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
-use crate::command::node::detached::DetachedNode;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::entity::EntityBase;
@@ -890,7 +889,7 @@ fn make_target_arg(kind: TargetKind, prefix: &str) -> RequiredArgumentBuilder {
 }
 
 /// Adds the sources of `/data modify` (`value`, `from` and `string`) below `parent`.
-fn with_modify_sources<N: Into<DetachedNode>, B: ArgumentBuilder<N>>(
+fn with_modify_sources<B: ArgumentBuilder>(
     parent: B,
     target_kind: TargetKind,
     modify_mode: ModifyMode,
@@ -1145,8 +1144,7 @@ mod tests {
     #[test]
     fn merging_keeps_other_keys() {
         let tag = |snbt: &str| {
-            NbtTagArgumentType
-                .parse(&mut StringReader::new(snbt))
+            ArgumentType::<CommandSource>::parse(&NbtTagArgumentType, &mut StringReader::new(snbt))
                 .expect("valid SNBT")
         };
         let NbtTag::Compound(source) = tag("{count:5,components:{b:2}}") else {
@@ -1176,9 +1174,11 @@ mod tests {
             ("new", "{}", "{new:{count:5,components:{b:2}}}"),
             ("{}", "{y:1}", "{y:1,count:5,components:{b:2}}"),
         ] {
-            let path = NbtPathArgumentType
-                .parse(&mut StringReader::new(path))
-                .expect("valid path");
+            let path = ArgumentType::<CommandSource>::parse(
+                &NbtPathArgumentType,
+                &mut StringReader::new(path),
+            )
+            .expect("valid path");
             let mut root = tag(root);
             assert!(
                 path.merge(&mut root, &source)
@@ -1188,9 +1188,9 @@ mod tests {
             assert_eq!(root, tag(expected));
             assert_eq!(path.merge(&mut root, &source).unwrap(), Some(0));
         }
-        let path = NbtPathArgumentType
-            .parse(&mut StringReader::new("x"))
-            .expect("valid path");
+        let path =
+            ArgumentType::<CommandSource>::parse(&NbtPathArgumentType, &mut StringReader::new("x"))
+                .expect("valid path");
         assert_eq!(path.merge(&mut tag("{x:1}"), &source).unwrap(), None);
     }
 

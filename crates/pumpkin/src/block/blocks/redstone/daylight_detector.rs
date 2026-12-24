@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::block::entities::daylight_detector::DaylightDetectorBlockEntity;
-use pumpkin_data::{Block, BlockStateId, game_event::GameEvent};
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
@@ -29,38 +29,31 @@ impl BlockBehaviour for DaylightDetectorBlock {
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        if !args
-            .player
-            .abilities
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .allow_modify_world
-        {
+        if !args.player.may_build() {
             return BlockActionResult::Pass;
         }
 
         let state = args.world.get_block_state(args.position);
-        let props = DaylightDetectorProperties::from_state_id(state.id);
+        let mut props = DaylightDetectorProperties::from_state_id(state.id);
+        props.inverted = !props.inverted;
 
-        let new_state = Self::update_inverted(props, args.world, args.position, args.block);
+        let new_state = props.to_state_id(args.block);
+        args.world
+            .set_block_state(args.position, new_state, BlockFlags::NOTIFY_LISTENERS);
 
         // DaylightDetectorBlock.useWithoutItem, lines 80-84: notify vibration/game-event
         // listeners about the inverted state before recalculating its power.
         emit_game_event(
             args.world,
             &GameEvent::BlockChange,
-            pumpkin_util::math::vector3::Vector3::new(
-                f64::from(args.position.0.x) + 0.5,
-                f64::from(args.position.0.y) + 0.5,
-                f64::from(args.position.0.z) + 0.5,
-            ),
+            args.position.to_centered_f64(),
             &GameEventContext::of_entity_with_block_state(
                 args.player.clone() as Arc<dyn crate::entity::EntityBase>,
                 new_state,
             ),
         );
 
-        DaylightDetectorBlockEntity::update_power(args.world, args.position);
+        Self::update_signal_strength(args.world, args.position);
 
         BlockActionResult::Success
     }
@@ -77,18 +70,86 @@ impl BlockBehaviour for DaylightDetectorBlock {
 }
 
 impl DaylightDetectorBlock {
-    fn update_inverted(
-        mut props: DaylightDetectorProperties,
-        world: &Arc<World>,
-        block_pos: &BlockPos,
-        block: &Block,
-    ) -> BlockStateId {
-        props.inverted = !props.inverted;
+    /// The signal of `DaylightDetectorBlock.updateSignalStrength`
+    /// (`DaylightDetectorBlock.java:54-66`).
+    #[must_use]
+    pub fn calculate_signal_strength(
+        effective_sky_brightness: i32,
+        sun_angle_radians: f32,
+        is_inverted: bool,
+    ) -> u8 {
+        let mut target = effective_sky_brightness;
+        let mut sun_angle = sun_angle_radians;
+        if is_inverted {
+            target = 15 - target;
+        } else if target > 0 {
+            let offset = if sun_angle < std::f32::consts::PI {
+                0.0
+            } else {
+                std::f32::consts::PI * 2.0
+            };
+            sun_angle += (offset - sun_angle) * 0.2;
+            target = ((target as f32 * sun_angle.cos()) + 0.5).floor() as i32;
+        }
 
-        let state = props.to_state_id(block);
+        target.clamp(0, 15) as u8
+    }
 
-        world.set_block_state(block_pos, state, BlockFlags::NOTIFY_LISTENERS);
+    pub fn update_signal_strength(world: &Arc<World>, block_pos: &BlockPos) {
+        let (block, state) = world.get_block_and_state(block_pos);
+        let mut props = DaylightDetectorProperties::from_state_id(state.id);
 
-        state
+        let target = Self::calculate_signal_strength(
+            world.get_effective_sky_brightness(block_pos),
+            world.get_sun_angle(block_pos),
+            props.inverted,
+        );
+
+        if props.power != target {
+            props.power = target;
+            let new_state = props.to_state_id(block);
+            world.set_block_state(block_pos, new_state, BlockFlags::NOTIFY_ALL);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DaylightDetectorBlock;
+
+    #[test]
+    fn uses_effective_sky_brightness_before_sun_angle_adjustment() {
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(15, 0.0, false),
+            15
+        );
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(15 - 11, 0.0, false),
+            4
+        );
+    }
+
+    #[test]
+    fn inverted_power_complements_effective_sky_brightness() {
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(15, 0.0, true),
+            0
+        );
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(15 - 11, 0.0, true),
+            11
+        );
+    }
+
+    #[test]
+    fn night_brightness_below_zero_stays_in_range() {
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(-11, 0.0, false),
+            0
+        );
+        assert_eq!(
+            DaylightDetectorBlock::calculate_signal_strength(-11, 0.0, true),
+            15
+        );
     }
 }

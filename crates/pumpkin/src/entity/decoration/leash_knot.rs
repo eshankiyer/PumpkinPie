@@ -169,8 +169,7 @@ impl EntityBase for LeashKnotEntity {
                     })
                     .unwrap_or(false);
 
-                if is_attached_to_knot {
-                    ent.unleash();
+                if is_attached_to_knot && ent.unleash() {
                     let lead_item = pumpkin_data::item_stack::ItemStack::new(
                         1,
                         &pumpkin_data::item::Item::LEAD,
@@ -211,8 +210,7 @@ impl EntityBase for LeashKnotEntity {
 
         if let Some(self_knot) = Self::get_knot(&world, self.pos) {
             for mob in player_leashed_mobs {
-                mob.leash_to(self_knot.clone() as Arc<dyn EntityBase>);
-                attached_mob = true;
+                attached_mob |= mob.leash_to(self_knot.clone() as Arc<dyn EntityBase>);
             }
         }
 
@@ -222,8 +220,9 @@ impl EntityBase for LeashKnotEntity {
                 let ent = entity_base.get_entity();
                 // The holder check must release the `leashed_to` guard before `leash_to`,
                 // which locks the same (non re-entrant) mutex.
-                if Self::is_leashed_to(ent, knot_id) {
-                    ent.leash_to(player.clone() as Arc<dyn EntityBase>);
+                if Self::is_leashed_to(ent, knot_id)
+                    && ent.leash_to(player.clone() as Arc<dyn EntityBase>)
+                {
                     any_dropped = true;
                 }
             }

@@ -489,8 +489,10 @@ macro_rules! impl_block_entity_for_cooking {
                         if burn_event.cancelled {
                             self.set_lit_time_remaining(0);
                         } else {
-                            self.set_lit_time_remaining(adjusted_fuel_ticks);
-                            self.set_lit_total_time(adjusted_fuel_ticks);
+                            let burn_ticks =
+                                u16::try_from(burn_event.burn_time).unwrap_or(u16::MAX);
+                            self.set_lit_time_remaining(burn_ticks);
+                            self.set_lit_total_time(burn_ticks);
                         }
 
                         if self.is_burning() {
@@ -516,6 +518,7 @@ macro_rules! impl_block_entity_for_cooking {
                     }
 
                     if self.is_burning() && can_accept_output {
+                        let mut start_cancelled = false;
                         if self.get_cooking_time_spent() == 0 {
                             let mut start_event = $crate::plugin::api::events::inventory::furnace_start_smelt::FurnaceStartSmeltEvent::new(
                                 self.position,
@@ -525,10 +528,20 @@ macro_rules! impl_block_entity_for_cooking {
                             if let Some(server) = world.server.upgrade() {
                                 server.plugin_manager.fire_blocking(&server, &mut start_event);
                             }
+                            start_cancelled = start_event.cancelled;
+                            if !start_cancelled {
+                                self.set_cooking_total_time(
+                                    u16::try_from(start_event.cooking_time).unwrap_or(u16::MAX),
+                                );
+                            }
                         }
-                        self.cooking_time_spent.fetch_add(1, Ordering::Relaxed);
+                        if !start_cancelled {
+                            self.cooking_time_spent.fetch_add(1, Ordering::Relaxed);
+                        }
 
-                        if self.get_cooking_time_spent() == self.get_cooking_total_time() {
+                        if !start_cancelled
+                            && self.get_cooking_time_spent() == self.get_cooking_total_time()
+                        {
                             self.set_cooking_time_spent(0);
                             if let Some(cooking_recipe) = furnace_recipe {
                                 let cooking_total_time = cooking_recipe.cookingtime;

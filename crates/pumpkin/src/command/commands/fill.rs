@@ -11,7 +11,9 @@ use crate::command::argument_builder::{
     ArgumentBuilder, RequiredArgumentBuilder, argument, command, literal,
 };
 use crate::command::argument_types::block::BlockArgumentType;
-use crate::command::argument_types::block_predicate::{BlockPredicate, BlockPredicateArgumentType};
+use crate::command::argument_types::block_predicate::{
+    BlockPredicate, BlockPredicateArgumentType, BlockPredicateExt,
+};
 use crate::command::argument_types::coordinates::block_pos::BlockPosArgumentType;
 use crate::command::context::command_context::CommandContext;
 use crate::command::context::command_source::CommandSource;

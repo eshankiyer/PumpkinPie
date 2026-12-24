@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use pumpkin_data::{
     Block, BlockId, BlockStateId,
-    dimension::Dimension,
     effect::StatusEffect,
     entity::EntityType,
     particle::Particle,
@@ -30,17 +29,6 @@ const EYEBLOSSOM_Y_RANGE: i32 = 2;
 /// `EyeblossomBlock.Type.OPEN` / `CLOSED` `particleColor` (`EyeblossomBlock.java:119-120`).
 const EYEBLOSSOM_OPEN_COLOR: i32 = 16_545_810;
 const EYEBLOSSOM_CLOSED_COLOR: i32 = 6_250_335;
-
-/// The `minecraft:gameplay/eyeblossom_open` track of `data/minecraft/timeline/day.json`
-/// (period 24000): a step keyframe that turns `true` at tick 12600 and `false` at tick 23401.
-const EYEBLOSSOM_OPEN_START: i64 = 12_600;
-const EYEBLOSSOM_OPEN_END: i64 = 23_401;
-
-/// `EnvironmentAttributes.EYEBLOSSOM_OPEN` sampled from the overworld day timeline at
-/// `time_of_day`.
-fn is_eyeblossom_open_time(time_of_day: i64) -> bool {
-    (EYEBLOSSOM_OPEN_START..EYEBLOSSOM_OPEN_END).contains(&time_of_day.rem_euclid(24_000))
-}
 
 /// Vanilla `EyeblossomBlock.Type.spawnTransformParticle`: a trail particle drifting from
 /// the block's center to a random nearby point, over a random 0.5-1.5s lifetime.
@@ -165,18 +153,7 @@ impl PlantBlockBase for EyeblossomBlock {}
 
 pub fn try_changing_state(world: &Arc<World>, current_block: &Block, pos: &BlockPos) -> bool {
     let is_open = current_block == &Block::OPEN_EYEBLOSSOM;
-    let should_be_open = if world.dimension == Dimension::OVERWORLD
-        || world.dimension == Dimension::OVERWORLD_CAVES
-    {
-        let time_of_day = world
-            .level_time
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .time_of_day;
-        is_eyeblossom_open_time(time_of_day)
-    } else {
-        is_open
-    };
+    let should_be_open = world.eyeblossom_open(pos).unwrap_or(is_open);
 
     if should_be_open == is_open {
         return false;
@@ -228,7 +205,17 @@ pub fn try_changing_state(world: &Arc<World>, current_block: &Block, pos: &Block
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use pumpkin_data::environment_attribute::{DayTimeline, sample_bool_track};
+
+    /// The track `World::eyeblossom_open` samples, `minecraft:gameplay/eyeblossom_open` of
+    /// `data/minecraft/timeline/day.json` (period 24000).
+    fn is_eyeblossom_open_time(time_of_day: i64) -> bool {
+        sample_bool_track(
+            DayTimeline::EYEBLOSSOM_OPEN_KEYFRAMES,
+            DayTimeline::PERIOD_TICKS,
+            time_of_day,
+        )
+    }
 
     #[test]
     fn eyeblossom_open_window_follows_day_timeline() {

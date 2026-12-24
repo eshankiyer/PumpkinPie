@@ -5,6 +5,25 @@ use std::sync::Mutex;
 
 use super::BlockEntity;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TestInstanceStatus {
+    #[default]
+    Cleared,
+    Running,
+    Finished,
+}
+
+impl TestInstanceStatus {
+    #[must_use]
+    pub const fn serialized_name(self) -> &'static str {
+        match self {
+            Self::Cleared => "cleared",
+            Self::Running => "running",
+            Self::Finished => "finished",
+        }
+    }
+}
+
 pub struct TestInstanceBlockBlockEntity {
     pub position: BlockPos,
     data: Mutex<NbtCompound>,
@@ -111,6 +130,63 @@ impl TestInstanceBlockBlockEntity {
             errors: Mutex::new(Vec::new()),
         }
     }
+
+    pub fn set_running(&self) {
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        data.put_string(
+            "status",
+            TestInstanceStatus::Running.serialized_name().to_string(),
+        );
+        data.child_tags.remove("error_message");
+    }
+
+    pub fn set_success(&self) {
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        data.put_string(
+            "status",
+            TestInstanceStatus::Finished.serialized_name().to_string(),
+        );
+        data.child_tags.remove("error_message");
+    }
+
+    pub fn set_error_message(&self, message: String) {
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        data.put_string(
+            "status",
+            TestInstanceStatus::Finished.serialized_name().to_string(),
+        );
+        data.put_string("error_message", message);
+    }
+
+    pub fn mark_error(&self, position: BlockPos, text: String) {
+        let mut marker = NbtCompound::new();
+        marker.put(
+            "pos",
+            NbtTag::IntArray(vec![position.0.x, position.0.y, position.0.z]),
+        );
+        marker.put_string("text", text);
+
+        self.errors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(marker);
+    }
+
+    pub fn clear_error_markers(&self) {
+        self.errors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +217,27 @@ mod tests {
         let entity = TestInstanceBlockBlockEntity::from_nbt(&input, BlockPos::new(0, 64, 0));
         let tag = entity.chunk_data_nbt().expect("update tag");
         assert_eq!(tag.get_compound("data"), Some(&data));
+    }
+
+    #[test]
+    fn failure_records_status_message_and_marker_until_the_next_run() {
+        let position = BlockPos::new(0, 64, 0);
+        let entity = TestInstanceBlockBlockEntity::new(position);
+        entity.mark_error(BlockPos::new(1, 65, 2), "no cat".to_string());
+        entity.set_error_message("failed".to_string());
+
+        let tag = entity.chunk_data_nbt().expect("update tag");
+        let data = tag.get_compound("data").expect("data compound");
+        assert_eq!(data.get_string("status"), Some("finished"));
+        assert_eq!(data.get_string("error_message"), Some("failed"));
+        assert_eq!(tag.get_list("errors").map(<[NbtTag]>::len), Some(1));
+
+        entity.clear_error_markers();
+        entity.set_running();
+        let tag = entity.chunk_data_nbt().expect("update tag");
+        let data = tag.get_compound("data").expect("data compound");
+        assert_eq!(data.get_string("status"), Some("running"));
+        assert_eq!(data.get_string("error_message"), None);
+        assert!(tag.get_list("errors").is_none());
     }
 }

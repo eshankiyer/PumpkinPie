@@ -6,7 +6,6 @@ use pumpkin_data::block_properties::{TestBlockLikeProperties, TestBlockMode};
 use pumpkin_data::{Block, BlockId};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
 use crate::world::World;
@@ -198,15 +197,15 @@ impl TestBlockBlockEntity {
         }
     }
 
-    /// `trigger`: START powers the block and schedules its reset; LOG logs; every
-    /// non-START mode records that it fired.
+    /// `trigger`: START powers the block and stays powered until it is reset; LOG logs; every
+    /// non-START mode records that it fired. Vanilla only queries
+    /// `getBlockTicks().willTickThisTick` here and discards the answer
+    /// (`TestBlockEntity.java:104-109`), so no reset tick is scheduled.
     pub fn trigger(&self, world: &Arc<World>) {
         let mode = self.get_mode();
         if mode == TestBlockMode::Start {
             self.set_powered(true);
             world.update_neighbors(&self.position, None);
-            // getBlockTicks().willTickThisTick(pos, block): reset on this same tick.
-            world.schedule_block_tick(&Block::TEST_BLOCK, self.position, 0, TickPriority::Normal);
             self.log();
         } else {
             if mode == TestBlockMode::Log {
@@ -223,10 +222,39 @@ impl TestBlockBlockEntity {
             return;
         }
         tracing::info!(
+            target: "pumpkin::gametest",
             "Test {} (at {:?}): {}",
             mode_to_value(self.get_mode()),
             self.position.0,
             message
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BlockEntity, TestBlockBlockEntity, TestBlockMode};
+    use pumpkin_nbt::compound::NbtCompound;
+    use pumpkin_util::math::position::BlockPos;
+
+    #[test]
+    fn missing_or_unknown_mode_loads_as_fail() {
+        // `TestBlockEntity.loadAdditional`: `orElse(TestBlockMode.FAIL)`.
+        let position = BlockPos::new(0, 64, 0);
+        let mut nbt = NbtCompound::new();
+        assert_eq!(
+            TestBlockBlockEntity::from_nbt(&nbt, position).get_mode(),
+            TestBlockMode::Fail
+        );
+        nbt.put_string("mode", "nonsense".to_string());
+        assert_eq!(
+            TestBlockBlockEntity::from_nbt(&nbt, position).get_mode(),
+            TestBlockMode::Fail
+        );
+        nbt.put_string("mode", "accept".to_string());
+        assert_eq!(
+            TestBlockBlockEntity::from_nbt(&nbt, position).get_mode(),
+            TestBlockMode::Accept
         );
     }
 }

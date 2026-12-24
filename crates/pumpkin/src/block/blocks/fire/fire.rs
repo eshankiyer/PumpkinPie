@@ -161,6 +161,17 @@ impl FireBlock {
         let block = world.get_block(pos);
         let odds = Self::get_burn_odds(block);
         if rand::rng().random_range(0..chance) < odds {
+            if let Some(server) = world.server.upgrade() {
+                let mut event = crate::plugin::api::events::block::block_burn::BlockBurnEvent {
+                    igniting_block: &Block::FIRE,
+                    block,
+                    cancelled: false,
+                };
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    return;
+                }
+            }
             let old_block = block;
             let can_persist = rand::rng().random_range(0..(age + 10) as i32) < 5;
             // Vanilla `FireBlock#checkBurnOut` tests this position only; the
@@ -173,19 +184,6 @@ impl FireBlock {
                 let new_state_id = fire_props.to_state_id(&Block::FIRE);
                 world.set_block_state(pos, new_state_id, BlockFlags::NOTIFY_ALL);
             } else {
-                let mut burn_event = crate::plugin::block::block_burn::BlockBurnEvent {
-                    igniting_block: &Block::FIRE,
-                    block: old_block,
-                    cancelled: false,
-                };
-                if let Some(server) = world.server.upgrade() {
-                    server
-                        .plugin_manager
-                        .fire_blocking(&server, &mut burn_event);
-                }
-                if burn_event.cancelled {
-                    return;
-                }
                 world.set_block_state(pos, Block::AIR.default_state.id, BlockFlags::NOTIFY_ALL);
             }
 
@@ -448,10 +446,24 @@ impl BlockBehaviour for FireBlock {
                                 let mut new_fire_props =
                                     FireProperties::from_state_id(fire_state_id);
                                 new_fire_props.age = spread_age;
+                                let new_state_id = new_fire_props.to_state_id(&Block::FIRE);
+
+                                if let Some(server) = world.server.upgrade() {
+                                    let mut event = crate::plugin::api::events::block::block_spread::BlockSpreadEvent::new(
+                                        *pos,
+                                        offset_pos,
+                                        world.clone(),
+                                        new_state_id,
+                                    );
+                                    server.plugin_manager.fire_blocking(&server, &mut event);
+                                    if event.cancelled {
+                                        continue;
+                                    }
+                                }
 
                                 world.set_block_state(
                                     &offset_pos,
-                                    new_fire_props.to_state_id(&Block::FIRE),
+                                    new_state_id,
                                     BlockFlags::NOTIFY_NEIGHBORS,
                                 );
                             }

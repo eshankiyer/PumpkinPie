@@ -130,6 +130,21 @@ impl ItemBehaviour for BrushItem {
             return;
         };
 
+        if let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+            && let Some(server) = world.server.upgrade()
+        {
+            let mut event = crate::plugin::api::events::block::block_brush::BlockBrushEvent::new(
+                position,
+                world.clone(),
+                player_arc,
+                stack.clone(),
+            );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+        }
+
         let game_time = world.get_world_age();
         if brush_be.brush(&world, game_time, face) {
             // `BrushItem.onUseTick` chooses OFFHAND when the active stack equals the

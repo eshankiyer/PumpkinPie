@@ -160,7 +160,7 @@ impl ChunkSender {
         epoch: u32,
         version: JavaMinecraftVersion,
     ) -> Option<PreparedBatch> {
-        if self.in_flight_batches >= self.max_in_flight {
+        if counts_in_flight_batches(version) && self.in_flight_batches >= self.max_in_flight {
             return None;
         }
 
@@ -290,18 +290,17 @@ impl ChunkSender {
 
         let sent_count = dispatched_positions.len();
         if sent_count > 0 {
-            if version >= JavaMinecraftVersion::V_1_20_2
+            // Only 1.20.2+ clients know batches and acknowledge them
+            // (`ServerboundChunkBatchReceivedPacket`). Older ones never would, so counting
+            // their batches as in flight would stop chunk streaming after the first one;
+            // they stay limited by `send_quota` alone.
+            if counts_in_flight_batches(version)
                 && let ClientPlatform::Java(java_client) = client
             {
                 java_client.try_send_packet(&CChunkBatchEnd::new(sent_count as u16));
-            }
-
-            // Only 1.20.2+ clients acknowledge batches (`ServerboundChunkBatchReceivedPacket`).
-            // Older ones never would, so counting their batches as in flight would stop
-            // chunk streaming after the first one; they stay limited by `send_quota` alone.
-            if counts_in_flight_batches(version) {
                 self.in_flight_batches = self.in_flight_batches.saturating_add(1);
             }
+
             self.send_quota -= sent_count as f32;
         }
 
@@ -320,6 +319,30 @@ impl ChunkSender {
             }
         }
         self.send_quota -= sent_count as f32;
+    }
+
+    /// Marks a prepared Bedrock batch as dispatched and returns its chunks for encoding.
+    ///
+    /// Bedrock chunks use a different encoder from Java chunks, but they must still move from
+    /// `pending_chunks` to `sent_chunks`. Otherwise the same batch is selected every tick and the
+    /// Bedrock login flow never reaches its minimum-chunk spawn threshold.
+    pub fn commit_bedrock_batch(
+        &mut self,
+        batch: &PreparedBatch,
+        current_epoch: u32,
+    ) -> Vec<SyncChunk> {
+        if current_epoch != batch.epoch_snapshot {
+            return Vec::new();
+        }
+
+        let (positions, chunks): (Vec<_>, Vec<_>) = batch
+            .chunks
+            .iter()
+            .filter(|candidate| self.pending_chunks.contains(&candidate.position))
+            .map(|candidate| (candidate.position, candidate.chunk.clone()))
+            .unzip();
+        self.mark_sent(positions);
+        chunks
     }
 
     /// Drops a pending chunk without sending it, e.g. when a plugin cancelled its
@@ -343,9 +366,7 @@ impl Default for ChunkSender {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChunkSender, counts_in_flight_batches};
-    use pumpkin_util::math::vector2::Vector2;
-    use pumpkin_util::version::JavaMinecraftVersion;
+    use super::*;
 
     #[test]
     fn only_batching_clients_hold_batches_in_flight() {
@@ -384,5 +405,58 @@ mod tests {
         sender.skip_pending(&a);
         assert!(sender.pending_chunks.is_empty());
         assert!(!sender.is_chunk_sent(&a));
+    }
+
+    #[test]
+    fn bedrock_batch_moves_pending_chunks_to_sent() {
+        let position = Vector2::new(3, -2);
+        let chunk = ChunkData::empty_sync(position.x, position.y);
+        let batch = PreparedBatch {
+            chunks: vec![PreparedChunk {
+                position,
+                chunk: chunk.clone(),
+            }],
+            epoch_snapshot: 7,
+            target_version: JavaMinecraftVersion::V_1_20_2,
+        };
+        let mut sender = ChunkSender::new();
+        sender.enqueue_chunk(position);
+        sender.send_quota = 1.0;
+
+        let dispatched = sender.commit_bedrock_batch(&batch, 7);
+
+        assert_eq!(dispatched.len(), 1);
+        assert!(Arc::ptr_eq(&dispatched[0], &chunk));
+        assert!(!sender.pending_chunks.contains(&position));
+        assert!(sender.is_chunk_sent(&position));
+        assert_eq!(sender.sent_chunks_count(), 1);
+        assert_eq!(sender.send_quota, 0.0);
+
+        let repeated = sender.commit_bedrock_batch(&batch, 7);
+
+        assert!(repeated.is_empty());
+        assert_eq!(sender.sent_chunks_count(), 1);
+        assert_eq!(sender.send_quota, 0.0);
+    }
+
+    #[test]
+    fn bedrock_batch_ignores_a_stale_epoch() {
+        let position = Vector2::new(3, -2);
+        let batch = PreparedBatch {
+            chunks: vec![PreparedChunk {
+                position,
+                chunk: ChunkData::empty_sync(position.x, position.y),
+            }],
+            epoch_snapshot: 7,
+            target_version: JavaMinecraftVersion::V_1_20_2,
+        };
+        let mut sender = ChunkSender::new();
+        sender.enqueue_chunk(position);
+
+        let dispatched = sender.commit_bedrock_batch(&batch, 8);
+
+        assert!(dispatched.is_empty());
+        assert!(sender.pending_chunks.contains(&position));
+        assert_eq!(sender.sent_chunks_count(), 0);
     }
 }

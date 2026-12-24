@@ -323,16 +323,6 @@ const fn max_spawn_cluster_size_for(entity_type_id: u16) -> i32 {
     }
 }
 
-/// Tick boundaries (both inclusive) when monsters do not burn in sunlight (26.1).
-///
-/// Sourced from `data/minecraft/timeline/day.json` — `monsters_burn` keyframes:
-/// `value=false` at tick 12542 (dusk), `value=true` at tick 23460 (dawn).
-///
-/// TODO: Replace with `EnvironmentAttributes::MONSTERS_BURN` lookup once the
-/// `EnvironmentAttributeSystem` is implemented in `pumpkin-data`.
-pub(crate) const NIGHT_START: i64 = 12542;
-pub(crate) const NIGHT_END: i64 = 23459;
-
 /// Resolves the vanilla remainder templates represented by Pumpkin's generated item
 /// components (`UseRemainder.java:9-12, 15-36`).
 fn mob_use_remainder(item_stack: &ItemStack) -> Option<&'static pumpkin_data::item::Item> {
@@ -1280,12 +1270,8 @@ impl MobEntity {
         let world_arc = entity.world.load();
         let world = world_arc.as_ref();
 
-        // Night boundary from data/minecraft/timeline/day.json — monsters_burn keyframes:
-        // value=false at tick 12542 (dusk), value=true at tick 23460 (dawn).
-        // TODO: read directly from EnvironmentAttributes::MONSTERS_BURN once implemented.
-
-        let day_time = world.get_time_of_day() % 24000;
-        if (NIGHT_START..=NIGHT_END).contains(&day_time) {
+        // `Mob.isSunBurnTick` reads `MONSTERS_BURN` at the mob's position (`Mob.java:505`).
+        if !world.monsters_burn(&entity.block_pos.load()) {
             return false;
         }
 
@@ -1338,7 +1324,9 @@ impl MobEntity {
         };
 
         if currently_leashed {
-            entity.unleash();
+            if !entity.unleash() {
+                return true;
+            }
             let lead_item =
                 pumpkin_data::item_stack::ItemStack::new(1, &pumpkin_data::item::Item::LEAD);
             entity
@@ -1357,8 +1345,9 @@ impl MobEntity {
             let dist_sq = diff.length_squared();
             let leash_snap_distance = entity.leash_snap_distance();
             if dist_sq <= leash_snap_distance * leash_snap_distance {
-                entity.leash_to(player.clone() as Arc<dyn EntityBase>);
-                if player.gamemode.load() != pumpkin_util::GameMode::Creative {
+                if entity.leash_to(player.clone() as Arc<dyn EntityBase>)
+                    && player.gamemode.load() != pumpkin_util::GameMode::Creative
+                {
                     item_stack.decrement(1);
                 }
                 return true;
@@ -2306,7 +2295,9 @@ pub trait Mob: EntityBase + Send + Sync {
     /// at the holder, matching `Leashable.tickLeash` (`Leashable.java:160-163`).
     fn leash_too_far_behavior(&self) {
         let entity = self.get_entity();
-        entity.unleash();
+        if !entity.unleash() {
+            return;
+        }
         entity.world.load().drop_stack(
             &entity.block_pos.load(),
             ItemStack::new(1, &pumpkin_data::item::Item::LEAD),

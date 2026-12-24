@@ -21,7 +21,6 @@ use pumpkin_data::{
         DataComponentImpl, SalmonSizeImpl, TropicalFishBaseColorImpl, TropicalFishPatternColorImpl,
         TropicalFishPatternImpl,
     },
-    dimension::Dimension,
     entity::EntityType,
     fluid::Fluid,
     item::Item,
@@ -259,11 +258,11 @@ fn try_pickup_bucket_item(
     None
 }
 
-pub(crate) fn should_evaporate_in_nether(item: &Item, world: &World) -> bool {
+pub(crate) const fn should_evaporate_in_nether(item: &Item, world: &World) -> bool {
     item.id != Item::LAVA_BUCKET.id
         && item.id != Item::POWDER_SNOW_BUCKET.id
         && !holds_no_fluid(item)
-        && world.dimension == Dimension::THE_NETHER
+        && world.dimension.water_evaporates
 }
 
 /// Whether this bucket's `content` is `Fluids.EMPTY`, which so far is true only of the sulfur

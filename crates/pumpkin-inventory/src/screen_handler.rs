@@ -308,6 +308,9 @@ pub trait InventoryPlayer: Send + Sync {
     /// callback. The default keeps non-world-backed test players inert.
     fn process_item_stack_after_crafting(&self, _stack: &mut ItemStack) {}
 
+    /// Plays a block sound at the open container position.
+    fn play_block_sound(&self, sound: Sound, pitch: f32);
+
     /// Fires a prepare item enchant event. Returns true if cancelled.
     fn fire_prepare_item_enchant_event(
         &self,

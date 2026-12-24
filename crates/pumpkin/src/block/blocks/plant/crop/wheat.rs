@@ -61,6 +61,12 @@ impl PlantBlockBase for WheatBlock {
     fn can_place_at(&self, block_accessor: &dyn BlockAccessor, block_pos: &BlockPos) -> bool {
         <Self as CropBlockBase>::crop_can_survive(self, block_accessor, block_pos)
     }
+
+    // Crops require farmland below; without this override the generic plant
+    // survival check (`supports_vegetation`) keeps them alive on dirt.
+    fn can_plant_on_top(&self, block_accessor: &dyn BlockAccessor, pos: &BlockPos) -> bool {
+        <Self as CropBlockBase>::can_plant_crop_on_top(self, block_accessor, pos)
+    }
 }
 
 impl CropBlockBase for WheatBlock {}

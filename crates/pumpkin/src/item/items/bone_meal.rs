@@ -27,7 +27,6 @@ impl ItemMetadata for BoneMealItem {
 }
 
 impl ItemBehaviour for BoneMealItem {
-    #[allow(clippy::too_many_lines)]
     fn use_on_block(
         &self,
         item: &mut ItemStack,
@@ -44,31 +43,6 @@ impl ItemBehaviour for BoneMealItem {
             .block_registry
             .bone_meal(block, &world, &location, state_id)
         {
-            world.sync_world_event(WorldEvent::ParticlesAndSoundPlantGrowth, location, 15);
-            item.decrement_unless_creative(player.gamemode.load(), 1);
-            return;
-        }
-
-        // Saplings still have no registered bone-meal behaviour; vanilla
-        // SaplingBlock.performBonemeal advances stage 0 -> 1 before growing the tree.
-        let sapling_action = block.properties(state_id).and_then(|props| {
-            let prop_map = props.to_props();
-            prop_map
-                .iter()
-                .find(|(k, _)| *k == "stage")
-                .and_then(|(_, stage_val)| stage_val.parse::<u8>().ok())
-                .filter(|&stage| stage < 1)
-                .map(|_| {
-                    let new_props: Vec<(&str, &str)> = prop_map
-                        .iter()
-                        .map(|(k, v)| if *k == "stage" { (*k, "1") } else { (*k, *v) })
-                        .collect();
-                    block.from_properties(&new_props).to_state_id(block)
-                })
-        });
-
-        if let Some(new_state_id) = sapling_action {
-            world.set_block_state(&location, new_state_id, BlockFlags::NOTIFY_ALL);
             world.sync_world_event(WorldEvent::ParticlesAndSoundPlantGrowth, location, 15);
             item.decrement_unless_creative(player.gamemode.load(), 1);
             return;

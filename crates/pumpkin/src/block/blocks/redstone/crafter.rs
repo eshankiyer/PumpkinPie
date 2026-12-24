@@ -241,6 +241,20 @@ impl BlockBehaviour for CrafterBlock {
             return;
         }
 
+        if let Some(server) = args.world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::block::crafter_craft::CrafterCraftEvent::new(
+                    *args.position,
+                    args.world.clone(),
+                    result.clone(),
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+            result = event.result;
+        }
+
         // `CrafterBlock.java:162-163`.
         crafter.set_crafting_ticks_remaining(Self::MAX_CRAFTING_TICKS);
         props.crafting = true;

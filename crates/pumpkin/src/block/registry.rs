@@ -69,7 +69,6 @@ use crate::block::blocks::magma::MagmaBlock;
 use crate::block::blocks::mangrove_roots::MangroveRootsBlock;
 use crate::block::blocks::moss::MossBlock;
 use crate::block::blocks::mud::MudBlock;
-use crate::block::blocks::mycelium::MyceliumBlock;
 use crate::block::blocks::nether_portal::NetherPortalBlock;
 use crate::block::blocks::netherrack::NetherrackBlock;
 use crate::block::blocks::note::NoteBlock;
@@ -122,7 +121,6 @@ use crate::block::blocks::plant::tall_seagrass::TallSeaGrassBlock;
 use crate::block::blocks::plant::twisting_vines::TwistingVinesBlock;
 use crate::block::blocks::plant::weeping_vines::WeepingVinesBlock;
 use crate::block::blocks::plant::wither_rose::WitherRoseBlock;
-use crate::block::blocks::podzol::PodzolBlock;
 use crate::block::blocks::potent_sulfur::PotentSulfurBlock;
 use crate::block::blocks::powder_snow::PowderSnowBlock;
 use crate::block::blocks::pumpkin::PumpkinBlock;
@@ -167,6 +165,7 @@ use crate::block::blocks::snow::LayeredSnowBlock;
 use crate::block::blocks::soul_sand::SoulSandBlock;
 use crate::block::blocks::spawner::SpawnerBlock;
 use crate::block::blocks::sponge::{SpongeBlock, WetSpongeBlock};
+use crate::block::blocks::spreading_snowy_block::{MyceliumBlock, PodzolBlock};
 use crate::block::blocks::stairs::StairBlock;
 use crate::block::blocks::structure_block::StructureBlock;
 use crate::block::blocks::structure_void::StructureVoidBlock;
@@ -574,6 +573,19 @@ impl BlockRegistry {
             return false;
         }
         if behaviour.is_bonemeal_success(args) {
+            if let Some(server) = world.server.upgrade() {
+                let mut event =
+                    crate::plugin::api::events::block::block_fertilize::BlockFertilizeEvent::new(
+                        *position,
+                        world.clone(),
+                        None,
+                        vec![],
+                    );
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    return false;
+                }
+            }
             behaviour.perform_bonemeal(args);
         }
         true

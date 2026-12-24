@@ -3,6 +3,7 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_world::chunk::ChunkHeightmapType;
 
 use crate::command::{
+    CommandSource,
     argument_types::argument_type::{ArgumentType, JavaClientArgumentType},
     context::command_context::CommandContext,
     errors::{command_syntax_error::CommandSyntaxError, error_types::CommandErrorType},
@@ -62,7 +63,7 @@ pub fn heightmap_from_name(name: &str) -> Option<ChunkHeightmapType> {
 /// (`net/minecraft/commands/arguments/HeightmapTypeArgument.java:11-36`).
 pub struct HeightmapTypeArgumentType;
 
-impl ArgumentType for HeightmapTypeArgumentType {
+impl ArgumentType<CommandSource> for HeightmapTypeArgumentType {
     type Item = ChunkHeightmapType;
 
     /// Vanilla `StringRepresentableArgument.parse`
@@ -99,7 +100,15 @@ impl ArgumentType for HeightmapTypeArgumentType {
     }
 }
 
-impl_copy_get!(HeightmapTypeArgumentType, ChunkHeightmapType);
+impl HeightmapTypeArgumentType {
+    /// Returns a [`CommandContext`]'s parsed heightmap type argument.
+    pub fn get(
+        context: &CommandContext,
+        name: &str,
+    ) -> Result<ChunkHeightmapType, CommandSyntaxError> {
+        Ok(*context.get_argument::<ChunkHeightmapType>(name)?)
+    }
+}
 
 #[cfg(test)]
 mod test {

@@ -495,6 +495,10 @@ pub struct LivingEntity {
     /// can still damage it normally, it just won't be picked as a *new* AI target.
     pub not_targetable_as_enemy: AtomicBool,
 
+    /// The death message as left by `PlayerDeathEvent`, for the broadcast and the player's own
+    /// death screen.
+    death_message: Mutex<Option<TextComponent>>,
+
     water_movement_speed_multiplier: f32,
     livings_flags: AtomicU8,
 
@@ -761,6 +765,7 @@ impl LivingEntity {
             last_attacking_id: AtomicI32::new(0),
             last_attack_time: AtomicI32::new(0),
             not_targetable_as_enemy: AtomicBool::new(false),
+            death_message: Mutex::new(None),
             movement_input: AtomicCell::new(Vector3::default()),
             speed: AtomicCell::new(base_movement_speed),
             water_movement_speed_multiplier,
@@ -3554,7 +3559,16 @@ impl LivingEntity {
     /// `CombatTracker.getDeathMessage` (`CombatTracker.java:88-106`) for this entity, as
     /// `ServerPlayer.die` and `TamableAnimal.die` build it before dying
     /// (`ServerPlayer.java:883-887`; `TamableAnimal.java:223-228`).
+    /// A message set by a `PlayerDeathEvent` handler replaces it.
     pub fn get_death_message(&self, dyn_self: &dyn EntityBase) -> TextComponent {
+        let plugin_message = self
+            .death_message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(message) = plugin_message {
+            return message;
+        }
         let tracker = self
             .combat_tracker
             .lock()
@@ -3696,8 +3710,14 @@ impl LivingEntity {
 
             self.apply_killed_effects(&world);
 
+            // `LivingEntity.die` (`LivingEntity.java:1438-1441`) awards the kill to
+            // `getKillCredit()`, so a player who knocked a mob off a cliff still gets it. The
+            // damage cause covers an attacker that died in the same tick.
+            let kill_credit = self.get_kill_credit();
+            let killer = kill_credit.as_deref().or(cause);
+
             // Statistics updates
-            self.update_death_stats(&*dyn_self, cause);
+            self.update_death_stats(&*dyn_self, killer);
 
             // Raider.die (Raider.java): report the removal to the owning raid, hand out
             // Hero of the Village credit, and clear the wave-leader slot if this was the banner
@@ -3808,9 +3828,9 @@ impl LivingEntity {
 
             // `LivingEntity.die` (`world/entity/LivingEntity.java:1474`) calls
             // `createWitherRose(killer)` directly after `dropAllDeathLoot`, with `killer`
-            // being `getKillCredit()` (:1438) - `cause` here.
+            // being `getKillCredit()` (:1438).
             if perished {
-                self.create_wither_rose(cause);
+                self.create_wither_rose(killer);
             }
 
             // Award experience
@@ -3965,13 +3985,21 @@ impl LivingEntity {
             let death_message = self.get_death_message(dyn_self);
             owner.send_system_message(&death_message);
         }
-        if self.entity.entity_type == &EntityType::PLAYER && show_death_messages {
-            let death_message = self.get_death_message(dyn_self);
-            if let Some(server) = world.server.upgrade() {
+        if self.entity.entity_type == &EntityType::PLAYER {
+            if show_death_messages && let Some(server) = world.server.upgrade() {
+                let death_message = self.get_death_message(dyn_self);
                 for player in server.get_all_players() {
                     player.send_system_message(&death_message);
                 }
             }
+        } else if self.entity.custom_name.load().is_some() {
+            // `LivingEntity.die` logs the death of every named entity.
+            let death_message = self.get_death_message(dyn_self);
+            tracing::info!(
+                "Named entity {} died: {}",
+                dyn_self.get_display_name().to_pretty_console(),
+                death_message.to_pretty_console()
+            );
         }
     }
 
@@ -4564,6 +4592,8 @@ impl LivingEntity {
                 && let Some(player) = entity.get_player()
                 && !player.is_spectator()
                 && let Some(pos) = player.raid_omen_position.swap(None)
+                // `Raids.createOrExtendRaid` (`Raids.java:112`) reads `CAN_START_RAID`.
+                && world.dimension.can_start_raid
             {
                 let mut raids = world
                     .raids
@@ -6012,6 +6042,56 @@ impl LivingEntity {
         }
     }
 
+    /// Fires `EntityDamageByEntityEvent` for a hit that has an entity behind it, or
+    /// `EntityDamageByBlockEvent` for one dealt by a block. Returns the damage to apply, or
+    /// `None` when a plugin cancelled it.
+    fn fire_damage_source_events(
+        &self,
+        amount: f32,
+        damage_type: DamageType,
+        position: Option<Vector3<f64>>,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+    ) -> Option<f32> {
+        let Some(server) = self.entity.world.load().server.upgrade() else {
+            return Some(amount);
+        };
+        if let Some(damager) = source.or(cause) {
+            let mut event =
+                crate::plugin::api::events::entity::entity_damage_by_entity::EntityDamageByEntityEvent {
+                    entity_id: self.entity.entity_id,
+                    damager_id: damager.get_entity().entity_id,
+                    damage: amount,
+                    cause: format!("{damage_type:?}"),
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            return (!event.cancelled).then_some(event.damage);
+        }
+        if position.is_none()
+            && !matches!(
+                damage_type,
+                DamageType::CACTUS
+                    | DamageType::SWEET_BERRY_BUSH
+                    | DamageType::CAMPFIRE
+                    | DamageType::HOT_FLOOR
+                    | DamageType::STALAGMITE
+            )
+        {
+            return Some(amount);
+        }
+        let mut event =
+            crate::plugin::api::events::entity::entity_damage_by_block::EntityDamageByBlockEvent {
+                entity_id: self.entity.entity_id,
+                damager_pos: position.map(BlockPos::floored_v),
+                damage: amount,
+                cause: format!("{damage_type:?}"),
+                cancelled: false,
+            };
+        server.plugin_manager.fire_blocking(&server, &mut event);
+        (!event.cancelled).then_some(event.damage)
+    }
+
     #[allow(clippy::too_many_lines)]
     pub fn damage_with_context(
         &self,
@@ -6055,6 +6135,13 @@ impl LivingEntity {
             return false;
         }
         amount = normalize_non_finite_damage(damage_event.damage);
+
+        let Some(source_event_damage) =
+            self.fire_damage_source_events(amount, damage_type, position, source, cause)
+        else {
+            return false;
+        };
+        amount = normalize_non_finite_damage(source_event_damage);
 
         // A successful hit restarts a mob's inactivity timer. Vanilla keeps this field on
         // every living entity; Pumpkin stores it on MobEntity, so player victims simply do
@@ -6935,30 +7022,43 @@ impl LivingEntity {
         if clamped_health <= 0.0
             && (bypasses_cooldown_protection || !self.try_use_death_protector(caller))
         {
-            let mut death_event =
-                crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
-                    self.entity.entity_id,
-                    0,
-                );
+            *self
+                .death_message
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             if let Some(server) = world.server.upgrade() {
-                server
-                    .plugin_manager
-                    .fire_blocking(&server, &mut death_event);
-            }
-            if let Some(player) = caller.get_player()
-                && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
-            {
-                let mut player_death_event =
-                    crate::plugin::api::events::entity::entity_death::PlayerDeathEvent::new(
-                        player_arc,
-                        pumpkin_util::text::TextComponent::text("Died"),
-                        0,
-                    );
-                if let Some(server) = world.server.upgrade() {
+                if let Some(player) = caller.get_player()
+                    && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+                {
+                    let mut player_death_event =
+                        crate::plugin::api::events::entity::entity_death::PlayerDeathEvent::new(
+                            player_arc,
+                            self.get_death_message(caller),
+                            0,
+                        );
                     server
                         .plugin_manager
                         .fire_blocking(&server, &mut player_death_event);
+                    if player_death_event.cancelled {
+                        // The death does not happen, so the player must not be left at zero
+                        // health.
+                        self.set_health(max_h);
+                        return true;
+                    }
+                    *self
+                        .death_message
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(player_death_event.death_message);
                 }
+                let mut death_event =
+                    crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
+                        self.entity.entity_id,
+                        0,
+                    );
+                server
+                    .plugin_manager
+                    .fire_blocking(&server, &mut death_event);
             }
 
             self.on_death(damage_type, source, cause);
@@ -7450,9 +7550,18 @@ impl EntityBase for LivingEntity {
                     .fetch_update(Relaxed, Relaxed, |time| Some(time.saturating_add(1)))
                     .unwrap_or_else(|time| time)
                     .saturating_add(1);
-                // Players remain part of the world until their client requests a
-                // respawn. Removing one here breaks reconnecting while dead.
                 if self.entity.entity_type == &EntityType::PLAYER {
+                    // Bedrock keeps a dead remote player actor in its death pose.
+                    // Remove Java players after the animation so respawn can
+                    // recreate a live, interactable actor with the same identity.
+                    if time == 10 {
+                        self.entity
+                            .world
+                            .load()
+                            .despawn_dead_java_player_for_bedrock(&self.entity);
+                    }
+                    // Players remain part of the world until their client requests a
+                    // respawn. Removing one here breaks reconnecting while dead.
                     return;
                 }
                 // Only send death particles once (on the exact tick death_time reaches 20)

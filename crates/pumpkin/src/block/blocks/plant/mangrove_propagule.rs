@@ -1,40 +1,33 @@
 use std::sync::Arc;
 
 use pumpkin_data::block_properties::MangrovePropaguleLikeProperties;
-use pumpkin_data::configured_feature::ConfiguredFeature;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::{Block, BlockStateId, tag, tag::Taggable};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::random::RandomGenerator;
 use pumpkin_util::random::xoroshiro128::Xoroshiro;
-use pumpkin_util::random::{RandomGenerator, RandomImpl};
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
 use rand::RngExt;
 
 use crate::block::blocks::plant::PlantBlockBase;
+use crate::block::blocks::plant::tree_grower::TreeGrower;
 use crate::block::{
     BlockBehaviour, BonemealArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
     RandomTickArgs,
 };
 use crate::world::World;
-use crate::world::feature_placer::FeatureCache;
 
 type PropaguleProperties = MangrovePropaguleLikeProperties;
 
 /// `mangrove_propagule`. Vanilla: `net.minecraft.world.level.block.MangrovePropaguleBlock`.
 ///
 /// `MangrovePropaguleBlock extends SaplingBlock`, but this block wins registration over the
-/// tag-registered `plant/sapling.rs`, so none of that file's `TreeGrower` wiring reaches here and
-/// the whole `SaplingBlock` half - `advanceTree`, `growTree` and the bone-meal hooks - is carried
-/// explicitly below. `TreeGrower.MANGROVE` (`TreeGrower.java:49-58`) is degenerate: no mega tree,
-/// no flowering variant, just an 0.85 roll between the tall and the ordinary mangrove, so it is
-/// spelled out rather than shared with `sapling.rs`'s general table.
+/// tag-registered `plant/sapling.rs`, so the `SaplingBlock` half - `advanceTree` and the bone-meal
+/// hooks - is carried explicitly below, growing `TreeGrower::MANGROVE`.
 #[pumpkin_block("minecraft:mangrove_propagule")]
 pub struct MangrovePropaguleBlock;
-
-/// `TreeGrower.MANGROVE`'s `secondaryChance` (`TreeGrower.java:51`).
-const SECONDARY_CHANCE: f32 = 0.85;
 
 /// `MangrovePropaguleBlock.MAX_AGE` (`MangrovePropaguleBlock.java:33`).
 const MAX_AGE: u8 = 4;
@@ -44,39 +37,6 @@ const BONEMEAL_SUCCESS_CHANCE: f32 = 0.45;
 
 const fn is_fully_grown(age: u8) -> bool {
     age >= MAX_AGE
-}
-
-/// `TreeGrower.getConfiguredFeature` (`TreeGrower.java:109-121`) for the mangrove entry: with no
-/// flowering variants and no mega tree, the only branch left is the secondary roll.
-fn mangrove_feature(random: &mut RandomGenerator) -> ConfiguredFeature {
-    if random.next_f32() < SECONDARY_CHANCE {
-        ConfiguredFeature::TallMangrove
-    } else {
-        ConfiguredFeature::Mangrove
-    }
-}
-
-/// `TreeGrower.growTree` (`TreeGrower.java:127-179`) for a propagule.
-///
-/// Vanilla clears the sapling to `getFluidState(pos).createLegacyBlock()` before running the
-/// feature, which for a propagule really can be water rather than air - the one case
-/// `plant/sapling.rs` documents as out of its reach. Both the clear and the tree are buffered in
-/// one [`FeatureCache`], so a feature that declines simply never commits.
-fn grow_tree(world: &Arc<World>, pos: &BlockPos, waterlogged: bool) -> bool {
-    let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(rand::rng().random()));
-    let cleared = if waterlogged {
-        Block::WATER.default_state.id
-    } else {
-        Block::AIR.default_state.id
-    };
-    let feature = mangrove_feature(&mut random);
-    let mut cache = FeatureCache::new(world);
-    cache.set_block(*pos, cleared);
-    if cache.place(feature, *pos, &mut random) {
-        cache.commit()
-    } else {
-        false
-    }
 }
 
 /// `SaplingBlock.advanceTree` (`SaplingBlock.java:51-57`): stage 0 only ticks the stage up; from
@@ -103,7 +63,8 @@ fn advance_tree(world: &Arc<World>, pos: &BlockPos, bone_meal: bool) {
     if event.cancelled {
         return;
     }
-    grow_tree(world, pos, props.waterlogged);
+    let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(rand::rng().random()));
+    TreeGrower::MANGROVE.grow_tree(world, pos, block, state_id, &mut random);
 }
 
 /// `MangrovePropaguleBlock.mayPlaceOn` (non-hanging) / `canSurvive`'s hanging branch.
@@ -224,33 +185,6 @@ impl PlantBlockBase for MangrovePropaguleBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The mangrove features the grower names must actually be registered, or growth silently
-    /// does nothing - the same trap `plant/sapling.rs` guards for the other saplings.
-    #[test]
-    fn mangrove_features_are_registered() {
-        use pumpkin_world::generation::feature::configured_features::CONFIGURED_FEATURES;
-        assert!(CONFIGURED_FEATURES.contains_key(&ConfiguredFeature::Mangrove));
-        assert!(CONFIGURED_FEATURES.contains_key(&ConfiguredFeature::TallMangrove));
-    }
-
-    /// `TreeGrower.MANGROVE` (`TreeGrower.java:49-58`) rolls the *tall* mangrove below the 0.85
-    /// secondary chance and the ordinary one at or above it.
-    #[test]
-    fn secondary_roll_picks_the_tall_mangrove() {
-        let mut low = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(1));
-        let mut picked_tall = false;
-        let mut picked_short = false;
-        for _ in 0..200 {
-            match mangrove_feature(&mut low) {
-                ConfiguredFeature::TallMangrove => picked_tall = true,
-                ConfiguredFeature::Mangrove => picked_short = true,
-                other => panic!("unexpected feature {other:?}"),
-            }
-        }
-        assert!(picked_tall, "an 0.85 chance must produce tall mangroves");
-        assert!(picked_short, "the remaining 15% must produce mangroves");
-    }
 
     #[test]
     fn max_age_matches_vanilla() {

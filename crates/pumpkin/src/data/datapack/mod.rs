@@ -1,6 +1,7 @@
 pub mod function_loader;
 pub mod macro_function;
 pub mod recipe_loader;
+pub mod test_loader;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,8 +12,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use tracing::{error, info, warn};
 
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
+use pumpkin_data::registry::RegistryEntryData;
 use pumpkin_data::translation;
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::nbt_compress::read_gzip_compound_tag;
 use pumpkin_protocol::codec::recipe::DynamicRecipe;
 use pumpkin_util::text::TextComponent;
 
@@ -23,6 +26,9 @@ use crate::server::Server;
 use crate::server::recipe::RecipeManager;
 
 use macro_function::{InstantiationCache, InstantiationError, LoadedFunction};
+use test_loader::{
+    TestInstance, TestInstanceRegistry, load_test_instances_from_dir, to_registry_entry,
+};
 
 thread_local! {
     /// The function chain running on this thread, or `None` when no chain is running.
@@ -407,6 +413,7 @@ pub struct DatapackManager {
     instantiation_caches: Mutex<HashMap<String, InstantiationCache>>,
     /// A reload that a running function asked for. See [`Self::defer_reload`].
     reload_pending: AtomicBool,
+    test_instances: RwLock<TestInstanceRegistry>,
 }
 
 impl Default for DatapackManager {
@@ -424,10 +431,10 @@ impl DatapackManager {
             function_tags: RwLock::new(HashMap::new()),
             instantiation_caches: Mutex::new(HashMap::new()),
             reload_pending: AtomicBool::new(false),
+            test_instances: RwLock::new(HashMap::new()),
         }
     }
 
-    #[expect(clippy::too_many_lines)]
     pub fn load_all(
         &self,
         world_path: &Path,
@@ -439,100 +446,65 @@ impl DatapackManager {
         let mut all_recipes: Vec<DynamicRecipe> = Vec::new();
         let mut all_functions: HashMap<String, LoadedFunction> = HashMap::new();
         let mut all_function_tags: HashMap<String, Vec<String>> = HashMap::new();
+        let mut all_test_instances: TestInstanceRegistry = HashMap::new();
 
+        // Embedded test instances are compile-time constants and always load,
+        // so on-disk packs can override them by id.
+        let embedded_count = test_loader::load_embedded_test_instances(&mut all_test_instances);
+        if embedded_count > 0 {
+            info!("Loaded {embedded_count} embedded test instance(s)");
+        }
         if datapacks_dir.is_dir() {
-            let Ok(entries) = fs::read_dir(&datapacks_dir) else {
-                warn!(
-                    "Failed to read datapacks directory: {}",
-                    datapacks_dir.display()
-                );
-                return;
-            };
+            match fs::read_dir(&datapacks_dir) {
+                Ok(entries) => {
+                    for entry in entries.flatten() {
+                        let pack_path = entry.path();
+                        let file_name = entry.file_name().to_string_lossy().to_string();
 
-            for entry in entries.flatten() {
-                let pack_path = entry.path();
-                let file_name = entry.file_name().to_string_lossy().to_string();
-
-                if file_name.starts_with('.') || !pack_path.is_dir() {
-                    continue;
-                }
-
-                let pack_id = format!("file/{file_name}");
-                let is_enabled = enabled_packs
-                    .iter()
-                    .any(|p| p == &pack_id || p == &file_name);
-                if !is_enabled {
-                    continue;
-                }
-
-                let (description, pack_format) = read_pack_mcmeta(&pack_path);
-
-                let data_dir = pack_path.join("data");
-                let mut pack_recipe_count = 0;
-                let mut pack_function_count = 0;
-
-                if data_dir.is_dir()
-                    && let Ok(ns_entries) = fs::read_dir(&data_dir)
-                {
-                    for ns_entry in ns_entries.flatten() {
-                        let ns_path = ns_entry.path();
-                        if !ns_path.is_dir() {
+                        if file_name.starts_with('.') || !pack_path.is_dir() {
                             continue;
                         }
-                        let namespace = ns_entry.file_name().to_string_lossy().to_string();
 
-                        // Load recipes
-                        for recipe_sub in ["recipe", "recipes"] {
-                            let recipe_dir = ns_path.join(recipe_sub);
-                            if recipe_dir.is_dir() {
-                                load_recipes_from_dir(
-                                    &namespace,
-                                    &recipe_dir,
-                                    &mut all_recipes,
-                                    &mut pack_recipe_count,
-                                );
-                            }
+                        let pack_id = format!("file/{file_name}");
+                        let is_enabled = enabled_packs
+                            .iter()
+                            .any(|p| p == &pack_id || p == &file_name);
+                        if !is_enabled {
+                            continue;
                         }
 
-                        // Load functions
-                        for fn_sub in ["function", "functions"] {
-                            let fn_dir = ns_path.join(fn_sub);
-                            if fn_dir.is_dir() {
-                                let before = all_functions.len();
-                                function_loader::load_functions_from_dir(
-                                    &namespace,
-                                    &fn_dir,
-                                    &mut all_functions,
-                                );
-                                pack_function_count += all_functions.len() - before;
-                            }
-                        }
+                        let (description, pack_format) = read_pack_mcmeta(&pack_path);
 
-                        // Load tags
-                        let tags_dir = ns_path.join("tags");
-                        if tags_dir.is_dir() {
-                            function_loader::load_function_tags_from_dir(
-                                &namespace,
-                                &tags_dir,
+                        let (pack_recipe_count, pack_function_count, pack_test_instance_count) =
+                            load_pack_contents(
+                                &pack_path,
+                                &mut all_recipes,
+                                &mut all_functions,
                                 &mut all_function_tags,
+                                &mut all_test_instances,
                             );
-                        }
+
+                        info!(
+                            "Loaded datapack '{file_name}': {pack_recipe_count} recipe(s), {pack_function_count} function(s), {pack_test_instance_count} test instance(s)"
+                        );
+
+                        loaded_packs_vec.push(LoadedDatapack {
+                            id: pack_id,
+                            name: file_name,
+                            description,
+                            pack_format,
+                            root_path: pack_path,
+                            recipe_count: pack_recipe_count,
+                            function_count: pack_function_count,
+                        });
                     }
                 }
-
-                info!(
-                    "Loaded datapack '{file_name}': {pack_recipe_count} recipe(s), {pack_function_count} function(s)"
-                );
-
-                loaded_packs_vec.push(LoadedDatapack {
-                    id: pack_id,
-                    name: file_name,
-                    description,
-                    pack_format,
-                    root_path: pack_path,
-                    recipe_count: pack_recipe_count,
-                    function_count: pack_function_count,
-                });
+                Err(error) => {
+                    warn!(
+                        "Failed to read datapacks directory '{}': {error}",
+                        datapacks_dir.display()
+                    );
+                }
             }
         }
 
@@ -555,6 +527,10 @@ impl DatapackManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
+        *self
+            .test_instances
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = all_test_instances;
     }
 
     pub fn get_loaded_packs(&self) -> Vec<LoadedDatapack> {
@@ -569,6 +545,107 @@ impl DatapackManager {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn get_test_instance(&self, name: &str) -> Option<TestInstance> {
+        self.test_instances
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .cloned()
+    }
+
+    pub fn get_test_instance_names(&self) -> Vec<String> {
+        let test_instances = self
+            .test_instances
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut names: Vec<_> = test_instances.keys().cloned().collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// Returns datapack test instances in the protocol's synced-registry entry format.
+    /// The vanilla Test Instance Block renderer resolves required/padding/base rotation
+    /// through this registry using the controller's `data.test` resource key.
+    pub fn get_test_instance_registry_entries(&self) -> Vec<RegistryEntryData> {
+        let test_instances = self
+            .test_instances
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries: Vec<_> = test_instances
+            .iter()
+            .map(|(id, instance)| to_registry_entry(id.clone(), instance))
+            .collect();
+        entries.sort_unstable_by(|left, right| left.entry_id.cmp(&right.entry_id));
+        entries
+    }
+
+    /// Loads a Java Edition structure NBT from the currently enabled datapacks.
+    ///
+    /// Structure identifiers are resource locations such as
+    /// `minecraft:village/plains/houses/plains_small_house_1`. Both the current
+    /// `structure` directory and the legacy `structures` directory are checked.
+    pub async fn load_structure(&self, resource_location: &str) -> Result<NbtCompound, String> {
+        let (namespace, path) = parse_structure_resource_location(resource_location)?;
+
+        let nbt_path = {
+            let loaded_packs = self
+                .loaded_packs
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+            let mut nbt_path = None;
+
+            // Runtime datapacks override embedded resources.
+            'packs: for pack in loaded_packs.iter().rev() {
+                for structure_dir in ["structure", "structures"] {
+                    let candidate = pack
+                        .root_path
+                        .join("data")
+                        .join(namespace)
+                        .join(structure_dir)
+                        .join(format!("{path}.nbt"));
+
+                    if candidate.is_file() {
+                        nbt_path = Some(candidate);
+                        break 'packs;
+                    }
+                }
+            }
+
+            nbt_path
+        };
+
+        if let Some(nbt_path) = nbt_path {
+            let display_path = nbt_path.display().to_string();
+
+            return tokio::task::spawn_blocking(move || {
+                let file = fs::File::open(&nbt_path).map_err(|error| {
+                    format!("Failed to open structure '{display_path}': {error}")
+                })?;
+
+                read_gzip_compound_tag(file)
+                    .map_err(|error| format!("Failed to parse structure '{display_path}': {error}"))
+            })
+            .await
+            .map_err(|error| format!("Structure loader task failed: {error}"))?;
+        }
+
+        // Fall back to compile-time embedded structures.
+        let structure_id = format!("{namespace}:{path}");
+
+        if let Some(bytes) =
+            pumpkin_world::generation::structure::template::template_bytes(&structure_id)
+        {
+            return read_gzip_compound_tag(std::io::Cursor::new(bytes)).map_err(|error| {
+                format!("Failed to parse embedded structure '{structure_id}': {error}")
+            });
+        }
+
+        Err(format!(
+            "Structure '{resource_location}' was not found in any enabled datapack or embedded resources"
+        ))
     }
 
     pub fn get_function_names(&self) -> Vec<String> {
@@ -793,11 +870,21 @@ impl DatapackManager {
             })
     }
 
-    pub fn get_all_known_packs(server: &Server) -> Vec<String> {
-        let mut packs = Vec::new();
-        packs.push("vanilla".to_string());
+    #[must_use]
+    pub fn is_embedded_pack(name: &str) -> bool {
+        pumpkin_world::generation::structure::template::all_embedded_datapack_names()
+            .contains(&name)
+    }
 
-        // Bundled feature packs
+    pub fn get_all_known_packs(server: &Server) -> Vec<String> {
+        let mut packs: Vec<String> =
+            pumpkin_world::generation::structure::template::all_embedded_datapack_names()
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect();
+
+        // Bundled feature packs that are known to the server independently of
+        // the compile-time structure/test resource embeddings.
         for bundled in [
             "trade_rebalance",
             "minecart_improvements",
@@ -808,15 +895,17 @@ impl DatapackManager {
             }
         }
 
-        // World datapacks directory
+        // World datapacks directory.
         let datapacks_dir = server.basic_config.get_world_path().join("datapacks");
         if let Ok(entries) = fs::read_dir(datapacks_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let file_name = entry.file_name().to_string_lossy().to_string();
+
                 if file_name.starts_with('.') {
                     continue;
                 }
+
                 if path.is_dir()
                     || path
                         .extension()
@@ -831,11 +920,13 @@ impl DatapackManager {
         }
 
         let level_info = server.level_info.load();
+
         for pack in &level_info.data_packs.enabled {
             if !packs.iter().any(|p| p == pack) {
                 packs.push(pack.clone());
             }
         }
+
         for pack in &level_info.data_packs.disabled {
             if !packs.iter().any(|p| p == pack) {
                 packs.push(pack.clone());
@@ -846,7 +937,21 @@ impl DatapackManager {
     }
 
     pub fn get_enabled_packs(server: &Server) -> Vec<String> {
-        server.level_info.load().data_packs.enabled.clone()
+        // Compile-time embedded datapacks cannot be disabled at runtime, so
+        // expose them as permanently enabled.
+        let mut packs: Vec<String> =
+            pumpkin_world::generation::structure::template::all_embedded_datapack_names()
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect();
+
+        for pack in &server.level_info.load().data_packs.enabled {
+            if !packs.iter().any(|existing| existing == pack) {
+                packs.push(pack.clone());
+            }
+        }
+
+        packs
     }
 
     pub fn get_available_packs(server: &Server) -> Vec<String> {
@@ -899,6 +1004,13 @@ impl DatapackManager {
                 "vanilla".to_string(),
                 "vanilla".to_string(),
                 "The default data pack".to_string(),
+                61,
+            )
+        } else if Self::is_embedded_pack(&resolved_name) {
+            (
+                resolved_name.clone(),
+                resolved_name.clone(),
+                format!("Embedded datapack: {resolved_name}"),
                 61,
             )
         } else if let Some(stripped) = resolved_name.strip_prefix("file/") {
@@ -1061,8 +1173,10 @@ impl DatapackManager {
             return Err(format!("Datapack '{target_pack}' is not enabled"));
         }
 
-        if target_pack == "vanilla" {
-            return Err("Cannot disable the default vanilla datapack".to_string());
+        if Self::is_embedded_pack(&target_pack) {
+            return Err(format!(
+                "Cannot disable embedded datapack '{target_pack}' because it is compiled into the server"
+            ));
         }
 
         let target = target_pack;
@@ -1175,7 +1289,114 @@ fn instantiation_failure(fn_id: &str, error: InstantiationError) -> ExecuteFunct
     }
 }
 
-pub fn read_pack_mcmeta(pack_path: &Path) -> (String, u32) {
+fn parse_structure_resource_location(resource_location: &str) -> Result<(&str, &str), String> {
+    let (namespace, raw_path) = resource_location
+        .split_once(':')
+        .unwrap_or(("minecraft", resource_location));
+
+    if namespace.is_empty()
+        || !namespace.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.')
+        })
+    {
+        return Err(format!(
+            "Invalid structure namespace in '{resource_location}'"
+        ));
+    }
+
+    let path = raw_path.strip_suffix(".nbt").unwrap_or(raw_path);
+    if path.is_empty()
+        || path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+        || !path.bytes().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(byte, b'_' | b'-' | b'.' | b'/')
+        })
+    {
+        return Err(format!("Invalid structure path in '{resource_location}'"));
+    }
+
+    Ok((namespace, path))
+}
+
+/// Loads recipes, functions, function tags, and test instances from a single
+/// datapack directory, returning per-pack counts as `(recipes, functions, test_instances)`.
+fn load_pack_contents(
+    pack_path: &Path,
+    all_recipes: &mut Vec<DynamicRecipe>,
+    all_functions: &mut HashMap<String, LoadedFunction>,
+    all_function_tags: &mut HashMap<String, Vec<String>>,
+    all_test_instances: &mut TestInstanceRegistry,
+) -> (usize, usize, usize) {
+    let data_dir = pack_path.join("data");
+    let mut pack_recipe_count = 0;
+    let mut pack_function_count = 0;
+    let mut pack_test_instance_count = 0;
+
+    if data_dir.is_dir()
+        && let Ok(ns_entries) = fs::read_dir(&data_dir)
+    {
+        for ns_entry in ns_entries.flatten() {
+            let ns_path = ns_entry.path();
+            if !ns_path.is_dir() {
+                continue;
+            }
+            let namespace = ns_entry.file_name().to_string_lossy().to_string();
+
+            // Load recipes
+            for recipe_sub in ["recipe", "recipes"] {
+                let recipe_dir = ns_path.join(recipe_sub);
+                if recipe_dir.is_dir() {
+                    load_recipes_from_dir(
+                        &namespace,
+                        &recipe_dir,
+                        all_recipes,
+                        &mut pack_recipe_count,
+                    );
+                }
+            }
+
+            // Load functions
+            for fn_sub in ["function", "functions"] {
+                let fn_dir = ns_path.join(fn_sub);
+                if fn_dir.is_dir() {
+                    let before = all_functions.len();
+                    function_loader::load_functions_from_dir(&namespace, &fn_dir, all_functions);
+                    pack_function_count += all_functions.len() - before;
+                }
+            }
+
+            // Load tags
+            let tags_dir = ns_path.join("tags");
+            if tags_dir.is_dir() {
+                function_loader::load_function_tags_from_dir(
+                    &namespace,
+                    &tags_dir,
+                    all_function_tags,
+                );
+            }
+            // Load game test instances
+            let test_instance_dir = ns_path.join("test_instance");
+            if test_instance_dir.is_dir() {
+                pack_test_instance_count += load_test_instances_from_dir(
+                    &namespace,
+                    &test_instance_dir,
+                    all_test_instances,
+                );
+            }
+        }
+    }
+
+    (
+        pack_recipe_count,
+        pack_function_count,
+        pack_test_instance_count,
+    )
+}
+
+fn read_pack_mcmeta(pack_path: &Path) -> (String, u32) {
     let mcmeta_path = pack_path.join("pack.mcmeta");
     if let Ok(content) = fs::read_to_string(mcmeta_path)
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&content)
@@ -1240,9 +1461,80 @@ pub fn outcome_of_line(line: impl FnOnce()) -> (bool, Option<ReturnValue>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandSource, FunctionCall, FunctionChain, LineOutcome, MAX_QUEUED_CALLS, ReturnValue,
-        function_source_for_execution, run_function_calls,
+        CommandSource, DatapackManager, ExecuteFunctionError, FunctionCall, FunctionChain,
+        LineOutcome, LoadedFunction, MAX_QUEUED_CALLS, ReturnValue, function_source_for_execution,
+        run_function_calls,
     };
+
+    fn insert_function(manager: &DatapackManager, name: &str, lines: &[&str]) {
+        let lines: Vec<String> = lines.iter().map(|line| (*line).to_string()).collect();
+        manager
+            .functions
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                name.to_string(),
+                LoadedFunction::from_lines(&lines).expect("valid function"),
+            );
+    }
+
+    #[test]
+    fn function_dispatch_releases_the_functions_lock() {
+        let manager = DatapackManager::new();
+        insert_function(
+            &manager,
+            "test:reentrant",
+            &["first command", "second command"],
+        );
+
+        let calls = manager
+            .instantiate_calls(&CommandSource::dummy(), "test:reentrant", None)
+            .expect("instantiate function lines");
+        let mut visited = Vec::new();
+        for line in calls.into_iter().flat_map(|call| call.lines) {
+            let functions = manager
+                .functions
+                .try_write()
+                .expect("function dispatch must not hold the functions read lock");
+            drop(functions);
+            visited.push(line);
+        }
+        assert_eq!(visited, ["first command", "second command"]);
+    }
+
+    #[test]
+    fn function_resolution_preserves_unknown_errors_and_skips_missing_tag_entries() {
+        let manager = DatapackManager::new();
+        insert_function(&manager, "test:known", &["known command"]);
+        manager
+            .function_tags
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                "test:mixed".to_string(),
+                vec!["test:missing".to_string(), "test:known".to_string()],
+            );
+
+        let resolve = |name| {
+            manager
+                .instantiate_calls(&CommandSource::dummy(), name, None)
+                .map(|calls| {
+                    calls
+                        .into_iter()
+                        .flat_map(|call| call.lines)
+                        .collect::<Vec<_>>()
+                })
+        };
+        assert_eq!(resolve("#test:mixed").unwrap(), ["known command"]);
+        assert!(matches!(
+            resolve("test:missing"),
+            Err(ExecuteFunctionError::Unknown(id)) if id == "test:missing"
+        ));
+        assert!(matches!(
+            resolve("#test:missing"),
+            Err(ExecuteFunctionError::NoFunctions(id)) if id == "#test:missing"
+        ));
+    }
 
     fn called<S>(called: Vec<FunctionCall<S>>) -> LineOutcome<S> {
         LineOutcome {

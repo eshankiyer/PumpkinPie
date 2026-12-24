@@ -685,6 +685,14 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     }
 
     fn java_spawn_metadata(&self, version: JavaMinecraftVersion) -> Option<Box<[u8]>> {
+        if version < JavaMinecraftVersion::V_1_9 {
+            let entity = self.get_entity();
+            let shared_flags = entity.flags.load(Ordering::Relaxed);
+            return (shared_flags != 0).then(|| {
+                // (0 << 5) | 0 = 0 (type: byte, index: 0 flags), value, 127 (terminator)
+                Box::<[u8]>::from([0x00u8, shared_flags as u8, 127u8])
+            });
+        }
         self.get_mob().map_or_else(
             || {
                 let entity = self.get_entity();
@@ -762,7 +770,9 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
             if let Ok(data) = client.serialize_packet(&spawn_packet) {
                 client.try_enqueue_packet(data);
             }
-            if let Some(meta) = metadata {
+            if let Some(meta) = metadata
+                && (version >= JavaMinecraftVersion::V_1_9 || meta.last().copied() == Some(127))
+            {
                 let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
                 if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
                     client.try_enqueue_packet(meta_data);
@@ -3775,7 +3785,7 @@ impl Entity {
                 .on_entity_collision_fluid(fluid, caller);
         }
 
-        let lava_speed = if world.dimension == Dimension::THE_NETHER {
+        let lava_speed = if world.dimension.fast_lava {
             0.007
         } else {
             0.002_333_333
@@ -5727,11 +5737,18 @@ impl Entity {
             return false;
         }
 
+        let mut dropped = false;
         for entity_base in attached {
             let entity = entity_base.get_entity();
-            entity.unleash();
+            if !entity.unleash() {
+                continue;
+            }
+            dropped = true;
             let lead_item = ItemStack::new(1, &pumpkin_data::item::Item::LEAD);
             world.drop_stack(&entity.block_pos.load(), lead_item);
+        }
+        if !dropped {
+            return false;
         }
 
         crate::world::game_event::emit_game_event(
@@ -5764,8 +5781,28 @@ impl Entity {
         dropped
     }
 
-    pub fn leash_to(&self, holder: Arc<dyn EntityBase>) {
+    /// Returns whether the entity is now leashed to `holder`; a plugin can veto a player
+    /// leashing it.
+    pub fn leash_to(&self, holder: Arc<dyn EntityBase>) -> bool {
         let holder_entity_id = holder.get_entity().entity_id;
+        let world = self.world.load();
+        if let Some(server) = world.server.upgrade()
+            && let Some(player) = holder.get_player()
+            && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_leash_entity::PlayerLeashEntityEvent {
+                    player: player_arc,
+                    entity_id: self.entity_id,
+                    holder_id: holder_entity_id,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+        }
+
         let old_holder = self
             .leashed_to
             .lock()
@@ -5804,16 +5841,55 @@ impl Entity {
             // (`Leashable.java:315-317`).
             old_holder.notify_leashee_removed(self);
         }
+        true
     }
 
-    pub fn unleash(&self) {
+    /// Returns whether a leash was actually removed: `false` when the entity was not leashed or
+    /// a plugin cancelled it, in which case the caller must not drop a lead.
+    pub fn unleash(&self) -> bool {
+        let holder = self
+            .leashed_to
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(holder) = holder else {
+            return false;
+        };
+
+        let world = self.world.load();
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::entity::entity_unleash::EntityUnleashEvent::new(
+                    self.entity_id,
+                    "unleashed".to_string(),
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+
+            if let Some(player) = holder.get_player()
+                && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+            {
+                let mut event = crate::plugin::api::events::player::player_unleash_entity::PlayerUnleashEntityEvent {
+                    player: player_arc,
+                    entity_id: self.entity_id,
+                    cancelled: false,
+                };
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    return false;
+                }
+            }
+        }
+
         let old_holder = self
             .leashed_to
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let Some(old_holder) = old_holder else {
-            return;
+            return false;
         };
         self.leash_persistence_required.store(false, Relaxed);
 
@@ -5839,6 +5915,7 @@ impl Entity {
         // `Leashable.dropLeash` notifies the old holder after unlinking the entity
         // (`Leashable.java:120-136`).
         old_holder.notify_leashee_removed(self);
+        true
     }
 
     pub fn tick_leash(&self, leashee: &dyn EntityBase) -> Option<(Vector3<f64>, f64)> {
@@ -5859,8 +5936,7 @@ impl Entity {
                 let world = self.world.load();
                 let entity_drops = world.level_info.load().game_rules.entity_drops;
                 let block_pos = self.block_pos.load();
-                self.unleash();
-                if entity_drops {
+                if self.unleash() && entity_drops {
                     world.drop_stack(
                         &block_pos,
                         ItemStack::new(1, &pumpkin_data::item::Item::LEAD),
@@ -6221,8 +6297,8 @@ impl Entity {
             .as_ref()
             .is_some()
             && mounted_passenger.get_mob().is_some()
+            && passenger_entity.unleash()
         {
-            passenger_entity.unleash();
             let lead_item = ItemStack::new(1, &pumpkin_data::item::Item::LEAD);
             world.drop_stack(&passenger_entity.block_pos.load(), lead_item);
         }

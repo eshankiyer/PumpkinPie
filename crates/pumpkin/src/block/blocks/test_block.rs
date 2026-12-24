@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use pumpkin_data::block_properties::{EnumVariants, TestBlockLikeProperties, TestBlockMode};
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::BlockStateImpl;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::{BlockId, BlockStateId};
+use pumpkin_data::{Block, BlockId, BlockStateId};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::{GameMode, PermissionLvl};
 
@@ -13,7 +15,7 @@ use crate::block::entities::test_instance_block::TestInstanceBlockBlockEntity;
 use crate::block::{
     BlockBehaviour, BlockMetadata, CanPlaceAtArgs, EmitsRedstonePowerArgs, GetCloneItemStackArgs,
     GetRedstonePowerArgs, NormalUseArgs, OnNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs,
-    registry::BlockActionResult,
+    PlacedArgs, registry::BlockActionResult,
 };
 
 /// `net.minecraft.world.level.block.TestBlock`.
@@ -63,6 +65,21 @@ impl BlockBehaviour for TestBlock {
             };
         }
         props.to_state_id(args.block)
+    }
+
+    /// The `TestBlockEntity` constructor takes its mode from the block state
+    /// (`TestBlockEntity.java:27-30`). It only runs when the block becomes a test block; a mode
+    /// change on an existing test block keeps the block entity.
+    fn placed(&self, args: PlacedArgs<'_>) {
+        if Block::from_state_id(args.old_state_id).id == BlockId::TEST_BLOCK {
+            return;
+        }
+        let mode = TestBlockLikeProperties::from_state_id(args.state_id).mode;
+        args.world
+            .add_block_entity(Arc::new(TestBlockBlockEntity::with_mode(
+                *args.position,
+                mode,
+            )));
     }
 
     /// `TestBlock.tick`: the scheduled tick resets the block entity.

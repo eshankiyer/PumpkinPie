@@ -4,12 +4,15 @@ use super::BlockEntity;
 use pumpkin_data::block_properties::{
     BlockProperties, TrialSpawnerLikeProperties, TrialSpawnerState,
 };
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::trial_spawner::get_trial_spawner_config;
 use pumpkin_data::{Block, BlockId, BlockStateId, world::WorldEvent};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
@@ -23,9 +26,11 @@ use uuid::Uuid;
 
 use crate::entity::NBTStorage;
 use crate::entity::item::ItemEntity;
+use crate::entity::mob::Mob;
 use crate::entity::{Entity, ominous_item_spawner::OminousItemSpawnerEntity};
 use crate::plugin::api::events::entity::item_spawn::ItemSpawnEvent;
 use crate::world::game_event::{GameEventContext, emit_game_event};
+use crate::world::loot::{LootContextParameters, LootTableExt};
 use crate::world::natural_spawner::spawn_dimensions;
 use crate::world::{BlockFlags, World};
 
@@ -260,142 +265,133 @@ fn default_loot_tables() -> Vec<(String, i32)> {
     ]
 }
 
-// TrialSpawnerConfigs.java:22-269 (bootstrap registry). The entity compound is
-// retained because SpawnData carries more than the registry id (for example the
-// baby-zombie and slime-size modifiers).
-#[allow(clippy::too_many_lines)]
+// TrialSpawnerConfigs.java:22-269 (bootstrap registry), read from the generated
+// `trial_spawner_config` data. The entity compound is retained because SpawnData carries more
+// than the registry id.
 fn built_in_config(key: &str) -> Option<TrialSpawnerConfig> {
-    const D_SIM: f32 = 2.0;
-    const D_TOTAL: f32 = 6.0;
-    const D_TOTAL_ADD: f32 = 2.0;
-
     let key = key.strip_prefix("minecraft:").unwrap_or(key);
-    let (path, variant) = key.rsplit_once('/')?;
-    let is_ominous = match variant {
-        "normal" => false,
-        "ominous" => true,
-        _ => return None,
-    };
+    let config = get_trial_spawner_config(&format!("minecraft:{key}"))?;
+    let (path, _) = key.rsplit_once('/')?;
 
-    // (simultaneous_mobs, simultaneous_mobs_added_per_player, ticks_between_spawn,
-    // total_mobs, total_mobs_added_per_player, mob)
-    let (sim, sim_add, ticks, total, total_add, mob): (f32, f32, i64, f32, f32, &str) =
-        match (path, is_ominous) {
-            ("trial_chamber/breeze", false) => (1.0, 0.5, 20, 2.0, 1.0, "breeze"),
-            ("trial_chamber/breeze", true) => (D_SIM, 0.5, 20, 4.0, 1.0, "breeze"),
-            ("trial_chamber/melee/husk", false | true) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "husk")
-            }
-            ("trial_chamber/melee/spider", false) => (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "spider"),
-            ("trial_chamber/melee/spider", true) => (4.0, 0.5, 20, 12.0, D_TOTAL_ADD, "spider"),
-            ("trial_chamber/melee/zombie", false | true) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "zombie")
-            }
-            ("trial_chamber/ranged/poison_skeleton", false | true) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "bogged")
-            }
-            ("trial_chamber/ranged/skeleton", false | true) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "skeleton")
-            }
-            ("trial_chamber/ranged/stray", false | true) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "stray")
-            }
-            ("trial_chamber/slow_ranged/poison_skeleton", false | true) => {
-                (4.0, 2.0, 160, D_TOTAL, D_TOTAL_ADD, "bogged")
-            }
-            ("trial_chamber/slow_ranged/skeleton", false | true) => {
-                (4.0, 2.0, 160, D_TOTAL, D_TOTAL_ADD, "skeleton")
-            }
-            ("trial_chamber/slow_ranged/stray", false | true) => {
-                (4.0, 2.0, 160, D_TOTAL, D_TOTAL_ADD, "stray")
-            }
-            ("trial_chamber/small_melee/baby_zombie", false | true) => {
-                (D_SIM, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "zombie")
-            }
-            ("trial_chamber/small_melee/cave_spider", false) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "cave_spider")
-            }
-            ("trial_chamber/small_melee/cave_spider", true) => {
-                (4.0, 0.5, 20, 12.0, D_TOTAL_ADD, "cave_spider")
-            }
-            ("trial_chamber/small_melee/silverfish", false) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "silverfish")
-            }
-            ("trial_chamber/small_melee/silverfish", true) => {
-                (4.0, 0.5, 20, 12.0, D_TOTAL_ADD, "silverfish")
-            }
-            ("trial_chamber/small_melee/slime", false) => {
-                (3.0, 0.5, 20, D_TOTAL, D_TOTAL_ADD, "slime")
-            }
-            ("trial_chamber/small_melee/slime", true) => (4.0, 0.5, 20, 12.0, D_TOTAL_ADD, "slime"),
-            _ => return None,
-        };
+    let spawn_potentials = config
+        .spawn_potentials
+        .iter()
+        .enumerate()
+        .filter_map(|(index, potential)| {
+            let name = potential
+                .entity_id
+                .strip_prefix("minecraft:")
+                .unwrap_or(potential.entity_id);
+            let entity_type = EntityType::from_name(name)?;
 
-    let entity_type = EntityType::from_name(mob)?;
-    let mut entity = NbtCompound::new();
-    entity.put_string("id", format!("minecraft:{mob}"));
-    let mut potentials = Vec::new();
-    if mob == "zombie" && path == "trial_chamber/small_melee/baby_zombie" {
-        entity.put_bool("IsBaby", true);
-        let mut data = NbtCompound::new();
-        data.put_compound("entity", entity);
-        potentials.push((entity_type, 1, data));
-    } else if mob == "slime" {
-        for (size, weight) in [(1i8, 3i32), (2i8, 1i32)] {
             let mut entity = NbtCompound::new();
-            entity.put_string("id", "minecraft:slime".to_string());
-            entity.put_byte("Size", size);
+            entity.put_string("id", potential.entity_id.to_string());
+            // The generated data only keeps the entity id; these are the only built-in
+            // configurations that customise the entity (TrialSpawnerConfigs.java:183-269).
+            match path {
+                "trial_chamber/small_melee/baby_zombie" => entity.put_bool("IsBaby", true),
+                // Size 1 has weight 3 and size 2 has weight 1.
+                "trial_chamber/small_melee/slime" => entity.put_int("Size", index as i32 + 1),
+                _ => {}
+            }
+
             let mut data = NbtCompound::new();
             data.put_compound("entity", entity);
-            potentials.push((entity_type, weight, data));
-        }
-    } else {
-        let mut data = NbtCompound::new();
-        data.put_compound("entity", entity);
-        if is_ominous {
-            let equipment_table = if matches!(
-                path,
-                "trial_chamber/melee/husk"
-                    | "trial_chamber/melee/zombie"
-                    | "trial_chamber/small_melee/baby_zombie"
-            ) {
-                "minecraft:equipment/trial_chamber_melee"
-            } else if path.contains("ranged") {
-                "minecraft:equipment/trial_chamber_ranged"
-            } else {
-                "minecraft:equipment/trial_chamber"
-            };
-            let mut equipment = NbtCompound::new();
-            equipment.put_string("loot_table", equipment_table.to_string());
-            equipment.put_float("slot_drop_chances", 0.0);
-            data.put_compound("equipment", equipment);
-        }
-        potentials.push((entity_type, 1, data));
-    }
+            if let Some(loot_table) = potential.equipment_loot_table {
+                let mut equipment = NbtCompound::new();
+                equipment.put_string("loot_table", loot_table.to_string());
+                if let Some(chance) = potential.equipment_slot_drop_chances {
+                    equipment.put_float("slot_drop_chances", chance);
+                }
+                data.put_compound("equipment", equipment);
+            }
+            Some((entity_type, potential.weight, data))
+        })
+        .collect();
+
     Some(TrialSpawnerConfig {
-        spawn_range: 4,
-        total_mobs: total,
-        simultaneous_mobs: sim,
-        total_mobs_added_per_player: total_add,
-        simultaneous_mobs_added_per_player: sim_add,
-        ticks_between_spawn: ticks,
-        spawn_potentials: potentials,
-        // TrialSpawnerConfigs.java:39-317: ominous rewards weight the key 3 and consumables 7.
-        loot_tables_to_eject: if is_ominous {
-            vec![
-                ("minecraft:spawners/ominous/trial_chamber/key".to_owned(), 3),
-                (
-                    "minecraft:spawners/ominous/trial_chamber/consumables".to_owned(),
-                    7,
-                ),
-            ]
-        } else {
+        spawn_range: config.spawn_range,
+        total_mobs: config.total_mobs,
+        simultaneous_mobs: config.simultaneous_mobs,
+        total_mobs_added_per_player: config.total_mobs_added_per_player,
+        simultaneous_mobs_added_per_player: config.simultaneous_mobs_added_per_player,
+        ticks_between_spawn: i64::from(config.ticks_between_spawn),
+        spawn_potentials,
+        // The generated list is empty when the configuration omits the field, which means the
+        // default rewards (TrialSpawnerConfig.java:98-102), not "no rewards".
+        loot_tables_to_eject: if config.loot_tables_to_eject.is_empty() {
             default_loot_tables()
+        } else {
+            config
+                .loot_tables_to_eject
+                .iter()
+                .map(|entry| (entry.loot_table.to_owned(), entry.weight))
+                .collect()
         },
         // TrialSpawnerConfig.java:103: the default ominous item table is shared by
         // the built-in normal and ominous configurations.
-        items_to_drop_when_ominous: DEFAULT_OMINOUS_ITEMS_LOOT_TABLE.to_owned(),
+        items_to_drop_when_ominous: config
+            .items_to_drop_when_ominous
+            .unwrap_or(DEFAULT_OMINOUS_ITEMS_LOOT_TABLE)
+            .to_owned(),
     })
+}
+
+/// `EquipmentUser.equip(EquipmentTable, LootParams)` (`EquipmentUser.java:21-51`): rolls the
+/// spawn data's equipment table and puts each item into a free slot.
+fn equip_from_spawn_data(mob: &dyn Mob, pos: Vector3<f64>, spawn_data: &NbtCompound) {
+    let Some(equipment) = spawn_data.get_compound("equipment") else {
+        return;
+    };
+    let Some(table) = equipment
+        .get_string("loot_table")
+        .and_then(pumpkin_data::loot_table::get_loot_table)
+    else {
+        return;
+    };
+    let living = &mob.get_mob_entity().living_entity;
+    let items = table.get_loot(LootContextParameters {
+        this_entity: Some(living.entity.entity_type),
+        position: Some(pos),
+        // Each spawn needs its own roll; the table's named sequence restarts on every call here.
+        loot_table_seed: Some(rand::random()),
+        ..Default::default()
+    });
+
+    let mut changes: Vec<(EquipmentSlot, ItemStack)> = Vec::new();
+    for item in items {
+        if item.is_empty() {
+            continue;
+        }
+        // `resolveSlot`: the equippable slot, or the main hand for everything else.
+        let slot = mob.get_equipment_slot_for_item(&item);
+        if changes.iter().any(|(used, _)| *used == slot) {
+            continue;
+        }
+        let item = if slot.is_armor_slot() {
+            item.copy_with_count(1)
+        } else {
+            item
+        };
+        // `EquipmentTable.slotDropChances` is one chance for every slot or a per-slot map.
+        let drop_chance = equipment.get_float("slot_drop_chances").or_else(|| {
+            equipment
+                .get_compound("slot_drop_chances")
+                .and_then(|chances| chances.get_float(slot.get_serialized_name()))
+        });
+        if let Some(chance) = drop_chance {
+            mob.set_drop_chance(slot.clone(), chance);
+        }
+        living
+            .entity_equipment
+            .lock()
+            .unwrap()
+            .put(&slot, item.clone());
+        changes.push((slot, item));
+    }
+    if !changes.is_empty() {
+        living.send_equipment_changes(&changes);
+    }
 }
 
 pub struct TrialSpawnerBlockEntity {
@@ -852,7 +848,7 @@ impl TrialSpawnerBlockEntity {
     }
 
     // TrialSpawner.java:161-234, simplified: no `Pos` override, spawn-placement rules,
-    // `checkSpawnObstruction`, `finalizeSpawn` or equipment (all need spawn-reason plumbing
+    // `checkSpawnObstruction` or `finalizeSpawn` (all need spawn-reason plumbing
     // that lives in entity/); collision, line of sight and custom spawn rules are kept.
     fn spawn_mob(
         &self,
@@ -901,6 +897,18 @@ impl TrialSpawnerBlockEntity {
         // TrialSpawner.java:220: trial spawner mobs never despawn.
         if let Some(mob) = entity.get_mob() {
             mob.set_persistence_required();
+            equip_from_spawn_data(mob, spawn_pos, &spawn_data);
+        }
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::entity::trial_spawner_spawn::TrialSpawnerSpawnEvent::new(
+                    entity.get_entity().entity_id,
+                    self.position,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return None;
+            }
         }
         world.spawn_entity(entity.clone());
         // TrialSpawner.java:228-230: FlameParticle.encode() is the ordinal, OMINOUS = 1.
@@ -1542,7 +1550,6 @@ fn potion_item(
 // pool; the generated server loot tables do not include this spawner namespace.
 fn ominous_spawner_item(table: &str) -> Option<pumpkin_data::item_stack::ItemStack> {
     use pumpkin_data::item::Item;
-    use pumpkin_data::item_stack::ItemStack;
 
     if table != DEFAULT_OMINOUS_ITEMS_LOOT_TABLE {
         return None;
@@ -1580,7 +1587,6 @@ fn ominous_spawner_item(table: &str) -> Option<pumpkin_data::item_stack::ItemSta
 // data/minecraft/loot_table/spawners/ominous/trial_chamber/{consumables,key}.json.
 fn spawner_ejection_item(table: &str) -> Option<pumpkin_data::item_stack::ItemStack> {
     use pumpkin_data::item::Item;
-    use pumpkin_data::item_stack::ItemStack;
 
     // `set_count` with a `uniform` provider of whole numbers.
     fn uniform_stack(item: &'static Item, min: u8, max: u8) -> ItemStack {
@@ -1771,6 +1777,53 @@ mod tests {
         assert_ne!(cfg.spawn_potentials.len(), 0);
         assert_eq!(cfg.spawn_potentials[0].0.id, EntityType::ZOMBIE.id);
         assert_eq!(cfg.ticks_between_spawn, 20);
+    }
+
+    // data/minecraft/trial_spawner/trial_chamber/**: entity modifiers, equipment and rewards.
+    #[test]
+    fn built_in_configs_match_the_vanilla_registry() {
+        let get = |key: &str| built_in_config(key).expect("known key must resolve");
+        let entity_int = |config: &TrialSpawnerConfig, index: usize, name: &str| {
+            config.spawn_potentials[index]
+                .2
+                .get_compound("entity")
+                .and_then(|entity| entity.get_int(name))
+        };
+
+        let slime = get("minecraft:trial_chamber/small_melee/slime/ominous");
+        assert_eq!(slime.spawn_potentials.len(), 2);
+        assert_eq!(slime.spawn_potentials[0].1, 3);
+        assert_eq!(entity_int(&slime, 0, "Size"), Some(1));
+        assert_eq!(slime.spawn_potentials[1].1, 1);
+        assert_eq!(entity_int(&slime, 1, "Size"), Some(2));
+
+        let equipment = |key: &str| {
+            get(key).spawn_potentials[0]
+                .2
+                .get_compound("equipment")
+                .and_then(|equipment| equipment.get_string("loot_table"))
+                .map(str::to_owned)
+        };
+        assert_eq!(
+            equipment("trial_chamber/small_melee/baby_zombie/ominous").as_deref(),
+            Some("minecraft:equipment/trial_chamber_melee")
+        );
+        assert_eq!(
+            equipment("trial_chamber/slow_ranged/stray/ominous").as_deref(),
+            Some("minecraft:equipment/trial_chamber_ranged")
+        );
+        assert_eq!(equipment("trial_chamber/breeze/ominous"), None);
+        assert_eq!(equipment("trial_chamber/melee/spider/ominous"), None);
+
+        let baby = get("trial_chamber/small_melee/baby_zombie/normal");
+        assert_eq!(
+            baby.spawn_potentials[0]
+                .2
+                .get_compound("entity")
+                .and_then(|entity| entity.get_bool("IsBaby")),
+            Some(true)
+        );
+        assert_eq!(baby.loot_tables_to_eject, super::default_loot_tables());
     }
 
     #[test]

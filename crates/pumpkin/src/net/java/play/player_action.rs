@@ -181,6 +181,18 @@ impl JavaClient {
                         self.update_sequence(player_action.sequence.0);
                         return;
                     }
+                    if let Some(server_arc) = world.server.upgrade() {
+                        let mut abort_event = crate::plugin::api::events::block::block_damage_abort::BlockDamageAbortEvent::new(
+                            player.clone(),
+                            player_action.position,
+                            world.clone(),
+                            player.inventory().held_item(),
+                        );
+                        server_arc
+                            .plugin_manager
+                            .fire_blocking(&server_arc, &mut abort_event);
+                    }
+
                     let active_position = *player
                         .mining_pos
                         .lock()

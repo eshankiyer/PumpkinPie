@@ -501,6 +501,22 @@ impl StructurePiece {
         z: i32,
         loot_table: &str,
     ) -> bool {
+        self.create_chest(chunk, bb, random, x, y, z, loot_table, None)
+    }
+
+    /// Creates and places a chest at the given local coordinates, matching vanilla `StructurePiece.createChest`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_chest(
+        &self,
+        chunk: &mut ProtoChunk,
+        bb: &BlockBox,
+        random: &mut RandomGenerator,
+        x: i32,
+        y: i32,
+        z: i32,
+        loot_table: &str,
+        block_state: Option<&'static BlockState>,
+    ) -> bool {
         use pumpkin_nbt::compound::NbtCompound;
 
         let world_pos = self.offset_pos(x, y, z);
@@ -512,8 +528,11 @@ impl StructurePiece {
             return false;
         }
 
-        let chest_state = reorient(chunk, &world_pos, &Block::CHEST, Block::CHEST.default_state);
-        chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, chest_state);
+        let state = block_state.unwrap_or_else(|| {
+            reorient(chunk, &world_pos, &Block::CHEST, Block::CHEST.default_state)
+        });
+
+        chunk.set_block_state(world_pos.x, world_pos.y, world_pos.z, state);
 
         let mut nbt = NbtCompound::new();
         nbt.put_string("id", "minecraft:chest".to_string());

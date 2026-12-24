@@ -44,7 +44,9 @@ impl DungeonFeature {
             for dy in -1..=4i32 {
                 for dz in min_z..=max_z {
                     let check_pos = pos.0.add(&Vector3::new(dx, dy, dz));
-                    let solid = !chunk.is_air(&check_pos);
+                    let solid = GenerationCache::get_block_state(chunk, &check_pos)
+                        .to_state()
+                        .is_solid();
 
                     if dy == -1 && !solid {
                         return false; // Floor has a gap
@@ -84,11 +86,13 @@ impl DungeonFeature {
 
                     if on_boundary {
                         let below_pos = wall_pos.add(&Vector3::new(0, -1, 0));
-                        let below_solid = !chunk.is_air(&below_pos);
-                        let cur_solid = !chunk.is_air(&wall_pos);
-                        let is_chest = GenerationCache::get_block_state(chunk, &wall_pos)
-                            .to_block()
-                            == &Block::CHEST;
+                        let below_solid = GenerationCache::get_block_state(chunk, &below_pos)
+                            .to_state()
+                            .is_solid();
+                        let cur_state =
+                            GenerationCache::get_block_state(chunk, &wall_pos).to_state();
+                        let cur_solid = cur_state.is_solid();
+                        let is_chest = cur_state.id.to_block() == &Block::CHEST;
 
                         let world_min_y = chunk.bottom_y() as i32;
                         if wall_pos.y >= world_min_y && !below_solid {

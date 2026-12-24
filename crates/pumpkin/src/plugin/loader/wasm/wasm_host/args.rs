@@ -96,7 +96,7 @@ pub fn build_consumed_args_from_context(
 fn convert_argument(
     context: &CommandContext,
     name: &str,
-    argument_type: &dyn AnyArgumentType,
+    argument_type: &dyn AnyArgumentType<crate::command::CommandSource>,
 ) -> Result<OwnedArg, CommandSyntaxError> {
     let source = context.source.as_ref();
     let coordinates = || context.get_argument::<Coordinates>(name).copied();
@@ -258,7 +258,7 @@ mod tests {
     }
 
     /// Runs `/plugin <value>` as a source standing at (10.5, 64, -3.5).
-    fn run<A: ArgumentType<Item: 'static> + 'static>(
+    fn run<A: ArgumentType<CommandSource, Item: 'static> + 'static>(
         argument_type: A,
         value: &str,
     ) -> Result<OwnedArg, CommandSyntaxError> {

@@ -32,7 +32,7 @@ pub enum ScoreHolderArgumentType {
     Single,
 }
 
-impl ArgumentType for ScoreHolderArgumentType {
+impl ArgumentType<CommandSource> for ScoreHolderArgumentType {
     type Item = ScoreHolders;
 
     fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {

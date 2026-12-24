@@ -37,8 +37,6 @@ pub struct BlockState {
     /// The ID of the block entity associated with this state.
     /// Set to `u16::MAX` if the block does not hold NBT data.
     pub block_entity_type: u16,
-    /// Vanilla's cached `BlockState.isSolidRender()` result.
-    pub solid_render: bool,
 }
 
 /// Helper struct to ensure the validity of `BlockStateIds` parsed from external sources.
@@ -132,11 +130,6 @@ impl BlockState {
         self.state_flags & IS_FULL_CUBE != 0
     }
 
-    #[must_use]
-    pub const fn is_solid_render(&self) -> bool {
-        self.solid_render
-    }
-
     /// Returns whether the block is solid.
     /// Solid blocks conduct redstone and block redstone wire.
     /// Non-solid blocks don't allow redstone wire on top to propagate their signal downwards in java.
@@ -188,6 +181,24 @@ impl BlockState {
     #[must_use]
     pub const fn has_random_ticks(&self) -> bool {
         self.state_flags & HAS_RANDOM_TICKS != 0
+    }
+
+    /// Returns whether this block state is a full opaque cube (`isSolidRender()` in Java).
+    #[must_use]
+    pub const fn is_solid_render(&self) -> bool {
+        self.state_flags & IS_SOLID_RENDER != 0
+    }
+
+    /// Returns whether this block state can occlude other blocks (`canOcclude` in Java).
+    #[must_use]
+    pub const fn can_occlude(&self) -> bool {
+        self.state_flags & CAN_OCCLUDE != 0
+    }
+
+    /// Returns whether this block produces an analog output signal for comparators (`hasAnalogOutputSignal()` in Java).
+    #[must_use]
+    pub const fn has_analog_output_signal(&self) -> bool {
+        self.state_flags & HAS_ANALOG_OUTPUT_SIGNAL != 0
     }
 
     ///`isFaceSturdy()` in Java!
@@ -463,6 +474,24 @@ impl BlockStateId {
 
     #[inline]
     #[must_use]
+    pub const fn is_solid_render(self) -> bool {
+        self.to_state().is_solid_render()
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn can_occlude(self) -> bool {
+        self.to_state().can_occlude()
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn has_analog_output_signal(self) -> bool {
+        self.to_state().has_analog_output_signal()
+    }
+
+    #[inline]
+    #[must_use]
     pub fn is_waterlogged(self) -> bool {
         self.to_block().is_waterlogged(self)
     }
@@ -510,6 +539,9 @@ const IS_SOLID: u16 = 1 << 6;
 const IS_FULL_CUBE: u16 = 1 << 7;
 const IS_SOLID_BLOCK: u16 = 1 << 8;
 const HAS_RANDOM_TICKS: u16 = 1 << 9;
+const IS_SOLID_RENDER: u16 = 1 << 10;
+const CAN_OCCLUDE: u16 = 1 << 11;
+const HAS_ANALOG_OUTPUT_SIGNAL: u16 = 1 << 12;
 
 // side_flags
 const DOWN_SIDE_SOLID: u8 = 1 << 0;

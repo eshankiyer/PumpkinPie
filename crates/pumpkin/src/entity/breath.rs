@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 pub const MAX_AIR: i32 = 300;
 pub const AIR_RECOVERY_RATE: i32 = 4;
 pub const AIR_DEPLETION_RATE: i32 = 1;
+/// The air supply at which a drowning tick deals damage.
+const DROWNING_AIR: i32 = -20;
 pub const DROWNING_INTERVAL: i32 = 20;
 pub const DROWNING_DAMAGE: f32 = 2.0;
 
@@ -51,6 +53,7 @@ impl BreathManager {
         };
         let in_water = player.living_entity.is_eye_in_water(&world)
             && world.get_block(&eye_block) != &pumpkin_data::Block::BUBBLE_COLUMN;
+        let prev = self.air_supply.load(Ordering::Relaxed);
 
         if in_water {
             let has_water_breathing = player
@@ -80,8 +83,7 @@ impl BreathManager {
             let refill_air =
                 !has_breath_of_the_nautilus || has_water_breathing || has_conduit_power;
 
-            let prev = self.air_supply.load(Ordering::Relaxed);
-            let new_air = if can_breathe {
+            let mut new_air = if can_breathe {
                 if refill_air {
                     (prev + AIR_RECOVERY_RATE).min(MAX_AIR)
                 } else {
@@ -91,29 +93,21 @@ impl BreathManager {
                 player.living_entity.decrease_air_supply(prev)
             };
             if new_air != prev {
-                self.air_supply.store(new_air, Ordering::Relaxed);
-                let server = player.world().server.upgrade();
-                if let Some(server) = server {
-                    let mut event = crate::plugin::api::events::entity::entity_air_change::EntityAirChangeEvent::new(
-                        player.entity_id(),
-                        new_air,
-                    );
-                    server.plugin_manager.fire_blocking(&server, &mut event);
-                    if event.cancelled {
-                        self.air_supply.store(prev, Ordering::Relaxed);
-                        return;
-                    }
-                    if player.living_entity.dead.load(Ordering::Relaxed)
-                        || player.living_entity.health.load() <= 0.0
-                        || player.get_entity().is_removed()
-                    {
-                        return;
-                    }
+                let Some(amount) = Self::fire_air_change(player, new_air) else {
+                    return;
+                };
+                new_air = amount;
+                if player.living_entity.dead.load(Ordering::Relaxed)
+                    || player.living_entity.health.load() <= 0.0
+                    || player.get_entity().is_removed()
+                {
+                    return;
                 }
+                self.air_supply.store(new_air, Ordering::Relaxed);
                 self.send_air_supply(player);
             }
 
-            if !can_breathe && new_air <= -20 {
+            if !can_breathe && new_air <= DROWNING_AIR {
                 self.air_supply.store(0, Ordering::Relaxed);
                 self.send_air_supply(player);
                 world.send_entity_status(player.get_entity(), EntityStatus::DrownParticles, None);
@@ -122,14 +116,30 @@ impl BreathManager {
                     .damage(player, DROWNING_DAMAGE, DamageType::DROWN);
             }
         } else {
-            let prev = self.air_supply.load(Ordering::Relaxed);
+            self.drowning_tick.store(0, Ordering::Relaxed);
             let new_air = (prev + AIR_RECOVERY_RATE).min(MAX_AIR);
-            if new_air != prev {
+            if new_air != prev
+                && let Some(new_air) = Self::fire_air_change(player, new_air)
+            {
                 self.air_supply.store(new_air, Ordering::Relaxed);
                 self.send_air_supply(player);
             }
-            self.drowning_tick.store(0, Ordering::Relaxed);
         }
+    }
+
+    /// Fires `EntityAirChangeEvent`. Returns the air amount to apply, or `None` when a plugin
+    /// cancelled the change. The lower bound is the `-20` at which a drowning tick lands.
+    fn fire_air_change(player: &Player, new_air: i32) -> Option<i32> {
+        let Some(server) = player.world().server.upgrade() else {
+            return Some(new_air);
+        };
+        let mut event =
+            crate::plugin::api::events::entity::entity_air_change::EntityAirChangeEvent::new(
+                player.entity_id(),
+                new_air,
+            );
+        server.plugin_manager.fire_blocking(&server, &mut event);
+        (!event.cancelled).then(|| event.amount.clamp(DROWNING_AIR, MAX_AIR))
     }
 
     pub fn send_air_supply(&self, player: &Player) {

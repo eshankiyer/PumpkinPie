@@ -171,6 +171,18 @@ impl EntityBase for LingeringPotionEntity {
             return;
         }
 
+        if let Some(server) = world.server.upgrade() {
+            let mut event = crate::plugin::api::events::entity::lingering_potion_splash::LingeringPotionSplashEvent::new(
+                self.get_entity().entity_id,
+                block_pos,
+                stack.item.registry_key.to_string(),
+            );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+        }
+
         // Spawn and configure an `AreaEffectCloud` entity
         let cloud_entity = crate::entity::Entity::from_uuid(
             Uuid::new_v4(),

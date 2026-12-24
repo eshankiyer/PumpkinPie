@@ -14,9 +14,6 @@
 //!   `EntityType::from_name` lookup plus a bee-type check; nothing else can occupy a hive here.
 //! - `Occupant.setBeeReleaseData` ages the bee down by `ticks_in_hive` and decays its in-love
 //!   timer. Pumpkin's `BeeEntity` carries no age or breeding state yet, so that is not ported.
-//! - `EnvironmentAttributes.BEES_STAY_IN_HIVE` (`EnvironmentAttributes.java:150`, raised by
-//!   `WeatherAttributes.java:22` and the night keyframes in `Timelines.java:157`) has no
-//!   registry here; `bees_stay_in_hive` reproduces it as "night or raining".
 //! - `DataComponents.BEES` (`applyImplicitComponents` / `collectImplicitComponents`) uses the
 //!   item-component pipeline, matching `BeehiveBlockEntity.java:309-321`.
 
@@ -28,6 +25,7 @@ use crate::entity::{EntityBase, NBTStorage};
 use crate::world::World;
 use pumpkin_data::block_properties::{BeeNestLikeProperties, CampfireLikeProperties};
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::environment_attribute::EnvironmentAttribute;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
@@ -148,16 +146,9 @@ impl Occupant {
 /// `EnvironmentAttributes.BEES_STAY_IN_HIVE`: raised by `WeatherAttributes` while it is raining
 /// and by the `Timelines` keyframes at day-time 12542 (on) and 23460 (off).
 pub fn bees_stay_in_hive(world: &World) -> bool {
-    if world
-        .weather
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .raining
-    {
-        return true;
-    }
-    let time_of_day = world.get_time_of_day().rem_euclid(24_000);
-    (12_542..23_460).contains(&time_of_day)
+    world
+        .environment_attributes()
+        .get_dimension_value_bool(EnvironmentAttribute::GameplayBeesStayInHive)
 }
 
 /// `CampfireBlock.isSmokeyPos` (`CampfireBlock.java:261`), reduced to a solid-block test in

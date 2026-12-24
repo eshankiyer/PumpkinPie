@@ -12,8 +12,8 @@ use crate::{
     world::World,
 };
 use pumpkin_data::{
-    Block, BlockId, BlockStateId, FacingExt,
-    block_properties::{CommandBlockLikeProperties, Facing},
+    Block, BlockId, BlockState, BlockStateId, FacingExt, Rotation,
+    block_properties::CommandBlockLikeProperties,
 };
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::tick::TickPriority;
@@ -22,37 +22,10 @@ use tracing::warn;
 pub struct CommandBlock;
 
 impl CommandBlock {
-    fn get_relative_facing(
-        world: &World,
-        pos: &BlockPos,
-        dir: Facing,
-    ) -> Option<(BlockPos, CommandBlockLikeProperties)> {
-        let target_pos = pos.offset(dir.to_block_direction().to_offset());
-        let (block, state_id) = world.get_block_and_state_id(&target_pos);
-        if !matches!(
-            block.id,
-            BlockId::COMMAND_BLOCK
-                | BlockId::CHAIN_COMMAND_BLOCK
-                | BlockId::REPEATING_COMMAND_BLOCK
-        ) {
-            return None;
-        }
-
-        let props = CommandBlockLikeProperties::from_state_id(state_id);
-
-        Some((target_pos, props))
-    }
-
-    fn conditions_met(world: &Arc<World>, pos: &BlockPos, _facing: Facing) -> bool {
-        let Some(entity) = world.get_block_entity(pos) else {
-            return false;
-        };
-        let Some(command_entity) = entity.as_any().downcast_ref::<CommandBlockEntity>() else {
-            return false;
-        };
-        command_entity.mark_condition_met(world)
-    }
-
+    /// Mirrors vanilla `CommandBlock.setPoweredAndUpdate` (`CommandBlock.java:72-86`): only a
+    /// power edge mutates the powered state, and a REDSTONE-mode rising edge records the
+    /// condition and schedules execution one tick later. Chain and automatic blocks do not
+    /// schedule themselves from the edge.
     fn update(
         world: &World,
         block: &Block,
@@ -60,43 +33,20 @@ impl CommandBlock {
         pos: &BlockPos,
         powered: bool,
     ) {
-        let is_auto = command_block.auto.load(Ordering::Relaxed);
-        if command_block.powered.load(Ordering::Relaxed) == powered && !is_auto {
+        if command_block.powered.load(Ordering::Relaxed) == powered {
             return;
         }
+
         command_block.powered.store(powered, Ordering::Relaxed);
-
-        if block.id == Block::CHAIN_COMMAND_BLOCK.id || is_auto || !powered {
+        if !powered
+            || command_block.auto.load(Ordering::Relaxed)
+            || block.id == Block::CHAIN_COMMAND_BLOCK.id
+        {
             return;
         }
 
-        let state_id = world.get_block_state_id(pos);
-        let props = CommandBlockLikeProperties::from_state_id(state_id);
-
-        if !props.conditional {
-            command_block.mark_condition_met(world);
-            world.schedule_block_tick(block, *pos, 1, TickPriority::Normal);
-            return;
-        }
-
-        let Some(behind) = Self::get_relative_facing(world, pos, props.facing.opposite()) else {
-            return;
-        };
-        let Some(behind_entity) = world.get_block_entity(&behind.0) else {
-            warn!(
-                "Command Block exists at {} with no matching block entity!",
-                behind.0
-            );
-            return;
-        };
-        let Some(_behind_entity) = behind_entity.as_any().downcast_ref::<CommandBlockEntity>()
-        else {
-            return;
-        };
-
-        if command_block.mark_condition_met(world) {
-            world.schedule_block_tick(block, *pos, 1, TickPriority::Normal);
-        }
+        command_block.mark_condition_met(world);
+        world.schedule_block_tick(block, *pos, 1, TickPriority::Normal);
     }
 
     fn execute(
@@ -127,8 +77,14 @@ impl CommandBlock {
         }
     }
 
-    fn chain_execute(server: &Arc<Server>, world: &Arc<World>, start: BlockPos, direction: Facing) {
-        let mut i = u16::MAX;
+    fn chain_execute(server: &Arc<Server>, world: &Arc<World>, start: BlockPos) {
+        let limit = world
+            .level_info
+            .load()
+            .game_rules
+            .max_command_sequence_length
+            .max(0);
+        let mut i = limit;
         let mut pos = start;
 
         while i > 0 {
@@ -156,8 +112,7 @@ impl CommandBlock {
             let props = CommandBlockLikeProperties::from_state_id(state_id);
 
             if powered || auto {
-                let conditions_met = Self::conditions_met(world, &pos, direction);
-                if conditions_met {
+                if command_entity.mark_condition_met(world) {
                     let command = command_entity
                         .command
                         .lock()
@@ -168,18 +123,21 @@ impl CommandBlock {
                         break;
                     };
                     Self::execute(server, world.clone(), entity, &command);
+                    world.update_comparators(&pos, block);
                 } else if props.conditional {
                     command_entity.success_count.store(0, Ordering::Release);
                 }
             }
 
-            pos = pos.offset(direction.to_block_direction().to_offset());
+            // `executeChain` follows each chain block's own FACING, so chains can turn
+            // (`CommandBlock.java:214`).
+            pos = pos.offset(props.facing.to_block_direction().to_offset());
 
             i -= 1;
             if i == 0 {
                 warn!(
-                    "Command block chain executed {} times (the maximum)!",
-                    u16::MAX
+                    "Command Block chain tried to execute more than {} steps!",
+                    limit
                 );
             }
         }
@@ -271,38 +229,41 @@ impl BlockBehaviour for CommandBlock {
         let props =
             CommandBlockLikeProperties::from_state_id(args.world.get_block_state_id(args.position));
 
-        let previous_condition_met = command_entity.condition_met.load(Ordering::Acquire);
-        let is_auto = args.block.id == Block::REPEATING_COMMAND_BLOCK.id;
-        if is_auto {
+        let block = args.world.get_block(args.position);
+        let was_condition_met = command_entity.condition_met.load(Ordering::Acquire);
+        if block == &Block::REPEATING_COMMAND_BLOCK {
+            // Vanilla computes the next condition before using the condition captured
+            // for this tick.
             command_entity.mark_condition_met(args.world);
         }
-        let should_execute = previous_condition_met;
-        if should_execute {
-            let command = command_entity
-                .command
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            Self::execute(&server, args.world.clone(), block_entity.clone(), &command);
-        } else if props.conditional {
-            command_entity.success_count.store(0, Ordering::Release);
+
+        // Chain command blocks execute only as part of a chain (`CommandBlock.java:97-116`).
+        if block != &Block::CHAIN_COMMAND_BLOCK {
+            if was_condition_met {
+                let command = command_entity
+                    .command
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                Self::execute(&server, args.world.clone(), block_entity.clone(), &command);
+                Self::chain_execute(
+                    &server,
+                    args.world,
+                    args.position
+                        .offset(props.facing.to_block_direction().to_offset()),
+                );
+            } else if props.conditional {
+                command_entity.success_count.store(0, Ordering::Release);
+            }
         }
 
-        Self::chain_execute(
-            &server,
-            args.world,
-            args.position
-                .offset(props.facing.to_block_direction().to_offset()),
-            props.facing,
-        );
-
-        let block = args.world.get_block(args.position);
         let is_auto = command_entity.auto.load(Ordering::Relaxed);
         let can_run = command_entity.powered.load(Ordering::Relaxed) || is_auto;
         if block == &Block::REPEATING_COMMAND_BLOCK && can_run {
             args.world
                 .schedule_block_tick(block, *args.position, 1, TickPriority::Normal);
         }
+        args.world.update_comparators(args.position, block);
     }
 
     /// Vanilla `GameMasterBlockItem.getPlacementState` (GameMasterBlockItem.java:15-18): only
@@ -347,5 +308,18 @@ impl BlockBehaviour for CommandBlock {
                 command_block_entity.map(|e| e.success_count.load(Ordering::Acquire) as u8)
             },
         )
+    }
+
+    fn rotate(
+        &self,
+        block: &Block,
+        state_id: BlockStateId,
+        rotation: Rotation,
+    ) -> &'static BlockState {
+        let mut props = CommandBlockLikeProperties::from_state_id(state_id);
+        props.facing = rotation
+            .rotate(props.facing.to_block_direction())
+            .to_facing();
+        BlockState::from_id(props.to_state_id(block))
     }
 }

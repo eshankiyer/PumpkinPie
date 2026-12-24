@@ -2575,19 +2575,44 @@ impl Player {
             return false;
         }
 
+        let mut final_block_pos = block_pos;
+        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+            && let Some(server) = self.world().server.upgrade()
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_spawn_change::PlayerSpawnChangeEvent {
+                    player: player_arc,
+                    new_spawn: Some(block_pos),
+                    forced,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+            if let Some(pos) = event.new_spawn {
+                final_block_pos = pos;
+            }
+        }
+
         let bedrock_dimension = match dimension.minecraft_name {
             "minecraft:the_nether" => 1,
             "minecraft:the_end" => 2,
             _ => 0,
         };
         self.client.try_enqueue_packet_editioned(
-            &CPlayerSpawnPosition::new(block_pos, yaw, pitch, dimension.minecraft_name.to_owned()),
+            &CPlayerSpawnPosition::new(
+                final_block_pos,
+                yaw,
+                pitch,
+                dimension.minecraft_name.to_owned(),
+            ),
             &pumpkin_protocol::bedrock::client::CSetSpawnPosition {
                 spawn_position_type:
                     pumpkin_protocol::bedrock::client::SpawnPositionType::PlayerRespawn,
-                block_position: block_pos,
+                block_position: final_block_pos,
                 dimension_type: bedrock_dimension.into(),
-                spawn_block_pos: block_pos,
+                spawn_block_pos: final_block_pos,
             },
         );
 
@@ -2596,7 +2621,7 @@ impl Player {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RespawnPoint {
             dimension,
-            position: block_pos,
+            position: final_block_pos,
             yaw,
             force: forced,
         });
@@ -3404,11 +3429,41 @@ impl Player {
     }
 
     pub fn open_sign_editor(&self, location: BlockPos, is_front_text: bool) {
+        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+            && let Some(server) = self.world().server.upgrade()
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_open_sign::PlayerOpenSignEvent {
+                    player: player_arc,
+                    block_pos: location,
+                    is_front: is_front_text,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+        }
         let packet = COpenSignEditor::new(location, is_front_text);
         self.try_send_client_packet(&packet);
     }
 
-    pub fn set_velocity(&self, velocity: Vector3<f64>) {
+    pub fn set_velocity(&self, mut velocity: Vector3<f64>) {
+        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+            && let Some(server) = self.world().server.upgrade()
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_velocity::PlayerVelocityEvent {
+                    player: player_arc,
+                    velocity,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+            velocity = event.velocity;
+        }
         self.living_entity.entity.set_velocity(velocity);
         self.try_send_client_packet(&CEntityVelocity::new(self.entity_id().into(), velocity));
     }
@@ -3451,12 +3506,37 @@ impl Player {
 
     /// Sends custom server links to the player (displayed in the client Esc pause menu).
     pub fn set_server_links(&self, links: &[pumpkin_protocol::Link<'_>]) {
+        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+            && let Some(server) = self.world().server.upgrade()
+        {
+            let link_strings = links.iter().map(|l| l.url.clone()).collect();
+            let mut event =
+                crate::plugin::api::events::player::player_links_send::PlayerLinksSendEvent::new(
+                    player_arc,
+                    link_strings,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return;
+            }
+        }
         let packet = CPlayServerLinks::new(links);
         self.try_send_client_packet(&packet);
     }
 
     pub fn process_inbound_packets(&self) {
         const MAX_PACKETS_PER_TICK: usize = 64;
+
+        // Player::tick runs after the world's block-update flush. Acknowledge the previous tick's
+        // predictions here so Java clients receive the authoritative block states before resolving
+        // those predictions. Sending the ACK from the packet loop would make doors and other
+        // predicted blocks briefly revert because their updates are not flushed until the next tick.
+        if let ClientPlatform::Java(client) = self.client.as_ref() {
+            let seq = client.packet_sequence.swap(-1, Ordering::Relaxed);
+            if seq != -1 {
+                client.try_send_packet(&CAcknowledgeBlockChange::new(seq.into()));
+            }
+        }
 
         let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id) else {
             return;
@@ -3490,11 +3570,6 @@ impl Player {
                             packet.payload.len(),
                             e
                         );
-                    }
-
-                    let seq = client.packet_sequence.swap(-1, Ordering::Relaxed);
-                    if seq != -1 {
-                        client.try_send_packet(&CAcknowledgeBlockChange::new(seq.into()));
                     }
                 }
                 ClientPlatform::Bedrock(client) => {
@@ -3701,16 +3776,17 @@ impl Player {
                         // every tick and the spawn gate below could never pass.
                         // Like the Java commit, nothing is sent unless the bookkeeping lock is
                         // free, so a chunk is never sent without being recorded.
+                        let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
                         self.chunk_sender.try_lock().map_or(0, |mut sender| {
-                            sender.mark_sent(batch.chunks.iter().map(|c| c.position));
+                            let chunks = sender.commit_bedrock_batch(&batch, current_epoch);
                             let total = sender.sent_chunks_count();
                             drop(sender);
-                            let chunks: Vec<_> =
-                                batch.chunks.into_iter().map(|c| c.chunk).collect();
-                            let client = self.client.clone();
-                            self.spawn_task(async move {
-                                client.send_chunks(&chunks).await;
-                            });
+                            if !chunks.is_empty() {
+                                let client = self.client.clone();
+                                self.spawn_task(async move {
+                                    client.send_chunks(&chunks).await;
+                                });
+                            }
                             total
                         })
                     }
@@ -4369,7 +4445,43 @@ impl Player {
         }
     }
 
+    /// Fires `PlayerStatisticIncrementEvent`. Returns the amount to add, or `None` when a plugin
+    /// cancelled it. Skipped entirely when nothing listens, as statistics change constantly.
+    fn fire_statistic_increment(
+        &self,
+        category: statistics::StatisticCategory,
+        stat: i32,
+        amount: i32,
+    ) -> Option<i32> {
+        use crate::plugin::api::events::player::player_statistic_increment::PlayerStatisticIncrementEvent;
+
+        let world = self.world();
+        let Some(server) = world.server.upgrade() else {
+            return Some(amount);
+        };
+        if !server
+            .plugin_manager
+            .has_handlers::<PlayerStatisticIncrementEvent>()
+        {
+            return Some(amount);
+        }
+        let Some(player) = world.get_player_by_uuid(self.gameprofile.id) else {
+            return Some(amount);
+        };
+        let mut event = PlayerStatisticIncrementEvent {
+            player,
+            statistic_id: format!("{category:?}:{stat}"),
+            amount,
+            cancelled: false,
+        };
+        server.plugin_manager.fire_blocking(&server, &mut event);
+        (!event.cancelled).then_some(event.amount)
+    }
+
     pub fn increment_stat(&self, category: statistics::StatisticCategory, stat: i32, amount: i32) {
+        let Some(amount) = self.fire_statistic_increment(category, stat, amount) else {
+            return;
+        };
         self.stats
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -5312,6 +5424,14 @@ impl Player {
                 }
 
                 player.request_teleport(position, yaw, pitch);
+
+                let mut changed_world_event = crate::plugin::api::events::player::player_changed_world::PlayerChangedWorldEvent {
+                    player: player.clone(),
+                    from_world: current_world,
+                    to_world: new_world,
+                    cancelled: false,
+                };
+                server.plugin_manager.fire(&server, &mut changed_world_event).await;
             }
         }}
     }
@@ -6112,6 +6232,18 @@ impl Player {
         }
     }
 
+    pub fn send_combat_death(&self, death_msg: &TextComponent) {
+        self.try_enqueue_packet_editioned(
+            &CCombatDeath::new(self.entity_id().into(), death_msg),
+            &SActorEvent {
+                target_runtime_id: VarULong(self.entity_id() as u64),
+                event_id: ActorEventID::Death,
+                data: VarInt(0),
+                fire_at_position: None,
+            },
+        );
+    }
+
     /// Vanilla `Player.destroyVanishingCursedItems`
     /// (`world/entity/player/Player.java:560-567`): every stack in the player's inventory
     /// carrying Curse of Vanishing is removed outright when the inventory would otherwise
@@ -6227,15 +6359,7 @@ impl Player {
         if matches!(self.client.as_ref(), ClientPlatform::Java(_)) {
             self.set_client_loaded(false);
         }
-        self.client.try_enqueue_packet_editioned(
-            &CCombatDeath::new(self.entity_id().into(), death_msg),
-            &SActorEvent {
-                target_runtime_id: VarULong(self.entity_id() as u64),
-                event_id: ActorEventID::Death,
-                data: VarInt(0),
-                fire_at_position: None,
-            },
-        );
+        self.send_combat_death(death_msg);
         self.send_health();
         self.send_bedrock_respawn_state(RespawnState::SearchingForSpawn);
     }
@@ -7132,12 +7256,30 @@ impl Player {
             return xp;
         }
 
-        let updated_stack = stack.clone();
-        self.inventory.set_slot(slot_index, updated_stack.clone());
-
         // `ExperienceOrb.repairPlayerItems` charges `repair * amount / toRepairFromXpAmount`,
         // an integer division, so a repair of an odd number of points is charged down, not up.
         let xp_used = repaired / 2;
+
+        if let Some(player_arc) = self.world().get_player_by_uuid(self.gameprofile.id)
+            && let Some(server) = self.world().server.upgrade()
+        {
+            let mut event =
+                crate::plugin::api::events::player::player_item_mend::PlayerItemMendEvent {
+                    player: player_arc,
+                    item_name: stack.item.registry_key.to_string(),
+                    repair_amount: repaired,
+                    exp_consumed: xp_used,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return xp;
+            }
+        }
+
+        let updated_stack = stack.clone();
+        self.inventory.set_slot(slot_index, updated_stack.clone());
+
         xp = xp.saturating_sub(xp_used);
 
         self.try_send_slot_set_packet(&CSetPlayerInventory::new(
@@ -8231,12 +8373,21 @@ impl Player {
         advancement: &'static pumpkin_data::advancement::Advancement,
         criterion: &str,
     ) {
-        // Blocking, as the fork's awaited lock: a contended `try_lock` silently dropped the
-        // criterion. `PlayerAdvancement::award` never re-enters this mutex.
-        self.advancements
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .award(advancement, criterion);
+        // Blocking: a contended `try_lock` would silently drop the criterion. The completion
+        // event, rewards and announcement run after the lock is released, as they can award
+        // further criteria.
+        let (player, result) = {
+            let mut advancements = self
+                .advancements
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(player) = advancements.player.upgrade() else {
+                return;
+            };
+            (player, advancements.award(advancement, criterion))
+        };
+
+        PlayerAdvancement::finish_award(&player, advancement, result);
     }
 
     pub fn check_inventory_advancements(&self) {
@@ -10043,6 +10194,18 @@ impl InventoryPlayer for Player {
 
     fn increment_stat(&self, category: StatisticCategory, stat_id: i32, amount: i32) {
         self.increment_stat(category, stat_id, amount);
+    }
+
+    fn play_block_sound(&self, sound: Sound, pitch: f32) {
+        if let Some(pos) = self.open_container_pos.load() {
+            self.world().play_sound_fine(
+                sound,
+                SoundCategory::Blocks,
+                &pos.to_centered_f64(),
+                1.0,
+                pitch,
+            );
+        }
     }
 
     fn fire_prepare_item_enchant_event(

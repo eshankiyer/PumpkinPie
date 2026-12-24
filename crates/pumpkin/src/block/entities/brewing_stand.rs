@@ -139,9 +139,47 @@ impl BrewingStandBlockEntity {
         std::array::from_fn(|index| !items[index].is_empty())
     }
 
+    /// Starts a brewing cycle, unless a plugin cancels it. Returns whether it started.
+    fn start_brewing(&self, world: &Arc<crate::world::World>, ingredient: &ItemStack) -> bool {
+        let mut brew_time = 400;
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::block::brewing_start::BrewingStartEvent::new(
+                    self.position,
+                    world.clone(),
+                    brew_time,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+            brew_time = event.brewing_time;
+        }
+
+        self.fuel.fetch_sub(1, Ordering::Relaxed);
+        self.brew_time.store(brew_time, Ordering::Relaxed);
+        *self
+            .ingredient_item
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ingredient.get_item());
+        true
+    }
+
     /// Perform brewing on all valid potion slots
     fn do_brew(&self, world: &Arc<crate::world::World>, ingredient: &ItemStack) {
         let ingredient_id = ingredient.get_item().id;
+
+        // Fired before anything changes, so a cancelled brew leaves bottles and ingredient alone.
+        let mut event = crate::plugin::api::events::inventory::brew::BrewEvent::new(
+            self.position,
+            self.fuel.load(std::sync::atomic::Ordering::Relaxed) as u8,
+        );
+        if let Some(server) = world.server.upgrade() {
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        if event.cancelled {
+            return;
+        }
 
         // Apply recipes to each slot
         for slot_idx in 0..3usize {
@@ -217,17 +255,6 @@ impl BrewingStandBlockEntity {
             if let Some(new_stack) = new_stack_opt {
                 self.set_stack(slot_idx, new_stack);
             }
-        }
-
-        let mut event = crate::plugin::api::events::inventory::brew::BrewEvent::new(
-            self.position,
-            self.fuel.load(std::sync::atomic::Ordering::Relaxed) as u8,
-        );
-        if let Some(server) = world.server.upgrade() {
-            server.plugin_manager.fire_blocking(&server, &mut event);
-        }
-        if event.cancelled {
-            return;
         }
 
         // Consume ingredient and preserve the vanilla crafting remainder behavior.
@@ -600,18 +627,14 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
                 // Continue brewing
                 self.mark_dirty();
             }
-        } else if brewable && self.fuel.load(Ordering::Relaxed) > 0 {
-            // Start new brewing cycle
-            self.fuel.fetch_sub(1, Ordering::Relaxed);
-            self.brew_time.store(400, Ordering::Relaxed);
-            *self
-                .ingredient_item
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ingredient.get_item());
-            self.mark_dirty();
-        } else if fuel_refilled {
-            // Mark dirty if fuel was refilled to update fuel indicator
-            self.mark_dirty();
+        } else {
+            let started = brewable
+                && self.fuel.load(Ordering::Relaxed) > 0
+                && self.start_brewing(world, &ingredient);
+            // A refill alone still has to update the fuel indicator.
+            if started || fuel_refilled {
+                self.mark_dirty();
+            }
         }
 
         // Ensure clients are notified when potion slot contents (and their data) change.

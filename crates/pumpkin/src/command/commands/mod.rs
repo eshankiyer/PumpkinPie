@@ -85,6 +85,7 @@ mod team;
 mod teammsg;
 mod teleport;
 mod tellraw;
+mod test;
 mod tick;
 mod time;
 mod title;
@@ -146,6 +147,7 @@ pub fn default_dispatcher(
     stopwatch::register(&mut dispatcher, registry);
     trigger::register(&mut dispatcher, registry);
     scoreboard::register(&mut dispatcher, registry);
+    test::register(&mut dispatcher, registry);
     team::register(&mut dispatcher, registry);
     teammsg::register(&mut dispatcher, registry);
     clone::register(&mut dispatcher, registry);
@@ -491,5 +493,51 @@ mod override_tests {
             .get_permission("minecraft:command.gamemode")
             .expect("gamemode permission should be registered");
         assert_eq!(permission.default, PermissionDefault::Allow);
+    }
+}
+
+#[cfg(test)]
+mod dispatcher_tests {
+    use pumpkin_util::permission::PermissionManager;
+
+    use super::default_dispatcher;
+    use crate::command::argument_builder::{ArgumentBuilder, command};
+    use crate::command::context::command_context::CommandContext;
+    use crate::command::context::command_source::CommandSource;
+    use crate::command::node::CommandExecutorResult;
+
+    #[test]
+    fn dynamic_command() {
+        let commands_config = pumpkin_config::CommandsConfig::default();
+        let manager = PermissionManager::new();
+        let mut dispatcher = default_dispatcher(&manager, &commands_config);
+        assert!(!dispatcher.has_command("dynamic"));
+
+        let executor: fn(&CommandContext) -> CommandExecutorResult = |_| Ok(7);
+        dispatcher.register(command("dynamic", "test_desc").executes(executor));
+
+        assert!(dispatcher.has_command("dynamic"));
+        assert_eq!(
+            dispatcher.execute_input("dynamic", &CommandSource::dummy()),
+            Ok(7)
+        );
+    }
+
+    #[test]
+    fn pumpkin_command_aliases() {
+        let commands_config = pumpkin_config::CommandsConfig::default();
+        let manager = PermissionManager::new();
+        let dispatcher = default_dispatcher(&manager, &commands_config);
+
+        let commands = dispatcher.get_all_commands();
+
+        // `/pumpkin` and its aliases are all registered with the same description.
+        let pumpkin = commands.get("pumpkin").expect("/pumpkin is registered");
+        assert_eq!(commands.get("pumpkinpie"), Some(pumpkin));
+        assert_eq!(commands.get("ver"), Some(pumpkin));
+
+        // `version` is the vanilla `/version` command, not a `/pumpkin` alias.
+        let version = commands.get("version").expect("/version is registered");
+        assert_ne!(version, pumpkin);
     }
 }

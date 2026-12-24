@@ -17,7 +17,6 @@ use std::sync::{
 
 use pumpkin_data::{
     data_component_impl::EquipmentSlot,
-    dimension::Dimension,
     effect::StatusEffect,
     entity::EntityType,
     item_stack::ItemStack,
@@ -43,11 +42,9 @@ const NAUSEA_DURATION_TICKS: i32 = 200;
 ///
 /// That attribute defaults to `true` (`EnvironmentAttributes.java:135-137`) and is set to
 /// `false` by exactly one built-in dimension type, `minecraft:the_nether`
-/// (`DimensionTypes.java:94`). Pumpkin has no environment-attribute map, so this tests the
-/// dimension directly: equivalent for the vanilla dimensions, but a datapack that overrides
-/// the attribute (or a custom nether-like dimension) is not honoured.
+/// (`DimensionTypes.java:94`).
 fn dimension_zombifies_piglins(world: &World) -> bool {
-    world.dimension.minecraft_name != Dimension::THE_NETHER.minecraft_name
+    world.dimension.piglins_zombify
 }
 
 /// The `timeInOverworld` counter plus the `IsImmuneToZombification` flag, as carried by
@@ -378,19 +375,15 @@ pub fn play_converted_sound(mob: &MobEntity, sound: Sound) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pumpkin_data::dimension::Dimension;
 
     #[test]
     fn only_the_nether_suppresses_zombification() {
         // `DimensionTypes.java:94` sets `PIGLINS_ZOMBIFY` false for the nether only; the
         // attribute default is `true` (`EnvironmentAttributes.java:135-137`).
-        assert_ne!(
-            Dimension::OVERWORLD.minecraft_name,
-            Dimension::THE_NETHER.minecraft_name
-        );
-        assert_ne!(
-            Dimension::THE_END.minecraft_name,
-            Dimension::THE_NETHER.minecraft_name
-        );
+        assert!(Dimension::OVERWORLD.piglins_zombify);
+        assert!(Dimension::THE_END.piglins_zombify);
+        assert!(!Dimension::THE_NETHER.piglins_zombify);
     }
 
     #[test]

@@ -124,13 +124,13 @@ impl BlockBehaviour for NetherrackBlock {
 ///
 /// The generated data does not carry that flag, but it does carry the light dampening it feeds:
 /// `getLightDampening` (BlockBehaviour.java:298-304) is 15 for a solid-render block, 0 when the
-/// state propagates skylight and 1 otherwise, so `opacity == 0 && !solid_render` recovers the
+/// state propagates skylight and 1 otherwise, so `opacity == 0 && !is_solid_render` recovers the
 /// flag for every block that does not override `getLightDampening`. The one 26.2 block that does
 /// override it while not propagating is tinted glass (`TintedGlassBlock.java:24-27`), which
 /// reports 15 and so is correctly rejected here too.
 fn propagates_skylight_down(world: &World, position: &BlockPos) -> bool {
     let state = world.get_block_state(position);
-    state.opacity == 0 && !state.solid_render
+    state.opacity == 0 && !state.is_solid_render()
 }
 
 #[cfg(test)]
@@ -149,14 +149,14 @@ mod test {
         assert!(!Block::NETHERRACK.has_tag(&tag::Block::MINECRAFT_NYLIUM));
     }
 
-    /// The `opacity == 0 && !solid_render` stand-in for `propagatesSkylightDown` must accept air
+    /// The `opacity == 0 && !is_solid_render` stand-in for `propagatesSkylightDown` must accept air
     /// and reject a full opaque block; `propagates_skylight_down` itself needs a world, so this
     /// checks the two data fields it reads.
     #[test]
     fn skylight_fields_separate_air_from_stone() {
         assert_eq!(Block::AIR.default_state.opacity, 0);
-        assert!(!Block::AIR.default_state.solid_render);
-        assert!(Block::STONE.default_state.solid_render);
+        assert!(!Block::AIR.default_state.is_solid_render());
+        assert!(Block::STONE.default_state.is_solid_render());
         assert_eq!(Block::NETHERRACK.default_state.opacity, 15);
         // Tinted glass overrides getLightDampening to 15 while not propagating skylight.
         assert_eq!(Block::TINTED_GLASS.default_state.opacity, 15);

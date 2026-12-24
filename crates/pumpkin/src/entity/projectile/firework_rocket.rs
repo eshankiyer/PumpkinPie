@@ -25,7 +25,7 @@ use pumpkin_util::{
 };
 use std::sync::atomic::AtomicBool;
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicI32, Ordering},
 };
 
@@ -44,6 +44,8 @@ pub struct FireworkRocketEntity {
     /// Vanilla `attachedToEntity`: the elytra-flying entity this rocket boosts. Distinct from
     /// the projectile owner, which a block-placed or crossbow-fired rocket also has.
     attached_to: Option<i32>,
+    /// Whether plugins let this rocket boost its shooter; unset until the first boost.
+    boost_allowed: OnceLock<bool>,
 }
 
 impl FireworkRocketEntity {
@@ -106,6 +108,7 @@ impl FireworkRocketEntity {
             .into(),
             shot_at_angle: AtomicBool::new(shot_at_angle),
             attached_to: None,
+            boost_allowed: OnceLock::new(),
         }
     }
 
@@ -135,6 +138,7 @@ impl FireworkRocketEntity {
             .into(),
             shot_at_angle: AtomicBool::new(false),
             attached_to: Some(shooter.entity_id),
+            boost_allowed: OnceLock::new(),
         };
 
         rocket.entity.entity.set_synced_data(
@@ -180,11 +184,47 @@ impl FireworkRocketEntity {
             .into(),
             shot_at_angle: AtomicBool::new(true),
             attached_to: None,
+            boost_allowed: OnceLock::new(),
         }
+    }
+
+    /// Fires `PlayerElytraBoostEvent` the first time this rocket would boost its shooter, and
+    /// remembers the verdict for the rest of the flight.
+    fn may_boost(&self, world: &World, shooter: &dyn EntityBase) -> bool {
+        *self.boost_allowed.get_or_init(|| {
+            let shooter_id = shooter.get_entity().entity_id;
+            let Some(player) = world.get_player_by_id(shooter_id) else {
+                return true;
+            };
+            let Some(server) = world.server.upgrade() else {
+                return true;
+            };
+            let mut event =
+                crate::plugin::api::events::player::player_elytra_boost::PlayerElytraBoostEvent {
+                    player,
+                    firework_id: self.get_entity().entity_id,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            !event.cancelled
+        })
     }
 
     pub fn explode_and_remove(&self, world: &Arc<World>) {
         let entity = self.get_entity();
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::entity::firework_explode::FireworkExplodeEvent {
+                    entity_id: entity.entity_id,
+                    cancelled: false,
+                };
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                // The rocket is spent either way: left alive it would explode again next tick.
+                entity.remove();
+                return;
+            }
+        }
         world.send_entity_status(
             entity,
             EntityStatus::FireworksExplode,
@@ -366,7 +406,8 @@ impl EntityBase for FireworkRocketEntity {
         let boosting_elytra_owner = self
             .attached_to
             .and_then(|shooter_id| world.get_entity_by_id(shooter_id))
-            .filter(|shooter| shooter.get_entity().is_fall_flying());
+            .filter(|shooter| shooter.get_entity().is_fall_flying())
+            .filter(|shooter| self.may_boost(&world, shooter.as_ref()));
 
         if let Some(shooter) = boosting_elytra_owner {
             // Logic for boosting Elytra flight

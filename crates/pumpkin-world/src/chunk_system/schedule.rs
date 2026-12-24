@@ -9,7 +9,7 @@ use super::{
     LevelChannel,
 };
 use crate::chunk::io::Dirtiable;
-use crate::level::{Level, SyncChunk};
+use crate::level::{Level, LoadedChunkChange, SyncChunk};
 use dashmap::DashMap;
 use pumpkin_config::lighting::LightingEngineConfig;
 use pumpkin_util::math::vector2::Vector2;
@@ -57,6 +57,7 @@ pub struct GenerationSchedule {
     level: Arc<Level>,
 
     public_chunk_map: Arc<DashMap<Vector2<i32>, SyncChunk>>,
+    loaded_chunk_changes: Arc<crossbeam::queue::SegQueue<LoadedChunkChange>>,
     chunk_map: HashMap<ChunkPos, ChunkHolder>,
     unload_chunks: HashSetType<ChunkPos>,
 
@@ -109,6 +110,25 @@ fn shared_generation_pool() -> Arc<rayon::ThreadPool> {
 }
 
 impl GenerationSchedule {
+    fn publish_chunk(&self, pos: ChunkPos, chunk: SyncChunk) -> Option<SyncChunk> {
+        let previous = self.public_chunk_map.insert(pos, chunk);
+        if previous.is_none() {
+            self.loaded_chunk_changes
+                .push(LoadedChunkChange::Loaded(pos));
+        }
+        self.level.light_engine.on_chunk_loaded(&self.level, pos);
+        previous
+    }
+
+    fn unpublish_chunk(&self, pos: ChunkPos) -> Option<SyncChunk> {
+        let removed = self.public_chunk_map.remove(&pos).map(|(_, chunk)| chunk);
+        if removed.is_some() {
+            self.loaded_chunk_changes
+                .push(LoadedChunkChange::Unloaded(pos));
+        }
+        removed
+    }
+
     pub fn create(
         io_read_thread_count: usize,
         level: Arc<Level>,
@@ -159,6 +179,7 @@ impl GenerationSchedule {
                     send_level: level_channel,
                     level: level_sched.clone(),
                     public_chunk_map: level_sched.loaded_chunks.clone(),
+                    loaded_chunk_changes: level_sched.loaded_chunk_changes.clone(),
                     unload_chunks: HashSetType::default(),
                     waiting_for_chunks: HashSetType::default(),
                     io_lock,
@@ -655,8 +676,7 @@ impl GenerationSchedule {
                         match holder.chunk.as_ref().expect("chunk exists") {
                             Chunk::Level(chunk) => {
                                 self.apply_lighting_override(chunk);
-                                self.public_chunk_map.insert(pos, chunk.clone());
-                                self.level.light_engine.on_chunk_loaded(&self.level, pos);
+                                self.publish_chunk(pos, chunk.clone());
                                 self.listener.process_new_chunk(pos, chunk);
                             }
                             Chunk::Proto(_) => panic!(),
@@ -681,6 +701,7 @@ impl GenerationSchedule {
                             for dz in -radius..=radius {
                                 let new_pos = pos.add_raw(dx, dz);
                                 let req_stage = dependency[dx.abs().max(dz.abs()) as usize];
+                                self.unload_chunks.remove(&new_pos);
                                 if new_pos == pos {
                                     let newly_created = Self::ensure_dependency_chain(
                                         &mut self.graph,
@@ -733,6 +754,7 @@ impl GenerationSchedule {
         }
 
         while let Some((pos, req_stage, dep_task)) = worklist.pop_front() {
+            self.unload_chunks.remove(&pos);
             let mut holder = self.chunk_map.remove(&pos).unwrap_or_default();
             let newly_created = Self::ensure_dependency_chain(
                 &mut self.graph,
@@ -927,14 +949,15 @@ impl GenerationSchedule {
             let Some(mut holder) = self.chunk_map.remove(&pos) else {
                 continue;
             };
-            debug_assert_eq!(holder.target_stage, StagedChunkEnum::None);
             // Every path that queues an unload clears `dependency_stage` first. If it is set
             // again, a task scheduled since then (`ensure_dependency_chain`) has re-acquired
             // this chunk as a dependency - typically a Surface task reading the BIOMES ring
             // past the loaded area. Unloading it now would strand that task in
             // `waiting_for_chunks`; `garbage_collect_dependencies` re-queues the unload once
             // the dependency is released.
-            if Self::reacquired_as_dependency(&holder) {
+            if holder.target_stage != StagedChunkEnum::None
+                || Self::reacquired_as_dependency(&holder)
+            {
                 self.chunk_map.insert(pos, holder);
                 continue;
             }
@@ -958,7 +981,7 @@ impl GenerationSchedule {
             holder.occupied_by = EdgeKey::null();
 
             if holder.public {
-                self.public_chunk_map.remove(&pos);
+                self.unpublish_chunk(pos);
                 holder.public = false;
             }
 
@@ -1170,8 +1193,7 @@ impl GenerationSchedule {
                 match &chunk {
                     Chunk::Level(data) => {
                         self.apply_lighting_override(data);
-                        let result = self.public_chunk_map.insert(pos, data.clone());
-                        self.level.light_engine.on_chunk_loaded(&self.level, pos);
+                        let result = self.publish_chunk(pos, data.clone());
                         if result.is_some() {
                             warn!(
                                 "receive_chunk(IO): replacing existing public chunk at {:?}",
@@ -1191,7 +1213,7 @@ impl GenerationSchedule {
                                 "Chunk {:?} downgraded to Proto for relighting, marking as non-public",
                                 pos
                             );
-                            self.public_chunk_map.remove(&pos);
+                            self.unpublish_chunk(pos);
                             holder.public = false;
                         }
                     }
@@ -1236,10 +1258,7 @@ impl GenerationSchedule {
                                 self.apply_lighting_override(&chunk);
                                 let public_chunk = chunk.clone();
                                 if was_public {
-                                    self.public_chunk_map.insert(new_pos, public_chunk);
-                                    self.level
-                                        .light_engine
-                                        .on_chunk_loaded(&self.level, new_pos);
+                                    self.publish_chunk(new_pos, public_chunk);
                                     info!(
                                         "Notifying players: regenerated chunk at {:?} (was already public)",
                                         new_pos
@@ -1248,11 +1267,7 @@ impl GenerationSchedule {
                                     holder.chunk = Some(Chunk::Level(chunk));
                                 } else {
                                     holder.chunk = Some(Chunk::Level(chunk));
-                                    let result =
-                                        self.public_chunk_map.insert(new_pos, public_chunk);
-                                    self.level
-                                        .light_engine
-                                        .on_chunk_loaded(&self.level, new_pos);
+                                    let result = self.publish_chunk(new_pos, public_chunk);
                                     holder.public = true;
                                     if result.is_some() {
                                         warn!(

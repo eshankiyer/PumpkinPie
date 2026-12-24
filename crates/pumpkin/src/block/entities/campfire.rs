@@ -1,20 +1,24 @@
 use super::BlockEntity;
+use crate::world::World;
+use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::block_properties::CampfireLikeProperties;
+use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::recipes::CookingRecipeKind;
+use pumpkin_data::recipes::{CookingRecipeKind, get_cooking_recipe_with_ingredient};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_world::chunk::io::Dirtiable;
 use pumpkin_world::inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub struct CampfireBlockEntity {
     pub position: BlockPos,
-    pub items: [Arc<Mutex<ItemStack>>; 4],
-    pub cooking_times: [Mutex<i32>; 4],
-    pub cooking_total_times: [Mutex<i32>; 4],
+    pub items: [Arc<Mutex<ItemStack>>; Self::SLOT_COUNT],
+    pub cooking_times: [Mutex<i32>; Self::SLOT_COUNT],
+    pub cooking_total_times: [Mutex<i32>; Self::SLOT_COUNT],
     pub dirty: AtomicBool,
 }
 
@@ -66,85 +70,82 @@ impl BlockEntity for CampfireBlockEntity {
         }
     }
 
-    fn tick(&self, world: &Arc<crate::world::World>) {
+    fn tick(&self, world: &Arc<World>) {
         let (_block, state) = world.get_block_and_state(&self.position);
+        // The campfire block entity ticker is `cooldownTick` while unlit and `cookTick` while
+        // lit (`CampfireBlock.java:309-322`).
         if !CampfireLikeProperties::from_state_id(state.id).lit {
-            for slot in 0..self.items.len() {
-                let total_time = *self.cooking_total_times[slot]
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                let mut cooking_time = self.cooking_times[slot]
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                if *cooking_time > 0 {
-                    *cooking_time = (*cooking_time - 2).clamp(0, total_time.max(0));
-                    self.dirty.store(true, Ordering::Relaxed);
-                }
+            if self.cool_down() {
+                self.mark_chunk_dirty(world);
             }
             return;
         }
 
-        for slot in 0..self.items.len() {
-            let mut item = self.items[slot]
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if item.is_empty() {
-                *self.cooking_times[slot]
+        let mut changed = false;
+        for slot in 0..Self::SLOT_COUNT {
+            let stack = self.get_stack(slot);
+            if stack.is_empty() {
+                continue;
+            }
+            changed = true;
+
+            let finished = {
+                let mut progress = self.cooking_times[slot]
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = 0;
-                continue;
-            }
-
-            let Some(recipe) = pumpkin_data::recipes::get_cooking_recipe_with_ingredient(
-                item.item,
-                CookingRecipeKind::CampfireCooking,
-            ) else {
-                *self.cooking_times[slot]
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = 0;
-                continue;
+                    .unwrap_or_else(PoisonError::into_inner);
+                *progress += 1;
+                *progress
+                    >= *self.cooking_total_times[slot]
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
             };
-
-            let mut cooking_time = self.cooking_times[slot]
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let mut total_time = self.cooking_total_times[slot]
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if *total_time <= 0 {
-                *total_time = recipe.cookingtime;
-            }
-            *cooking_time += 1;
-            if *cooking_time < *total_time {
+            if !finished {
                 continue;
             }
 
-            let Some(result_item) = Item::from_registry_key(
-                recipe
-                    .result
-                    .id
-                    .strip_prefix("minecraft:")
-                    .unwrap_or(recipe.result.id),
-            ) else {
-                *cooking_time = 0;
-                continue;
-            };
+            // `CampfireBlockEntity.cookTick` (CampfireBlockEntity.java:64-75) drops the item
+            // itself when no campfire recipe matches it.
+            let mut result = Self::cooking_result(&stack).unwrap_or_else(|| stack.clone());
+            if let Some(server) = world.server.upgrade() {
+                let mut event = crate::plugin::api::events::block::block_cook::BlockCookEvent::new(
+                    self.position,
+                    world.clone(),
+                    stack,
+                    result,
+                );
+                server.plugin_manager.fire_blocking(&server, &mut event);
+                if event.cancelled {
+                    continue;
+                }
+                result = event.result;
+            }
+
             // `CampfireBlockEntity.cookTick` (CampfireBlockEntity.java:67-75) DROPS the
             // finished food with `Containers.dropItemStack` and empties the slot; it never
             // writes the result back onto the campfire. Replacing the raw item in place left
             // cooked food sitting on the campfire forever, so nothing ever popped off and the
             // slot could never be reused.
-            *item = ItemStack::EMPTY.clone();
-            *cooking_time = 0;
-            *total_time = 0;
-            drop(total_time);
-            drop(cooking_time);
-            drop(item);
-            world.drop_stack(
-                &self.position,
-                ItemStack::new(recipe.result.count, result_item),
+            world.scatter_stack(
+                f64::from(self.position.0.x),
+                f64::from(self.position.0.y),
+                f64::from(self.position.0.z),
+                result,
             );
-            self.dirty.store(true, Ordering::Relaxed);
+            // Marks the entity dirty, which sends the emptied slot to clients after this tick.
+            self.set_stack(slot, ItemStack::EMPTY.clone());
+            emit_game_event(
+                world,
+                &GameEvent::BlockChange,
+                self.position.to_centered_f64(),
+                &GameEventContext {
+                    source_entity: None,
+                    affected_block_state: Some(state.id),
+                },
+            );
+        }
+
+        if changed {
+            self.mark_chunk_dirty(world);
         }
     }
 
@@ -211,6 +212,8 @@ impl BlockEntity for CampfireBlockEntity {
 
 impl CampfireBlockEntity {
     pub const ID: &'static str = "minecraft:campfire";
+    pub const SLOT_COUNT: usize = 4;
+
     #[must_use]
     pub fn new(position: BlockPos) -> Self {
         Self {
@@ -222,34 +225,84 @@ impl CampfireBlockEntity {
         }
     }
 
-    pub fn add_item(&self, stack: &mut ItemStack, creative: bool) -> bool {
-        let Some(recipe) = pumpkin_data::recipes::get_cooking_recipe_with_ingredient(
-            stack.item,
-            CookingRecipeKind::CampfireCooking,
-        ) else {
+    /// `CampfireBlockEntity.placeFood` (`CampfireBlockEntity.java:179-198`) without the client
+    /// update and game event, which the block sends.
+    pub fn add_item(&self, world: &Arc<World>, stack: &mut ItemStack, creative: bool) -> bool {
+        let Some(slot) = (0..Self::SLOT_COUNT).find(|&slot| self.get_stack(slot).is_empty()) else {
+            return false;
+        };
+        let Some(recipe) =
+            get_cooking_recipe_with_ingredient(stack.item, CookingRecipeKind::CampfireCooking)
+        else {
             return false;
         };
 
-        for slot in 0..self.items.len() {
-            let mut slot_stack = self.items[slot]
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if slot_stack.is_empty() {
-                *slot_stack = stack.copy_with_count(1);
-                if !creative {
-                    stack.decrement(1);
-                }
-                *self.cooking_times[slot]
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = 0;
-                *self.cooking_total_times[slot]
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = recipe.cookingtime;
-                self.dirty.store(true, Ordering::Relaxed);
-                return true;
+        let mut cooking_time = recipe.cookingtime;
+        // No slot lock is held here: a plugin handler may inspect this campfire.
+        if let Some(server) = world.server.upgrade() {
+            let mut event =
+                crate::plugin::api::events::block::campfire_start::CampfireStartEvent::new(
+                    self.position,
+                    world.clone(),
+                    stack.copy_with_count(1),
+                    slot as u8,
+                    cooking_time,
+                );
+            server.plugin_manager.fire_blocking(&server, &mut event);
+            if event.cancelled {
+                return false;
+            }
+            cooking_time = event.cooking_time;
+        }
+
+        *self.cooking_total_times[slot]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = cooking_time;
+        *self.cooking_times[slot]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = 0;
+        self.set_stack(slot, stack.copy_with_count(1));
+        if !creative {
+            stack.decrement(1);
+        }
+        true
+    }
+
+    fn cooking_result(stack: &ItemStack) -> Option<ItemStack> {
+        let recipe =
+            get_cooking_recipe_with_ingredient(stack.item, CookingRecipeKind::CampfireCooking)?;
+        let item = Item::from_registry_key(
+            recipe
+                .result
+                .id
+                .strip_prefix("minecraft:")
+                .unwrap_or(recipe.result.id),
+        )?;
+        Some(ItemStack::new(recipe.result.count, item))
+    }
+
+    /// `CampfireBlockEntity.cooldownTick` (`CampfireBlockEntity.java:83-96`).
+    fn cool_down(&self) -> bool {
+        let mut changed = false;
+        for (progress, total) in self.cooking_times.iter().zip(&self.cooking_total_times) {
+            let total = *total.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut progress = progress.lock().unwrap_or_else(PoisonError::into_inner);
+            if *progress > 0 {
+                *progress = (*progress - 2).clamp(0, total.max(0));
+                changed = true;
             }
         }
-        false
+        changed
+    }
+
+    /// `BlockEntity.setChanged` for progress that clients do not see: the chunk is saved, but no
+    /// block entity packet is sent.
+    fn mark_chunk_dirty(&self, world: &Arc<World>) {
+        let _ = world
+            .level
+            .read_chunk_sync(&self.position.chunk_position(), |chunk| {
+                chunk.mark_dirty(true);
+            });
     }
 }
 
@@ -336,5 +389,28 @@ mod tests {
         let items = nbt.get_list("Items").expect("serialized item list");
         let item = items[0].extract_compound().expect("item compound");
         assert_eq!(item.get_byte("Slot"), Some(2));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn unlit_campfire_cools_two_ticks_at_a_time() {
+        // `CampfireBlockEntity.cooldownTick` (`CampfireBlockEntity.java:83-96`).
+        let campfire = CampfireBlockEntity::new(BlockPos::new(0, 64, 0));
+        *campfire.cooking_times[0].lock().unwrap() = 3;
+        *campfire.cooking_total_times[0].lock().unwrap() = 600;
+
+        assert!(campfire.cool_down());
+        assert_eq!(*campfire.cooking_times[0].lock().unwrap(), 1);
+        assert!(campfire.cool_down());
+        assert_eq!(*campfire.cooking_times[0].lock().unwrap(), 0);
+        assert!(!campfire.cool_down());
+    }
+
+    #[test]
+    fn cooking_result_uses_the_campfire_recipe() {
+        let cooked = CampfireBlockEntity::cooking_result(&ItemStack::new(1, &Item::BEEF))
+            .expect("beef cooks on a campfire");
+        assert_eq!(cooked.item.id, Item::COOKED_BEEF.id);
+        assert!(CampfireBlockEntity::cooking_result(&ItemStack::new(1, &Item::STICK)).is_none());
     }
 }

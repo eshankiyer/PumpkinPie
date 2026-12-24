@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_data::{Block, BlockState, dimension::Dimension};
+use pumpkin_data::{Block, BlockState};
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
@@ -30,7 +30,7 @@ impl BlockBehaviour for IceBlock {
     }
 
     /// `IceBlock#playerDestroy`: without Silk Touch, breaking ice never drops an ice item and
-    /// instead behaves like a melt - evaporating in the Nether, or turning into a water source
+    /// instead behaves like a melt - evaporating where water evaporates (`WATER_EVAPORATES`), or turning into a water source
     /// if the block below can support it. Silk Touch (tagged `prevents_ice_melting`) suppresses
     /// this entirely, leaving the normal item drop from the loot table intact.
     ///
@@ -55,7 +55,7 @@ impl BlockBehaviour for IceBlock {
             return;
         }
 
-        if args.world.dimension == Dimension::THE_NETHER {
+        if args.world.dimension.water_evaporates {
             // The block was already replaced with air by `break_block`; nothing further to do.
             return;
         }
@@ -84,11 +84,11 @@ fn supports_water(below_block: &Block, below_state: &BlockState) -> bool {
             && below_block != &Block::BAMBOO_SAPLING)
 }
 
-/// `IceBlock#melt`: ultrawarm dimensions evaporate the ice, everything else leaves a water
+/// `IceBlock#melt`: dimensions with `WATER_EVAPORATES` evaporate the ice, everything else leaves a water
 /// source behind. Melting never drops an ice item, so the state is overwritten instead of
 /// broken. Shared with `FrostedIceBlock`, which inherits this method unchanged.
 pub(super) fn melt(world: &Arc<World>, position: &BlockPos) {
-    if world.dimension == Dimension::THE_NETHER {
+    if world.dimension.water_evaporates {
         world.set_block_state(
             position,
             Block::AIR.default_state.id,

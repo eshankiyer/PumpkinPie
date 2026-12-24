@@ -19,6 +19,7 @@ use std::{
 };
 use tracing::{debug, error, info, trace, warn};
 
+mod active_chunks;
 pub mod chunker;
 pub mod explosion;
 pub mod game_event;
@@ -55,6 +56,7 @@ use crate::{
     },
     server::Server,
 };
+use active_chunks::{ActiveChunkTracker, ActivePlayerArea};
 use arc_swap::ArcSwap;
 use border::Worldborder;
 pub use explosion::{
@@ -177,6 +179,7 @@ pub mod custom_spawners;
 pub mod dragon_fight;
 pub mod end_podium;
 pub mod entity_tracker;
+pub mod environment;
 pub mod feature_placer;
 pub mod natural_spawner;
 pub mod raid;
@@ -184,6 +187,9 @@ pub mod scoreboard;
 pub mod spawn_finder;
 pub mod village_poi;
 pub mod weather;
+
+pub use environment::EnvironmentAttributes;
+pub use pumpkin_data::environment_attribute::{Activity, MoonPhase};
 
 use crate::world::natural_spawner::{SpawnState, spawn_for_chunk};
 use pumpkin_config::lighting::LightingEngineConfig;
@@ -349,7 +355,11 @@ pub struct World {
     /// End Dragon fight manager (only present in `THE_END` dimension).
     pub dragon_fight: Option<std::sync::Mutex<dragon_fight::DragonFight>>,
     pub spawn_state: ArcSwap<SpawnState>,
+    /// Snapshot of the ticking chunks, replaced by [`World::update_active_chunks`] only when the
+    /// set changed. Lock-free on purpose: the tick keeps it while block and entity code reads it
+    /// again or, through `/forceload`, updates it.
     pub active_chunks: ArcSwap<FxHashSet<Vector2<i32>>>,
+    active_chunk_tracker: std::sync::Mutex<ActiveChunkTracker>,
     /// Block entities indexed by chunk, so ticking only visits the currently
     /// active chunks instead of scanning every loaded block entity each tick.
     pub block_entities: DashMap<Vector2<i32>, FxHashMap<BlockPos, Arc<dyn BlockEntity>>>,
@@ -375,6 +385,7 @@ pub struct World {
     /// Per-level state of the village siege spawner (`VillageSiege`).
     /// See `world::custom_spawners::VillageSiegeState`.
     pub village_siege: custom_spawners::VillageSiegeState,
+    pending_block_entity_migrations: crossbeam::queue::SegQueue<Vector2<i32>>,
     /// Persistent custom data for the world (matching Bukkit's `PersistentDataHolder`)
     pub custom_data: std::sync::Mutex<NbtCompound>,
     /// Persistent custom data for block entities at specific positions
@@ -402,18 +413,6 @@ impl PartialEq for World {
 }
 
 impl Eq for World {}
-
-fn extend_active_chunks(
-    active_chunks: &mut FxHashSet<Vector2<i32>>,
-    center: Vector2<i32>,
-    simulation_distance: i32,
-) {
-    for dx in -simulation_distance..=simulation_distance {
-        for dz in -simulation_distance..=simulation_distance {
-            active_chunks.insert(center.add_raw(dx, dz));
-        }
-    }
-}
 
 /// A predicate run against the world before a block placement is committed.
 pub type BlockPlacementValidator = Arc<dyn Fn(&World) -> bool + Send + Sync>;
@@ -537,6 +536,7 @@ impl World {
             dragon_fight,
             spawn_state: ArcSwap::new(Arc::new(SpawnState::empty())),
             active_chunks: ArcSwap::new(Arc::new(FxHashSet::default())),
+            active_chunk_tracker: std::sync::Mutex::new(ActiveChunkTracker::default()),
             server,
             block_entities: DashMap::new(),
             game_event_listeners: std::sync::Mutex::new(Vec::new()),
@@ -550,6 +550,7 @@ impl World {
             trader_spawn_delay: AtomicI32::new(24000),
             trader_spawn_chance: AtomicI32::new(25),
             village_siege: custom_spawners::VillageSiegeState::new(),
+            pending_block_entity_migrations: crossbeam::queue::SegQueue::new(),
             custom_data: std::sync::Mutex::new(custom_data),
             custom_block_entity_data: DashMap::new(),
             block_entity_components: DashMap::new(),
@@ -587,17 +588,24 @@ impl World {
     }
 
     pub fn update_active_chunks(&self) {
-        let mut active_chunks = FxHashSet::default();
         let server = self.server.upgrade();
         // `ChunkMap.skipPlayer`: only spectators with `spectatorsGenerateChunks` off (it
         // defaults to on) are left out of the distance manager's ticking area.
         let spectators_generate_chunks =
             self.level_info.load().game_rules.spectators_generate_chunks;
+        let mut forced_chunks = FxHashSet::default();
+        self.level.extend_with_forced_chunks(&mut forced_chunks);
+
+        let mut tracker = self
+            .active_chunk_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut newly_active = Vec::new();
+        let mut current_players = FxHashSet::default();
         for player in self.players.load().iter() {
             if player.is_spectator() && !spectators_generate_chunks {
                 continue;
             }
-            let center = player.get_entity().chunk_pos.load();
             let simulation_distance =
                 server
                     .as_ref()
@@ -615,19 +623,57 @@ impl World {
                             .simulation_distance
                             .get(),
                     });
-            extend_active_chunks(&mut active_chunks, center, i32::from(simulation_distance));
+            let id = player.gameprofile.id;
+            current_players.insert(id);
+            tracker.update_player(
+                id,
+                ActivePlayerArea {
+                    center: player.get_entity().chunk_pos.load(),
+                    simulation_distance: i32::from(simulation_distance),
+                },
+                &mut newly_active,
+            );
         }
-        self.level.extend_with_forced_chunks(&mut active_chunks);
+        tracker.retain_players(&current_players);
+        tracker.sync_forced_chunks(&forced_chunks, &mut newly_active);
 
-        let mut spawnable_chunks = 0;
-        for pos in &active_chunks {
-            if self.level.is_chunk_loaded(pos) {
-                spawnable_chunks += 1;
-                self.migrate_pending_block_entities(*pos);
+        let mut pending_migrations = FxHashSet::default();
+        for pos in newly_active {
+            if self.level.is_chunk_loaded(&pos) && tracker.set_loaded(pos) {
+                pending_migrations.insert(pos);
             }
         }
+        for change in self.level.loaded_chunk_changes() {
+            match change {
+                pumpkin_world::level::LoadedChunkChange::Loaded(pos) => {
+                    // A chunk that was unloaded and loaded again since the last update is still
+                    // listed as loaded, but its block entities have to be woken again.
+                    if self.level.is_chunk_loaded(&pos) && tracker.is_active(&pos) {
+                        tracker.set_loaded(pos);
+                        pending_migrations.insert(pos);
+                    }
+                }
+                pumpkin_world::level::LoadedChunkChange::Unloaded(pos) => {
+                    if !self.level.is_chunk_loaded(&pos) {
+                        tracker.set_unloaded(&pos);
+                    }
+                }
+            }
+        }
+        while let Some(pos) = self.pending_block_entity_migrations.pop() {
+            if tracker.is_active(&pos) && self.level.is_chunk_loaded(&pos) {
+                pending_migrations.insert(pos);
+            }
+        }
+        let spawnable_chunks = tracker.loaded_active_chunk_count() as i32;
+        if let Some(active_chunks) = tracker.take_changed_snapshot() {
+            self.active_chunks.store(Arc::new(active_chunks));
+        }
+        drop(tracker);
 
-        self.active_chunks.store(Arc::new(active_chunks));
+        for pos in pending_migrations {
+            self.migrate_pending_block_entities(pos);
+        }
 
         self.spawn_state.store(Arc::new(SpawnState::new(
             spawnable_chunks,
@@ -1790,16 +1836,28 @@ impl World {
                 .worldborder
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for chunk_pos in active_chunks.iter() {
-                if let Some(chunk_block_entities) = self.block_entities.get(chunk_pos) {
-                    block_entities.extend(
-                        chunk_block_entities
-                            .iter()
-                            .filter(|(position, _)| {
-                                worldborder.contains_block(position.0.x, position.0.z)
-                            })
-                            .map(|(_, block_entity)| block_entity.clone()),
-                    );
+            let mut collect = |chunk_block_entities: &FxHashMap<BlockPos, Arc<dyn BlockEntity>>| {
+                block_entities.extend(
+                    chunk_block_entities
+                        .iter()
+                        .filter(|(position, _)| {
+                            worldborder.contains_block(position.0.x, position.0.z)
+                        })
+                        .map(|(_, block_entity)| block_entity.clone()),
+                );
+            };
+            // Walk whichever of the two sets is smaller.
+            if self.block_entities.len() < active_chunks.len() {
+                for chunk_block_entities in &self.block_entities {
+                    if active_chunks.contains(chunk_block_entities.key()) {
+                        collect(chunk_block_entities.value());
+                    }
+                }
+            } else {
+                for chunk_pos in active_chunks.iter() {
+                    if let Some(chunk_block_entities) = self.block_entities.get(chunk_pos) {
+                        collect(chunk_block_entities.value());
+                    }
                 }
             }
         }
@@ -2188,34 +2246,52 @@ impl World {
             (weather.rain_level, weather.thunder_level)
         };
         self.sky_darken.store(
-            Self::sky_darken_for_time(time_of_day, rain_level, thunder_level),
+            Self::sky_darken_for_time(&self.dimension, time_of_day, rain_level, thunder_level),
             Relaxed,
         );
     }
 
-    /// The ambient darkness sky light is reduced by for the given time of
-    /// day: `0` at midday, ramping up to `11` at night.
-    fn sky_darken_for_time(time_of_day: i64, rain_level: f32, thunder_level: f32) -> u8 {
-        use std::f32::consts::PI;
+    /// `EnvironmentAttributes.SKY_LIGHT_LEVEL` of a dimension: its base value, scaled by the day
+    /// timeline (`Timelines.java:81-85`) and blended towards `4` by rain and thunder
+    /// (`WeatherAttributes.java`). Takes the raw weather levels.
+    #[must_use]
+    pub fn sky_light_level(
+        dimension: &Dimension,
+        time_of_day: i64,
+        rain_level: f32,
+        thunder_level: f32,
+    ) -> f32 {
+        use pumpkin_data::environment_attribute::{DayTimeline, sample_float_track};
 
-        let day_progress = (time_of_day.rem_euclid(24_000) as f32) / 24_000.0;
-        let sun_angle_radians = (day_progress - 0.25) * (PI * 2.0);
-        let cos_angle = sun_angle_radians.cos();
-        let time_sky_light = if cos_angle < 0.0 {
-            15.0 - cos_angle.abs() * 11.0
-        } else {
-            15.0
-        };
-        let rain_level = rain_level.clamp(0.0, 1.0);
-        let thunder_level = thunder_level.clamp(0.0, 1.0);
-        let rain_sky_light =
-            time_sky_light.mul_add(1.0 - 0.3125 * rain_level, 4.0 * 0.3125 * rain_level);
-        let weather_sky_light = rain_sky_light.mul_add(
-            1.0 - 0.52734375 * thunder_level,
-            4.0 * 0.52734375 * thunder_level,
-        );
+        let mut level = dimension.effective_sky_light_level();
+        // The Nether and the End have neither the day timeline nor weather.
+        if dimension.has_skylight && !dimension.has_fixed_time {
+            level *= sample_float_track(
+                DayTimeline::SKY_LIGHT_LEVEL_KEYFRAMES,
+                DayTimeline::PERIOD_TICKS,
+                time_of_day,
+            );
+            if !dimension.has_ceiling {
+                // `Level.getThunderLevel` is scaled by the rain level (`Level.java:918-930`),
+                // and thunder replaces the share of rain it overlaps.
+                let thunder = thunder_level * rain_level;
+                let rain = (rain_level - thunder).max(0.0);
+                level += rain * 0.3125 * (4.0 - level);
+                level += thunder * 0.52734375 * (4.0 - level);
+            }
+        }
+        level.clamp(0.0, 15.0)
+    }
 
-        (15.0 - weather_sky_light).round().clamp(0.0, 15.0) as u8
+    /// The ambient darkness sky light is reduced by, `0` at midday and `11` at night
+    /// (`Level.updateSkyBrightness`, `Level.java:740-742`: truncated, not rounded).
+    fn sky_darken_for_time(
+        dimension: &Dimension,
+        time_of_day: i64,
+        rain_level: f32,
+        thunder_level: f32,
+    ) -> u8 {
+        (15.0 - Self::sky_light_level(dimension, time_of_day, rain_level, thunder_level)) as u8
     }
 
     #[expect(clippy::too_many_lines)]
@@ -4650,6 +4726,18 @@ impl World {
         }
     }
 
+    pub(crate) fn despawn_dead_java_player_for_bedrock(&self, subject: &Entity) {
+        let Some(player) = self.get_player_by_id(subject.entity_id) else {
+            return;
+        };
+        if matches!(player.client.as_ref(), ClientPlatform::Java(_)) {
+            self.broadcast_to_chunk_bedrock(
+                subject.chunk_pos.load(),
+                &CRemoveActor::new(VarLong(subject.entity_id.into())),
+            );
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     pub async fn respawn_player(self: &Arc<Self>, player: &Arc<Player>, alive: bool) {
         // `ServerPlayer.createCommonSpawnInfo` forwards `getLastDeathLocation`
@@ -6183,14 +6271,15 @@ impl World {
             }
 
             if flags.contains(BlockFlags::NOTIFY_NEIGHBORS) {
-                self.update_neighbors(position, None);
+                // `Level.setBlock` (`Level.java:250-255`) names the replaced block as the source
+                // of the neighbour update, and only notifies comparators when the new state
+                // advertises analog output.
+                self.update_neighbors_at(position, old_block, None);
                 if !is_current_mutation() {
                     clear_mutation_version();
                     return None;
                 }
-                // Vanilla only notifies comparators when the new state advertises
-                // analog output (`Level.java:250-254`; `ServerLevel.java:862-865`).
-                if crate::block::has_analog_output_signal(new_block) {
+                if block_state_id.has_analog_output_signal() {
                     self.update_comparators(position, new_block);
                     if !is_current_mutation() {
                         clear_mutation_version();
@@ -6570,6 +6659,105 @@ impl World {
             return Some(new_state_id);
         }
         None
+    }
+
+    #[must_use]
+    pub const fn environment_attributes(&self) -> EnvironmentAttributes<'_> {
+        EnvironmentAttributes::new(self)
+    }
+
+    /// `Level.getSkyDarken`: the value cached by the last [`World::tick_environment`].
+    #[must_use]
+    pub fn get_sky_darken(&self) -> i32 {
+        i32::from(self.sky_darken.load(Relaxed))
+    }
+
+    #[must_use]
+    pub fn is_bright_outside(&self) -> bool {
+        !self.dimension.has_fixed_time && self.get_sky_darken() < 4
+    }
+
+    #[must_use]
+    pub fn is_dark_outside(&self) -> bool {
+        !self.dimension.has_fixed_time && !self.is_bright_outside()
+    }
+
+    /// Checks if daylight burns undead monsters (`EnvironmentAttributes.MONSTERS_BURN`).
+    #[must_use]
+    pub fn monsters_burn(&self, pos: &BlockPos) -> bool {
+        self.environment_attributes().get_value_bool(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplayMonstersBurn,
+            pos,
+        )
+    }
+
+    /// Checks if bees should stay inside beehives/nests (`EnvironmentAttributes.BEES_STAY_IN_HIVE`).
+    #[must_use]
+    pub fn bees_stay_in_hive(&self, pos: &BlockPos) -> bool {
+        self.environment_attributes().get_value_bool(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplayBeesStayInHive,
+            pos,
+        )
+    }
+
+    /// Checks if a creaking heart is active (`EnvironmentAttributes.CREAKING_ACTIVE`).
+    #[must_use]
+    pub fn creaking_active(&self, pos: &BlockPos) -> bool {
+        self.environment_attributes().get_value_bool(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplayCreakingActive,
+            pos,
+        )
+    }
+
+    /// Checks if an eyeblossom flower should be open (`EnvironmentAttributes.EYEBLOSSOM_OPEN`).
+    #[must_use]
+    pub fn eyeblossom_open(&self, pos: &BlockPos) -> Option<bool> {
+        self.environment_attributes().get_value_tri_state(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplayEyeblossomOpen,
+            pos,
+        )
+    }
+
+    #[must_use]
+    pub fn get_effective_sky_brightness(&self, pos: &BlockPos) -> i32 {
+        let sky_light = self.get_sky_light_level(pos) as i32;
+        sky_light - self.get_sky_darken()
+    }
+
+    #[must_use]
+    pub fn get_sun_angle(&self, pos: &BlockPos) -> f32 {
+        let sun_angle_deg = self.environment_attributes().get_value_f32(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::VisualSunAngle,
+            pos,
+        );
+        sun_angle_deg * (std::f32::consts::PI / 180.0)
+    }
+
+    #[must_use]
+    pub fn get_moon_phase(&self) -> MoonPhase {
+        self.environment_attributes()
+            .get_dimension_value_moon_phase()
+    }
+
+    #[must_use]
+    pub fn can_pillager_patrol_spawn(&self, pos: &BlockPos) -> bool {
+        self.environment_attributes().get_value_bool(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplayCanPillagerPatrolSpawn,
+            pos,
+        )
+    }
+
+    #[must_use]
+    pub fn surface_slime_spawn_chance(&self, pos: &BlockPos) -> f32 {
+        self.environment_attributes().get_value_f32(
+            pumpkin_data::environment_attribute::EnvironmentAttribute::GameplaySurfaceSlimeSpawnChance,
+            pos,
+        )
+    }
+
+    #[must_use]
+    pub fn villager_activity(&self, pos: &BlockPos, baby: bool) -> Activity {
+        self.environment_attributes().get_value_activity(baby, pos)
     }
 
     pub fn get_max_local_raw_brightness(&self, pos: &BlockPos) -> u8 {
@@ -7192,13 +7380,13 @@ impl World {
         (Block::from_state_id(id), id)
     }
 
-    /// Updates neighboring blocks of a block
-    pub fn update_neighbors(
+    /// Updates neighboring blocks of a block with a specified source block
+    pub fn update_neighbors_at(
         self: &Arc<Self>,
         block_pos: &BlockPos,
+        source_block: &Block,
         except: Option<BlockDirection>,
     ) {
-        let source_block = self.get_block(block_pos);
         for direction in BlockDirection::update_order() {
             if except.is_some_and(|d| d == direction) {
                 continue;
@@ -7244,6 +7432,16 @@ impl World {
         }
     }
 
+    /// Updates neighboring blocks of a block
+    pub fn update_neighbors(
+        self: &Arc<Self>,
+        block_pos: &BlockPos,
+        except: Option<BlockDirection>,
+    ) {
+        let source_block = self.get_block(block_pos);
+        self.update_neighbors_at(block_pos, source_block, except);
+    }
+
     pub fn update_neighbor(self: &Arc<Self>, neighbor_block_pos: &BlockPos, source_block: &Block) {
         let neighbor_block = self.get_block(neighbor_block_pos);
 
@@ -7279,14 +7477,14 @@ impl World {
         position: &BlockPos,
         old_state_id: BlockStateId,
     ) {
-        let (new_block, _) = self.get_block_and_state_id(position);
+        let (new_block, new_state_id) = self.get_block_and_state_id(position);
         let old_block = Block::from_state_id(old_state_id);
         if old_block != new_block {
             self.block_registry
                 .on_state_replaced(self, old_block, position, old_state_id, false);
         }
-        self.update_neighbors(position, None);
-        if crate::block::has_analog_output_signal(new_block) {
+        self.update_neighbors_at(position, new_block, None);
+        if new_state_id.has_analog_output_signal() {
             self.update_comparators(position, new_block);
         }
     }
@@ -7597,7 +7795,8 @@ impl World {
     }
 
     pub(crate) fn add_block_entity_nbt(&self, block_pos: BlockPos, nbt: &NbtCompound) {
-        self.level
+        if self
+            .level
             .read_chunk_sync(&block_pos.chunk_position(), |chunk| {
                 chunk
                     .pending_block_entities
@@ -7605,7 +7804,12 @@ impl World {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(block_pos, nbt.clone());
                 chunk.mark_dirty(true);
-            });
+            })
+            .is_some()
+        {
+            self.pending_block_entity_migrations
+                .push(block_pos.chunk_position());
+        }
     }
 
     /// Whether `block_entity` is still the entity registered at its position. Vanilla tracks
@@ -8946,6 +9150,82 @@ impl WorldPortalExt for WorldPortal {
     }
 }
 
+struct CubicCurve {
+    a: f32,
+    b: f32,
+    c: f32,
+}
+
+impl CubicCurve {
+    fn new(v1: f32, v2: f32) -> Self {
+        Self {
+            a: 3.0 * v1 - 3.0 * v2 + 1.0,
+            b: -6.0 * v1 + 3.0 * v2,
+            c: 3.0 * v1,
+        }
+    }
+
+    fn sample(&self, t: f32) -> f32 {
+        ((self.a * t + self.b) * t + self.c) * t
+    }
+
+    fn sample_gradient(&self, t: f32) -> f32 {
+        (3.0 * self.a * t + 2.0 * self.b) * t + self.c
+    }
+}
+
+/// Calculates the celestial (sun) angle fraction in `[0.0, 1.0]`.
+/// Matches vanilla 26.2 `EnvironmentAttributes.SUN_ANGLE` easing with `symmetricCubicBezier(0.362, 0.241)`.
+#[must_use]
+pub fn calculate_celestial_angle(time_of_day: i64) -> f32 {
+    let ticks = time_of_day.rem_euclid(24000);
+    let alpha = if ticks < 6000 {
+        (ticks + 18000) as f32 / 24000.0
+    } else {
+        (ticks - 6000) as f32 / 24000.0
+    };
+
+    let x_curve = CubicCurve::new(0.362, 0.638);
+    let y_curve = CubicCurve::new(0.241, 0.759);
+
+    let mut t = alpha;
+    let mut solved = false;
+    for _ in 0..4 {
+        let error = x_curve.sample(t) - alpha;
+        if error.abs() < 1e-5 {
+            solved = true;
+            break;
+        }
+        let gradient = x_curve.sample_gradient(t);
+        if gradient < 1e-5 {
+            break;
+        }
+        t -= (error / gradient).clamp(-0.25, 0.25);
+    }
+
+    if !solved {
+        let mut t0 = 0.0f32;
+        let mut t1 = 1.0f32;
+        for _ in 0..64 {
+            if t0 >= t1 {
+                break;
+            }
+            let error = x_curve.sample(t) - alpha;
+            if error.abs() < 1e-5 {
+                break;
+            }
+            if error < 0.0 {
+                t0 = t;
+            } else {
+                t1 = t;
+            }
+            t = f32::midpoint(t1, t0);
+        }
+    }
+
+    y_curve.sample(t)
+}
+
 #[cfg(test)]
 mod tests {
     use pumpkin_data::{
@@ -8977,11 +9257,14 @@ mod tests {
 
     #[test]
     fn sky_darken_applies_weather_blending() {
-        assert_eq!(World::sky_darken_for_time(6_000, 0.0, 0.0), 0);
-        assert!(World::sky_darken_for_time(6_000, 1.0, 0.0) > 0);
+        assert_eq!(
+            World::sky_darken_for_time(&Dimension::OVERWORLD, 6_000, 0.0, 0.0),
+            0
+        );
+        assert!(World::sky_darken_for_time(&Dimension::OVERWORLD, 6_000, 1.0, 0.0) > 0);
         assert!(
-            World::sky_darken_for_time(6_000, 1.0, 1.0)
-                > World::sky_darken_for_time(6_000, 1.0, 0.0)
+            World::sky_darken_for_time(&Dimension::OVERWORLD, 6_000, 1.0, 1.0)
+                > World::sky_darken_for_time(&Dimension::OVERWORLD, 6_000, 1.0, 0.0)
         );
     }
 
@@ -8999,30 +9282,6 @@ mod tests {
         assert!(!lightning_trap_allowed(false, true, false));
         assert!(!lightning_trap_allowed(true, true, true));
         assert!(!lightning_trap_allowed(true, false, false));
-    }
-
-    #[test]
-    fn active_chunks_use_configured_simulation_distance() {
-        let mut chunks = FxHashSet::default();
-        let center = Vector2::new(12, -7);
-
-        extend_active_chunks(&mut chunks, center, 2);
-
-        assert_eq!(chunks.len(), 25);
-        assert!(chunks.contains(&Vector2::new(10, -9)));
-        assert!(chunks.contains(&Vector2::new(14, -5)));
-        assert!(!chunks.contains(&Vector2::new(9, -7)));
-        assert!(!chunks.contains(&Vector2::new(12, -4)));
-    }
-
-    #[test]
-    fn overlapping_simulation_areas_are_deduplicated() {
-        let mut chunks = FxHashSet::default();
-
-        extend_active_chunks(&mut chunks, Vector2::new(0, 0), 1);
-        extend_active_chunks(&mut chunks, Vector2::new(1, 0), 1);
-
-        assert_eq!(chunks.len(), 12);
     }
 
     #[test]

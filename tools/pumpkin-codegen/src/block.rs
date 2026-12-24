@@ -596,8 +596,6 @@ pub struct BlockState {
     pub opacity: Option<u8>,
     /// Associated block-entity type ID, if any.
     pub block_entity_type: Option<u16>,
-    /// Whether vanilla's cached `BlockState.isSolidRender()` is true for this state.
-    pub solid_render: bool,
 }
 
 /// Describes how a piston interacts with a block.
@@ -637,6 +635,10 @@ impl BlockState {
     /// Bit flag indicating this state receives random tick events.
     const HAS_RANDOM_TICKS: u16 = 1 << 9;
 
+    const IS_SOLID_RENDER: u16 = 1 << 10;
+    const CAN_OCCLUDE: u16 = 1 << 11;
+    const HAS_ANALOG_OUTPUT_SIGNAL: u16 = 1 << 12;
+
     /// Returns `true` if this state receives random tick events.
     const fn has_random_ticks(&self) -> bool {
         self.state_flags & Self::HAS_RANDOM_TICKS != 0
@@ -649,6 +651,18 @@ impl BlockState {
 
     pub const fn is_liquid(&self) -> bool {
         self.state_flags & Self::IS_LIQUID != 0
+    }
+
+    pub const fn is_solid_render(&self) -> bool {
+        self.state_flags & Self::IS_SOLID_RENDER != 0
+    }
+
+    pub const fn can_occlude(&self) -> bool {
+        self.state_flags & Self::CAN_OCCLUDE != 0
+    }
+
+    pub const fn has_analog_output_signal(&self) -> bool {
+        self.state_flags & Self::HAS_ANALOG_OUTPUT_SIGNAL != 0
     }
 
     /// Emits the `BlockState { … }` struct literal token stream for code generation.
@@ -673,7 +687,6 @@ impl BlockState {
         } else {
             quote! { u16::MAX }
         };
-        let solid_render = self.solid_render;
 
         let collision_shapes = self
             .collision_shapes
@@ -699,7 +712,6 @@ impl BlockState {
                 opacity: #opacity,
                 use_shape_for_light_occlusion: #use_shape_for_light_occlusion,
                 block_entity_type: #block_entity_type,
-                solid_render: #solid_render,
             }
         });
         tokens

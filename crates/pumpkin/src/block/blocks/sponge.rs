@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crate::block::{BlockBehaviour, OnNeighborUpdateArgs, PlacedArgs};
 use crate::item::items::bucket::{is_waterlogged, set_waterlogged};
-use pumpkin_data::dimension::Dimension;
 use pumpkin_data::particle::Particle;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::Taggable;
@@ -127,8 +126,8 @@ pub struct WetSpongeBlock;
 
 impl BlockBehaviour for WetSpongeBlock {
     fn placed(&self, args: PlacedArgs<'_>) {
-        // Check if placed in Nether, if so, dry out
-        if args.world.dimension == Dimension::THE_NETHER {
+        // Dries out where water evaporates (`EnvironmentAttributes.WATER_EVAPORATES`)
+        if args.world.dimension.water_evaporates {
             args.world.set_block_state(
                 args.position,
                 Block::SPONGE.default_state.id,

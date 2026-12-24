@@ -16,7 +16,9 @@
 use crate::command::argument_builder::{
     ArgumentBuilder, LiteralArgumentBuilder, argument, command, literal,
 };
-use crate::command::argument_types::block_predicate::BlockPredicateArgumentType;
+use crate::command::argument_types::block_predicate::{
+    BlockPredicateArgumentType, BlockPredicateExt,
+};
 use crate::command::argument_types::coordinates::block_pos::BlockPosArgumentType;
 use crate::command::argument_types::coordinates::block_pos::NOT_LOADED_ERROR_TYPE;
 use crate::command::argument_types::coordinates::rotation::RotationArgumentType;
@@ -42,7 +44,6 @@ use crate::command::context::command_source::CommandSource;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::attached::{CommandNodeId, NodeId};
-use crate::command::node::detached::DetachedNode;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::tree::Tree;
 use crate::command::node::{RedirectModifier, Redirection};
@@ -309,11 +310,7 @@ type ConditionTest = fn(&CommandContext) -> Result<Condition, CommandSyntaxError
 
 /// `ExecuteCommand.addConditional`: the condition decides whether the command goes on, and may
 /// also end it.
-fn add_condition<N: Into<DetachedNode>, B: ArgumentBuilder<N>>(
-    builder: B,
-    expected: bool,
-    test: ConditionTest,
-) -> B {
+fn add_condition<B: ArgumentBuilder>(builder: B, expected: bool, test: ConditionTest) -> B {
     builder
         .fork(
             Redirection::Root,

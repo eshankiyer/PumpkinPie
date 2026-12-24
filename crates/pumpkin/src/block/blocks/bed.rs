@@ -5,7 +5,6 @@ use std::sync::Arc;
 use crate::block::entities::bed::BedBlockEntity;
 use pumpkin_data::block_properties::BedPart;
 use pumpkin_data::block_properties::CampfireLikeProperties;
-use pumpkin_data::dimension::Dimension;
 use pumpkin_data::entity::{EntityPose, EntityType};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::translation;
@@ -225,8 +224,8 @@ impl BedBlock {
             (position.offset(bed_props.facing.to_offset()), *position)
         };
 
-        // Explode if not in the overworld
-        if world.dimension != Dimension::OVERWORLD {
+        // Explode if bed rule explodes (EnvironmentAttributes.BED_RULE)
+        if world.dimension.bed_rule.explodes {
             world.break_block(&bed_head_pos, None, BlockFlags::SKIP_DROPS);
             world.break_block(&bed_foot_pos, None, BlockFlags::SKIP_DROPS);
 
@@ -236,6 +235,20 @@ impl BedBlock {
                 crate::world::ExplosionInteraction::Block,
             );
 
+            return BlockActionResult::SuccessServer;
+        }
+
+        let is_dark = world.is_dark_outside();
+        let can_sleep = world.dimension.bed_rule.can_sleep(is_dark);
+        let can_set_spawn = world.dimension.bed_rule.can_set_spawn(is_dark);
+
+        // `ServerPlayer.startSleepInBed` rejects a bed that can do neither before any
+        // other check.
+        if !can_set_spawn && !can_sleep {
+            player.send_overlay_message(&pumpkin_macros::translate_cross!(
+                translation::java::BLOCK_MINECRAFT_BED_NO_SLEEP,
+                translation::bedrock::TILE_BED_NOSLEEP
+            ));
             return BlockActionResult::SuccessServer;
         }
 
@@ -308,13 +321,15 @@ impl BedBlock {
         }
 
         // Set respawn point
-        if player.set_respawn_point(
-            world.dimension.clone(),
-            bed_head_pos,
-            player.get_entity().yaw.load(),
-            player.get_entity().pitch.load(),
-            false,
-        ) {
+        if can_set_spawn
+            && player.set_respawn_point(
+                world.dimension.clone(),
+                bed_head_pos,
+                player.get_entity().yaw.load(),
+                player.get_entity().pitch.load(),
+                false,
+            )
+        {
             player.send_system_message(&pumpkin_macros::translate_cross!(
                 translation::java::BLOCK_MINECRAFT_SET_SPAWN,
                 translation::bedrock::TILE_BED_RESPAWNSET
@@ -322,7 +337,7 @@ impl BedBlock {
         }
 
         // Make sure the time and weather allows sleep
-        if !can_sleep(world) {
+        if !can_sleep {
             player.send_overlay_message(&pumpkin_macros::translate_cross!(
                 translation::java::BLOCK_MINECRAFT_BED_NO_SLEEP,
                 translation::bedrock::TILE_BED_NOSLEEP
@@ -582,26 +597,6 @@ impl BedBlock {
             bed_props.to_state_id(block),
             BlockFlags::NOTIFY_LISTENERS,
         );
-    }
-}
-
-fn can_sleep(world: &Arc<World>) -> bool {
-    let time = world
-        .level_time
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let weather = world
-        .weather
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let day_time = time.time_of_day.rem_euclid(24_000);
-
-    if weather.thundering {
-        true
-    } else if weather.raining {
-        day_time > 12010 && day_time < 23991
-    } else {
-        day_time > 12542 && day_time < 23459
     }
 }
 

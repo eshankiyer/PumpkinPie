@@ -107,16 +107,15 @@ pub mod ice;
 pub mod infested;
 pub mod moss;
 pub mod mud;
-pub mod mycelium;
 pub mod netherrack;
 pub mod nylium;
-pub mod podzol;
 pub mod potent_sulfur;
 pub mod powder_snow;
 pub mod rooted_dirt;
 pub mod snow;
 pub mod soul_sand;
 pub mod sponge;
+pub mod spreading_snowy_block;
 
 // Entities, hazards & misc gameplay blocks
 pub mod anvil;

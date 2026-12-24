@@ -1,91 +1,42 @@
-use pumpkin_data::BlockStateId;
-use pumpkin_data::fluid::Fluid;
-use pumpkin_data::{
-    Block, BlockDirection, BlockState,
-    block_properties::{
-        DoubleBlockHalf, GrassBlockLikeProperties, SnowLikeProperties, TallSeagrassLikeProperties,
-    },
-    tag::{self, Taggable},
-};
+use pumpkin_data::block_properties::{DoubleBlockHalf, TallSeagrassLikeProperties};
+use pumpkin_data::{Block, BlockState, BlockStateId};
 use pumpkin_macros::pumpkin_block;
-use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::random::{RandomGenerator, RandomImpl, xoroshiro128::Xoroshiro};
 use pumpkin_world::generation::feature::{
     configured_features::{BONE_MEAL_FEATURES, CONFIGURED_FEATURES, ConfiguredFeature},
     placed_features::{Feature, PLACED_FEATURES},
 };
-use pumpkin_world::lighting::light_dampening_into;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 
+use super::spreading_snowy_block::{SnowyBlock, SpreadingSnowyBlock};
 use crate::block::{BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs, RandomTickArgs};
-use crate::world::World;
 
-/// `LevelReader#getMaxLightLevel` in vanilla. A covering block that dims light by at least this
-/// much makes the grass below it die.
-const MAX_LIGHT_LEVEL: u8 = 15;
-
-/// The `FluidState#getAmount` of a full fluid column (a source, a falling fluid or the water held
-/// by a waterlogged block). Vanilla's `canBeGrass` rejects exactly this value.
-const FULL_FLUID_AMOUNT: i16 = 8;
-
-/// Minimum `getMaxLocalRawBrightness` above a grass block for it to spread.
-const MIN_SPREAD_BRIGHTNESS: u8 = 9;
-
-/// How many spread attempts vanilla makes per random tick.
-const SPREAD_ATTEMPTS: u8 = 4;
-
+/// `GrassBlock extends SpreadingSnowyBlock`, spreading onto and dying back to dirt.
 #[pumpkin_block("minecraft:grass_block")]
 pub struct GrassBlock;
 
 impl BlockBehaviour for GrassBlock {
-    /// `SnowyBlock#getStateForPlacement`: the `snowy` property follows the block covering it.
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props = GrassBlockLikeProperties::default(args.block);
-        props.snowy = is_snowy_setting(args.world, args.position);
-        props.to_state_id(args.block)
+        SnowyBlock::on_place(args.block, args.world, args.position)
     }
 
-    /// `SpreadingSnowyDirtBlock#randomTick`: grass that is covered turns back into dirt, otherwise
-    /// it makes four attempts to spread onto nearby dirt.
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        SnowyBlock::get_state_for_neighbor_update(&args)
+    }
+
     fn random_tick(&self, args: RandomTickArgs<'_>) {
-        let world = args.world;
-        let position = args.position;
-
-        if !can_be_grass(world, position) {
-            world.set_block_state(
-                position,
-                Block::DIRT.default_state.id,
-                BlockFlags::NOTIFY_ALL,
-            );
-            return;
-        }
-
-        if world.get_max_local_raw_brightness(&position.up()) < MIN_SPREAD_BRIGHTNESS {
-            return;
-        }
-
-        for _ in 0..SPREAD_ATTEMPTS {
-            // Vanilla: `pos.offset(random.nextInt(3) - 1, random.nextInt(5) - 3, random.nextInt(3) - 1)`
-            let target = position.offset(Vector3::new(
-                rand::random_range(-1..=1),
-                rand::random_range(-3..=1),
-                rand::random_range(-1..=1),
-            ));
-
-            if world.get_block(&target) != &Block::DIRT || !can_propagate(world, &target) {
-                continue;
-            }
-
-            let mut props = GrassBlockLikeProperties::default(&Block::GRASS_BLOCK);
-            props.snowy = is_snowy_setting(world, &target);
-            world.set_block_state(
-                &target,
-                props.to_state_id(&Block::GRASS_BLOCK),
-                BlockFlags::NOTIFY_ALL,
-            );
-        }
+        SpreadingSnowyBlock::random_tick(
+            args.world,
+            args.position,
+            &Block::DIRT,
+            Block::GRASS_BLOCK.default_state,
+        );
     }
 
     fn is_valid_bonemeal_target(&self, args: crate::block::BonemealArgs<'_>) -> bool {
@@ -93,6 +44,10 @@ impl BlockBehaviour for GrassBlock {
         args.world.is_in_height_limit(above.0.y)
             && args.world.is_loaded(&above)
             && args.world.get_block_state(&above).is_air()
+    }
+
+    fn is_bonemeal_success(&self, _args: crate::block::BonemealArgs<'_>) -> bool {
+        true
     }
 
     fn perform_bonemeal(&self, args: crate::block::BonemealArgs<'_>) {
@@ -179,84 +134,6 @@ impl BlockBehaviour for GrassBlock {
             }
         }
     }
-
-    fn get_state_for_neighbor_update(
-        &self,
-        args: GetStateForNeighborUpdateArgs<'_>,
-    ) -> BlockStateId {
-        // `SnowyBlock#updateShape`: only the neighbour above affects `snowy`.
-        if args.direction != BlockDirection::Up {
-            return args.state_id;
-        }
-        let mut props = GrassBlockLikeProperties::from_state_id(args.state_id);
-        let should_be_snowy = is_snowy_setting(args.world, args.position);
-        if props.snowy == should_be_snowy {
-            return args.state_id;
-        }
-        props.snowy = should_be_snowy;
-        props.to_state_id(args.block)
-    }
-}
-
-/// `SnowyDirtBlock#isSnowySetting` applied to the block covering `position`.
-fn is_snowy_setting(world: &World, position: &BlockPos) -> bool {
-    world
-        .get_block(&position.up())
-        .has_tag(&tag::Block::MINECRAFT_SNOW)
-}
-
-/// `SpreadingSnowyDirtBlock#canBeGrass`: grass survives as long as the block covering it neither
-/// holds a full fluid column nor blocks all light.
-fn can_be_grass(world: &World, position: &BlockPos) -> bool {
-    let above = position.up();
-
-    if is_covered_by_full_fluid(world, &above) {
-        return false;
-    }
-
-    let (above_block, above_state) = world.get_block_and_state(&above);
-
-    // Handle the snow layers explicitly, since that is the one case the raw
-    // opacity gets wrong that vanilla calls out by name.
-    if above_block == &Block::SNOW {
-        return SnowLikeProperties::from_state_id(above_state.id).layers <= 1;
-    }
-
-    light_dampening_into(
-        Block::GRASS_BLOCK.default_state,
-        above_state,
-        BlockDirection::Up,
-        above_state.opacity,
-    ) < MAX_LIGHT_LEVEL
-}
-
-/// `SpreadingSnowyDirtBlock#canPropagate`: grass cannot spread into a spot that has water on top.
-fn can_propagate(world: &World, position: &BlockPos) -> bool {
-    can_be_grass(world, position)
-        && !world
-            .get_fluid(&position.up())
-            .has_tag(&tag::Fluid::MINECRAFT_WATER)
-}
-
-/// Whether the block at `position` reports a fluid state with an amount of 8, i.e. a fluid source,
-/// a falling fluid or a waterlogged block.
-fn is_covered_by_full_fluid(world: &World, position: &BlockPos) -> bool {
-    let state_id = world.get_block_state_id(position);
-
-    Fluid::from_state_id(state_id).map_or_else(
-        // Not a fluid block itself; a waterlogged block still carries a water source.
-        || {
-            world
-                .get_fluid(position)
-                .has_tag(&tag::Fluid::MINECRAFT_WATER)
-        },
-        |fluid| {
-            fluid
-                .states
-                .iter()
-                .any(|state| state.block_state_id == state_id && state.level == FULL_FLUID_AMOUNT)
-        },
-    )
 }
 
 fn place_tall_grass(world: &std::sync::Arc<crate::world::World>, position: BlockPos) {

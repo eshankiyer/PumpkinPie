@@ -3,7 +3,6 @@ use pumpkin_data::translation;
 use pumpkin_data::{
     Block, BlockDirection,
     block_properties::RespawnAnchorLikeProperties,
-    dimension::Dimension,
     fluid::Fluid,
     game_event::GameEvent,
     sound::{Sound, SoundCategory},
@@ -81,12 +80,9 @@ impl RespawnAnchorBlock {
 
     /// Mirrors `RespawnAnchorBlock.canSetSpawn`, which vanilla implements by reading the
     /// `minecraft:gameplay/respawn_anchor_works` dimension attribute (true only in the Nether by
-    /// default). This codebase's generated `Dimension` data has no per-dimension attribute table
-    /// (confirmed: no `respawn_anchor_works`/`EnvironmentAttribute`-equivalent field anywhere in
-    /// `pumpkin-data`), so this is a direct dimension comparison rather than an attribute read.
-    /// It matches vanilla's default behavior but, unlike vanilla, cannot be changed by a datapack.
-    fn works_here(world: &crate::world::World) -> bool {
-        world.dimension == Dimension::THE_NETHER
+    /// default).
+    const fn works_here(world: &crate::world::World) -> bool {
+        world.dimension.respawn_anchor_works
     }
 
     /// Mirrors `RespawnAnchorBlock.getAnalogOutputSignal`: `charge * 15 / MAX_CHARGES`.

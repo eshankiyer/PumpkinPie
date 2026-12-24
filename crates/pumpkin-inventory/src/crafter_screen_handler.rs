@@ -442,6 +442,8 @@ mod tests {
     }
 
     impl InventoryPlayer for TestPlayer {
+        fn play_block_sound(&self, _sound: pumpkin_data::sound::Sound, _pitch: f32) {}
+
         fn as_any(&self) -> &dyn Any {
             self
         }

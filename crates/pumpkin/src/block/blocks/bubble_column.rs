@@ -240,7 +240,7 @@ impl BlockBehaviour for BubbleColumnBlock {
         } else if args.block == &Block::WATER
             && is_source_water_state(state)
             && (args.source_block == &Block::BUBBLE_COLUMN
-                || kind_from_support(args.source_block).is_some())
+                || kind_from_support(args.world.get_block(&args.position.down())).is_some())
         {
             schedule_reconcile(args.world, *args.position, CREATE_DELAY_TICKS);
         }
