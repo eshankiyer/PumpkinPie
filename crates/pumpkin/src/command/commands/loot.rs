@@ -18,8 +18,8 @@ use crate::command::argument_builder::{
 use crate::command::argument_types::coordinates::block_pos::BlockPosArgumentType;
 use crate::command::argument_types::coordinates::vec3::Vec3ArgumentType;
 use crate::command::argument_types::core::integer::IntegerArgumentType;
-use crate::command::argument_types::core::string::StringArgumentType;
 use crate::command::argument_types::entity::EntityArgumentType;
+use crate::command::argument_types::identifier::IdentifierArgumentType;
 use crate::command::argument_types::item::ItemStackArgumentType;
 use crate::command::argument_types::slot::SlotArgumentType;
 use crate::command::context::command_context::CommandContext;
@@ -330,12 +330,7 @@ impl CommandExecutor for LootExecutor {
 
         match self.source {
             Source::Fish { tool } => {
-                let loot_table_str = StringArgumentType::get(context, "loot_table")?;
-                let key = if loot_table_str.contains(':') {
-                    loot_table_str.to_string()
-                } else {
-                    format!("minecraft:{loot_table_str}")
-                };
+                let key = IdentifierArgumentType::get(context, "loot_table")?.to_string();
 
                 let pos = BlockPosArgumentType::get_block_pos(context, "fish_pos")?;
                 let tool_stack = match tool {
@@ -348,7 +343,7 @@ impl CommandExecutor for LootExecutor {
                 let loot_table =
                     pumpkin_data::loot_table::get_loot_table(&key).ok_or_else(|| {
                         ERROR_INVALID_LOOT_TABLE
-                            .create_without_context(TextComponent::text(loot_table_str.to_string()))
+                            .create_without_context(TextComponent::text(key.clone()))
                     })?;
 
                 let params = LootContextParameters {
@@ -367,18 +362,7 @@ impl CommandExecutor for LootExecutor {
                 drops = loot_table.get_loot(params);
             }
             Source::Loot => {
-                let loot_table_str = StringArgumentType::get(context, "loot_table")?;
-                let key = if loot_table_str.contains(':') {
-                    loot_table_str.to_string()
-                } else {
-                    format!("minecraft:{loot_table_str}")
-                };
-
-                let loot_table =
-                    pumpkin_data::loot_table::get_loot_table(&key).ok_or_else(|| {
-                        ERROR_INVALID_LOOT_TABLE
-                            .create_without_context(TextComponent::text(loot_table_str.to_string()))
-                    })?;
+                let key = IdentifierArgumentType::get(context, "loot_table")?.to_string();
 
                 let params = LootContextParameters {
                     position: context.source.as_player().map(|p| p.position()),
@@ -388,7 +372,16 @@ impl CommandExecutor for LootExecutor {
                     world_seed: context.world().level.seed.0,
                     ..Default::default()
                 };
-                drops = loot_table.get_loot(params);
+                // The tables of chests are generated apart from the others.
+                drops = if let Some(table) = pumpkin_data::loot_table::get_loot_table(&key) {
+                    table.get_loot(params)
+                } else if let Some(table) = pumpkin_data::loot_table::get_chest_loot_table(&key) {
+                    crate::world::loot::generate_chest_loot(table, rand::random())
+                } else {
+                    return Err(
+                        ERROR_INVALID_LOOT_TABLE.create_without_context(TextComponent::text(key))
+                    );
+                };
             }
             Source::Kill => {
                 let target_entities = EntityArgumentType::get_entities(context, "target_entity")?;
@@ -435,13 +428,13 @@ impl CommandExecutor for LootExecutor {
                 let world = context.world();
                 let block_state = world.get_block_state(&pos);
                 let block = world.get_block(&pos);
-                let key = format!("minecraft:blocks/{}", block.name);
-
-                let loot_table =
-                    pumpkin_data::loot_table::get_loot_table(&key).ok_or_else(|| {
-                        ERROR_NO_BLOCK_LOOT_TABLE
-                            .create_without_context(TextComponent::text(block.name.to_string()))
-                    })?;
+                // A wall variant drops through the table of its standing block, so the block knows
+                // its table better than its name does.
+                let loot_table = block.loot_table.ok_or_else(|| {
+                    ERROR_NO_BLOCK_LOOT_TABLE
+                        .create_without_context(TextComponent::text(block.name.to_string()))
+                })?;
+                let key = format!("minecraft:blocks/{}", block.name.replace("wall_", ""));
 
                 let tool_stack = match tool {
                     ToolSource::None => None,
@@ -602,7 +595,7 @@ impl CommandExecutor for LootExecutor {
 fn add_sources(target: Target) -> Vec<LiteralArgumentBuilder> {
     vec![
         literal("fish").then(
-            argument("loot_table", StringArgumentType::SingleWord).then(
+            argument("loot_table", IdentifierArgumentType).then(
                 argument("fish_pos", BlockPosArgumentType)
                     .executes(LootExecutor {
                         target,
@@ -632,12 +625,12 @@ fn add_sources(target: Target) -> Vec<LiteralArgumentBuilder> {
                     })),
             ),
         ),
-        literal("loot").then(
-            argument("loot_table", StringArgumentType::SingleWord).executes(LootExecutor {
+        literal("loot").then(argument("loot_table", IdentifierArgumentType).executes(
+            LootExecutor {
                 target,
                 source: Source::Loot,
-            }),
-        ),
+            },
+        )),
         literal("kill").then(
             argument("target_entity", EntityArgumentType::Entities).executes(LootExecutor {
                 target,

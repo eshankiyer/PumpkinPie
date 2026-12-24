@@ -158,7 +158,7 @@ impl ArgumentType for ResourceArgument {
         } else if self.0 == ENCHANTMENT_REGISTRY {
             let enchantments = pumpkin_data::Enchantment::ALL
                 .iter()
-                .map(|e| format!("minecraft:{}", e.name));
+                .map(|enchantment| enchantment.name.to_string());
             suggestions_builder
                 .filter_and_suggest_iter(enchantments)
                 .build()
@@ -211,7 +211,7 @@ impl ArgumentType for ResourceArgument {
         } else if self.0 == DAMAGE_TYPE_REGISTRY {
             let types = DAMAGE_TYPES
                 .iter()
-                .map(|dt| format!("minecraft:{}", dt.message_id));
+                .map(|dt| format!("minecraft:{}", dt.registry_name));
             suggestions_builder.filter_and_suggest_iter(types).build()
         } else {
             Suggestions::empty()

@@ -6,7 +6,9 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_util::text::color::NamedColor;
 use pumpkin_util::text::hover::HoverEvent;
 
-use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
+use crate::command::argument_builder::{
+    ArgumentBuilder, CommandArgumentBuilder, argument, command, literal,
+};
 use crate::command::argument_types::core::string::StringArgumentType;
 use crate::command::context::command_context::CommandContext;
 use crate::command::node::dispatcher::CommandDispatcher;
@@ -216,24 +218,46 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         PermissionDefault::Op(PermissionLvl::Three),
     ));
 
-    dispatcher.register(
-        command("plugin", DESCRIPTION)
-            .requires(PERMISSION)
-            .then(literal("list").executes(ListExecutor))
-            .then(
-                literal("load").then(
-                    argument("plugin", StringArgumentType::SingleWord).executes(LoadExecutor),
-                ),
-            )
-            .then(
-                literal("unload").then(
-                    argument("plugin", StringArgumentType::SingleWord).executes(UnloadExecutor),
-                ),
-            )
-            .then(
-                literal("hotreload")
-                    .then(literal("enable").executes(HotReloadExecutor(true)))
-                    .then(literal("disable").executes(HotReloadExecutor(false))),
+    dispatcher.register(plugin_command().requires(PERMISSION));
+}
+
+fn plugin_command() -> CommandArgumentBuilder {
+    command("plugin", DESCRIPTION)
+        .then(literal("list").executes(ListExecutor))
+        // A path such as `plugins/foo.wasm`, which a single word cannot hold.
+        .then(
+            literal("load")
+                .then(argument("plugin", StringArgumentType::GreedyPhrase).executes(LoadExecutor)),
+        )
+        .then(
+            literal("unload").then(
+                argument("plugin", StringArgumentType::GreedyPhrase).executes(UnloadExecutor),
             ),
-    );
+        )
+        .then(
+            literal("hotreload")
+                .then(literal("enable").executes(HotReloadExecutor(true)))
+                .then(literal("disable").executes(HotReloadExecutor(false))),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plugin_command;
+    use crate::command::argument_types::core::string::StringArgumentType;
+    use crate::command::context::command_source::CommandSource;
+    use crate::command::node::dispatcher::CommandDispatcher;
+
+    #[test]
+    fn a_plugin_is_loaded_by_its_path() {
+        let mut dispatcher = CommandDispatcher::new();
+        dispatcher.register(plugin_command());
+        for path in ["plugins/foo.wasm", "plugins/my plugin.wasm", "foo"] {
+            let input = format!("plugin load {path}");
+            let parsed = dispatcher.parse_input(&input, &CommandSource::dummy());
+            assert_eq!(parsed.reader.remaining_length(), 0, "{input}");
+            let context = parsed.context.build(&input);
+            assert_eq!(StringArgumentType::get(&context, "plugin").ok(), Some(path));
+        }
+    }
 }

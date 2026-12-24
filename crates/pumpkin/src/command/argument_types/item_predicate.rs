@@ -7,7 +7,7 @@ use pumpkin_util::text::TextComponent;
 use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
-use crate::command::errors::error_types::CommandErrorType;
+use crate::command::errors::error_types::{CommandErrorType, READER_EXPECTED_SYMBOL};
 use crate::command::string_reader::StringReader;
 use crate::command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
 
@@ -73,7 +73,7 @@ impl ArgumentType for ItemPredicateArgumentType {
                 }
             };
 
-            skip_components_and_nbt(reader);
+            skip_components(reader)?;
 
             Ok(ItemPredicate::Tag(items))
         } else {
@@ -110,7 +110,7 @@ impl ArgumentType for ItemPredicateArgumentType {
                     ERROR_UNKNOWN_ITEM.create(reader, TextComponent::text(normalized))
                 })?;
 
-            skip_components_and_nbt(reader);
+            skip_components(reader)?;
 
             Ok(ItemPredicate::Item(item))
         }
@@ -125,7 +125,7 @@ impl ArgumentType for ItemPredicateArgumentType {
             "stick".to_string(),
             "minecraft:stick".to_string(),
             "#stick".to_string(),
-            "#stick{foo:'bar'}".to_string(),
+            "#stick[count=1]".to_string(),
         ]
     }
 
@@ -138,33 +138,64 @@ impl ArgumentType for ItemPredicateArgumentType {
     }
 }
 
-fn skip_components_and_nbt(reader: &mut StringReader) {
-    if reader.peek() == Some('[') {
-        reader.skip();
-        let mut depth = 1;
-        while reader.can_read_char() && depth > 0 {
-            match reader.read() {
-                Some('[') => depth += 1,
-                Some(']') => depth -= 1,
-                _ => {}
+/// Skips a `[...]` component filter, which is not applied. A `{...}` after the item is not part of
+/// the argument (`ComponentPredicateParser`), so it is left for the dispatcher to reject.
+fn skip_components(reader: &mut StringReader) -> Result<(), CommandSyntaxError> {
+    if reader.peek() != Some('[') {
+        return Ok(());
+    }
+    reader.skip();
+    let mut depth = 1;
+    let mut quote = None;
+    while depth > 0 {
+        match (reader.read(), quote) {
+            (Some('\\'), Some(_)) => {
+                reader.skip();
+            }
+            (Some(c), Some(open)) => {
+                if c == open {
+                    quote = None;
+                }
+            }
+            (Some(c @ ('"' | '\'')), None) => quote = Some(c),
+            (Some('['), None) => depth += 1,
+            (Some(']'), None) => depth -= 1,
+            (Some(_), None) => {}
+            (None, _) => {
+                return Err(READER_EXPECTED_SYMBOL.create(reader, TextComponent::text("]")));
             }
         }
     }
-    if reader.peek() == Some('{') {
-        reader.skip();
-        let mut depth = 1;
-        while reader.can_read_char() && depth > 0 {
-            match reader.read() {
-                Some('{') => depth += 1,
-                Some('}') => depth -= 1,
-                _ => {}
-            }
-        }
-    }
+    Ok(())
 }
 
 impl ItemPredicateArgumentType {
     pub fn get(context: &CommandContext, name: &str) -> Result<ItemPredicate, CommandSyntaxError> {
         Ok(context.get_argument::<ItemPredicate>(name)?.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ItemPredicateArgumentType;
+    use crate::command::argument_types::argument_type::ArgumentType;
+    use crate::command::string_reader::StringReader;
+
+    /// A filter that is dropped instead of refused makes `/clear` take every stack of the item.
+    #[test]
+    fn a_filter_that_cannot_be_read_is_not_dropped() {
+        let rest = |input| {
+            let mut reader = StringReader::new(input);
+            ItemPredicateArgumentType
+                .parse(&mut reader)
+                .ok()
+                .map(|_| reader.remaining_length())
+        };
+        assert_eq!(rest("stick"), Some(0));
+        assert_eq!(rest("stick[count=1]"), Some(0));
+        assert_eq!(rest("stick[lore=[a]] 5"), Some(2));
+        assert_eq!(rest(r#"stick[custom_name="a[\"b"] 5"#), Some(2));
+        assert_eq!(rest("stick[count=1"), None);
+        assert_eq!(rest("stick{Damage:5}"), Some(10));
     }
 }

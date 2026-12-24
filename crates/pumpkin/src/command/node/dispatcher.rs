@@ -144,6 +144,36 @@ impl CommandDispatcher {
         self.unregistered.insert(primary);
     }
 
+    /// Registers a command in place of any other that uses its name or aliases, instead of merging
+    /// the two: only this one's permission and arguments apply. Other aliases of the replaced
+    /// command now lead here. Names turned off through the configuration stay off.
+    pub fn register_replacing<S: AsRef<str>>(
+        &mut self,
+        command_node: impl Into<CommandDetachedNode>,
+        aliases: &[S],
+    ) -> CommandNodeId {
+        let node = command_node.into();
+        let name = node.meta.literal.to_string();
+        let mut aliases: Vec<String> = aliases
+            .iter()
+            .map(|alias| alias.as_ref().to_string())
+            .filter(|alias| *alias != name)
+            .collect();
+        for old in self.tree_alias_names(&name) {
+            let known = |alias: &String| alias.eq_ignore_ascii_case(&old);
+            if !old.eq_ignore_ascii_case(&name)
+                && !self.unregistered.contains(&old)
+                && !aliases.iter().any(known)
+            {
+                aliases.push(old);
+            }
+        }
+        for replaced in aliases.iter().chain([&name]) {
+            self.tree.detach_from_root(replaced);
+        }
+        self.register_with_aliases(node, &aliases)
+    }
+
     /// Returns `true` if the command with the given primary name has been turned
     /// off through the server configuration.
     #[must_use]
@@ -1047,6 +1077,32 @@ mod test {
         let source = CommandSource::dummy();
         let result = dispatcher.execute_input("unknown", &source);
         assert!(result.is_err_and(|error| error.error_type == &DISPATCHER_UNKNOWN_COMMAND));
+    }
+
+    #[test]
+    fn a_plugin_command_replaces_the_one_it_is_named_after() {
+        let number = |value| move |_: &CommandContext| -> CommandExecutorResult { Ok(value) };
+        let mut dispatcher = CommandDispatcher::new();
+        dispatcher.register_with_aliases(
+            CommandArgumentBuilder::new("msg", "built in")
+                .executes(number(1))
+                .then(LiteralArgumentBuilder::new("old").executes(number(1))),
+            &["tell", "w"],
+        );
+        dispatcher.register(CommandArgumentBuilder::new("whisper", "").executes(number(3)));
+        dispatcher.register_replacing(
+            CommandArgumentBuilder::new("msg", "plugin")
+                .executes(number(2))
+                .then(LiteralArgumentBuilder::new("new").executes(number(2))),
+            &["w", "whisper"],
+        );
+
+        let source = CommandSource::dummy();
+        for input in ["msg", "msg new", "w", "w new", "tell new", "whisper"] {
+            assert_eq!(dispatcher.execute_input(input, &source), Ok(2), "{input}");
+        }
+        assert!(dispatcher.execute_input("msg old", &source).is_err());
+        assert!(dispatcher.execute_input("tell old", &source).is_err());
     }
 
     /// The snippet before an error counts characters; cutting it at a byte offset panicked.

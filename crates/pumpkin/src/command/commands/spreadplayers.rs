@@ -2,6 +2,7 @@ use pumpkin_data::BlockState;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::translation;
 use pumpkin_util::PermissionLvl;
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use pumpkin_util::text::TextComponent;
@@ -63,6 +64,27 @@ fn is_safe_ground(state: &BlockState) -> bool {
         && !pumpkin_data::Block::from_state_id(state.id).has_tag(&tag::Block::MINECRAFT_FIRE)
 }
 
+/// `ServerLevel.getBlockState` loads or generates the chunk it needs. Here a chunk that is not
+/// loaded reads as air, so it has to be waited for first.
+fn load_chunk(world: &World, pos: &BlockPos) {
+    if world.is_loaded(pos) {
+        return;
+    }
+    let Some(server) = world.server.upgrade() else {
+        return;
+    };
+    let load = || {
+        server
+            .runtime
+            .block_on(world.level.get_or_fetch_chunk(pos.chunk_position(), |_| ()));
+    };
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::task::block_in_place(load);
+    } else {
+        load();
+    }
+}
+
 impl Pile {
     fn distance(&self, other: &Self) -> f64 {
         let dx = self.x - other.x;
@@ -100,21 +122,26 @@ impl Pile {
     fn surface_y(&self, world: &World, max_height: i32) -> Option<i32> {
         let block_x = self.x.floor() as i32;
         let block_z = self.z.floor() as i32;
+        load_chunk(world, &BlockPos::new(block_x, world.min_y, block_z));
+        let block_at = |y| world.get_block_state(&BlockPos::new(block_x, y, block_z));
+
+        // `Position.getSpawnY`: the highest block below `max_height` with two air blocks above.
+        // The search starts no higher than just above the terrain, where everything is air.
         let top = world.get_heightmap_height(ChunkHeightmapType::WorldSurface, block_x, block_z);
-
-        if top >= max_height {
-            return None;
+        let mut y = max_height.min(top + 1);
+        let mut air_2_above = block_at(y + 1).is_air();
+        let mut air_1_above = block_at(y).is_air();
+        while y > world.min_y {
+            y -= 1;
+            let state = block_at(y);
+            if !state.is_air() && air_1_above && air_2_above {
+                // `isSafe` rejects both liquid ground and blocks in `BlockTags.FIRE`.
+                return (y < max_height && is_safe_ground(state)).then_some(y + 1);
+            }
+            air_2_above = air_1_above;
+            air_1_above = state.is_air();
         }
-
-        let ground = pumpkin_util::math::position::BlockPos(Vector3::new(block_x, top, block_z));
-        let state = world.get_block_state(&ground);
-        // `SpreadPlayersCommand.Position.isSafe` (`SpreadPlayersCommand.java:364-368`) rejects
-        // both liquid ground and blocks in `BlockTags.FIRE` before teleporting an entity.
-        if !is_safe_ground(state) {
-            return None;
-        }
-
-        Some(top + 1)
+        None
     }
 }
 

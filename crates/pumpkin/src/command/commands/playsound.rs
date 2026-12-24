@@ -66,8 +66,10 @@ fn play_sound(
     let seed = rand::random::<f64>();
     let mut played_for = Vec::new();
 
-    let sound_event = Sound::from_name(sound.path())
-        .or_else(|| Sound::from_name(&sound.to_string()))
+    // Another namespace can use the same path for a sound of its own.
+    let sound_event = Some(sound)
+        .filter(|sound| sound.namespace() == "minecraft")
+        .and_then(|sound| Sound::from_name(sound.path()))
         .map_or_else(
             || {
                 IdOr::Value(pumpkin_protocol::SoundEvent {

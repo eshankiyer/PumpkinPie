@@ -183,7 +183,7 @@ impl Context {
 
         self.server.command_dispatcher.rcu(|dispatcher| {
             let mut new_dispatcher = (**dispatcher).clone();
-            new_dispatcher.register(node.clone());
+            new_dispatcher.register_replacing::<&str>(node.clone(), &[]);
             Arc::new(new_dispatcher)
         });
 
@@ -216,7 +216,7 @@ impl Context {
 
         self.server.command_dispatcher.rcu(|dispatcher| {
             let mut new_dispatcher = (**dispatcher).clone();
-            new_dispatcher.register_with_aliases(node.clone(), aliases);
+            new_dispatcher.register_replacing(node.clone(), aliases);
             Arc::new(new_dispatcher)
         });
 
