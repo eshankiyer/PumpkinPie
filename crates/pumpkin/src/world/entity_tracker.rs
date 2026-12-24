@@ -312,7 +312,7 @@ impl TrackedEntity {
         }
     }
 
-    pub fn remove_pairing(&self, player: &Arc<Player>) {
+    pub fn remove_pairing(&self, player: &Player) {
         let entity_ids = [self.entity_id.into()];
         match player.client.as_ref() {
             ClientPlatform::Java(client) => {
@@ -362,8 +362,17 @@ impl TrackedEntity {
         drop(removed);
     }
 
-    pub fn remove_player(&self, player_uuid: &Uuid) {
-        self.seen_by.remove(player_uuid);
+    /// Vanilla `ChunkMap.TrackedEntity.removePlayer`. The client is told, because it keeps its
+    /// entities when a respawn leaves it in the same dimension.
+    pub fn remove_player(&self, player: &Player) {
+        let removed = self
+            .removed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.seen_by.remove(&player.gameprofile.id).is_some() {
+            self.remove_pairing(player);
+        }
+        drop(removed);
     }
 
     pub fn send_to_tracking_players<P: ClientPacket + Sync>(&self, packet: &P, world: &World) {
@@ -614,12 +623,17 @@ impl EntityTracker {
     pub fn remove_entity(&self, entity: &dyn EntityBase, world: &World) {
         let entity_id = entity.get_entity().entity_id;
         if let Some(player) = entity.get_player() {
-            let player_id = player.gameprofile.id;
             for tracked in self.snapshot().iter() {
-                tracked.remove_player(&player_id);
+                tracked.remove_player(player);
             }
         }
 
+        self.remove_entry(entity_id, world);
+    }
+
+    /// Stops tracking an entity for its viewers. Unlike [`Self::remove_entity`] this leaves alone
+    /// what the entity sees itself, if it is a player.
+    pub fn remove_entry(&self, entity_id: i32, world: &World) {
         if let Some((_, tracked)) = self.entity_map.remove(&entity_id) {
             self.invalidate_snapshot();
             tracked.broadcast_removed(world);

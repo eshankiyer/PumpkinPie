@@ -803,7 +803,8 @@ impl World {
         // open through its other half.
         self.close_container_screens_at(&block_pos);
         let block = self.get_block(&block_pos);
-        if block == &Block::CHEST || block == &Block::TRAPPED_CHEST {
+        let is_copper_chest = block.has_tag(&tag::Block::MINECRAFT_COPPER_CHESTS);
+        if block == &Block::CHEST || block == &Block::TRAPPED_CHEST || is_copper_chest {
             for direction in BlockDirection::horizontal() {
                 self.close_container_screens_at(&block_pos.offset(direction.to_offset()));
             }
@@ -818,6 +819,7 @@ impl World {
             &Block::ENDER_CHEST,
         ]
         .contains(&block)
+            || is_copper_chest
             || block.has_tag(&tag::Block::MINECRAFT_SHULKER_BOXES)
         {
             current.tick(self);
@@ -5512,19 +5514,27 @@ impl World {
     ///
     /// Vanilla removes the old player entity from its level (`ChunkMap.removeEntity`, which
     /// also unpairs the player from everything it saw) and adds the new one through
-    /// `ChunkMap.addEntity`. Mirroring that clears stale pairings left by the client-side level
-    /// reset of `CRespawn` and pairs the player both ways with everything in range, so
-    /// tracker-routed packets (entity events, effects, removals) reach it again.
+    /// `ChunkMap.addEntity`. Mirroring that removes from the client what it no longer sees, since
+    /// it only drops its entities by itself when `CRespawn` changes the dimension, and pairs the
+    /// player both ways with everything in range, so tracker-routed packets (entity events,
+    /// effects, removals) reach it again.
     pub fn track_respawned_player(&self, player: &Arc<Player>) {
         player.entity_tracking_ready.store(true, Ordering::Release);
         let entity = player.clone() as Arc<dyn EntityBase>;
         self.entity_tracker.remove_entity(entity.as_ref(), self);
         self.entity_tracker.add_entity(&entity, self);
-        debug_assert!(
+        // `remove_player` takes the player off the list before it untracks it. If it ran while
+        // the player respawned, it may have come too early to find this entry.
+        let still_here = self
+            .players
+            .load()
+            .iter()
+            .any(|other| Arc::ptr_eq(other, player));
+        if !still_here {
+            // The same account may be back by now, and what that player sees is kept by UUID.
             self.entity_tracker
-                .has_entity_with_id(player.get_entity().entity_id),
-            "a respawned player must be tracked by its world"
-        );
+                .remove_entry(player.get_entity().entity_id, self);
+        }
     }
 
     /// Removes a player from the world and broadcasts a disconnect message if enabled.
