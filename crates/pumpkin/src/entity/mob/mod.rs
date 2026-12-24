@@ -1543,6 +1543,16 @@ pub trait Mob: EntityBase + Send + Sync {
         self.default_has_controlling_passenger()
     }
 
+    /// `Entity.getFirstPassenger() instanceof Player`, for the mobs a player steers without an item.
+    fn is_first_passenger_player(&self) -> bool {
+        self.get_entity()
+            .passengers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .is_some_and(|passenger| passenger.get_player().is_some())
+    }
+
     /// Server-side `PlayerRideableJumping` hooks (`PlayerRideableJumping.java:3-16`). Rideable
     /// mobs override these; keeping the defaults inert preserves ordinary mob command handling.
     fn can_jump(&self) -> bool {

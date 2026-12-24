@@ -247,6 +247,7 @@ pub mod range;
 pub mod resource;
 pub mod resource_key;
 pub mod resource_or_tag;
+pub mod score_holder;
 pub mod slot;
 pub mod sound_category;
 pub mod structure;

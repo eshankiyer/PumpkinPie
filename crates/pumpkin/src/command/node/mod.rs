@@ -5,7 +5,7 @@ pub mod tree;
 
 use crate::command::argument_types::argument_type::AnyArgumentType;
 use crate::command::context::command_context::CommandContext;
-use crate::command::context::command_source::CommandSource;
+use crate::command::context::command_source::{CommandSource, ReturnValue};
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::node::attached::NodeId;
 use crate::command::node::detached::GlobalNodeId;
@@ -33,6 +33,17 @@ pub type CommandExecutorResult = Result<i32, CommandSyntaxError>;
 pub trait CommandExecutor: Sync + Send {
     /// Executes this executor for a command.
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult;
+
+    /// Whether the executor itself decides what `return run <command>` returns, like vanilla's
+    /// `CustomCommandExecutor`. Otherwise the result of the command is returned.
+    fn handles_return(&self) -> bool {
+        false
+    }
+
+    /// What a successful execution with this `result` reports to whoever waits for it.
+    fn completion(&self, result: i32) -> ReturnValue {
+        ReturnValue::Success(result)
+    }
 }
 
 impl<F> CommandExecutor for F
@@ -62,6 +73,9 @@ pub enum RedirectModifier {
     /// Returns multiple [`CommandSource`]s from one context via
     /// custom behavior.
     Custom(Arc<RedirectModifierExecutor>),
+
+    /// Ends the running function with the result of the command that follows: `return run`.
+    Return,
 }
 
 impl RedirectModifier {
@@ -69,7 +83,7 @@ impl RedirectModifier {
     /// given [`CommandContext`].
     pub fn sources(&self, command_context: &CommandContext) -> RedirectModifierResult {
         match self {
-            Self::KeepSource => Ok(vec![command_context.source.clone()]),
+            Self::KeepSource | Self::Return => Ok(vec![command_context.source.clone()]),
             Self::Custom(function) => function(command_context),
         }
     }

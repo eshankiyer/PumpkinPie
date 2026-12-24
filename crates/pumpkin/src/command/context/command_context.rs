@@ -1,4 +1,4 @@
-use crate::command::context::command_source::{CommandSource, ReturnValue};
+use crate::command::context::command_source::{CommandSource, ResultValueTaker, ReturnValue};
 use crate::command::context::string_range::StringRange;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::{CommandErrorType, DISPATCHER_PARSE_EXCEPTION};
@@ -6,6 +6,7 @@ use crate::command::node::attached::NodeId;
 use crate::command::node::dispatcher::{CommandDispatcher, ResultConsumer};
 use crate::command::node::tree::Tree;
 use crate::command::node::{Command, RedirectModifier};
+use crate::data::datapack;
 use crate::server::Server;
 use crate::world::World;
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
@@ -272,7 +273,10 @@ impl<'a> ContextChain<'a> {
     ) -> Result<Vec<Arc<CommandSource>>, CommandSyntaxError> {
         let source_modifier = &modifier.modifier;
 
-        if matches!(source_modifier, RedirectModifier::KeepSource) {
+        if matches!(
+            source_modifier,
+            RedirectModifier::KeepSource | RedirectModifier::Return
+        ) {
             return Ok(vec![source.clone()]);
         }
 
@@ -304,13 +308,14 @@ impl<'a> ContextChain<'a> {
     ) -> Result<i32, CommandSyntaxError> {
         let context_to_use = executable.with_source(source.clone());
 
-        let mut result = executable.command.as_ref().map_or_else(
-            || panic!("Expected `executable` to be executable"),
-            |command| command.execute(&context_to_use),
-        );
+        let command = executable
+            .command
+            .as_ref()
+            .unwrap_or_else(|| panic!("Expected `executable` to be executable"));
+        let mut result = command.execute(&context_to_use);
 
         if let Ok(result) = result {
-            result_consumer.on_command_completion(&context_to_use, ReturnValue::Success(result));
+            result_consumer.on_command_completion(&context_to_use, command.completion(result));
             Ok(if forked_mode { 1 } else { result })
         } else {
             result_consumer.on_command_completion(&context_to_use, ReturnValue::Failure);
@@ -338,11 +343,18 @@ impl<'a> ContextChain<'a> {
         }
 
         let mut forked_mode = false;
+        let mut is_return = false;
         let mut current_sources: Vec<Arc<CommandSource>> = vec![source.clone()];
         let fork_limit = command_fork_limit(source);
 
         for modifier in &self.modifiers {
             forked_mode |= modifier.forks;
+            if matches!(modifier.modifier, RedirectModifier::Return) {
+                // `ReturnCommand.ReturnFromCommandCustomModifier`
+                is_return = true;
+                datapack::return_run();
+                continue;
+            }
 
             let mut next_sources = Vec::new();
             for source in current_sources {
@@ -364,9 +376,27 @@ impl<'a> ContextChain<'a> {
                 }
             }
             if next_sources.is_empty() {
+                if is_return {
+                    datapack::return_value(ReturnValue::Failure);
+                }
                 return Ok(0);
             }
             current_sources = next_sources;
+        }
+
+        let handles_return = self
+            .execute
+            .command
+            .as_ref()
+            .is_some_and(|command| command.handles_return());
+        if is_return && !handles_return {
+            // Only the first source runs, and its result is the function's.
+            current_sources.truncate(1);
+            for source in &mut current_sources {
+                *source = Arc::new(source.as_ref().clone().merge_command_result_taker(
+                    &ResultValueTaker(vec![Arc::new(datapack::ReturnToFunction)]),
+                ));
+            }
         }
 
         let mut result = 0;

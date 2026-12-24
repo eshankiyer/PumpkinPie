@@ -1090,6 +1090,17 @@ impl Server {
         None
     }
 
+    /// `Level.getEntityInAnyDimension`, which includes the players.
+    pub fn get_entity_by_uuid(&self, id: uuid::Uuid) -> Option<Arc<dyn crate::entity::EntityBase>> {
+        if let Some(player) = self.get_player_by_uuid(id) {
+            return Some(player);
+        }
+        self.worlds
+            .load()
+            .iter()
+            .find_map(|world| world.get_entity_by_uuid(id))
+    }
+
     /// Counts the total number of players across all worlds.
     ///
     /// This function iterates through each world and sums up the number of players currently connected to that world.

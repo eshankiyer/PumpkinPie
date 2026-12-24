@@ -21,6 +21,12 @@ pub struct EvokerFangsEntity {
 }
 
 impl EvokerFangsEntity {
+    /// The entity id of the evoker that cast the fangs.
+    #[must_use]
+    pub const fn owner_id(&self) -> Option<i32> {
+        self.owner_id
+    }
+
     /// Used when restoring from disk or `/summon`, where there is no casting owner.
     pub const fn orphan(entity: Entity) -> Self {
         Self {

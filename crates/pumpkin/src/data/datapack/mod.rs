@@ -16,7 +16,9 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::recipe::DynamicRecipe;
 use pumpkin_util::text::TextComponent;
 
-use crate::command::context::command_source::CommandSource;
+use crate::command::context::command_source::{
+    CommandSource, ResultValueTaker, ReturnValue, ReturnValueCallable,
+};
 use crate::server::Server;
 use crate::server::recipe::RecipeManager;
 
@@ -52,9 +54,9 @@ struct FunctionChain {
     remaining: i64,
     limit: i64,
     condition_depth: u32,
-    /// Functions called by the line that is running, in call order.
-    called: Vec<FunctionCall<CommandSource>>,
-    /// Calls waiting to run besides `called`, over all condition levels.
+    /// What the line that is running has done so far.
+    line: LineOutcome<CommandSource>,
+    /// Calls waiting to run besides `line.called`, over all condition levels.
     waiting: usize,
     /// Too many calls were queued, so the whole chain ends.
     overflowed: bool,
@@ -66,7 +68,7 @@ impl FunctionChain {
             remaining: limit,
             limit,
             condition_depth: 0,
-            called: Vec::new(),
+            line: LineOutcome::new(),
             waiting: 0,
             overflowed: false,
         }
@@ -78,15 +80,15 @@ impl FunctionChain {
         if self.overflowed {
             return;
         }
-        if self.waiting + self.called.len() + calls.len() > MAX_QUEUED_CALLS {
+        if self.waiting + self.line.calls() + calls.len() > MAX_QUEUED_CALLS {
             error!(
                 "Command execution stopped due to command queue overflow (max {MAX_QUEUED_CALLS})"
             );
             self.overflowed = true;
-            self.called = Vec::new();
+            self.line.called = Vec::new();
             return;
         }
-        self.called.extend(calls);
+        self.line.called.push(calls);
     }
 
     /// Takes one command from the quota, or stops the whole chain once it is spent
@@ -111,6 +113,28 @@ impl FunctionChain {
 /// Runs `action` on the ambient chain. `None` when no chain is running on this thread.
 fn with_chain<T>(action: impl FnOnce(&mut FunctionChain) -> T) -> Option<T> {
     FUNCTION_CHAIN.with(|chain| chain.borrow_mut().as_mut().map(action))
+}
+
+/// `return run`: ends the function that is running. What the rest of the line does decides the
+/// value it returns.
+pub fn return_run() {
+    with_chain(|chain| chain.line.returning = true);
+}
+
+/// Ends the function that is running with `value`. Outside of a function there is nothing to end.
+pub fn return_value(value: ReturnValue) {
+    with_chain(|chain| {
+        chain.line.value.get_or_insert(value);
+    });
+}
+
+/// Returns the result of a command from the function that is running.
+pub struct ReturnToFunction;
+
+impl ReturnValueCallable for ReturnToFunction {
+    fn call(&self, value: ReturnValue) {
+        return_value(value);
+    }
 }
 
 /// Clears the ambient chain when the outermost function call ends, including on unwind, so the
@@ -138,37 +162,176 @@ struct FunctionCall<S> {
     lines: std::vec::IntoIter<String>,
 }
 
+/// What one line of a function did besides its own effects.
+struct LineOutcome<S> {
+    /// The functions it called, in call order. Each `/function` that ran is a batch of its own:
+    /// it runs once per source, and a tag holds several functions.
+    called: Vec<Vec<FunctionCall<S>>>,
+    /// Whether it was a `return run`: the function ends, and the called ones return for it.
+    returning: bool,
+    /// The value it returned, which ends the function.
+    value: Option<ReturnValue>,
+}
+
+impl<S> LineOutcome<S> {
+    const fn new() -> Self {
+        Self {
+            called: Vec::new(),
+            returning: false,
+            value: None,
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.called.iter().map(Vec::len).sum()
+    }
+}
+
+/// Where `return` leads, vanilla's `Frame`.
+#[derive(Clone, Copy)]
+struct Frame {
+    depth: usize,
+    /// A `return` drops everything waiting at this depth or deeper.
+    discard_depth: usize,
+    /// Whether the returned value is the one [`run_function_calls`] reports.
+    reports: bool,
+}
+
+impl Frame {
+    /// The frame that `run_function_calls` itself calls functions from.
+    const ROOT: Self = Self {
+        depth: 0,
+        discard_depth: 0,
+        reports: true,
+    };
+
+    /// The frame of a function called from this one. If `returning`, its `return` also ends this
+    /// frame (`CallFunction.returnParentFrame`).
+    const fn call(self, returning: bool) -> Self {
+        let depth = self.depth + 1;
+        if returning {
+            Self { depth, ..self }
+        } else {
+            Self {
+                depth,
+                discard_depth: depth,
+                reports: false,
+            }
+        }
+    }
+}
+
+enum QueueEntry<S> {
+    /// A function that has not started, so it still belongs to its caller.
+    Call(FunctionCall<S>, Frame),
+    /// The rest of a function.
+    Rest(FunctionCall<S>, Frame),
+    /// Reached if none of the functions of a batch called by a `return run` returned
+    /// (`FallthroughTask`), which drops the batches of the other sources.
+    Fallthrough(Frame),
+}
+
+impl<S> QueueEntry<S> {
+    const fn depth(&self) -> usize {
+        match self {
+            Self::Call(_, frame) => frame.depth - 1,
+            Self::Rest(_, frame) | Self::Fallthrough(frame) => frame.depth,
+        }
+    }
+}
+
+/// `ExecutionContext.discardAtDepthOrHigher`
+fn discard_frame<S>(queue: &mut Vec<QueueEntry<S>>, frame: Frame) {
+    while queue
+        .last()
+        .is_some_and(|entry| entry.depth() >= frame.discard_depth)
+    {
+        queue.pop();
+    }
+}
+
+/// Puts batches of calls made from `frame` on top of the queue, the first one uppermost.
+fn queue_calls<S>(
+    queue: &mut Vec<QueueEntry<S>>,
+    batches: Vec<Vec<FunctionCall<S>>>,
+    frame: Frame,
+    returning: bool,
+) {
+    let called = frame.call(returning);
+    for calls in batches.into_iter().rev() {
+        if returning {
+            queue.push(QueueEntry::Fallthrough(frame));
+        }
+        queue.extend(
+            calls
+                .into_iter()
+                .rev()
+                .map(|call| QueueEntry::Call(call, called)),
+        );
+    }
+}
+
+/// The result of [`run_function_calls`].
+struct FunctionRun {
+    /// How many lines of the functions that were asked for ran, without those they called.
+    executed: usize,
+    /// The value returned by a `returning` run, or `None` if it was cut off before that.
+    value: Option<ReturnValue>,
+}
+
 /// Runs `calls` in order. A function called by a line runs right after that line, before the
 /// rest of the caller, like vanilla's `ExecutionControl.queueNext`. It is not a native
 /// recursion, so only the quota limits how deep functions can call each other.
 ///
-/// `run_line` also gets the number of calls still waiting, and returns the functions the line
-/// called. Returns how many lines of `calls`
-/// themselves ran.
+/// With `returning`, the first function that returns ends the run and gives its value, which is
+/// a failure if none does. `run_line` also gets the number of calls still waiting.
 fn run_function_calls<S>(
     calls: Vec<FunctionCall<S>>,
+    returning: bool,
     mut take_quota: impl FnMut() -> bool,
-    mut run_line: impl FnMut(&S, &str, usize) -> Vec<FunctionCall<S>>,
-) -> usize {
-    let mut executed = 0;
-    let mut stack: Vec<_> = calls.into_iter().rev().map(|call| (call, true)).collect();
-    while let Some((mut call, is_outermost)) = stack.pop() {
+    mut run_line: impl FnMut(&S, &str, usize) -> LineOutcome<S>,
+) -> FunctionRun {
+    let mut run = FunctionRun {
+        executed: 0,
+        value: None,
+    };
+    let mut queue = Vec::new();
+    queue_calls(&mut queue, vec![calls], Frame::ROOT, returning);
+    while let Some(entry) = queue.pop() {
+        let (mut call, frame) = match entry {
+            QueueEntry::Call(call, frame) | QueueEntry::Rest(call, frame) => (call, frame),
+            QueueEntry::Fallthrough(frame) => {
+                if frame.reports {
+                    run.value = Some(ReturnValue::Failure);
+                }
+                discard_frame(&mut queue, frame);
+                continue;
+            }
+        };
         let Some(line) = call.lines.next() else {
             continue;
         };
         if !take_quota() {
             break;
         }
-        let called = run_line(&call.source, &line, stack.len() + 1);
-        executed += usize::from(is_outermost);
-        // A finished caller is dropped first, so a function ending in a call to itself does not
-        // grow the stack.
-        if call.lines.len() > 0 {
-            stack.push((call, is_outermost));
+        let outcome = run_line(&call.source, &line, queue.len() + 1);
+        run.executed += usize::from(frame.depth == Frame::ROOT.depth + 1);
+        if outcome.returning || outcome.value.is_some() {
+            if frame.reports {
+                run.value = outcome.value;
+            }
+            discard_frame(&mut queue, frame);
+        } else if call.lines.len() > 0 {
+            // A finished caller is dropped, so a function ending in a call to itself does not
+            // grow the queue.
+            queue.push(QueueEntry::Rest(call, frame));
         }
-        stack.extend(called.into_iter().rev().map(|call| (call, false)));
+        // With a value the called functions were a side effect of the returned command, such as an
+        // enchantment that runs one.
+        let returning = outcome.returning && outcome.value.is_none();
+        queue_calls(&mut queue, outcome.called, frame, returning);
     }
-    executed
+    run
 }
 
 #[derive(Clone, Debug)]
@@ -479,47 +642,50 @@ impl DatapackManager {
         };
 
         let _scope = FunctionChainScope::enter(command_limit(source));
-        Ok(run_in_chain(server, calls))
+        Ok(run_in_chain(server, calls, false).executed)
     }
 
-    /// Runs a function or function tag for `execute if|unless function` and returns how many of
-    /// its lines ran. Unlike [`Self::execute_function`] it is finished when this returns.
+    /// Runs a function or function tag for `execute if|unless function`. Unlike
+    /// [`Self::execute_function`] it is finished when this returns.
+    ///
+    /// The result is what the function returned, a failure if it did not return anything, or
+    /// `None` if the command limit cut it off.
     pub fn execute_function_condition(
         &self,
         server: &Arc<Server>,
         source: &CommandSource,
         name: &str,
-    ) -> Result<usize, ExecuteFunctionError> {
+    ) -> Result<Option<ReturnValue>, ExecuteFunctionError> {
         let calls = self.instantiate_calls(source, name, None)?;
-        let outer_calls = with_chain(|chain| {
+        let outer = with_chain(|chain| {
             if chain.condition_depth >= MAX_CONDITION_DEPTH {
                 return None;
             }
             chain.condition_depth += 1;
-            let outer_calls = std::mem::take(&mut chain.called);
+            let outer_line = std::mem::replace(&mut chain.line, LineOutcome::new());
             let outer_waiting = chain.waiting;
-            chain.waiting += outer_calls.len();
-            Some((outer_calls, outer_waiting))
+            chain.waiting += outer_line.calls();
+            Some((outer_line, outer_waiting))
         });
-        let Some(outer_calls) = outer_calls else {
+        let Some(outer) = outer else {
             let _scope = FunctionChainScope::enter(command_limit(source));
-            return Ok(run_in_chain(server, calls));
+            return Ok(run_in_chain(server, calls, true).value);
         };
-        let Some((outer_calls, outer_waiting)) = outer_calls else {
+        let Some((outer_line, outer_waiting)) = outer else {
             warn!(
                 "Command execution stopped: function conditions nested deeper than {MAX_CONDITION_DEPTH}"
             );
             with_chain(|chain| chain.remaining = 0);
-            return Ok(0);
+            return Ok(None);
         };
 
-        let executed = run_in_chain(server, calls);
+        let value = run_in_chain(server, calls, true).value;
         with_chain(|chain| {
             chain.condition_depth -= 1;
-            chain.called = outer_calls;
+            chain.line = outer_line;
             chain.waiting = outer_waiting;
         });
-        Ok(executed)
+        Ok(value)
     }
 
     /// Resolves a function or function tag and instantiates everything it runs. No lock is held
@@ -949,10 +1115,15 @@ fn command_limit(source: &CommandSource) -> i64 {
 }
 
 /// Dispatches the lines of `calls`, and of every function they call, on the ambient chain.
-fn run_in_chain(server: &Arc<Server>, calls: Vec<FunctionCall<CommandSource>>) -> usize {
+fn run_in_chain(
+    server: &Arc<Server>,
+    calls: Vec<FunctionCall<CommandSource>>,
+    returning: bool,
+) -> FunctionRun {
     let outer_waiting = with_chain(|chain| chain.waiting).unwrap_or_default();
     run_function_calls(
         calls,
+        returning,
         || with_chain(FunctionChain::take_quota).unwrap_or(false),
         |source, line, waiting| {
             with_chain(|chain| chain.waiting = outer_waiting + waiting);
@@ -960,16 +1131,21 @@ fn run_in_chain(server: &Arc<Server>, calls: Vec<FunctionCall<CommandSource>>) -
                 .command_dispatcher
                 .load()
                 .handle_command(source, line);
-            with_chain(|chain| std::mem::take(&mut chain.called)).unwrap_or_default()
+            with_chain(|chain| std::mem::replace(&mut chain.line, LineOutcome::new()))
+                .unwrap_or_else(LineOutcome::new)
         },
     )
 }
 
 /// Builds the execution source used by `FunctionCommand.runGuarded` after
 /// `modifySenderForExecution` (`FunctionCommand.java:235-264`, with source modification at
-/// `:106-108`).
+/// `:106-108`). The lines do not report to whoever waits for the result of the `/function`
+/// command itself (`clearCallbacks`).
 fn function_source_for_execution(source: &CommandSource) -> CommandSource {
-    source.clone().with_silent()
+    source
+        .clone()
+        .with_silent()
+        .with_command_result_taker(ResultValueTaker::new())
 }
 
 /// Translates a macro instantiation failure into the user-facing component
@@ -1052,12 +1228,140 @@ fn load_recipes_from_dir(
     }
 }
 
+/// Runs `line` as a line of a function. Returns whether it was a `return run`, and the value it
+/// returned.
+#[cfg(test)]
+pub fn outcome_of_line(line: impl FnOnce()) -> (bool, Option<ReturnValue>) {
+    let _scope = FunctionChainScope::enter(100);
+    line();
+    with_chain(|chain| (chain.line.returning, chain.line.value)).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandSource, FunctionCall, FunctionChain, MAX_QUEUED_CALLS,
+        CommandSource, FunctionCall, FunctionChain, LineOutcome, MAX_QUEUED_CALLS, ReturnValue,
         function_source_for_execution, run_function_calls,
     };
+
+    fn called<S>(called: Vec<FunctionCall<S>>) -> LineOutcome<S> {
+        LineOutcome {
+            called: vec![called],
+            ..LineOutcome::new()
+        }
+    }
+
+    /// Runs `main` with the given functions. Lines are `return <n>`, `return fail`,
+    /// `call <functions>`, `return run call <functions>`, or anything else, which is recorded.
+    /// A slash separates the functions called for one source from those for the next.
+    fn run(functions: &[(&str, &[&str])], returning: bool) -> (Vec<String>, Option<ReturnValue>) {
+        let find = |name: &str| {
+            let (_, lines) = functions.iter().find(|(id, _)| *id == name).unwrap();
+            call(lines)
+        };
+        let mut ran = Vec::new();
+        let mut quota = 1000;
+        let run = run_function_calls(
+            vec![find("main")],
+            returning,
+            || {
+                quota -= 1;
+                quota >= 0
+            },
+            |(), line, _| {
+                let (line, is_return_run) = line
+                    .strip_prefix("return run ")
+                    .map_or((line, false), |rest| (rest, true));
+                let mut outcome = LineOutcome::new();
+                outcome.returning = is_return_run;
+                if let Some(names) = line.strip_prefix("call ") {
+                    outcome.called = names
+                        .split(" / ")
+                        .map(|batch| batch.split(' ').map(find).collect())
+                        .collect();
+                } else if line == "return fail" {
+                    outcome.value = Some(ReturnValue::Failure);
+                } else if let Some(value) = line.strip_prefix("return ") {
+                    outcome.value = Some(ReturnValue::Success(value.parse().unwrap()));
+                } else {
+                    ran.push(line.to_string());
+                }
+                outcome
+            },
+        );
+        (ran, run.value)
+    }
+
+    #[test]
+    fn return_ends_only_the_function_it_is_in() {
+        let functions: &[(&str, &[&str])] = &[
+            ("main", &["m1", "call f g", "m2", "return fail", "m3"]),
+            ("f", &["f1", "return 3", "f2"]),
+            ("g", &["g1"]),
+        ];
+        let expected = ["m1", "f1", "g1", "m2"];
+        assert_eq!(run(functions, true).0, expected);
+        assert_eq!(run(functions, true).1, Some(ReturnValue::Failure));
+        // A plain `/function` reports no value.
+        assert_eq!(run(functions, false).0, expected);
+        assert_eq!(run(functions, false).1, None);
+    }
+
+    /// `return run function`: the first function that returns does so for the caller too.
+    #[test]
+    fn return_run_passes_the_value_on() {
+        let main: (&str, &[&str]) = ("main", &["return run call f g h", "m2"]);
+        let f: (&str, &[&str]) = ("f", &["f1"]);
+        let h: (&str, &[&str]) = ("h", &["h1", "return 1"]);
+        let functions = [
+            main,
+            f,
+            ("g", &["return run call i", "g2"]),
+            h,
+            ("i", &["return 7"]),
+        ];
+        assert_eq!(
+            run(&functions, true),
+            (vec!["f1".to_string()], Some(ReturnValue::Success(7)))
+        );
+
+        // Nothing returned, so the caller fails, and its rest does not run either.
+        let functions = [main, f, ("g", &["g1"]), ("h", &["h1"])];
+        let (ran, value) = run(&functions, true);
+        assert_eq!(ran, ["f1", "g1", "h1"]);
+        assert_eq!(value, Some(ReturnValue::Failure));
+
+        // `return run execute as @e run function f`: the first source decides.
+        let functions: &[(&str, &[&str])] = &[
+            ("main", &["return run call f g / h", "m2"]),
+            ("f", &["f1"]),
+            ("g", &["g1"]),
+            ("h", &["h1", "return 1"]),
+        ];
+        let (ran, value) = run(functions, true);
+        assert_eq!(ran, ["f1", "g1"]);
+        assert_eq!(value, Some(ReturnValue::Failure));
+        let functions: &[(&str, &[&str])] =
+            &[("main", &["call f / f", "m2"]), ("f", &["f1", "return 1"])];
+        assert_eq!(run(functions, true).0, ["f1", "f1", "m2"]);
+
+        // Only `inner` is ended by it, not the function that called `inner`.
+        let functions: &[(&str, &[&str])] = &[
+            ("main", &["call inner", "m2"]),
+            ("inner", &["return run call f", "never"]),
+            ("f", &["f1"]),
+        ];
+        assert_eq!(run(functions, true).0, ["f1", "m2"]);
+    }
+
+    #[test]
+    fn a_function_without_return_fails_and_a_cut_off_one_has_no_value() {
+        assert_eq!(
+            run(&[("main", &["m1"])], true),
+            (vec!["m1".to_string()], Some(ReturnValue::Failure))
+        );
+        assert_eq!(run(&[("main", &["return run call main"])], true).1, None);
+    }
 
     fn call(lines: &[&str]) -> FunctionCall<()> {
         FunctionCall {
@@ -1077,16 +1381,18 @@ mod tests {
         let mut ran = Vec::new();
         let executed = run_function_calls(
             vec![call(&["a1", "call", "a2"]), call(&["b1"])],
+            false,
             || true,
             |(), line, _| {
                 ran.push(line.to_string());
-                if line == "call" {
+                called(if line == "call" {
                     vec![call(&["c1", "c2"]), call(&["d1"])]
                 } else {
                     Vec::new()
-                }
+                })
             },
-        );
+        )
+        .executed;
 
         assert_eq!(ran, ["a1", "call", "c1", "c2", "d1", "a2", "b1"]);
         // Only the lines of the functions that were asked for count.
@@ -1105,13 +1411,13 @@ mod tests {
         let mut chain = FunctionChain::new(10);
         chain.waiting = MAX_QUEUED_CALLS - 1;
         chain.queue(calls());
-        assert_eq!(chain.called.len(), 1);
+        assert_eq!(chain.line.called.len(), 1);
         assert!(chain.take_quota());
 
         chain.queue(calls());
-        assert!(chain.overflowed && chain.called.is_empty());
+        assert!(chain.overflowed && chain.line.called.is_empty());
         chain.queue(calls());
-        assert!(chain.called.is_empty());
+        assert!(chain.line.called.is_empty());
         assert!(!chain.take_quota());
     }
 
@@ -1122,17 +1428,18 @@ mod tests {
         let mut ran = 0;
         run_function_calls(
             vec![call(&["say hi", "function self", "say bye"])],
+            false,
             || {
                 quota -= 1;
                 quota >= 0
             },
             |(), line, _| {
                 ran += 1;
-                if line == "function self" {
+                called(if line == "function self" {
                     vec![call(&["say hi", "function self", "say bye"])]
                 } else {
                     Vec::new()
-                }
+                })
             },
         );
         assert_eq!(ran, 65536);

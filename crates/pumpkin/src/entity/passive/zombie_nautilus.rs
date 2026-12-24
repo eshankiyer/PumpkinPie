@@ -674,6 +674,12 @@ impl Mob for ZombieNautilusEntity {
         self.animal_interact(player, item_stack, self.ambient_sound())
     }
 
+    /// `AbstractNautilus.getControllingPassenger`
+    fn has_controlling_passenger(&self) -> bool {
+        (self.is_saddled() && self.is_first_passenger_player())
+            || self.default_has_controlling_passenger()
+    }
+
     fn is_saddled(&self) -> bool {
         self.is_saddled.load(Ordering::Relaxed)
     }

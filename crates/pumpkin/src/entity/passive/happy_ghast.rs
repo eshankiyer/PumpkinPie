@@ -564,6 +564,14 @@ impl Animal for HappyGhastEntity {
 }
 
 impl Mob for HappyGhastEntity {
+    /// `HappyGhast.getControllingPassenger`
+    fn has_controlling_passenger(&self) -> bool {
+        (self.is_wearing_body_armor()
+            && !self.is_on_still_timeout()
+            && self.is_first_passenger_player())
+            || self.default_has_controlling_passenger()
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

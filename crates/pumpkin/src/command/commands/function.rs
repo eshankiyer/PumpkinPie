@@ -69,6 +69,10 @@ impl CommandExecutor for FunctionExecutor {
 
         Ok(executed_count as i32)
     }
+
+    fn handles_return(&self) -> bool {
+        true
+    }
 }
 
 /// Runs `/function <name> <compound>` with NBT compound macro arguments
@@ -92,6 +96,10 @@ impl CommandExecutor for FunctionWithArgumentsExecutor {
         send_success_feedback(context, executed_count, &name);
 
         Ok(executed_count as i32)
+    }
+
+    fn handles_return(&self) -> bool {
+        true
     }
 }
 
