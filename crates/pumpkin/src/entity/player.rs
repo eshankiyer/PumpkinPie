@@ -2196,6 +2196,24 @@ impl Player {
         }
     }
 
+    /// Stores the hand stack a block interaction changed. Block handlers work on a copy of the
+    /// stack (`UseWithItemArgs::item_stack`), where vanilla mutates the one in the inventory.
+    ///
+    /// `before` is that copy as it was handed out. Nothing is written when the handler left it
+    /// alone, or when the hand holds something else by now because the handler changed the slot
+    /// itself, so a stale copy can neither undo that change nor duplicate the item.
+    pub fn write_back_used_stack(&self, hand: Hand, before: &ItemStack, after: ItemStack) {
+        if after.are_equal(before) || !self.inventory.get_stack_in_hand(hand).are_equal(before) {
+            return;
+        }
+        self.inventory.set_stack_in_hand(hand, after.clone());
+        let slot = match hand {
+            Hand::Right => self.inventory.get_selected_slot() as usize,
+            Hand::Left => PlayerInventory::OFF_HAND_SLOT,
+        };
+        self.sync_hand_slot(slot, after);
+    }
+
     pub fn sync_hand_slot(&self, slot_index: usize, stack: ItemStack) {
         self.try_send_slot_set_packet(&CSetPlayerInventory::new(
             (slot_index as i32).into(),

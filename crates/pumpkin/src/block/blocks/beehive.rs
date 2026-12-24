@@ -169,8 +169,11 @@ impl BlockBehaviour for BeehiveBlock {
             }
             args.world
                 .play_sound(Sound::ItemBottleFill, SoundCategory::Blocks, &player_pos);
+            // `BeehiveBlock.java:173-177`: the last bottle is replaced in the hand.
             let mut honey = ItemStack::new(1, &Item::HONEY_BOTTLE);
-            if !args.player.inventory().insert_stack_anywhere(&mut honey) {
+            if args.item_stack.is_empty() {
+                *args.item_stack = honey;
+            } else if !args.player.inventory().insert_stack_anywhere(&mut honey) {
                 args.player.drop_item(honey);
             }
         } else {

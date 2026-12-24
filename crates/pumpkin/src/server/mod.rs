@@ -1212,10 +1212,6 @@ impl Server {
     /// Ticks the game logic for all worlds. This is the part that is affected by `/tick freeze`.
     pub fn tick_worlds(self: &Arc<Self>) {
         self.task_scheduler.tick(self);
-        self.scheduled_functions.tick(
-            self,
-            self.tick_count.load(std::sync::atomic::Ordering::Relaxed) as u64,
-        );
 
         let worlds = self.worlds.load();
         let handle = self.runtime.clone();
@@ -1224,6 +1220,13 @@ impl Server {
             let _guard = handle.enter();
             world.tick(self);
         });
+
+        // Due functions are compared with the game time this tick just advanced to, the clock
+        // `/schedule` counts from (`ServerLevel.tickTime`).
+        let game_time = self
+            .get_world_from_dimension(&Dimension::OVERWORLD)
+            .get_world_age();
+        self.scheduled_functions.tick(self, game_time.max(0) as u64);
 
         // Global tasks
         self.player_data_storage.tick(self);

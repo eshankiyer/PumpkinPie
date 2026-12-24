@@ -206,6 +206,7 @@ impl BedrockClient {
                         held_item = client_stack;
                     }
 
+                    let stack_before_block_use = held_item.clone();
                     let result = server.block_registry.use_with_item(
                         block,
                         player,
@@ -221,6 +222,11 @@ impl BedrockClient {
                     );
 
                     if result.consumes_action() {
+                        player.write_back_used_stack(
+                            Hand::Right,
+                            &stack_before_block_use,
+                            held_item,
+                        );
                         return;
                     }
 

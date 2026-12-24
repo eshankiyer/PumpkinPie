@@ -34,6 +34,24 @@ pub struct TrackedEntity {
     pub track_deltas: bool,
     pub seen_by: DashSet<Uuid>,
     pub last_section_pos: AtomicCell<Vector3<i32>>,
+    /// The [`viewer_state`] seen by the last [`EntityTracker::update_all`]; `None` for
+    /// anything but a player.
+    last_viewer_state: AtomicCell<Option<(bool, i32)>>,
+}
+
+/// What `ServerPlayer.broadcastToPlayer` (`ServerPlayer.java:1171-1177`) reads from a player:
+/// whether it is a spectator and which entity its camera follows. A change shows or hides
+/// players without anybody moving.
+fn viewer_state(entity: &dyn EntityBase) -> Option<(bool, i32)> {
+    entity.get_player().map(|player| {
+        (
+            player.is_spectator(),
+            player
+                .camera_target_id
+                .load()
+                .unwrap_or_else(|| player.entity_id()),
+        )
+    })
 }
 
 impl TrackedEntity {
@@ -51,6 +69,7 @@ impl TrackedEntity {
             get_section_cord(pos.y.floor() as i32),
             get_section_cord(pos.z.floor() as i32),
         );
+        let last_viewer_state = AtomicCell::new(viewer_state(entity.as_ref()));
         Self {
             entity,
             entity_id,
@@ -59,6 +78,7 @@ impl TrackedEntity {
             track_deltas,
             seen_by: DashSet::new(),
             last_section_pos: AtomicCell::new(last_section_pos),
+            last_viewer_state,
         }
     }
 
@@ -457,14 +477,23 @@ impl EntityTracker {
             .is_some_and(|t| !t.seen_by.is_empty())
     }
 
+    /// The tracked entities, copied out so that pairing never runs while a shard of the map is
+    /// locked: the callbacks look entities up again, which deadlocks once a writer is waiting.
+    fn snapshot(&self) -> Vec<Arc<TrackedEntity>> {
+        self.entity_map
+            .iter()
+            .map(|entry| entry.value().clone())
+            .collect()
+    }
+
     pub fn for_each_entity_tracked_by<F: FnMut(&Arc<dyn EntityBase>)>(
         &self,
         player: &Player,
         mut f: F,
     ) {
-        for entry in &self.entity_map {
-            if entry.value().seen_by.contains(&player.gameprofile.id) {
-                f(&entry.value().entity);
+        for tracked in self.snapshot() {
+            if tracked.seen_by.contains(&player.gameprofile.id) {
+                f(&tracked.entity);
             }
         }
     }
@@ -493,9 +522,9 @@ impl EntityTracker {
         if let Some(player) = entity.get_player()
             && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
         {
-            for entry in &self.entity_map {
-                if *entry.key() != entity_id {
-                    entry.value().update_player(&player_arc, world);
+            for other in self.snapshot() {
+                if other.entity_id != entity_id {
+                    other.update_player(&player_arc, world);
                 }
             }
         }
@@ -515,6 +544,8 @@ impl EntityTracker {
         }
     }
 
+    /// `ChunkMap.move` (`ChunkMap.java`): re-evaluates who sees `player` and what `player`
+    /// sees. Vanilla runs it for every movement of a player, not only between sections.
     pub fn update_player_position(&self, player: &Arc<Player>, world: &World) {
         let pos = player.get_entity().pos.load();
         let new_pos = Vector3::new(
@@ -525,18 +556,18 @@ impl EntityTracker {
         if let Some(tracked) = self.entity_map.get(&player.get_entity().entity_id) {
             tracked.last_section_pos.store(new_pos);
         }
-        for entry in &self.entity_map {
-            if *entry.key() == player.get_entity().entity_id {
+        for tracked in self.snapshot() {
+            if tracked.entity_id == player.get_entity().entity_id {
                 let players = world.players.load();
-                entry.value().update_players(players.as_ref(), world);
+                tracked.update_players(players.as_ref(), world);
             } else {
-                entry.value().update_player(player, world);
+                tracked.update_player(player, world);
             }
         }
     }
 
     pub fn update_entity_position(&self, entity: &dyn EntityBase, world: &World) {
-        if let Some(tracked) = self.entity_map.get(&entity.get_entity().entity_id) {
+        if let Some(tracked) = self.get_tracked_entity(entity.get_entity().entity_id) {
             let pos = entity.get_entity().pos.load();
             let new_pos = Vector3::new(
                 get_section_cord(pos.x.floor() as i32),
@@ -552,9 +583,9 @@ impl EntityTracker {
     pub fn update_all(&self, world: &World) {
         let players = world.players.load();
         let mut moved_players = Vec::new();
+        let tracked_entities = self.snapshot();
 
-        for entry in &self.entity_map {
-            let tracked = entry.value();
+        for tracked in &tracked_entities {
             let pos = tracked.entity.get_entity().pos.load();
             let new_pos = Vector3::new(
                 get_section_cord(pos.x.floor() as i32),
@@ -562,7 +593,9 @@ impl EntityTracker {
                 get_section_cord(pos.z.floor() as i32),
             );
             let old_pos = tracked.last_section_pos.load();
-            if old_pos != new_pos {
+            let viewer_state = viewer_state(tracked.entity.as_ref());
+            let viewer_changed = tracked.last_viewer_state.swap(viewer_state) != viewer_state;
+            if old_pos != new_pos || viewer_changed {
                 tracked.update_players(players.as_ref(), world);
                 if let Some(player) = tracked.entity.get_player()
                     && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
@@ -574,13 +607,12 @@ impl EntityTracker {
         }
 
         if !moved_players.is_empty() {
-            for entry in &self.entity_map {
-                entry.value().update_players(&moved_players, world);
+            for tracked in &tracked_entities {
+                tracked.update_players(&moved_players, world);
             }
         }
 
-        for entry in &self.entity_map {
-            let tracked = entry.value();
+        for tracked in &tracked_entities {
             if tracked.entity.get_entity().synched_data.is_dirty() {
                 tracked.entity.get_entity().send_dirty_entity_data();
             }

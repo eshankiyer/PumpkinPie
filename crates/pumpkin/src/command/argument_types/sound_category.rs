@@ -1,5 +1,6 @@
 use pumpkin_data::sound::SoundCategory;
 use pumpkin_data::translation;
+use pumpkin_protocol::java::client::play::SuggestionProviders;
 use pumpkin_util::text::TextComponent;
 
 use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
@@ -58,6 +59,11 @@ impl ArgumentType for SoundCategoryArgumentType {
         builder: SuggestionsBuilder,
     ) -> Suggestions {
         builder.filter_and_suggest(&CATEGORIES).build()
+    }
+
+    /// The client has no list of its own for this argument, so it has to ask the server.
+    fn override_suggestion_providers(&self) -> Option<SuggestionProviders> {
+        Some(SuggestionProviders::AskServer)
     }
 }
 

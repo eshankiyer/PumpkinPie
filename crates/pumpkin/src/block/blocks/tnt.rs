@@ -1,17 +1,16 @@
 use pumpkin_data::Block;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::TntLikeProperties;
-use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::sound::SoundCategory;
 use pumpkin_data::translation;
 use pumpkin_macros::pumpkin_block;
+use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
-use pumpkin_util::{GameMode, Hand};
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
 use std::sync::Arc;
@@ -120,20 +119,6 @@ impl BlockBehaviour for TNTBlock {
         } else {
             args.item_stack
                 .decrement_unless_creative(args.player.gamemode.load(), 1);
-            let hand = if args.equipment_slot == &EquipmentSlot::MAIN_HAND {
-                Hand::Right
-            } else {
-                Hand::Left
-            };
-            let slot = if hand == Hand::Right {
-                args.player.inventory().get_selected_slot() as usize
-            } else {
-                pumpkin_inventory::player::player_inventory::PlayerInventory::OFF_HAND_SLOT
-            };
-            args.player
-                .inventory()
-                .set_stack_in_hand(hand, args.item_stack.clone());
-            args.player.sync_hand_slot(slot, args.item_stack.clone());
         }
 
         BlockActionResult::Success

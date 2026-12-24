@@ -55,6 +55,9 @@ pub fn update_position(player: &Arc<Player>) {
     let new_cylindrical = Cylindrical::new(new_chunk_center, view_distance);
 
     if old_cylindrical == new_cylindrical {
+        // The watched chunks stay the same, but the entities in range may not.
+        let world = player.world();
+        world.entity_tracker.update_player_position(player, &world);
         return;
     }
 

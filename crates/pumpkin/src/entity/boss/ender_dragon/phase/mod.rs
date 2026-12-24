@@ -38,7 +38,12 @@ pub trait Phase: Send + Sync {
     /// Vanilla `DragonPhaseInstance.onHurt` (`AbstractDragonPhaseInstance.java:54-57`):
     /// identity by default, called before the head/non-head damage split in
     /// `EnderDragon.hurt` (`EnderDragon.java:451`).
-    fn on_hurt(&self, _dragon: &EnderDragonEntity, _source: &dyn EntityBase, damage: f32) -> f32 {
+    fn on_hurt(
+        &self,
+        _dragon: &EnderDragonEntity,
+        _direct: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
         damage
     }
     fn get_fly_speed(&self) -> f32 {
@@ -112,17 +117,21 @@ impl EnderDragonPhase {
 /// projectile for a second instead; anything else passes through unchanged. Used by the
 /// three Pumpkin phases that model vanilla's `DragonSittingScanningPhase`,
 /// `DragonSittingAttackingPhase` and `DragonSittingFlamingPhase`.
-pub(super) fn sitting_on_hurt(source: &dyn EntityBase, damage: f32) -> f32 {
+///
+/// `direct` is the direct entity of the damage: the projectile itself, never its shooter.
+pub(super) fn sitting_on_hurt(direct: Option<&dyn EntityBase>, damage: f32) -> f32 {
     use pumpkin_data::entity::EntityType;
 
-    let id = source.get_entity().entity_type.id;
-    let is_arrow_or_wind_charge = id == EntityType::ARROW.id
-        || id == EntityType::SPECTRAL_ARROW.id
-        || id == EntityType::TRIDENT.id
-        || id == EntityType::WIND_CHARGE.id;
+    let arrow_or_wind_charge = direct.filter(|direct| {
+        let id = direct.get_entity().entity_type.id;
+        id == EntityType::ARROW.id
+            || id == EntityType::SPECTRAL_ARROW.id
+            || id == EntityType::TRIDENT.id
+            || id == EntityType::WIND_CHARGE.id
+    });
 
-    if is_arrow_or_wind_charge {
-        source.set_on_fire_for(1.0);
+    if let Some(projectile) = arrow_or_wind_charge {
+        projectile.set_on_fire_for(1.0);
         0.0
     } else {
         damage

@@ -4,7 +4,7 @@ use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry
 use pumpkin_util::text::TextComponent;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command};
-use crate::command::argument_types::core::string::StringArgumentType;
+use crate::command::argument_types::function::{FunctionArgumentType, FunctionId};
 use crate::command::argument_types::nbt::NbtCompoundArgumentType;
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
@@ -17,11 +17,6 @@ use crate::data::datapack::ExecuteFunctionError;
 
 const DESCRIPTION: &str = "Runs commands found in the corresponding function files.";
 const PERMISSION: &str = "minecraft:command.function";
-
-static ERROR_UNKNOWN_FUNCTION: CommandErrorType<1> = CommandErrorType::new(
-    translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
-    translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
-);
 
 /// Port of vanilla's `ERROR_FUNCTION_INSTANTATION_FAILURE`
 /// (`FunctionCommand.java:49-51`): wraps a `MacroFunction.instantiate` failure
@@ -40,14 +35,11 @@ impl SuggestionProvider for FunctionSuggestionProvider {
     fn suggest(
         &self,
         context: &CommandContext,
-        mut builder: SuggestionsBuilder,
+        builder: SuggestionsBuilder,
     ) -> SuggestionProviderResult {
-        let server = context.server();
-        let function_names = server.datapack_manager.get_function_names();
-        for name in function_names {
-            builder = builder.suggest(name);
-        }
-        builder.build()
+        builder
+            .filter_and_suggest_iter(context.server().datapack_manager.get_function_names())
+            .build()
     }
 }
 
@@ -58,15 +50,16 @@ struct FunctionExecutor;
 
 impl CommandExecutor for FunctionExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        let name_str = StringArgumentType::get(context, "name")?;
+        let function = FunctionArgumentType::get(context, "name")?;
+        let name = function.to_string();
         let server = context.server();
 
         let executed_count = server
             .datapack_manager
-            .execute_function(server, &context.source, name_str, None)
-            .map_err(|error| map_error(error, name_str))?;
+            .execute_function(server, &context.source, &name, None)
+            .map_err(|error| map_error(error, function))?;
 
-        send_success_feedback(context, executed_count, name_str);
+        send_success_feedback(context, executed_count, &name);
 
         Ok(executed_count as i32)
     }
@@ -80,16 +73,17 @@ struct FunctionWithArgumentsExecutor;
 
 impl CommandExecutor for FunctionWithArgumentsExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        let name_str = StringArgumentType::get(context, "name")?;
+        let function = FunctionArgumentType::get(context, "name")?;
+        let name = function.to_string();
         let arguments = NbtCompoundArgumentType::get(context, "arguments")?;
         let server = context.server();
 
         let executed_count = server
             .datapack_manager
-            .execute_function(server, &context.source, name_str, Some(arguments))
-            .map_err(|error| map_error(error, name_str))?;
+            .execute_function(server, &context.source, &name, Some(arguments))
+            .map_err(|error| map_error(error, function))?;
 
-        send_success_feedback(context, executed_count, name_str);
+        send_success_feedback(context, executed_count, &name);
 
         Ok(executed_count as i32)
     }
@@ -124,13 +118,12 @@ fn send_success_feedback(context: &CommandContext<'_>, executed_count: usize, na
 }
 
 /// Maps execution failures to their vanilla counterparts: unknown ids surface
-/// as `arguments.function.unknown` and macro instantiation failures as
+/// as `arguments.function.unknown` (or its tag variant) and macro instantiation failures as
 /// `commands.function.instantiationFailure` (`FunctionCommand.java:49-51`,
 /// raised at `:139-141`).
-fn map_error(error: ExecuteFunctionError, requested_name: &str) -> CommandSyntaxError {
+fn map_error(error: ExecuteFunctionError, requested: &FunctionId) -> CommandSyntaxError {
     match error {
-        ExecuteFunctionError::Unknown(_) => ERROR_UNKNOWN_FUNCTION
-            .create_without_context(TextComponent::text(requested_name.to_string())),
+        ExecuteFunctionError::Unknown(_) => requested.unknown_error(),
         ExecuteFunctionError::InstantiationFailure {
             function_id,
             reason,
@@ -148,7 +141,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
 
     dispatcher.register(
         command("function", DESCRIPTION).requires(PERMISSION).then(
-            argument("name", StringArgumentType::SingleWord)
+            argument("name", FunctionArgumentType)
                 .suggests(FunctionSuggestionProvider)
                 .executes(FunctionExecutor)
                 // `/function <name> <compound>` — vanilla registers the

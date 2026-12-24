@@ -1,5 +1,4 @@
-use std::sync::atomic::Ordering;
-
+use pumpkin_data::dimension::Dimension;
 use pumpkin_data::translation;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
@@ -7,6 +6,7 @@ use pumpkin_util::text::TextComponent;
 
 use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
 use crate::command::argument_types::core::string::StringArgumentType;
+use crate::command::argument_types::function::FunctionArgumentType;
 use crate::command::argument_types::time::TimeArgumentType;
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::command_syntax_error::CommandSyntaxError;
@@ -29,28 +29,10 @@ pub const ERROR_CANT_REMOVE: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_SCHEDULE_CLEARED_FAILURE,
 );
 
-#[expect(dead_code)]
 pub const ERROR_MACRO: CommandErrorType<0> = CommandErrorType::new(
     translation::java::COMMANDS_SCHEDULE_MACRO,
     translation::java::COMMANDS_SCHEDULE_MACRO,
 );
-
-struct FunctionSuggestionProvider;
-
-impl SuggestionProvider for FunctionSuggestionProvider {
-    fn suggest(
-        &self,
-        context: &CommandContext,
-        mut builder: SuggestionsBuilder,
-    ) -> SuggestionProviderResult {
-        let server = context.server();
-        let function_names = server.datapack_manager.get_function_names();
-        for name in function_names {
-            builder = builder.suggest(name);
-        }
-        builder.build()
-    }
-}
 
 struct ScheduleSuggestionProvider;
 
@@ -58,33 +40,45 @@ impl SuggestionProvider for ScheduleSuggestionProvider {
     fn suggest(
         &self,
         context: &CommandContext,
-        mut builder: SuggestionsBuilder,
+        builder: SuggestionsBuilder,
     ) -> SuggestionProviderResult {
-        let server = context.server();
-        for id in server.scheduled_functions.get_event_ids() {
-            builder = builder.suggest(id);
-        }
-        builder.build()
+        builder
+            .filter_and_suggest_iter(context.server().scheduled_functions.get_event_ids())
+            .build()
     }
 }
 
 fn execute_schedule(context: &CommandContext, replace: bool) -> Result<i32, CommandSyntaxError> {
-    let function_name = StringArgumentType::get(context, "function")?.to_string();
+    let server = context.server();
+    let function = FunctionArgumentType::get(context, "function")?;
+    let is_tag = function.is_tag;
+    let function_id = function.id.to_string();
+    // The timer queue names tag events with the leading `#` (`ScheduleCommand.java:111`).
+    let function_name = function.to_string();
+    // `FunctionArgument.getFunctionOrTag` resolves the function before `schedule` runs, so an
+    // unknown id is reported ahead of a zero delay.
+    let Some(is_macro) = server.datapack_manager.find_function(&function_name) else {
+        return Err(function.unknown_error());
+    };
     let time = TimeArgumentType::get(context, "time")?;
 
     if time == 0 {
         return Err(ERROR_SAME_TICK.create_without_context());
     }
+    if is_macro {
+        return Err(ERROR_MACRO.create_without_context());
+    }
 
-    let server = context.server();
-    let current_tick = server.tick_count.load(Ordering::Relaxed) as u64;
-    let tick_time = current_tick + (time as u64);
-    let is_tag = function_name.starts_with('#');
+    // `ScheduleCommand.schedule` counts from the level's game time, which every dimension shares.
+    let game_time = server
+        .get_world_from_dimension(&Dimension::OVERWORLD)
+        .get_world_age();
+    let tick_time = game_time.max(0) as u64 + time as u64;
 
     server.scheduled_functions.schedule(
         function_name.clone(),
         tick_time,
-        function_name.clone(),
+        function_name,
         is_tag,
         replace,
     );
@@ -95,7 +89,7 @@ fn execute_schedule(context: &CommandContext, replace: bool) -> Result<i32, Comm
                 translation::java::COMMANDS_SCHEDULE_CREATED_TAG,
                 translation::java::COMMANDS_SCHEDULE_CREATED_TAG,
                 [
-                    TextComponent::text(function_name),
+                    TextComponent::text(function_id),
                     TextComponent::text(time.to_string()),
                     TextComponent::text(tick_time.to_string()),
                 ],
@@ -108,7 +102,7 @@ fn execute_schedule(context: &CommandContext, replace: bool) -> Result<i32, Comm
                 translation::java::COMMANDS_SCHEDULE_CREATED_FUNCTION,
                 translation::java::COMMANDS_SCHEDULE_CREATED_FUNCTION,
                 [
-                    TextComponent::text(function_name),
+                    TextComponent::text(function_id),
                     TextComponent::text(time.to_string()),
                     TextComponent::text(tick_time.to_string()),
                 ],
@@ -171,8 +165,8 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
             .requires(PERMISSION)
             .then(
                 literal("function").then(
-                    argument("function", StringArgumentType::SingleWord)
-                        .suggests(FunctionSuggestionProvider)
+                    argument("function", FunctionArgumentType)
+                        .suggests(super::function::FunctionSuggestionProvider)
                         .then(
                             argument("time", TimeArgumentType::any())
                                 .executes(ScheduleExecutor { replace: true })

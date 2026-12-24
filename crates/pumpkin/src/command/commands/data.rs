@@ -289,13 +289,14 @@ impl DataAccessor for EntityDataAccessor {
         if self.entity.get_player().is_some() {
             return Err(ERROR_ENTITY_INVALID.create_without_context());
         }
-        self.entity.read_nbt_non_mut(tag);
+        crate::entity::reload_live_entity_nbt(self.entity.as_ref(), tag);
         Ok(())
     }
 
     fn get_data(&self) -> Result<NbtCompound, CommandSyntaxError> {
-        let mut nbt = NbtCompound::new();
-        self.entity.write_nbt(&mut nbt);
+        // `NbtPredicate.getEntityTagToCompare` starts from `saveWithoutId`.
+        let mut nbt = crate::entity::save_entity_nbt(self.entity.as_ref());
+        nbt.child_tags.remove("id");
         Ok(nbt)
     }
 
@@ -348,8 +349,7 @@ impl BlockDataAccessor {
 
 impl DataAccessor for BlockDataAccessor {
     fn set_data(&self, tag: &NbtCompound) -> Result<(), CommandSyntaxError> {
-        if self.world.get_block_entity(&self.pos).is_some() {
-            self.world.add_block_entity_nbt(self.pos, tag);
+        if self.world.load_block_entity_data(self.pos, tag) {
             Ok(())
         } else {
             Err(ERROR_BLOCK_INVALID.create_without_context())
@@ -358,9 +358,9 @@ impl DataAccessor for BlockDataAccessor {
 
     fn get_data(&self) -> Result<NbtCompound, CommandSyntaxError> {
         if let Some(block_entity) = self.world.get_block_entity(&self.pos) {
-            let mut nbt = NbtCompound::new();
-            block_entity.write_internal(&mut nbt);
-            Ok(nbt)
+            Ok(self
+                .world
+                .save_block_entity_with_metadata(block_entity.as_ref()))
         } else {
             Err(ERROR_BLOCK_INVALID.create_without_context())
         }
@@ -370,10 +370,11 @@ impl DataAccessor for BlockDataAccessor {
         TextComponent::translate_cross(
             translation::java::COMMANDS_DATA_BLOCK_MODIFIED,
             translation::java::COMMANDS_DATA_BLOCK_MODIFIED,
-            [TextComponent::text(format!(
-                "{}, {}, {}",
-                self.pos.0.x, self.pos.0.y, self.pos.0.z
-            ))],
+            [
+                TextComponent::text(self.pos.0.x.to_string()),
+                TextComponent::text(self.pos.0.y.to_string()),
+                TextComponent::text(self.pos.0.z.to_string()),
+            ],
         )
     }
 
@@ -382,10 +383,9 @@ impl DataAccessor for BlockDataAccessor {
             translation::java::COMMANDS_DATA_BLOCK_QUERY,
             translation::java::COMMANDS_DATA_BLOCK_QUERY,
             [
-                TextComponent::text(format!(
-                    "{}, {}, {}",
-                    self.pos.0.x, self.pos.0.y, self.pos.0.z
-                )),
+                TextComponent::text(self.pos.0.x.to_string()),
+                TextComponent::text(self.pos.0.y.to_string()),
+                TextComponent::text(self.pos.0.z.to_string()),
                 snbt_colorful_display(data, 0),
             ],
         )

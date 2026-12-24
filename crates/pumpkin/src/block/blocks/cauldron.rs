@@ -6,16 +6,17 @@ use crate::block::{
     BlockBehaviour, BlockMetadata, GetComparatorOutputArgs, HandlePrecipitationArgs,
     OnEntityCollisionArgs, Precipitation, UseWithItemArgs,
 };
-use crate::entity::player::Player;
+use crate::item::item_utils::create_filled_result;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::block_properties::WaterCauldronLikeProperties;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::data_component::DataComponent;
-use pumpkin_data::data_component_impl::{BannerPatternsImpl, DyedColorImpl};
+use pumpkin_data::data_component_impl::{BannerPatternsImpl, DyedColorImpl, PotionContentsImpl};
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::potion::Potion;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockId};
@@ -95,7 +96,6 @@ impl BlockBehaviour for CauldronBlock {
     fn use_with_item(&self, mut args: UseWithItemArgs<'_>) -> BlockActionResult {
         let item_id = args.item_stack.item.id;
         let block_id = args.block.id;
-        let gamemode = args.player.gamemode.load();
 
         // Filling empty cauldron with buckets
         if block_id == BlockId::CAULDRON {
@@ -120,10 +120,12 @@ impl BlockBehaviour for CauldronBlock {
                     SoundCategory::Blocks,
                     &args.position.to_f64(),
                 );
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player
-                    .inventory
-                    .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
+                    ItemStack::new(1, &Item::BUCKET),
+                    true,
+                );
                 // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
                 args.player.increment_stat(
                     pumpkin_data::statistic::StatisticCategory::Custom,
@@ -142,10 +144,12 @@ impl BlockBehaviour for CauldronBlock {
                     SoundCategory::Blocks,
                     &args.position.to_f64(),
                 );
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player
-                    .inventory
-                    .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
+                    ItemStack::new(1, &Item::BUCKET),
+                    true,
+                );
                 // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
                 args.player.increment_stat(
                     pumpkin_data::statistic::StatisticCategory::Custom,
@@ -164,10 +168,12 @@ impl BlockBehaviour for CauldronBlock {
                     SoundCategory::Blocks,
                     &args.position.to_f64(),
                 );
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player
-                    .inventory
-                    .offer_or_drop_stack(ItemStack::new(1, &Item::BUCKET), args.player.as_ref());
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
+                    ItemStack::new(1, &Item::BUCKET),
+                    true,
+                );
                 // `CauldronInteractions.emptyBucket` awards `Stats.FILL_CAULDRON`.
                 args.player.increment_stat(
                     pumpkin_data::statistic::StatisticCategory::Custom,
@@ -175,7 +181,7 @@ impl BlockBehaviour for CauldronBlock {
                     1,
                 );
                 return BlockActionResult::Success;
-            } else if item_id == Item::POTION.id {
+            } else if is_water_potion(args.item_stack) {
                 let state_id = Block::WATER_CAULDRON
                     .from_properties(&[("level", "1")])
                     .to_state_id(&Block::WATER_CAULDRON);
@@ -186,10 +192,11 @@ impl BlockBehaviour for CauldronBlock {
                     SoundCategory::Blocks,
                     &args.position.to_f64(),
                 );
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player.inventory.offer_or_drop_stack(
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
                     ItemStack::new(1, &Item::GLASS_BOTTLE),
-                    args.player.as_ref(),
+                    true,
                 );
                 // Water bottle interactions award `Stats.USE_CAULDRON` (`CauldronInteractions`).
                 args.player.increment_stat(
@@ -235,10 +242,12 @@ impl BlockBehaviour for CauldronBlock {
                 );
                 args.world
                     .play_sound(sound, SoundCategory::Blocks, &args.position.to_f64());
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player
-                    .inventory
-                    .offer_or_drop_stack(ItemStack::new(1, result_item), args.player.as_ref());
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
+                    ItemStack::new(1, result_item),
+                    true,
+                );
                 // `CauldronInteractions.fillBucket` awards `Stats.USE_CAULDRON`.
                 args.player.increment_stat(
                     pumpkin_data::statistic::StatisticCategory::Custom,
@@ -250,7 +259,7 @@ impl BlockBehaviour for CauldronBlock {
         }
 
         // Adding water bottle to non-full water cauldron
-        if block_id == BlockId::WATER_CAULDRON && item_id == Item::POTION.id {
+        if block_id == BlockId::WATER_CAULDRON && is_water_potion(args.item_stack) {
             let state_id = args.world.get_block_state_id(args.position);
             let props = WaterCauldronLikeProperties::from_state_id(state_id);
             if props.level < 3 {
@@ -268,10 +277,11 @@ impl BlockBehaviour for CauldronBlock {
                     SoundCategory::Blocks,
                     &args.position.to_f64(),
                 );
-                args.item_stack.decrement_unless_creative(gamemode, 1);
-                args.player.inventory.offer_or_drop_stack(
+                create_filled_result(
+                    args.item_stack,
+                    args.player,
                     ItemStack::new(1, &Item::GLASS_BOTTLE),
-                    args.player.as_ref(),
+                    true,
                 );
                 // Water bottle interactions award `Stats.USE_CAULDRON` (`CauldronInteractions`).
                 args.player.increment_stat(
@@ -348,7 +358,7 @@ fn clean_in_water_cauldron(args: &mut UseWithItemArgs<'_>) -> Option<BlockAction
         // `itemInHand.transmuteCopy(Blocks.SHULKER_BOX, 1)`.
         let mut cleaned = args.item_stack.transmute_copy(&Item::SHULKER_BOX);
         cleaned.set_count(1);
-        replace_with_filled_result(args.item_stack, args.player, cleaned);
+        create_filled_result(args.item_stack, args.player, cleaned, false);
         args.player.increment_stat(
             pumpkin_data::statistic::StatisticCategory::Custom,
             pumpkin_data::statistic::CustomStatistic::CleanShulkerBox as i32,
@@ -372,7 +382,7 @@ fn clean_in_water_cauldron(args: &mut UseWithItemArgs<'_>) -> Option<BlockAction
         remaining.pop();
         let mut cleaned = args.item_stack.copy_with_count(1);
         cleaned.set_data_component(BannerPatternsImpl { layers: remaining });
-        replace_with_filled_result(args.item_stack, args.player, cleaned);
+        create_filled_result(args.item_stack, args.player, cleaned, false);
         args.player.increment_stat(
             pumpkin_data::statistic::StatisticCategory::Custom,
             pumpkin_data::statistic::CustomStatistic::CleanBanner as i32,
@@ -398,18 +408,12 @@ fn clean_in_water_cauldron(args: &mut UseWithItemArgs<'_>) -> Option<BlockAction
     None
 }
 
-/// `ItemUtils.createFilledResult(itemInHand, player, result, false)` (`ItemUtils.java:27-34`):
-/// consume one held item unless the player has infinite materials; an emptied hand takes the
-/// result directly, otherwise the result goes to the inventory or is dropped.
-fn replace_with_filled_result(held: &mut ItemStack, player: &Arc<Player>, result: ItemStack) {
-    held.decrement_unless_creative(player.gamemode.load(), 1);
-    if held.is_empty() {
-        *held = result;
-    } else {
-        player
-            .inventory
-            .offer_or_drop_stack(result, player.as_ref());
-    }
+/// `POTION_CONTENTS.is(Potions.WATER)`: only a water bottle can fill a cauldron.
+fn is_water_potion(stack: &ItemStack) -> bool {
+    stack.item.id == Item::POTION.id
+        && stack
+            .get_data_component::<PotionContentsImpl>()
+            .is_some_and(|contents| contents.potion_id == Some(i32::from(Potion::WATER.id)))
 }
 
 fn should_handle_precipitation(precipitation: Precipitation) -> bool {

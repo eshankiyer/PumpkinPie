@@ -6905,11 +6905,11 @@ impl NBTStorage for Entity {
         self.frozen_ticks
             .store(nbt.get_int("TicksFrozen").unwrap_or(0), Relaxed);
         self.set_glowing_tag(nbt.get_bool("Glowing").unwrap_or(false));
-        if let Some(name_json) = nbt.get_string("CustomName")
-            && let Ok(component) = pumpkin_util::serde_json::from_str(name_json)
-        {
-            self.custom_name.store(Arc::new(Some(component)));
-        }
+        // A tag without a name clears it (`Entity.load`).
+        self.custom_name
+            .store(Arc::new(nbt.get_string("CustomName").and_then(
+                |name_json| pumpkin_util::serde_json::from_str(name_json).ok(),
+            )));
         self.custom_name_visible
             .store(nbt.get_bool("CustomNameVisible").unwrap_or(false), Relaxed);
 
@@ -7092,6 +7092,87 @@ pub trait NBTStorage: Send + Sync {
     }
 
     fn read_nbt_non_mut(&self, _nbt: &NbtCompound) {}
+}
+
+/// `Entity.saveWithoutId` plus the `id`: the base data first, then what the type adds. Most entity
+/// types have an empty [`NBTStorage`] impl, so writing only that would lose the base data.
+#[must_use]
+pub fn save_entity_nbt(entity: &dyn EntityBase) -> NbtCompound {
+    let mut nbt = NbtCompound::new();
+    if let Some(living) = entity.get_living_entity() {
+        living.write_nbt(&mut nbt);
+    } else {
+        entity.get_entity().write_nbt(&mut nbt);
+    }
+    entity.write_nbt(&mut nbt);
+    nbt
+}
+
+/// `Entity.load`: mirrors [`save_entity_nbt`]. The entity keeps its own UUID.
+pub fn load_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
+    if let Some(living) = entity.get_living_entity() {
+        living.read_nbt_non_mut(nbt);
+    } else {
+        entity.get_entity().read_nbt_non_mut(nbt);
+    }
+    entity.read_nbt_non_mut(nbt);
+}
+
+/// [`load_entity_nbt`] for an entity clients already see, as `/data` does it: what the tag
+/// changed is also sent to them.
+pub fn reload_live_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
+    let base = entity.get_entity();
+    let sent_pos = base.last_sent_pos.load();
+    let sent_yaw = base.last_sent_yaw.load(Relaxed);
+    let sent_pitch = base.last_sent_pitch.load(Relaxed);
+    let sent_head_yaw = base.last_sent_head_yaw.load(Relaxed);
+    let was_baby = base.age.load(Relaxed) < 0;
+    if let Some(living) = entity.get_living_entity() {
+        // Reading only adds effects; `LivingEntity.readAdditionalSaveData` starts from none.
+        living
+            .active_effects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        living
+            .hidden_effects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    load_entity_nbt(entity, nbt);
+
+    // Loading marks the new position as sent. Clients still have the old one, so the next tick
+    // has to send the difference.
+    base.last_sent_pos.store(sent_pos);
+    base.last_sent_yaw.store(sent_yaw, Relaxed);
+    base.last_sent_pitch.store(sent_pitch, Relaxed);
+    base.last_sent_head_yaw.store(sent_head_yaw, Relaxed);
+
+    let custom_name = (**base.custom_name.load()).clone();
+    if let Some(name) = custom_name {
+        base.set_custom_name(name);
+    } else {
+        base.set_synced_data(
+            tracked_data::entity::DATA_CUSTOM_NAME,
+            None::<TextComponent>,
+        );
+    }
+    base.set_custom_name_visible(base.custom_name_visible.load(Relaxed));
+    if let Some(living) = entity.get_living_entity() {
+        living.set_health(living.health.load());
+    }
+    if let Some(mob) = entity.get_mob() {
+        // Only the metadata half of the spawn setup: the other half rolls equipment.
+        mob.mob_init_data_tracker();
+        let is_baby = base.age.load(Relaxed) < 0;
+        if was_baby && !is_baby {
+            base.set_synced_data(tracked_data::ageable_mob::DATA_BABY_ID, false);
+        }
+    } else {
+        entity.init_data_tracker();
+    }
 }
 
 pub trait NBTStorageInit: Send + Sync + Sized {

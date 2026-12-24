@@ -13,8 +13,13 @@ impl super::Phase for SitBreathingPhase {
         EnderDragonPhase::SitBreathing
     }
 
-    fn on_hurt(&self, _dragon: &EnderDragonEntity, source: &dyn EntityBase, damage: f32) -> f32 {
-        super::sitting_on_hurt(source, damage)
+    fn on_hurt(
+        &self,
+        _dragon: &EnderDragonEntity,
+        direct: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
+        super::sitting_on_hurt(direct, damage)
     }
 
     fn begin(&self, dragon: &EnderDragonEntity) {

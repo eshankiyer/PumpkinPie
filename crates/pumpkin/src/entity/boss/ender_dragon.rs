@@ -162,7 +162,16 @@ impl EnderDragonPart {
     /// whether this part is the head (vanilla `EnderDragon.head`, EnderDragon.java:93,101 -
     /// the first entry of `subEntities`), then routes into `EnderDragonEntity::hurt_part`
     /// (vanilla `EnderDragon.hurt`, EnderDragon.java:446-469).
-    fn hurt_dragon(&self, source: &dyn EntityBase, amount: f32, damage_type: DamageType) -> bool {
+    ///
+    /// `direct` and `cause` are vanilla's `DamageSource.getDirectEntity()` and `getEntity()`:
+    /// for a shot, the projectile and its shooter.
+    fn hurt_dragon(
+        &self,
+        direct: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+        amount: f32,
+        damage_type: DamageType,
+    ) -> bool {
         // Vanilla `EnderDragonPart.hurtServer` (EnderDragonPart.java:52-54) checks the part's
         // own `isInvulnerableToBase(source)` before routing into `EnderDragon.hurt`.
         if self.entity.is_invulnerable_to(&damage_type) {
@@ -186,7 +195,7 @@ impl EnderDragonPart {
             .parts
             .first()
             .is_some_and(|head| head.entity.entity_uuid == self.entity.entity_uuid);
-        dragon.hurt_part(is_head, source, damage_type, amount)
+        dragon.hurt_part(is_head, direct, cause, damage_type, amount)
     }
 }
 
@@ -208,20 +217,19 @@ impl EntityBase for EnderDragonPart {
     }
 
     fn damage(&self, source: &dyn EntityBase, amount: f32, damage_type: DamageType) -> bool {
-        self.hurt_dragon(source, amount, damage_type)
+        self.hurt_dragon(Some(source), Some(source), amount, damage_type)
     }
 
     fn damage_with_context(
         &self,
-        caller: &dyn EntityBase,
+        _caller: &dyn EntityBase,
         amount: f32,
         damage_type: DamageType,
         _position: Option<Vector3<f64>>,
         source: Option<&dyn EntityBase>,
         cause: Option<&dyn EntityBase>,
     ) -> bool {
-        let attacker = cause.or(source).unwrap_or(caller);
-        self.hurt_dragon(attacker, amount, damage_type)
+        self.hurt_dragon(source, cause, amount, damage_type)
     }
 
     fn cast_any(&self) -> &dyn std::any::Any {
@@ -969,7 +977,8 @@ impl EnderDragonEntity {
     pub fn hurt_part(
         &self,
         is_head: bool,
-        source: &dyn EntityBase,
+        direct: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
         damage_type: DamageType,
         mut damage: f32,
     ) -> bool {
@@ -985,7 +994,7 @@ impl EnderDragonEntity {
         damage = self
             .phase_manager
             .get_phase(phase_type)
-            .on_hurt(self, source, damage);
+            .on_hurt(self, direct, damage);
 
         if !is_head {
             damage = damage / 4.0 + damage.min(1.0);
@@ -996,18 +1005,20 @@ impl EnderDragonEntity {
         }
 
         // Vanilla `source.getEntity() instanceof Player` resolves the causing entity, not
-        // the direct one - for projectiles that's the shooter, so a projectile source must
-        // be followed back to its owner (EnderDragon.java:460, DamageSource.java:63).
+        // the direct one - for projectiles that's the shooter, so a projectile given as the
+        // cause must be followed back to its owner (EnderDragon.java:460, DamageSource.java:63).
         let world = self.mob_entity.living_entity.entity.world.load();
-        let caused_by_player = source.get_player().is_some()
-            || crate::entity::projectile::projectile_owner_id(source)
-                .is_some_and(|id| world.get_player_by_id(id).is_some());
+        let caused_by_player = cause.is_some_and(|cause| {
+            cause.get_player().is_some()
+                || crate::entity::projectile::projectile_owner_id(cause)
+                    .is_some_and(|id| world.get_player_by_id(id).is_some())
+        });
 
         if caused_by_player
             || damage_type.has_tag(&tag::DamageType::MINECRAFT_ALWAYS_HURTS_ENDER_DRAGONS)
         {
             let health_before = self.mob_entity.living_entity.health.load();
-            self.damage_with_context(self, damage, damage_type, None, Some(source), Some(source));
+            self.damage_with_context(self, damage, damage_type, None, direct, cause);
             let health_after = self.mob_entity.living_entity.health.load();
             // Race: a concurrent damage/heal landing between the two loads above can skew
             // this delta (vanilla is single-threaded and has no such window). Clamped at

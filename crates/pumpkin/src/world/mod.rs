@@ -727,17 +727,7 @@ impl World {
             return;
         }
         let current_chunk = base_entity.block_pos.load().chunk_position();
-        let mut nbt = NbtCompound::new();
-        // Vanilla always writes the base `Entity`/`LivingEntity` data (`saveWithoutId`)
-        // before the type specific `addAdditionalSaveData`. Most Pumpkin entity types
-        // have an empty `NBTStorage` impl, which would otherwise persist an empty
-        // compound with no `id` and drop the entity on the next load.
-        if let Some(living) = entity.get_living_entity() {
-            living.write_nbt(&mut nbt);
-        } else {
-            entity.get_entity().write_nbt(&mut nbt);
-        }
-        entity.write_nbt(&mut nbt);
+        let nbt = crate::entity::save_entity_nbt(entity.as_ref());
         let chunk = self.level.get_entity_chunk(current_chunk).await;
         chunk
             .data
@@ -762,23 +752,83 @@ impl World {
         };
 
         for block_entity in block_entities {
-            let mut nbt = NbtCompound::new();
-            block_entity.write_internal(&mut nbt);
-            if let Some(custom_data) = self
-                .custom_block_entity_data
-                .get(&block_entity.get_position())
-                && !custom_data.is_empty()
-            {
-                nbt.put_compound("PumpkinCustomData", custom_data.clone());
-            }
-            // `BlockEntity.saveWithoutMetadata` stores `components` after `saveAdditional`
-            // (`BlockEntity.java:136-139`).
-            if let Some(components) = self.get_block_entity_components(&block_entity.get_position())
-            {
-                nbt.put_compound("components", components);
-            }
+            let nbt = self.save_block_entity_with_metadata(block_entity.as_ref());
             self.add_block_entity_nbt(block_entity.get_position(), &nbt);
         }
+    }
+
+    /// `BlockEntity.saveWithFullMetadata` (`BlockEntity.java:110-139`): everything a block
+    /// entity persists, including its id, position and `components`.
+    #[must_use]
+    pub fn save_block_entity_with_metadata(&self, block_entity: &dyn BlockEntity) -> NbtCompound {
+        let position = block_entity.get_position();
+        let mut nbt = NbtCompound::new();
+        block_entity.write_internal(&mut nbt);
+        if let Some(custom_data) = self.custom_block_entity_data.get(&position)
+            && !custom_data.is_empty()
+        {
+            nbt.put_compound("PumpkinCustomData", custom_data.clone());
+        }
+        // `BlockEntity.saveWithoutMetadata` stores `components` after `saveAdditional`
+        // (`BlockEntity.java:136-139`).
+        if let Some(components) = self.get_block_entity_components(&position) {
+            nbt.put_compound("components", components);
+        }
+        nbt
+    }
+
+    /// Loads `nbt` into the block entity at `block_pos`, as `BlockDataAccessor.setData`
+    /// (`BlockDataAccessor.java`) does: `loadWithComponents`, `setChanged` and a block update.
+    /// The tag cannot change the entity's type or position. Returns `false` if there is no
+    /// block entity to load into.
+    pub fn load_block_entity_data(
+        self: &Arc<Self>,
+        block_pos: BlockPos,
+        nbt: &NbtCompound,
+    ) -> bool {
+        let Some(current) = self.get_block_entity(&block_pos) else {
+            return false;
+        };
+        let mut nbt = nbt.clone();
+        nbt.put_string("id", current.resource_location().to_string());
+        nbt.put_int("x", block_pos.0.x);
+        nbt.put_int("y", block_pos.0.y);
+        nbt.put_int("z", block_pos.0.z);
+        let Some(entity) = crate::block::entities::block_entity_from_nbt_at(&nbt, block_pos) else {
+            return false;
+        };
+
+        // Block entities are rebuilt from their tag rather than changed in place, so an open
+        // screen would keep moving items in and out of the replaced one. A double chest can be
+        // open through its other half.
+        self.close_container_screens_at(&block_pos);
+        let block = self.get_block(&block_pos);
+        if block == &Block::CHEST || block == &Block::TRAPPED_CHEST {
+            for direction in BlockDirection::horizontal() {
+                self.close_container_screens_at(&block_pos.offset(direction.to_offset()));
+            }
+        }
+
+        match nbt.get_compound("PumpkinCustomData") {
+            Some(custom_data) => {
+                self.custom_block_entity_data
+                    .insert(block_pos, custom_data.clone());
+            }
+            None => {
+                self.custom_block_entity_data.remove(&block_pos);
+            }
+        }
+        self.set_block_entity_components(
+            &block_pos,
+            nbt.get_compound("components").cloned().unwrap_or_default(),
+        );
+        self.block_entities
+            .entry(block_pos.chunk_position())
+            .or_default()
+            .insert(block_pos, entity.clone());
+        self.update_block_entity(&entity);
+        self.update_comparators(&block_pos, block);
+        true
     }
 
     /// Broadcasts an entity status update / event to all players tracking the specified entity,
@@ -5011,12 +5061,7 @@ impl World {
                         // Mirrors the write side: the base data is restored first so
                         // types with an empty `NBTStorage` impl still get their
                         // position, health and effects back.
-                        if let Some(living) = entity.get_living_entity() {
-                            living.read_nbt_non_mut(entity_nbt);
-                        } else {
-                            entity.get_entity().read_nbt_non_mut(entity_nbt);
-                        }
-                        entity.read_nbt_non_mut(entity_nbt);
+                        crate::entity::load_entity_nbt(entity.as_ref(), entity_nbt);
                         entity.init_data_tracker();
 
                         // Clear velocity so the client does not replay the drop

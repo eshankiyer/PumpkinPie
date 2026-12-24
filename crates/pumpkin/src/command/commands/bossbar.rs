@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use pumpkin_data::translation;
+use pumpkin_protocol::java::client::play::SuggestionProviders;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use pumpkin_util::text::TextComponent;
@@ -72,6 +73,11 @@ impl ArgumentType for BossbarIdArgumentType {
             .filter_and_suggest_iter(bossbars.custom_bossbars.keys().cloned())
             .build()
     }
+
+    /// The client has no list of its own for this argument, so it has to ask the server.
+    fn override_suggestion_providers(&self) -> Option<SuggestionProviders> {
+        Some(SuggestionProviders::AskServer)
+    }
 }
 
 impl BossbarIdArgumentType {
@@ -118,6 +124,11 @@ impl ArgumentType for BossbarColorArgumentType {
         builder: SuggestionsBuilder,
     ) -> Suggestions {
         builder.filter_and_suggest(&COLORS).build()
+    }
+
+    /// The client has no list of its own for this argument, so it has to ask the server.
+    fn override_suggestion_providers(&self) -> Option<SuggestionProviders> {
+        Some(SuggestionProviders::AskServer)
     }
 }
 
@@ -169,6 +180,11 @@ impl ArgumentType for BossbarStyleArgumentType {
         builder: SuggestionsBuilder,
     ) -> Suggestions {
         builder.filter_and_suggest(&STYLES).build()
+    }
+
+    /// The client has no list of its own for this argument, so it has to ask the server.
+    fn override_suggestion_providers(&self) -> Option<SuggestionProviders> {
+        Some(SuggestionProviders::AskServer)
     }
 }
 

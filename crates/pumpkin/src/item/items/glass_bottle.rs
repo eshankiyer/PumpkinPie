@@ -2,6 +2,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use crate::entity::player::Player;
+use crate::item::item_utils::create_filled_result;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use crate::world::World;
@@ -18,35 +19,6 @@ use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
 
 pub struct GlassBottleItem;
-
-/// `ItemUtils.createFilledResult(itemStack, player, newItemStack)` with
-/// `limitCreativeStackSize = true` (`ItemUtils.java:15-37`). An infinite-materials player
-/// keeps the held stack and only receives the result if no equal stack is already in the
-/// inventory; otherwise one item is consumed and the result either replaces the emptied
-/// stack or is added to the inventory, falling back to `player.drop(stack, false)`.
-fn create_filled_result(held: &mut ItemStack, player: &Player, new_stack: ItemStack) {
-    if player.is_creative() {
-        let already_has = player
-            .inventory
-            .main_inventory
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .any(|stack| ItemStack::is_same_item_same_components(stack, &new_stack));
-        if !already_has {
-            let mut new_stack = new_stack;
-            player.inventory.insert_stack_anywhere(&mut new_stack);
-        }
-        return;
-    }
-
-    held.decrement(1);
-    if held.is_empty() {
-        *held = new_stack;
-        return;
-    }
-    player.inventory.offer_or_drop_stack(new_stack, player);
-}
 
 impl ItemMetadata for GlassBottleItem {
     fn ids() -> Box<[u16]> {
@@ -120,7 +92,7 @@ impl ItemBehaviour for GlassBottleItem {
         // `createFilledResult`.
         player.increment_stat(StatisticCategory::Used, i32::from(item.id), 1);
         let mut held = inventory.get_stack_in_hand(hand);
-        create_filled_result(&mut held, player, ItemStack::new(1, &Item::POTION));
+        create_filled_result(&mut held, player, ItemStack::new(1, &Item::POTION), true);
         inventory.set_stack_in_hand(hand, held);
     }
 
@@ -196,7 +168,7 @@ impl ItemBehaviour for GlassBottleItem {
 
             // `ItemUtils.createFilledResult` (`ItemUtils.java:15-37`): `ItemStack::new` gives
             // POTION its water contents.
-            create_filled_result(item, player, ItemStack::new(1, &Item::POTION));
+            create_filled_result(item, player, ItemStack::new(1, &Item::POTION), true);
         }
     }
 

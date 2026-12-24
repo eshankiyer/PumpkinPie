@@ -23,6 +23,7 @@ use crate::command::argument_types::coordinates::vec3::Vec3ArgumentType;
 use crate::command::argument_types::core::string::StringArgumentType;
 use crate::command::argument_types::entity::EntityArgumentType;
 use crate::command::argument_types::entity_anchor::EntityAnchorArgumentType;
+use crate::command::argument_types::function::{FunctionArgumentType, FunctionId};
 use crate::command::argument_types::heightmap::HeightmapTypeArgumentType;
 use crate::command::argument_types::identifier::IdentifierArgumentType;
 use crate::command::argument_types::nbt_path::{NbtPath, NbtPathArgumentType};
@@ -66,11 +67,6 @@ static ERROR_INVALID_DIMENSION: CommandErrorType<1> =
     CommandErrorType::new("argument.dimension.invalid", "argument.dimension.invalid");
 
 static DIMENSION_REGISTRY: &Identifier = &Identifier::vanilla_static("dimension");
-
-static ERROR_UNKNOWN_FUNCTION: CommandErrorType<1> = CommandErrorType::new(
-    pumpkin_data::translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
-    pumpkin_data::translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
-);
 
 static ERROR_FUNCTION_INSTANTIATION_FAILURE: CommandErrorType<2> = CommandErrorType::new(
     pumpkin_data::translation::java::COMMANDS_EXECUTE_FUNCTION_INSTANTIATIONFAILURE,
@@ -383,11 +379,12 @@ fn execute_unless_dimension_modifier(
     Ok(vec![])
 }
 
-fn map_function_condition_error(error: ExecuteFunctionError) -> CommandSyntaxError {
+fn map_function_condition_error(
+    error: ExecuteFunctionError,
+    function: &FunctionId,
+) -> CommandSyntaxError {
     match error {
-        ExecuteFunctionError::Unknown(function_id) => {
-            ERROR_UNKNOWN_FUNCTION.create_without_context(TextComponent::text(function_id))
-        }
+        ExecuteFunctionError::Unknown(_) => function.unknown_error(),
         ExecuteFunctionError::InstantiationFailure {
             function_id,
             reason,
@@ -406,12 +403,17 @@ fn execute_function_modifier(
     context: &CommandContext,
     expected: bool,
 ) -> crate::command::node::RedirectModifierResult {
-    let name = StringArgumentType::get(context, "name")?;
+    let function = FunctionArgumentType::get(context, "name")?;
     let executed_count = context
         .server()
         .datapack_manager
-        .execute_function(context.server(), &context.source, name, None)
-        .map_err(map_function_condition_error)?;
+        .execute_function(
+            context.server(),
+            &context.source,
+            &function.to_string(),
+            None,
+        )
+        .map_err(|error| map_function_condition_error(error, function))?;
 
     if function_condition_matches(executed_count, expected) {
         Ok(vec![context.source.clone()])
@@ -1329,7 +1331,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                 )
                 .then(
                     literal("function").then(
-                        argument("name", StringArgumentType::SingleWord)
+                        argument("name", FunctionArgumentType)
                             // Vanilla attaches FunctionCommand.SUGGEST_FUNCTION here
                             // (`ExecuteCommand.java:652-656`).
                             .suggests(super::function::FunctionSuggestionProvider)
@@ -1528,7 +1530,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
                 )
                 .then(
                     literal("function").then(
-                        argument("name", StringArgumentType::SingleWord)
+                        argument("name", FunctionArgumentType)
                             // Vanilla attaches FunctionCommand.SUGGEST_FUNCTION here
                             // (`ExecuteCommand.java:652-656`).
                             .suggests(super::function::FunctionSuggestionProvider)

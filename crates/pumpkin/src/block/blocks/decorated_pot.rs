@@ -9,6 +9,7 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Enchantment, tag};
+use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_macros::pumpkin_block;
 
 use crate::block::entities::decorated_pot::{DecoratedPotBlockEntity, WobbleStyle};
@@ -58,7 +59,12 @@ impl BlockBehaviour for DecoratedPotBlock {
                 .as_any()
                 .downcast_ref::<DecoratedPotBlockEntity>()
         {
+            // `itemStack.consumeAndReturn(1, player)`: infinite materials keep the held stack.
+            let held_count = args.item_stack.item_count;
             if pot_entity.try_insert_item(args.item_stack, 1) {
+                if args.player.has_infinite_materials() {
+                    args.item_stack.set_count(held_count);
+                }
                 // `DecoratedPotBlock.useItemOn` wobbles positively on a successful
                 // insert (`DecoratedPotBlock.java:104`).
                 pot_entity.wobble(args.world, WobbleStyle::Positive);

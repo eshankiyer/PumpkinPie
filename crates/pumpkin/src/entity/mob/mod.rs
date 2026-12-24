@@ -14,6 +14,7 @@ use crate::entity::ai::goal::goal_selector::GoalSelector;
 use crate::entity::passive::wolf::WolfEntity;
 use crate::entity::player::Player;
 use crate::entity::r#type::from_type;
+use crate::item::items::name_tag::NameTagItem;
 use crate::item::items::spawn_egg::apply_entity_variant;
 use crate::server::Server;
 use crate::world::World;
@@ -28,6 +29,7 @@ use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::enchantment::Enchantment;
 use pumpkin_data::entity::entity_from_egg;
 use pumpkin_data::entity::{EntityStatus, EntityType, MobCategory};
+use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::{DamageResult, ItemStack};
 use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -3581,6 +3583,11 @@ impl<T: Mob + Send + 'static> EntityBase for T {
     }
 
     fn interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        // `Mob.checkAndHandleImportantInteractions` (`Mob.java:1151-1158`) offers a name tag
+        // before anything species-specific can consume the click.
+        if item_stack.item.id == Item::NAME_TAG.id && NameTagItem::apply(item_stack, player, self) {
+            return true;
+        }
         // `Wolf.canShearEquipment` (`Wolf.java:447-450`) overrides the base
         // `!isVehicle()` check to also require ownership; this codebase has no
         // per-species override point for the shared shear path, so check it here.

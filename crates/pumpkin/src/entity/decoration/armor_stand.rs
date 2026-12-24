@@ -625,7 +625,9 @@ impl EntityBase for ArmorStandEntity {
             game_rules.mob_griefing
         };
 
-        if !mob_griefing_gamerule && source.is_some_and(|source| source.get_player().is_none()) {
+        // `ArmorStand.java:284`: `source.getEntity() instanceof Mob`, the causing entity, so a
+        // player's projectile still breaks the stand.
+        if !mob_griefing_gamerule && cause.is_some_and(|cause| cause.get_mob().is_some()) {
             return false;
         }
 

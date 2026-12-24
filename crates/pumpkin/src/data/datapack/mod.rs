@@ -303,6 +303,25 @@ impl DatapackManager {
         names
     }
 
+    /// Looks up a function (`namespace:path`) or function tag (`#namespace:path`). Returns
+    /// whether it is a function that needs macro arguments, or `None` if there is no such id.
+    #[must_use]
+    pub fn find_function(&self, name: &str) -> Option<bool> {
+        if let Some(tag_name) = name.strip_prefix('#') {
+            return self
+                .function_tags
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains_key(tag_name)
+                .then_some(false);
+        }
+        self.functions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .map(LoadedFunction::is_macro)
+    }
+
     /// Executes a function or function tag, optionally supplying macro
     /// arguments (vanilla `/function <name> <compound>`).
     pub fn execute_function(

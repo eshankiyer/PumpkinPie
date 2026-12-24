@@ -411,8 +411,8 @@ impl BlockBehaviour for ShelfBlock {
     /// clicked slot with the held item; while the shelf is powered it instead swaps the whole
     /// hotbar across every shelf connected to its chain.
     ///
-    /// Vanilla returns `SUCCESS.heldItemTransformedTo(...)`; Pumpkin drops the held-stack
-    /// mutation when the action is consumed, so the inventory writes and client syncs happen
+    /// Vanilla returns `SUCCESS.heldItemTransformedTo(...)`. A powered shelf swaps the whole
+    /// hotbar, so instead of changing `args.item_stack` the inventory writes and client syncs happen
     /// directly inside [`Self::swap_single_item`] / [`Self::swap_hotbar`].
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         // `!hand.equals(InteractionHand.OFF_HAND)` (`ShelfBlock.java:165`): only the main

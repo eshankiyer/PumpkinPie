@@ -645,8 +645,7 @@ impl EntitySelectorPredicate {
                 })
             }
             Self::Nbt(expected_nbt, invert) => {
-                let mut actual_nbt = NbtCompound::default();
-                entity.write_nbt(&mut actual_nbt);
+                let actual_nbt = crate::entity::save_entity_nbt(entity);
                 matches_nbt_compound(expected_nbt, &actual_nbt) ^ invert
             }
             Self::Predicate(_predicate_id, invert) => {
