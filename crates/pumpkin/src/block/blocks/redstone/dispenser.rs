@@ -657,7 +657,7 @@ impl DispenserBlock {
         let spawn_pos = Self::target_position(ctx).to_f64();
 
         let entity = Entity::new(ctx.world.clone(), spawn_pos, &EntityType::TNT);
-        let tnt = Arc::new(TNTEntity::new(entity, TNT_POWER, TNT_FUSE));
+        let tnt = Arc::new(TNTEntity::primed(entity, TNT_POWER, TNT_FUSE));
         ctx.world.spawn_entity(tnt);
         ctx.world
             .play_sound(Sound::EntityTntPrimed, SoundCategory::Blocks, &spawn_pos);

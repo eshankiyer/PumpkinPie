@@ -348,14 +348,14 @@ impl NBTStorage for ItemFrameEntity {
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.entity.read_nbt_non_mut(nbt);
 
-        if let Some(item_compound) = nbt.get_compound("Item")
-            && let Some(stack) = ItemStack::read_item_stack(item_compound)
-        {
-            *self
-                .item_stack
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = stack;
-        }
+        let stack = nbt
+            .get_compound("Item")
+            .and_then(ItemStack::read_item_stack)
+            .unwrap_or_else(|| ItemStack::EMPTY.clone());
+        *self
+            .item_stack
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = stack;
         let has_framed_map = self
             .item_stack
             .lock()

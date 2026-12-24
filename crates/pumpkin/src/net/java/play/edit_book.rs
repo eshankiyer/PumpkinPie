@@ -8,7 +8,11 @@ impl JavaClient {
             return;
         }
 
-        let pages: Vec<String> = packet.pages.iter().map(|p| (*p).to_string()).collect();
+        // Without pages there is nothing to store, and the book must not lose what it has.
+        let Some(pages) = &packet.pages else {
+            return;
+        };
+        let pages: Vec<String> = pages.iter().map(|p| (*p).to_string()).collect();
 
         if let Some(title) = packet.title {
             let mut written_book = ItemStack::new(1, &Item::WRITTEN_BOOK);

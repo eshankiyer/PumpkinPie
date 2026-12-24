@@ -13,7 +13,7 @@ use pumpkin_protocol::{
 use pumpkin_util::{math::vector3::Vector3, text::TextComponent};
 
 use crate::{
-    entity::{Entity, EntityBase, NBTStorage, living::LivingEntity},
+    entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, read_text_component},
     server::Server,
 };
 
@@ -369,7 +369,8 @@ impl DisplayEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        self.entity.set_synced_data(
+        // Forced, as in `set_interpolation_start_delta_ticks`.
+        self.entity.set_synced_data_forced(
             pumpkin_data::tracked_data::display::START_INTERPOLATION,
             VarInt(self.interpolation_start_delta_ticks.load(Ordering::Relaxed)),
         );
@@ -1125,9 +1126,7 @@ impl NBTStorage for TextDisplayEntity {
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.display.read_display_nbt(nbt);
-        if let Some(text_json) = nbt.get_string("text")
-            && let Ok(component) = pumpkin_util::serde_json::from_str(text_json)
-        {
+        if let Some(component) = nbt.get("text").and_then(read_text_component) {
             *self
                 .text
                 .lock()

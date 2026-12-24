@@ -11,7 +11,9 @@ use crate::{
 #[java_packet(EDIT_BOOK)]
 pub struct SEditBook<'a> {
     pub slot: VarInt,
-    pub pages: Vec<&'a str>,
+    /// `None` for clients before 1.17.1: they send the whole book item instead, which is not
+    /// understood.
+    pub pages: Option<Vec<&'a str>>,
     pub title: Option<&'a str>,
 }
 
@@ -48,7 +50,11 @@ impl<'a> ServerPacket<'a> for SEditBook<'a> {
             } else {
                 None
             };
-            Ok(Self { slot, pages, title })
+            Ok(Self {
+                slot,
+                pages: Some(pages),
+                title,
+            })
         } else {
             let _item = crate::codec::item_stack_seralizer::ItemStackSerializer::read_with_version(
                 read, version,
@@ -57,7 +63,7 @@ impl<'a> ServerPacket<'a> for SEditBook<'a> {
             let slot = read.get_var_int()?;
             Ok(Self {
                 slot,
-                pages: Vec::new(),
+                pages: None,
                 title: None,
             })
         }
@@ -72,8 +78,9 @@ impl crate::ClientPacket for SEditBook<'_> {
     ) -> Result<(), crate::ser::WritingError> {
         use crate::ser::NetworkWriteExt;
         write.write_var_int(&self.slot)?;
-        write.write_var_int(&VarInt(self.pages.len() as i32))?;
-        for page in &self.pages {
+        let pages = self.pages.as_deref().unwrap_or_default();
+        write.write_var_int(&VarInt(pages.len() as i32))?;
+        for page in pages {
             write.write_string_bounded(page, 1024)?;
         }
         if let Some(title) = self.title {
@@ -109,7 +116,7 @@ mod tests {
         };
         let ok = book(100);
         let read = SEditBook::read(&mut ok.as_slice(), &JavaMinecraftVersion::V_26_2).unwrap();
-        assert_eq!(read.pages.len(), 100);
+        assert_eq!(read.pages.map(|pages| pages.len()), Some(100));
         let too_many = book(101);
         assert!(SEditBook::read(&mut too_many.as_slice(), &JavaMinecraftVersion::V_26_2).is_err());
         let negative = book(-1);

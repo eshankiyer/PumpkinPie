@@ -524,7 +524,15 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
     if entity.resource_location() == banner::BannerBlockEntity::ID {
         // `components.getOrDefault(BANNER_PATTERNS, EMPTY)` replaces whatever `patterns` the
         // typed payload carried (`BannerBlockEntity.java:89-93`).
-        nbt.child_tags.remove("patterns");
+        // Banners picked before the component existed only have the raw list, so that is kept as
+        // long as the stack does not say otherwise.
+        if stack
+            .patch
+            .iter()
+            .any(|(component, _)| *component == DataComponent::BannerPatterns)
+        {
+            nbt.child_tags.remove("patterns");
+        }
         if let Some(patterns) = banner_patterns
             && !patterns.layers.is_empty()
             && let NbtTag::List(layers) = patterns.write_data()

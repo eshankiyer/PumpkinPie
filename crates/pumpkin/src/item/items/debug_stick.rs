@@ -108,7 +108,12 @@ impl DebugStickItem {
 
             let new_state_id = block.from_properties(&new_props).to_state_id(block);
             let world = player.world();
-            world.set_block_state(pos, new_state_id, BlockFlags::NOTIFY_ALL);
+            // `DebugStickItem.handleInteraction` leaves the neighbours alone.
+            world.set_block_state(
+                pos,
+                new_state_id,
+                BlockFlags::NOTIFY_LISTENERS | BlockFlags::FORCE_STATE,
+            );
 
             player.send_system_message_raw(
                 &TextComponent::translate(

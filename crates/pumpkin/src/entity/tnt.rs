@@ -26,6 +26,16 @@ impl TNTEntity {
             fuse: AtomicU32::new(fuse),
         }
     }
+
+    /// `PrimedTnt(Level, double, double, double, LivingEntity)`: freshly lit TNT hops in a random
+    /// direction. Summoned or loaded TNT keeps the motion it came with.
+    pub fn primed(entity: Entity, power: f32, fuse: u32) -> Self {
+        let angle = rand::random::<f64>() * TAU;
+        entity
+            .velocity
+            .store(Vector3::new(-angle.sin() * 0.02, 0.2, -angle.cos() * 0.02));
+        Self::new(entity, power, fuse)
+    }
 }
 
 impl NBTStorage for TNTEntity {}
@@ -83,11 +93,6 @@ impl EntityBase for TNTEntity {
     }
 
     fn init_data_tracker(&self) {
-        let pos: f64 = rand::random::<f64>() * TAU;
-
-        self.entity
-            .set_velocity(Vector3::new(-pos.sin() * 0.02, 0.2, -pos.cos() * 0.02));
-
         self.entity.set_synced_data(
             pumpkin_data::tracked_data::tnt::FUSE_ID,
             VarInt(self.fuse.load(Relaxed) as i32),

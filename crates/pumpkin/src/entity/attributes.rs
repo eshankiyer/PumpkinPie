@@ -544,7 +544,8 @@ mod tests {
             .find(|(attr, _)| attr.id == Attributes::MOVEMENT_SPEED.id);
         assert!(speed_attr.is_some());
         let (_, base_speed) = speed_attr.unwrap();
-        assert!((base_speed - 0.1).abs() < 1e-4);
+        // Vanilla's player speed is the float `0.1F`.
+        assert!((base_speed - f64::from(0.1f32)).abs() < f64::EPSILON);
     }
 
     #[test]

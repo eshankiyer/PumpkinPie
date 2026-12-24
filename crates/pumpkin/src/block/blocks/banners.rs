@@ -305,6 +305,36 @@ mod test {
         assert_eq!(layer.get_string("color"), Some("red"));
     }
 
+    /// Banners saved before `BANNER_PATTERNS` was supported only have the raw layers.
+    #[test]
+    fn layers_in_block_entity_data_survive_without_the_component() {
+        let layers = red_stripe_top().write_data();
+        let NbtTag::List(layers) = layers else {
+            panic!("layers should be a list");
+        };
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("id", BannerBlockEntity::ID.to_string());
+        nbt.put_list("patterns", layers);
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::WHITE_BANNER,
+            vec![(
+                DataComponent::BlockEntityData,
+                Some(Box::new(BlockEntityDataImpl { nbt }).to_dyn()),
+            )],
+        );
+        let placed = apply_components_from_item_stack(
+            &BannerBlockEntity::new(BlockPos::new(0, 64, 0)),
+            &stack,
+        )
+        .expect("the block entity data should rebuild the entity");
+        let placed = placed
+            .as_any()
+            .downcast_ref::<BannerBlockEntity>()
+            .expect("component application should preserve the banner type");
+        assert_eq!(placed.banner_patterns(), Some(red_stripe_top()));
+    }
+
     /// `applyImplicitComponents` sets the layers from `BANNER_PATTERNS` alone
     /// (`getOrDefault(BANNER_PATTERNS, EMPTY)`), overriding `patterns` in typed block-entity
     /// data. This is how a loom-made banner keeps its pattern when placed.

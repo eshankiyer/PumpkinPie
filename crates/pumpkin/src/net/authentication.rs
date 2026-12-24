@@ -184,14 +184,16 @@ pub fn is_texture_url_valid(url: &Url, config: &TextureConfig) -> Result<(), Tex
     {
         return Err(TextureError::DisallowedUrlScheme(scheme.to_string()));
     }
-    let Some(domain) = url.domain() else {
+    let Some(domain) = url.host_str() else {
         return Err(TextureError::InvalidURL);
     };
-    if !config
-        .allowed_url_domains
-        .iter()
-        .any(|allowed_domain| domain.ends_with(allowed_domain))
-    {
+    // An entry can name the port too.
+    let authority = url
+        .port_or_known_default()
+        .map_or_else(|| domain.to_string(), |port| format!("{domain}:{port}"));
+    if !config.allowed_url_domains.iter().any(|allowed_domain| {
+        domain.ends_with(allowed_domain) || authority.ends_with(allowed_domain)
+    }) {
         return Err(TextureError::DisallowedUrlDomain(domain.to_string()));
     }
     Ok(())
@@ -426,7 +428,33 @@ pub enum TextureError {
 
 #[cfg(test)]
 mod tests {
-    use super::ProfileTextures;
+    use super::{ProfileTextures, is_texture_url_valid};
+    use pumpkin_config::networking::auth::TextureConfig;
+    use reqwest::Url;
+
+    #[test]
+    fn texture_hosts_can_be_addresses_and_have_ports() {
+        let config = TextureConfig {
+            allowed_url_domains: vec![
+                ".minecraft.net".into(),
+                "192.168.1.10".into(),
+                "10.0.0.1:8080".into(),
+                "skins.example.com:8443".into(),
+            ],
+            ..TextureConfig::default()
+        };
+        let valid =
+            |url: &str| is_texture_url_valid(&Url::parse(url).expect("valid url"), &config).is_ok();
+        assert!(valid("http://textures.minecraft.net/texture/abc"));
+        assert!(valid("http://192.168.1.10/a.png"));
+        assert!(valid("http://192.168.1.10:81/a.png"));
+        assert!(valid("http://10.0.0.1:8080/a.png"));
+        assert!(valid("https://skins.example.com:8443/a.png"));
+        assert!(!valid("http://10.0.0.1/a.png"));
+        assert!(!valid("https://skins.example.com/a.png"));
+        assert!(!valid("http://192.168.1.11/a.png"));
+        assert!(!valid("http://minecraft.net.example.com/a.png"));
+    }
 
     // Third-party auth servers (drasl, Blessing Skin, littleskin.cn) don't send
     // `signatureRequired`. The profile must still parse. See issue #301.

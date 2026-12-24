@@ -71,7 +71,7 @@ impl TNTBlock {
             return false;
         }
 
-        let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, DEFAULT_FUSE));
+        let tnt = Arc::new(TNTEntity::primed(entity, DEFAULT_POWER, DEFAULT_FUSE));
         world.spawn_entity(tnt);
         world.play_sound(
             pumpkin_data::sound::Sound::EntityTntPrimed,
@@ -187,7 +187,7 @@ impl BlockBehaviour for TNTBlock {
         );
         let entity = Entity::new(args.world.clone(), spawn_pos, &EntityType::TNT);
         let fuse = rand::rng().random_range(0..DEFAULT_FUSE / 4) + DEFAULT_FUSE / 8;
-        let tnt = Arc::new(TNTEntity::new(entity, DEFAULT_POWER, fuse));
+        let tnt = Arc::new(TNTEntity::primed(entity, DEFAULT_POWER, fuse));
         args.world.spawn_entity(tnt);
     }
 
