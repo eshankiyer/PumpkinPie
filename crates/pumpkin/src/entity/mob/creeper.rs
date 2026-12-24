@@ -210,9 +210,8 @@ impl NBTStorage for CreeperEntity {
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
-        if let Some(powered) = nbt.get_bool("powered") {
-            self.charged.store(powered, Ordering::Relaxed);
-        }
+        self.charged
+            .store(nbt.get_bool("powered").unwrap_or(false), Ordering::Relaxed);
         if let Some(fuse) = nbt.get_short("Fuse") {
             self.fuse_time.store(i32::from(fuse), Ordering::Relaxed);
         }
@@ -241,9 +240,11 @@ impl Mob for CreeperEntity {
             pumpkin_data::tracked_data::creeper::FUSE_ID,
             VarInt(self.fuse_speed.load(Ordering::Relaxed)),
         );
-        if self.charged.load(Ordering::Relaxed) {
-            entity.set_synced_data(pumpkin_data::tracked_data::creeper::CHARGED, true);
-        }
+        // Always sent: `/data` can switch it off again (`Creeper.java:117`).
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::creeper::CHARGED,
+            self.charged.load(Ordering::Relaxed),
+        );
         if self.ignited.load(Ordering::Relaxed) {
             entity.set_synced_data(pumpkin_data::tracked_data::creeper::IS_IGNITED, true);
         }

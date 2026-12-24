@@ -1381,7 +1381,13 @@ impl TextComponent {
     /// Parses a text component from its NBT representation
     #[must_use]
     pub fn from_nbt(tag: &pumpkin_nbt::tag::NbtTag) -> Self {
-        serde_json::from_value(nbt_tag_to_json(tag)).unwrap_or_else(|_| Self::empty())
+        Self::try_from_nbt(tag).unwrap_or_else(Self::empty)
+    }
+
+    /// Like [`Self::from_nbt`], but `None` when the tag is not a text component.
+    #[must_use]
+    pub fn try_from_nbt(tag: &pumpkin_nbt::tag::NbtTag) -> Option<Self> {
+        serde_json::from_value(nbt_tag_to_json(tag)).ok()
     }
 
     /// Creates a new text component with plain text content.

@@ -809,6 +809,20 @@ impl World {
             }
         }
 
+        // The containers notice in their tick that the last viewer left, and the replaced one
+        // never ticks again: close the lid or the barrel now.
+        if [
+            &Block::CHEST,
+            &Block::TRAPPED_CHEST,
+            &Block::BARREL,
+            &Block::ENDER_CHEST,
+        ]
+        .contains(&block)
+            || block.has_tag(&tag::Block::MINECRAFT_SHULKER_BOXES)
+        {
+            current.tick(self);
+        }
+
         match nbt.get_compound("PumpkinCustomData") {
             Some(custom_data) => {
                 self.custom_block_entity_data
@@ -5485,6 +5499,9 @@ impl World {
     /// player-info updates and the level info before `ServerLevel.addNewPlayer` ->
     /// `ChunkMap.addEntity` pairs the player, so this must run after those packets.
     pub fn track_joined_player(&self, player: &Arc<Player>) {
+        // An update that was running when this player last disconnected can have put it back
+        // among the viewers of an entity, which would then never be spawned for it again.
+        self.entity_tracker.remove_entity(player.as_ref(), self);
         player.entity_tracking_ready.store(true, Ordering::Release);
         self.entity_tracker
             .add_entity(&(player.clone() as Arc<dyn EntityBase>), self);

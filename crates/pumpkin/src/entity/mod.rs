@@ -6907,9 +6907,7 @@ impl NBTStorage for Entity {
         self.set_glowing_tag(nbt.get_bool("Glowing").unwrap_or(false));
         // A tag without a name clears it (`Entity.load`).
         self.custom_name
-            .store(Arc::new(nbt.get_string("CustomName").and_then(
-                |name_json| pumpkin_util::serde_json::from_str(name_json).ok(),
-            )));
+            .store(Arc::new(nbt.get("CustomName").and_then(read_custom_name)));
         self.custom_name_visible
             .store(nbt.get_bool("CustomNameVisible").unwrap_or(false), Relaxed);
 
@@ -6925,30 +6923,29 @@ impl NBTStorage for Entity {
             }
         }
 
-        if let Some(tag_list) = nbt.get_list("Tags") {
-            let mut tags = self
-                .scoreboard_tags
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            tags.clear();
-            tags.extend(
-                tag_list
-                    .iter()
-                    .filter_map(|tag| tag.extract_string().map(str::to_owned))
-                    .take(MAX_SCOREBOARD_TAGS),
-            );
-        }
+        // `Entity.load` clears the tags first, so a compound without them removes them all.
+        let mut tags = self
+            .scoreboard_tags
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tags.clear();
+        tags.extend(
+            nbt.get_list("Tags")
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|tag| tag.extract_string().map(str::to_owned))
+                .take(MAX_SCOREBOARD_TAGS),
+        );
+        drop(tags);
 
-        if let Some(custom_data) = nbt
+        *self
+            .custom_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = nbt
             .get_compound("PumpkinCustomData")
             .or_else(|| nbt.get_compound("BukkitValues"))
-        {
-            let mut data = self
-                .custom_data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            *data = custom_data.clone();
-        }
+            .cloned()
+            .unwrap_or_default();
 
         // todo more...
     }
@@ -7108,6 +7105,28 @@ pub fn save_entity_nbt(entity: &dyn EntityBase) -> NbtCompound {
     nbt
 }
 
+/// Reads `CustomName` as `ComponentSerialization.CODEC` does: a plain string, a compound or a
+/// list. This server saves the name as a JSON string, so a string is tried as JSON first.
+fn read_custom_name(tag: &NbtTag) -> Option<TextComponent> {
+    match tag {
+        NbtTag::String(name) => Some(
+            pumpkin_util::serde_json::from_str(name)
+                .unwrap_or_else(|_| TextComponent::text(name.to_string())),
+        ),
+        other => TextComponent::try_from_nbt(other),
+    }
+}
+
+/// The equipment slots stored in `HandItems` and `ArmorItems`.
+const NBT_EQUIPMENT_SLOTS: [EquipmentSlot; 6] = [
+    EquipmentSlot::MAIN_HAND,
+    EquipmentSlot::OFF_HAND,
+    EquipmentSlot::FEET,
+    EquipmentSlot::LEGS,
+    EquipmentSlot::CHEST,
+    EquipmentSlot::HEAD,
+];
+
 /// `Entity.load`: mirrors [`save_entity_nbt`]. The entity keeps its own UUID.
 pub fn load_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
     if let Some(living) = entity.get_living_entity() {
@@ -7127,7 +7146,18 @@ pub fn reload_live_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
     let sent_pitch = base.last_sent_pitch.load(Relaxed);
     let sent_head_yaw = base.last_sent_head_yaw.load(Relaxed);
     let was_baby = base.age.load(Relaxed) < 0;
+    let mut old_equipment = Vec::new();
     if let Some(living) = entity.get_living_entity() {
+        // An empty or missing stack is skipped when reading, so the slots start out empty.
+        let mut equipment = living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for slot in NBT_EQUIPMENT_SLOTS {
+            let old = equipment.put(&slot, ItemStack::EMPTY.clone());
+            old_equipment.push((slot, old));
+        }
+        drop(equipment);
         // Reading only adds effects; `LivingEntity.readAdditionalSaveData` starts from none.
         living
             .active_effects
@@ -7143,12 +7173,13 @@ pub fn reload_live_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
 
     load_entity_nbt(entity, nbt);
 
-    // Loading marks the new position as sent. Clients still have the old one, so the next tick
-    // has to send the difference.
+    // Loading marks the new position as sent, but clients still have the old one. Displays and
+    // interactions never send their position when they tick, so it is sent right here.
     base.last_sent_pos.store(sent_pos);
     base.last_sent_yaw.store(sent_yaw, Relaxed);
     base.last_sent_pitch.store(sent_pitch, Relaxed);
     base.last_sent_head_yaw.store(sent_head_yaw, Relaxed);
+    base.send_pos_rot();
 
     let custom_name = (**base.custom_name.load()).clone();
     if let Some(name) = custom_name {
@@ -7162,8 +7193,35 @@ pub fn reload_live_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
     base.set_custom_name_visible(base.custom_name_visible.load(Relaxed));
     if let Some(living) = entity.get_living_entity() {
         living.set_health(living.health.load());
+
+        // `LivingEntity.updateDirtyEffects`: loading marks the effects dirty only if there are
+        // any, so with none left the flags stay as they were.
+        let has_effects = !living
+            .active_effects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
+        if has_effects {
+            base.set_glowing(living.has_effect(&pumpkin_data::effect::StatusEffect::GLOWING));
+            living.update_effect_visibility();
+        }
+
+        let equipment = living
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed: Vec<_> = old_equipment
+            .into_iter()
+            .filter_map(|(slot, old)| {
+                let new = equipment.get(&slot);
+                (!new.are_equal(&old)).then_some((slot, new))
+            })
+            .collect();
+        drop(equipment);
+        living.send_equipment_changes(&changed);
     }
     if let Some(mob) = entity.get_mob() {
+        mob.get_mob_entity().set_no_ai(base.no_ai.load(Relaxed));
         // Only the metadata half of the spawn setup: the other half rolls equipment.
         mob.mob_init_data_tracker();
         let is_baby = base.age.load(Relaxed) < 0;
