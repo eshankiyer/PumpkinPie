@@ -14,9 +14,11 @@ use syn::LitStr;
 /// Deserialized loot table as stored in the asset files.
 ///
 /// These are required to be defined twice because serde can't deserialize into static context for obvious reasons.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Debug)]
 pub struct LootTableStruct {
-    /// Category of this loot table (block, entity, chest, etc.).
+    /// Category of this loot table (block, entity, chest, etc.). Inline tables have none;
+    /// vanilla then uses `LootTable.DEFAULT_PARAM_SET`, which checks nothing.
+    #[serde(default)]
     r#type: LootTableTypeStruct,
     /// Namespaced random-sequence key used for deterministic rolls, if any.
     random_sequence: Option<String>,
@@ -121,20 +123,29 @@ impl ToTokens for ItemEntryStruct {
     }
 }
 
-/// Deserialized loot table reference entry holding the target loot table key.
+/// Deserialized nested loot table entry (`NestedLootTable`).
 #[derive(Deserialize, Clone, Debug)]
 pub struct LootTableEntryStruct {
-    /// Namespaced loot table key.
-    value: String,
+    value: NestedLootTableStruct,
+}
+
+/// The table of a nested entry: a namespaced key or a whole inline table.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(untagged)]
+pub enum NestedLootTableStruct {
+    Key(String),
+    Inline(Box<LootTableStruct>),
 }
 
 impl ToTokens for LootTableEntryStruct {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        let value = LitStr::new(&self.value, Span::call_site());
-
-        tokens.extend(quote! {
-            LootTableEntry {
-                value: #value,
+        tokens.extend(match &self.value {
+            NestedLootTableStruct::Key(key) => {
+                quote! { LootPoolEntryTypes::LootTable(LootTableEntry { value: #key }) }
+            }
+            NestedLootTableStruct::Inline(table) => {
+                let table = table.to_token_stream();
+                quote! { LootPoolEntryTypes::InlineLootTable(&#table) }
             }
         });
     }
@@ -284,7 +295,7 @@ impl ToTokens for LootPoolEntryTypesStruct {
                 tokens.extend(quote! { LootPoolEntryTypes::Item(#item) });
             }
             Self::LootTable(entry) => {
-                tokens.extend(quote! { LootPoolEntryTypes::LootTable(#entry) });
+                entry.to_tokens(tokens);
             }
             Self::Dynamic(entry) => {
                 tokens.extend(quote! { LootPoolEntryTypes::Dynamic(#entry) });
@@ -797,6 +808,12 @@ pub enum LootFunctionTypesStruct {
         #[serde(default)]
         add: bool,
     },
+    /// Applies a component patch to the stack.
+    #[serde(rename = "minecraft:set_components")]
+    SetComponents {
+        /// Component ids mapped to their values, emitted as raw JSON.
+        components: BTreeMap<String, serde_json::Value>,
+    },
     /// Increases count based on the level of a relevant enchantment.
     #[serde(rename = "minecraft:enchanted_count_increase")]
     EnchantedCountIncrease {
@@ -951,6 +968,13 @@ impl ToTokens for LootFunctionTypesStruct {
                         add: #add,
                     }
                 }
+            }
+            Self::SetComponents { components } => {
+                let components = components.iter().map(|(component, value)| {
+                    let value = value.to_string();
+                    quote! { (#component, #value) }
+                });
+                quote! { LootFunctionTypes::SetComponents { components: &[#(#components),*] } }
             }
             Self::SetOminousBottleAmplifier => {
                 quote! { LootFunctionTypes::SetOminousBottleAmplifier }
@@ -1332,10 +1356,11 @@ impl ToTokens for LootPoolEntryStruct {
 }
 
 /// Deserialized loot table category, tagged by its `"type"` field.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename = "snake_case")]
 pub enum LootTableTypeStruct {
     /// Nothing will be dropped.
+    #[default]
     #[serde(rename = "minecraft:empty")]
     Empty,
     /// Entity loot will be dropped.
@@ -1347,6 +1372,9 @@ pub enum LootTableTypeStruct {
     /// Chest loot will be generated.
     #[serde(rename = "minecraft:chest")]
     Chest,
+    /// Mob equipment will be generated.
+    #[serde(rename = "minecraft:equipment")]
+    Equipment,
 }
 
 impl ToTokens for LootTableTypeStruct {
@@ -1357,6 +1385,7 @@ impl ToTokens for LootTableTypeStruct {
             Self::Entity => quote! { LootTableType::Entity },
             Self::Block => quote! { LootTableType::Block },
             Self::Chest => quote! { LootTableType::Chest },
+            Self::Equipment => quote! { LootTableType::Equipment },
         };
 
         tokens.extend(name);
@@ -1367,8 +1396,8 @@ impl ToTokens for LootTableTypeStruct {
 const LOOT_TABLE_DIR: &str = "../../assets/datapacks/26_2/data/minecraft/loot_table";
 
 /// Directories whose tables are generated with the full loot model
-/// ([`LootTableStruct`]): block drops and entity drops.
-const FULL_MODEL_DIRS: [&str; 2] = ["blocks", "entities"];
+/// ([`LootTableStruct`]): block drops, entity drops and mob equipment.
+const FULL_MODEL_DIRS: [&str; 3] = ["blocks", "entities", "equipment"];
 
 /// Converts a relative table path (e.g. `"blocks/stone"`) to the identifier of
 /// its generated static (e.g. `BLOCKS_STONE`).
@@ -1446,7 +1475,7 @@ fn collect_json_paths(base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>)
 
 /// Generates `pumpkin-data/src/generated/loot_table.rs`:
 ///
-/// - one full-model `LootTable` static per block and entity table, looked up by
+/// - one full-model `LootTable` static per block, entity and equipment table, looked up by
 ///   [`get_loot_table`] and referenced from `Block::loot_table` /
 ///   `EntityType::loot_table`;
 /// - one `ChestLootTable` static per chest table, looked up by
@@ -1476,7 +1505,10 @@ pub fn build() -> TokenStream {
         all_tokens.extend(quote! {
             pub static #ident: LootTable = #table;
         });
-        keys.push(LitStr::new(&format!("minecraft:{relative}"), Span::call_site()));
+        keys.push(LitStr::new(
+            &format!("minecraft:{relative}"),
+            Span::call_site(),
+        ));
         short_keys.push(LitStr::new(relative, Span::call_site()));
         idents.push(ident);
     }
@@ -1491,8 +1523,8 @@ pub fn build() -> TokenStream {
 
         #all_tokens
 
-        /// Looks up a block or entity loot table by key (`minecraft:blocks/stone` or
-        /// `blocks/stone`).
+        /// Looks up a block, entity or equipment loot table by key (`minecraft:blocks/stone`
+        /// or `blocks/stone`).
         #[must_use]
         pub fn get_loot_table(key: &str) -> Option<&'static LootTable> {
             match key {
@@ -1727,21 +1759,20 @@ mod chest {
                         // field to every registered enchantment
                         // (`EnchantRandomlyFunction.java:75-77`), encoded here as an
                         // empty candidate list.
-                        let enchant_randomly =
-                            entry
-                                .functions
-                                .iter()
-                                .find(|f| f.function == "minecraft:enchant_randomly")
-                                .map(|f| match &f.options {
-                                    Some(EnchantRandomlyOptionsStruct::Single(value)) => {
-                                        vec![LitStr::new(value, Span::call_site())]
-                                    }
-                                    Some(EnchantRandomlyOptionsStruct::Multiple(values)) => values
-                                        .iter()
-                                        .map(|value| LitStr::new(value, Span::call_site()))
-                                        .collect(),
-                                    None => Vec::new(),
-                                });
+                        let enchant_randomly = entry
+                            .functions
+                            .iter()
+                            .find(|f| f.function == "minecraft:enchant_randomly")
+                            .map(|f| match &f.options {
+                                Some(EnchantRandomlyOptionsStruct::Single(value)) => {
+                                    vec![LitStr::new(value, Span::call_site())]
+                                }
+                                Some(EnchantRandomlyOptionsStruct::Multiple(values)) => values
+                                    .iter()
+                                    .map(|value| LitStr::new(value, Span::call_site()))
+                                    .collect(),
+                                None => Vec::new(),
+                            });
                         let enchant_randomly_tokens = enchant_randomly.map_or_else(
                             || quote! { None },
                             |options| quote! { Some(&[#(#options),*]) },

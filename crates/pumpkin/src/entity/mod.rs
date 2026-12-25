@@ -6946,9 +6946,9 @@ impl NBTStorage for Entity {
         if let Some(position) = nbt.get_list("Pos")
             && position.len() >= 3
         {
-            let x = position[0].extract_double().unwrap_or(0.0);
-            let y = position[1].extract_double().unwrap_or(0.0);
-            let z = position[2].extract_double().unwrap_or(0.0);
+            let x = position[0].as_f64().unwrap_or(0.0);
+            let y = position[1].as_f64().unwrap_or(0.0);
+            let z = position[2].as_f64().unwrap_or(0.0);
             let pos = Vector3::new(x, y, z);
             self.set_pos(pos);
             self.last_sent_pos.store(pos);
@@ -6956,16 +6956,16 @@ impl NBTStorage for Entity {
         if let Some(velocity) = nbt.get_list("Motion")
             && velocity.len() >= 3
         {
-            let x = velocity[0].extract_double().unwrap_or(0.0);
-            let y = velocity[1].extract_double().unwrap_or(0.0);
-            let z = velocity[2].extract_double().unwrap_or(0.0);
+            let x = velocity[0].as_f64().unwrap_or(0.0);
+            let y = velocity[1].as_f64().unwrap_or(0.0);
+            let z = velocity[2].as_f64().unwrap_or(0.0);
             self.velocity.store(Vector3::new(x, y, z));
         }
         if let Some(rotation) = nbt.get_list("Rotation")
             && rotation.len() >= 2
         {
-            let yaw = rotation[0].extract_float().unwrap_or(0.0);
-            let pitch = rotation[1].extract_float().unwrap_or(0.0);
+            let yaw = rotation[0].as_f32().unwrap_or(0.0);
+            let pitch = rotation[1].as_f32().unwrap_or(0.0);
             self.set_rotation(yaw, pitch);
             let yaw_byte = (yaw * 256.0 / 360.0).rem_euclid(256.0) as u8;
             let pitch_byte = (pitch * 256.0 / 360.0).rem_euclid(256.0) as u8;
@@ -7200,14 +7200,16 @@ pub(crate) fn read_text_component(tag: &NbtTag) -> Option<TextComponent> {
     }
 }
 
-/// The equipment slots stored in `HandItems` and `ArmorItems`.
-const NBT_EQUIPMENT_SLOTS: [EquipmentSlot; 6] = [
+/// The equipment slots stored in `HandItems`, `ArmorItems` and `equipment`.
+const NBT_EQUIPMENT_SLOTS: [EquipmentSlot; 8] = [
     EquipmentSlot::MAIN_HAND,
     EquipmentSlot::OFF_HAND,
     EquipmentSlot::FEET,
     EquipmentSlot::LEGS,
     EquipmentSlot::CHEST,
     EquipmentSlot::HEAD,
+    EquipmentSlot::BODY,
+    EquipmentSlot::SADDLE,
 ];
 
 /// `Entity.load`: mirrors [`save_entity_nbt`]. The entity keeps its own UUID.

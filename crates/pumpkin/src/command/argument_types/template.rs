@@ -15,7 +15,7 @@ impl<S: CommandSource> ArgumentType<S> for TemplateNameArgumentType {
 
     fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {
         let identifier = Identifier::from_reader(reader)?;
-        Ok(identifier.path().to_string())
+        Ok(identifier.to_string())
     }
 
     fn list_suggestions(
@@ -25,7 +25,7 @@ impl<S: CommandSource> ArgumentType<S> for TemplateNameArgumentType {
     ) -> Suggestions {
         let names = pumpkin_world::generation::structure::template::all_template_names();
         builder
-            .filter_and_suggest_iter(names.iter().map(|n| format!("minecraft:{n}")))
+            .filter_and_suggest_iter(names.iter().copied())
             .build()
     }
 

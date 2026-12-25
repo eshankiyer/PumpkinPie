@@ -205,10 +205,11 @@ impl NbtCompound {
         );
     }
 
-    /// Returns the named byte value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as a byte, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_byte(&self, name: &str) -> Option<i8> {
-        self.get(name).and_then(super::tag::NbtTag::extract_byte)
+        self.get(name).and_then(super::tag::NbtTag::as_i8)
     }
 
     /// Returns the named tag.
@@ -225,40 +226,45 @@ impl NbtCompound {
         self.child_tags.contains_key(name)
     }
 
-    /// Returns the named short value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as a short, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_short(&self, name: &str) -> Option<i16> {
-        self.get(name).and_then(super::tag::NbtTag::extract_short)
+        self.get(name).and_then(super::tag::NbtTag::as_i16)
     }
 
-    /// Returns the named integer value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as an integer, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_int(&self, name: &str) -> Option<i32> {
-        self.get(name).and_then(super::tag::NbtTag::extract_int)
+        self.get(name).and_then(super::tag::NbtTag::as_i32)
     }
 
-    /// Returns the named long value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as a long, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_long(&self, name: &str) -> Option<i64> {
-        self.get(name).and_then(super::tag::NbtTag::extract_long)
+        self.get(name).and_then(super::tag::NbtTag::as_i64)
     }
 
-    /// Returns the named float value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as a float, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_float(&self, name: &str) -> Option<f32> {
-        self.get(name).and_then(super::tag::NbtTag::extract_float)
+        self.get(name).and_then(super::tag::NbtTag::as_f32)
     }
 
-    /// Returns the named double value, or `None` if the tag is absent or has another type.
+    /// Returns the named number as a double, or `None` if the tag is absent or not a number.
+    /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
     pub fn get_double(&self, name: &str) -> Option<f64> {
-        self.get(name).and_then(super::tag::NbtTag::extract_double)
+        self.get(name).and_then(super::tag::NbtTag::as_f64)
     }
 
-    /// Returns the named byte as a boolean, where zero is `false`.
+    /// Returns the named number as a boolean, where a zero byte value is `false`.
     #[must_use]
     pub fn get_bool(&self, name: &str) -> Option<bool> {
-        self.get(name).and_then(super::tag::NbtTag::extract_bool)
+        self.get_byte(name).map(|byte| byte != 0)
     }
 
     /// Returns the named string, or `None` if the tag is absent or has another type.
@@ -448,6 +454,7 @@ impl Display for NbtTag {
 #[cfg(test)]
 mod tests {
     use super::NbtCompound;
+    use crate::tag::NbtTag;
     use uuid::Uuid;
 
     #[test]
@@ -462,5 +469,26 @@ mod tests {
         let mut short = NbtCompound::new();
         short.put("UUID", crate::tag::NbtTag::IntArray(vec![1, 2, 3]));
         assert_eq!(short.get_uuid("UUID"), None);
+    }
+
+    /// Hand-written SNBT rarely has the exact number type; `TagValueInput` converts it.
+    #[test]
+    fn numeric_getters_convert_every_numeric_tag() {
+        let mut nbt = NbtCompound::new();
+        nbt.put("int", NbtTag::Int(1));
+        nbt.put("big", NbtTag::Int(257));
+        nbt.put("double", NbtTag::Double(-1.5));
+        nbt.put("long", NbtTag::Long(1 << 40));
+        nbt.put_string("text", "1".to_string());
+
+        assert_eq!(nbt.get_bool("int"), Some(true));
+        assert_eq!(nbt.get_byte("big"), Some(1));
+        assert_eq!(nbt.get_short("big"), Some(257));
+        assert_eq!(nbt.get_float("int"), Some(1.0));
+        assert_eq!(nbt.get_int("double"), Some(-2));
+        assert_eq!(nbt.get_double("double"), Some(-1.5));
+        assert_eq!(nbt.get_long("long"), Some(1 << 40));
+        assert_eq!(nbt.get_int("text"), None);
+        assert_eq!(nbt.get_bool("missing"), None);
     }
 }

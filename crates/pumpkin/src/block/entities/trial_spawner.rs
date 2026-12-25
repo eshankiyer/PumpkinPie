@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use uuid::Uuid;
 
-use crate::entity::NBTStorage;
 use crate::entity::item::ItemEntity;
+use crate::entity::load_entity_nbt;
 use crate::entity::mob::Mob;
 use crate::entity::{Entity, ominous_item_spawner::OminousItemSpawnerEntity};
 use crate::plugin::api::events::entity::item_spawn::ItemSpawnEvent;
@@ -343,10 +343,11 @@ fn equip_from_spawn_data(mob: &dyn Mob, pos: Vector3<f64>, spawn_data: &NbtCompo
     let Some(equipment) = spawn_data.get_compound("equipment") else {
         return;
     };
-    let Some(table) = equipment
-        .get_string("loot_table")
-        .and_then(pumpkin_data::loot_table::get_loot_table)
-    else {
+    let Some(key) = equipment.get_string("loot_table") else {
+        return;
+    };
+    let Some(table) = pumpkin_data::loot_table::get_loot_table(key) else {
+        tracing::warn!("Trial spawner equipment table {key} is not available");
         return;
     };
     let living = &mob.get_mob_entity().living_entity;
@@ -883,12 +884,7 @@ impl TrialSpawnerBlockEntity {
         let uuid = uuid::Uuid::new_v4();
         let entity = crate::entity::r#type::from_type(entity_type, spawn_pos, world, uuid);
         if let Some(entity_nbt) = spawn_data.get_compound("entity") {
-            if let Some(living) = entity.get_living_entity() {
-                living.read_nbt_non_mut(entity_nbt);
-            } else {
-                entity.get_entity().read_nbt_non_mut(entity_nbt);
-            }
-            entity.read_nbt_non_mut(entity_nbt);
+            load_entity_nbt(entity.as_ref(), entity_nbt);
         }
         // TrialSpawner.java:203 `snapTo` runs after the NBT is read and randomises the yaw.
         entity
@@ -1824,6 +1820,60 @@ mod tests {
             Some(true)
         );
         assert_eq!(baby.loot_tables_to_eject, super::default_loot_tables());
+    }
+
+    /// Every equipment table a built-in configuration names must exist and must reach the mob:
+    /// `EquipmentUser.equip` (`EquipmentUser.java:21-51`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ominous_spawners_equip_their_mobs() {
+        use pumpkin_data::data_component_impl::{EnchantmentsImpl, EquipmentSlot, TrimImpl};
+        use pumpkin_util::math::vector3::Vector3;
+
+        let (_directory, world) = crate::world::test_support::test_world();
+        for (key, weapons) in [
+            (
+                "trial_chamber/melee/zombie/ominous",
+                ["iron_sword", "diamond_sword"].as_slice(),
+            ),
+            ("trial_chamber/ranged/skeleton/ominous", ["bow"].as_slice()),
+        ] {
+            let config = built_in_config(key).expect("known key must resolve");
+            let (entity_type, _, spawn_data) = &config.spawn_potentials[0];
+            let mut armor_pieces = 0;
+            for _ in 0..64 {
+                let entity = crate::entity::r#type::from_type(
+                    entity_type,
+                    Vector3::new(0.0, 100.0, 0.0),
+                    &world,
+                    uuid::Uuid::new_v4(),
+                );
+                let mob = entity.get_mob().expect("a mob");
+                super::equip_from_spawn_data(mob, Vector3::new(0.0, 100.0, 0.0), spawn_data);
+
+                let living = entity.get_living_entity().expect("a living entity");
+                let equipment = living.entity_equipment.lock().unwrap();
+                let weapon = equipment.get(&EquipmentSlot::MAIN_HAND);
+                assert!(
+                    weapons.contains(&weapon.item.registry_key),
+                    "{key} gave {}",
+                    weapon.item.registry_key
+                );
+                for slot in [EquipmentSlot::HEAD, EquipmentSlot::CHEST] {
+                    let armor = equipment.get(&slot);
+                    if armor.is_empty() {
+                        continue;
+                    }
+                    armor_pieces += 1;
+                    assert!(armor.get_data_component::<TrimImpl>().is_some());
+                    let enchantments = armor
+                        .get_data_component::<EnchantmentsImpl>()
+                        .expect("trial chamber armor is enchanted");
+                    assert_eq!(enchantments.enchantment.len(), 3);
+                }
+            }
+            // Each of the two pieces has a chance of one half.
+            assert!((24..=104).contains(&armor_pieces), "{armor_pieces} of 128");
+        }
     }
 
     #[test]

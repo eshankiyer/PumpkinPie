@@ -329,21 +329,29 @@ impl NBTStorage for ShulkerEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.mob_entity.living_entity.write_nbt(nbt);
         nbt.put_byte("AttachFace", self.attach_face.load(Ordering::Relaxed) as i8);
-        nbt.put_byte("PeekAmount", self.peek_amount.load(Ordering::Relaxed) as i8);
+        nbt.put_byte("Peek", self.peek_amount.load(Ordering::Relaxed) as i8);
         nbt.put_byte("Color", self.color.load(Ordering::Relaxed) as i8);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
-        if let Some(face) = nbt.get_byte("AttachFace") {
-            self.attach_face.store(face as u8, Ordering::Relaxed);
-        }
-        if let Some(peek) = nbt.get_byte("PeekAmount") {
-            self.peek_amount.store(peek as u8, Ordering::Relaxed);
-        }
-        if let Some(color) = nbt.get_byte("Color") {
-            self.color.store(color as u8, Ordering::Relaxed);
-        }
+        // `Shulker.readAdditionalSaveData` writes the synced values, with these defaults.
+        let face = nbt
+            .get_int("AttachFace")
+            .and_then(|face| BlockDirection::try_from(face).ok())
+            .unwrap_or(DEFAULT_ATTACH_FACE);
+        self.set_attach_face(face);
+        // Earlier versions of this server saved the peek as `PeekAmount`.
+        let peek = nbt
+            .get_byte("Peek")
+            .or_else(|| nbt.get_byte("PeekAmount"))
+            .unwrap_or(0) as u8;
+        self.peek_amount.store(peek, Ordering::Relaxed);
+        self.mob_entity
+            .living_entity
+            .entity
+            .set_synced_data(pumpkin_data::tracked_data::shulker::PEEK_ID, peek);
+        self.set_color(nbt.get_byte("Color").map(|color| color as u8));
     }
 }
 

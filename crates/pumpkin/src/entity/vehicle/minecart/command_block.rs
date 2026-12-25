@@ -192,6 +192,7 @@ impl CommandBlockMinecart {
             nbt.get_bool("TrackOutput").unwrap_or(true),
             Ordering::Relaxed,
         );
+        self.command_block.read_last_execution(nbt);
     }
 
     /// Port of `MinecartCommandBlock.addAdditionalSaveData`
@@ -223,7 +224,7 @@ impl CommandBlockMinecart {
                     .to_string(),
             );
         }
-        nbt.put_bool("UpdateLastExecution", false);
+        self.command_block.write_last_execution(nbt);
     }
 
     /// Port of `MinecartCommandBlock.interact`

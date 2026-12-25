@@ -49,32 +49,52 @@ impl CommandBlock {
         world.schedule_block_tick(block, *pos, 1, TickPriority::Normal);
     }
 
+    /// Port of `BaseCommandBlock.performCommand` (`BaseCommandBlock.java:89-130`). Returns
+    /// `false` if the block already ran in this tick.
     fn execute(
         server: &Arc<Server>,
-        world: Arc<World>,
+        world: &Arc<World>,
         block_entity: Arc<dyn BlockEntity>,
         command: &str,
-    ) {
+    ) -> bool {
         let command_blocks_work = { world.level_info.load().game_rules.command_blocks_work };
         if !command_blocks_work {
-            return;
+            return true;
         }
 
         let Ok(command_entity) = Arc::downcast::<CommandBlockEntity>(block_entity) else {
             warn!("Failed to downcast block entity to CommandBlockEntity");
-            return;
+            return true;
         };
+        let game_time = world.get_world_age();
+        if command_entity.has_executed_at(game_time) {
+            return false;
+        }
 
         if command.is_empty() {
             command_entity.success_count.store(0, Ordering::Release);
         } else {
-            let source = command_entity.counting_source(world, server);
+            let source = command_entity.counting_source(world.clone(), server);
 
             server
                 .command_dispatcher
                 .load()
                 .handle_command(&source, command);
         }
+        command_entity.record_execution(game_time);
+        // `/data` replaces the block entity where vanilla loads into it, so a command that
+        // changed its own block leaves another one behind.
+        if let Some(current) = world.get_block_entity(&command_entity.position.load())
+            && let Some(current) = current.as_any().downcast_ref::<CommandBlockEntity>()
+            && !std::ptr::eq(current, &raw const *command_entity)
+        {
+            current.success_count.store(
+                command_entity.success_count.load(Ordering::Acquire),
+                Ordering::Release,
+            );
+            current.record_execution(game_time);
+        }
+        true
     }
 
     fn chain_execute(server: &Arc<Server>, world: &Arc<World>, start: BlockPos) {
@@ -122,7 +142,11 @@ impl CommandBlock {
                         warn!("Command block entity disappeared during execution");
                         break;
                     };
-                    Self::execute(server, world.clone(), entity, &command);
+                    // A chain that leads back into itself ends at the first block that
+                    // already ran in this tick (`CommandBlock.java:202-204`).
+                    if !Self::execute(server, world, entity, &command) {
+                        break;
+                    }
                     world.update_comparators(&pos, block);
                 } else if props.conditional {
                     command_entity.success_count.store(0, Ordering::Release);
@@ -245,7 +269,7 @@ impl BlockBehaviour for CommandBlock {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
-                Self::execute(&server, args.world.clone(), block_entity.clone(), &command);
+                Self::execute(&server, args.world, block_entity.clone(), &command);
                 Self::chain_execute(
                     &server,
                     args.world,

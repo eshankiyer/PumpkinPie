@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicI8, AtomicI32, AtomicU8, Ordering},
 };
 
-use pumpkin_data::{damage::DamageType, item_stack::ItemStack};
+use pumpkin_data::{Block, BlockStateId, damage::DamageType, item_stack::ItemStack};
 use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use pumpkin_protocol::{
     codec::{item_stack_seralizer::ItemStackSerializer, var_int::VarInt},
@@ -13,7 +13,12 @@ use pumpkin_protocol::{
 use pumpkin_util::{math::vector3::Vector3, text::TextComponent};
 
 use crate::{
-    entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, read_text_component},
+    entity::{
+        Entity, EntityBase, NBTStorage,
+        falling::{read_block_state, write_block_state},
+        living::LivingEntity,
+        read_text_component,
+    },
     server::Server,
 };
 
@@ -629,9 +634,9 @@ impl DisplayEntity {
             if let Some(t_list) = transform.get_list("translation")
                 && t_list.len() >= 3
             {
-                let x = t_list[0].extract_float().unwrap_or(0.0);
-                let y = t_list[1].extract_float().unwrap_or(0.0);
-                let z = t_list[2].extract_float().unwrap_or(0.0);
+                let x = t_list[0].as_f32().unwrap_or(0.0);
+                let y = t_list[1].as_f32().unwrap_or(0.0);
+                let z = t_list[2].as_f32().unwrap_or(0.0);
                 *self
                     .translation
                     .lock()
@@ -640,9 +645,9 @@ impl DisplayEntity {
             if let Some(s_list) = transform.get_list("scale")
                 && s_list.len() >= 3
             {
-                let x = s_list[0].extract_float().unwrap_or(1.0);
-                let y = s_list[1].extract_float().unwrap_or(1.0);
-                let z = s_list[2].extract_float().unwrap_or(1.0);
+                let x = s_list[0].as_f32().unwrap_or(1.0);
+                let y = s_list[1].as_f32().unwrap_or(1.0);
+                let z = s_list[2].as_f32().unwrap_or(1.0);
                 *self
                     .scale
                     .lock()
@@ -651,10 +656,10 @@ impl DisplayEntity {
             if let Some(lr_list) = transform.get_list("left_rotation")
                 && lr_list.len() >= 4
             {
-                let x = lr_list[0].extract_float().unwrap_or(0.0);
-                let y = lr_list[1].extract_float().unwrap_or(0.0);
-                let z = lr_list[2].extract_float().unwrap_or(0.0);
-                let w = lr_list[3].extract_float().unwrap_or(1.0);
+                let x = lr_list[0].as_f32().unwrap_or(0.0);
+                let y = lr_list[1].as_f32().unwrap_or(0.0);
+                let z = lr_list[2].as_f32().unwrap_or(0.0);
+                let w = lr_list[3].as_f32().unwrap_or(1.0);
                 *self
                     .left_rotation
                     .lock()
@@ -663,10 +668,10 @@ impl DisplayEntity {
             if let Some(rr_list) = transform.get_list("right_rotation")
                 && rr_list.len() >= 4
             {
-                let x = rr_list[0].extract_float().unwrap_or(0.0);
-                let y = rr_list[1].extract_float().unwrap_or(0.0);
-                let z = rr_list[2].extract_float().unwrap_or(0.0);
-                let w = rr_list[3].extract_float().unwrap_or(1.0);
+                let x = rr_list[0].as_f32().unwrap_or(0.0);
+                let y = rr_list[1].as_f32().unwrap_or(0.0);
+                let z = rr_list[2].as_f32().unwrap_or(0.0);
+                let w = rr_list[3].as_f32().unwrap_or(1.0);
                 *self
                     .right_rotation
                     .lock()
@@ -705,7 +710,9 @@ impl BlockDisplayEntity {
 impl NBTStorage for BlockDisplayEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.display.write_display_nbt(nbt);
-        nbt.put_int("block_state", self.block_state.load(Ordering::Relaxed));
+        let state = BlockStateId::new(self.block_state.load(Ordering::Relaxed) as u16)
+            .unwrap_or(Block::AIR.default_state.id);
+        nbt.put_compound("block_state", write_block_state(state));
     }
 
     fn read_nbt(&mut self, nbt: &mut NbtCompound) {
@@ -714,7 +721,13 @@ impl NBTStorage for BlockDisplayEntity {
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.display.read_display_nbt(nbt);
-        if let Some(state) = nbt.get_int("block_state") {
+        // Earlier versions of this server saved the state id.
+        let state = nbt
+            .get_compound("block_state")
+            .and_then(read_block_state)
+            .map(|state| i32::from(state.id.as_u16()))
+            .or_else(|| nbt.get_int("block_state"));
+        if let Some(state) = state {
             self.block_state.store(state, Ordering::Relaxed);
         }
     }

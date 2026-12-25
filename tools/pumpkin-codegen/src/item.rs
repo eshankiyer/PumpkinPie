@@ -890,7 +890,9 @@ impl ToTokens for ItemComponents {
             tokens.extend(quote! { (MapColor, &MapColorImpl { rgb: #rgb }), });
         }
         if self.map_decorations.is_some() {
-            tokens.extend(quote! { (MapDecorations, &MapDecorationsImpl { decorations: Vec::new() }), });
+            tokens.extend(
+                quote! { (MapDecorations, &MapDecorationsImpl { decorations: Vec::new() }), },
+            );
         }
         if let Some(charge) = self.minimum_attack_charge {
             let charge = float_literal(charge);
@@ -959,7 +961,9 @@ impl ToTokens for ItemComponents {
                 .as_str()
                 .expect("provides_trim_material must be a trim material reference");
             let variant = Ident::new(
-                &key.strip_prefix("minecraft:").unwrap_or(key).to_pascal_case(),
+                &key.strip_prefix("minecraft:")
+                    .unwrap_or(key)
+                    .to_pascal_case(),
                 Span::call_site(),
             );
             tokens.extend(quote! {

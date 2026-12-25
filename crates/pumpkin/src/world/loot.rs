@@ -13,11 +13,12 @@ use pumpkin_data::{Block, BlockState, item::Item};
 use std::sync::Arc;
 
 use crate::block::entities::decorated_pot::DecoratedPotBlockEntity;
+use crate::data::datapack::test_loader::json_value_to_nbt;
 use pumpkin_util::{
     loot_table::{
         LootCondition, LootFireworkExplosionOperation, LootFunction, LootFunctionBonusParameter,
         LootFunctionNumberProvider, LootFunctionTypes, LootNameTarget, LootPoolEntry,
-        LootPoolEntryTypes, LootTable,
+        LootPoolEntryTypes, LootTable, LootTableType,
     },
     random::{RandomGenerator, RandomImpl, get_seed, xoroshiro128::Xoroshiro},
     text::TextComponent,
@@ -126,98 +127,112 @@ impl LootTableExt for LootTable {
         } else {
             RandomGenerator::Xoroshiro(Xoroshiro::from_seed(get_seed()))
         };
-
-        if let Some(pools) = self.pools {
-            for pool in pools {
-                if let Some(conditions) = pool.conditions
-                    && !conditions.iter().all(|cond| cond.is_fulfilled(&params))
-                {
-                    continue;
-                }
-
-                let rolls = pool.rolls.get(&mut random) as i32
-                    + (pool.bonus_rolls.get(&mut random) * params.luck).floor() as i32;
-
-                for _ in 0..rolls {
-                    let mut total_weight = 0;
-                    // `Option<&Item>` fans an `expand: true` tag entry out into one candidate
-                    // per tag item, each carrying the entry's own weight (`LootPool.addRandomItem`
-                    // calling `LootPoolEntryContainer.expand`, `LootPool.java:70-77`, driven by
-                    // `TagEntry.expandTag`, `TagEntry.java:50-65`), rather than contributing the
-                    // entry's weight once and choosing an item internally.
-                    let mut valid_entries: Vec<(&LootPoolEntry, i32, Option<&Item>)> = Vec::new();
-
-                    for entry in pool.entries {
-                        if entry
-                            .conditions
-                            .as_ref()
-                            .is_none_or(|c| c.iter().all(|cond| cond.is_fulfilled(&params)))
-                        {
-                            let weight = (entry.weight as f32 + entry.quality as f32 * params.luck)
-                                .floor() as i32;
-                            let weight = weight.max(0);
-
-                            if let LootPoolEntryTypes::Tag(tag) = &entry.content
-                                && tag.expand
-                            {
-                                for item in resolve_tag_items(tag.name) {
-                                    total_weight += weight;
-                                    valid_entries.push((entry, weight, Some(item)));
-                                }
-                            } else {
-                                total_weight += weight;
-                                valid_entries.push((entry, weight, None));
-                            }
-                        }
-                    }
-
-                    if total_weight == 0 || valid_entries.is_empty() {
-                        continue;
-                    }
-
-                    let mut r = random.next_bounded_i32(total_weight);
-
-                    for (entry, weight, forced_item) in valid_entries {
-                        r -= weight;
-                        if r < 0 {
-                            let loot = forced_item.map_or_else(
-                                || entry.get_loot(&params),
-                                |item| {
-                                    let mut item_stacks = vec![ItemStack::new(1, item)];
-                                    if let Some(functions) = entry.functions {
-                                        for function in functions {
-                                            function.apply(&mut item_stacks, &params);
-                                        }
-                                    }
-                                    Some(item_stacks)
-                                },
-                            );
-                            if let Some(mut loot) = loot {
-                                // Vanilla decorates each selected entry with the pool's functions
-                                // before the result consumer receives it (`LootPool.java:97-103`).
-                                if let Some(functions) = pool.functions {
-                                    for function in functions {
-                                        function.apply(&mut loot, &params);
-                                    }
-                                }
-                                for stack in loot {
-                                    if stack.item_count > 0 {
-                                        push_split_stack(&mut stacks, stack);
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        roll_table(self, &params, &mut random, &mut stacks);
         stacks
     }
 }
 
+/// `LootTable.getRandomItemsRaw` (`LootTable.java:91-105`): rolls every pool with the random
+/// source of the outermost table, so a nested table does not start a sequence of its own.
+fn roll_table(
+    table: &LootTable,
+    params: &LootContextParameters,
+    random: &mut RandomGenerator,
+    stacks: &mut Vec<ItemStack>,
+) {
+    if let Some(pools) = table.pools {
+        for pool in pools {
+            if let Some(conditions) = pool.conditions
+                && !conditions.iter().all(|cond| cond.is_fulfilled(params))
+            {
+                continue;
+            }
+
+            let rolls = pool.rolls.get(random) as i32
+                + (pool.bonus_rolls.get(random) * params.luck).floor() as i32;
+
+            for _ in 0..rolls {
+                let mut total_weight = 0;
+                // `Option<&Item>` fans an `expand: true` tag entry out into one candidate
+                // per tag item, each carrying the entry's own weight (`LootPool.addRandomItem`
+                // calling `LootPoolEntryContainer.expand`, `LootPool.java:70-77`, driven by
+                // `TagEntry.expandTag`, `TagEntry.java:50-65`), rather than contributing the
+                // entry's weight once and choosing an item internally.
+                let mut valid_entries: Vec<(&LootPoolEntry, i32, Option<&Item>)> = Vec::new();
+
+                for entry in pool.entries {
+                    if entry
+                        .conditions
+                        .as_ref()
+                        .is_none_or(|c| c.iter().all(|cond| cond.is_fulfilled(params)))
+                    {
+                        let weight = (entry.weight as f32 + entry.quality as f32 * params.luck)
+                            .floor() as i32;
+                        let weight = weight.max(0);
+
+                        if let LootPoolEntryTypes::Tag(tag) = &entry.content
+                            && tag.expand
+                        {
+                            for item in resolve_tag_items(tag.name) {
+                                total_weight += weight;
+                                valid_entries.push((entry, weight, Some(item)));
+                            }
+                        } else {
+                            total_weight += weight;
+                            valid_entries.push((entry, weight, None));
+                        }
+                    }
+                }
+
+                if total_weight == 0 || valid_entries.is_empty() {
+                    continue;
+                }
+
+                let mut r = random.next_bounded_i32(total_weight);
+
+                for (entry, weight, forced_item) in valid_entries {
+                    r -= weight;
+                    if r < 0 {
+                        let loot = forced_item.map_or_else(
+                            || entry.get_loot(params, random),
+                            |item| {
+                                let mut item_stacks = vec![ItemStack::new(1, item)];
+                                if let Some(functions) = entry.functions {
+                                    for function in functions {
+                                        function.apply(&mut item_stacks, params);
+                                    }
+                                }
+                                Some(item_stacks)
+                            },
+                        );
+                        if let Some(mut loot) = loot {
+                            // Vanilla decorates each selected entry with the pool's functions
+                            // before the result consumer receives it (`LootPool.java:97-103`).
+                            if let Some(functions) = pool.functions {
+                                for function in functions {
+                                    function.apply(&mut loot, params);
+                                }
+                            }
+                            for stack in loot {
+                                if stack.item_count > 0 {
+                                    push_split_stack(stacks, stack);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 trait LootPoolEntryExt {
-    fn get_loot(&self, params: &LootContextParameters) -> Option<Vec<ItemStack>>;
+    fn get_loot(
+        &self,
+        params: &LootContextParameters,
+        random: &mut RandomGenerator,
+    ) -> Option<Vec<ItemStack>>;
 }
 
 trait LootFunctionExt {
@@ -407,6 +422,26 @@ fn apply_set_enchantments(
     }
 }
 
+/// `SetComponentsFunction.run` (`SetComponentsFunction.java:31-34`): applies a component patch.
+fn apply_set_components(stack: &mut ItemStack, components: &[(&str, &str)]) {
+    for (name, raw_value) in components {
+        let component = DataComponent::try_from_name(name);
+        let value = serde_json::from_str(raw_value)
+            .ok()
+            .map(|value| json_value_to_nbt(&value));
+        let (Some(component), Some(value)) = (component, value) else {
+            tracing::warn!("Unknown component {name} in a set_components loot function");
+            continue;
+        };
+        let Some(value) = pumpkin_data::data_component_impl::read_data(component, &value) else {
+            tracing::warn!("Invalid value for component {name} in a set_components loot function");
+            continue;
+        };
+        stack.patch.retain(|(existing, _)| *existing != component);
+        stack.patch.push((component, Some(value)));
+    }
+}
+
 fn set_enchantment_level(
     levels: &mut std::borrow::Cow<'static, [(&'static pumpkin_data::Enchantment, i32)]>,
     enchantment: &'static pumpkin_data::Enchantment,
@@ -586,6 +621,11 @@ impl LootFunctionExt for LootFunction {
             LootFunctionTypes::SetEnchantments { enchantments, add } => {
                 for stack in stacks {
                     apply_set_enchantments(stack, enchantments, *add);
+                }
+            }
+            LootFunctionTypes::SetComponents { components } => {
+                for stack in stacks.iter_mut() {
+                    apply_set_components(stack, components);
                 }
             }
             LootFunctionTypes::LimitCount { min, max } => {
@@ -831,8 +871,9 @@ impl LootFunctionExt for LootFunction {
                         continue;
                     }
                     let mut contents: Vec<ItemStack> = Vec::new();
+                    let mut random = RandomGenerator::Xoroshiro(Xoroshiro::from_seed(get_seed()));
                     for entry in *entries {
-                        if let Some(loot) = entry.get_loot(params) {
+                        if let Some(loot) = entry.get_loot(params, &mut random) {
                             for item_stack in loot {
                                 if item_stack.item_count > 0 {
                                     push_split_stack(&mut contents, item_stack);
@@ -860,14 +901,18 @@ impl LootFunctionExt for LootFunction {
 }
 
 impl LootPoolEntryExt for LootPoolEntry {
-    fn get_loot(&self, params: &LootContextParameters) -> Option<Vec<ItemStack>> {
+    fn get_loot(
+        &self,
+        params: &LootContextParameters,
+        random: &mut RandomGenerator,
+    ) -> Option<Vec<ItemStack>> {
         if let Some(conditions) = self.conditions
             && !conditions.iter().all(|cond| cond.is_fulfilled(params))
         {
             return None;
         }
 
-        let mut stacks = self.content.get_stacks(params);
+        let mut stacks = self.content.get_stacks(params, random);
 
         if let Some(functions) = self.functions {
             for function in functions {
@@ -880,11 +925,19 @@ impl LootPoolEntryExt for LootPoolEntry {
 }
 
 trait LootPoolEntryTypesExt {
-    fn get_stacks(&self, params: &LootContextParameters) -> Vec<ItemStack>;
+    fn get_stacks(
+        &self,
+        params: &LootContextParameters,
+        random: &mut RandomGenerator,
+    ) -> Vec<ItemStack>;
 }
 
 impl LootPoolEntryTypesExt for LootPoolEntryTypes {
-    fn get_stacks(&self, params: &LootContextParameters) -> Vec<ItemStack> {
+    fn get_stacks(
+        &self,
+        params: &LootContextParameters,
+        random: &mut RandomGenerator,
+    ) -> Vec<ItemStack> {
         match self {
             // `DecoratedPotBlock.getDrops` (`DecoratedPotBlock.java:181-188`) supplies
             // the four stored decorations for the cracked-pot `sherds` dynamic drop.
@@ -915,13 +968,27 @@ impl LootPoolEntryTypesExt for LootPoolEntryTypes {
                     .value
                     .strip_prefix("minecraft:")
                     .unwrap_or(entry.value);
-                // First try chest loot tables.
+                // Only equipment tables are resolved from the full model: the per-color sheep
+                // tables hang on `minecraft:sheep/color` predicates that the generated data
+                // does not carry, so every sheep would drop white wool.
+                if let Some(table) = pumpkin_data::loot_table::get_loot_table(key)
+                    && table.r#type == LootTableType::Equipment
+                {
+                    let mut stacks = Vec::new();
+                    roll_table(table, params, random, &mut stacks);
+                    return stacks;
+                }
                 pumpkin_data::loot_table::get_chest_loot_table(&format!("minecraft:{key}"))
                     .map_or_else(Vec::new, |chest_table| {
                         // We don't have a seed here, but we can generate a random one.
                         let seed: i64 = rand::random();
                         generate_chest_loot(chest_table, seed)
                     })
+            }
+            Self::InlineLootTable(table) => {
+                let mut stacks = Vec::new();
+                roll_table(table, params, random, &mut stacks);
+                stacks
             }
             Self::Item(item_entry) => {
                 let key = item_entry
@@ -948,7 +1015,7 @@ impl LootPoolEntryTypesExt for LootPoolEntryTypes {
             }
             Self::Alternatives(alternative_entry) => {
                 for entry in alternative_entry.children {
-                    if let Some(loot) = entry.get_loot(params) {
+                    if let Some(loot) = entry.get_loot(params, random) {
                         return loot;
                     }
                 }
@@ -965,7 +1032,7 @@ impl LootPoolEntryTypesExt for LootPoolEntryTypes {
                         break;
                     }
 
-                    match entry.get_loot(params) {
+                    match entry.get_loot(params, random) {
                         Some(loot) => stacks.extend(loot),
                         // get_loot returning None also signals failure — stop.
                         None => break,
@@ -977,7 +1044,7 @@ impl LootPoolEntryTypesExt for LootPoolEntryTypes {
             Self::Group(group_entry) => {
                 let mut stacks = Vec::new();
                 for entry in group_entry.children {
-                    if let Some(loot) = entry.get_loot(params) {
+                    if let Some(loot) = entry.get_loot(params, random) {
                         stacks.extend(loot);
                     }
                 }
@@ -1778,10 +1845,13 @@ mod tests {
         let entry = LootPoolEntryTypes::Dynamic(pumpkin_util::loot_table::DynamicEntry {
             name: "minecraft:sherds",
         });
-        let stacks = entry.get_stacks(&LootContextParameters {
-            block_entity: Some(pot),
-            ..Default::default()
-        });
+        let stacks = entry.get_stacks(
+            &LootContextParameters {
+                block_entity: Some(pot),
+                ..Default::default()
+            },
+            &mut RandomGenerator::Xoroshiro(Xoroshiro::from_seed(0)),
+        );
 
         assert_eq!(stacks.len(), 4);
         assert!(stacks.iter().all(|stack| stack.item == &Item::BRICK));
@@ -1966,7 +2036,10 @@ mod tests {
             expand: true,
         });
 
-        let stacks = entry.get_stacks(&LootContextParameters::default());
+        let stacks = entry.get_stacks(
+            &LootContextParameters::default(),
+            &mut RandomGenerator::Xoroshiro(Xoroshiro::from_seed(0)),
+        );
 
         assert_eq!(stacks.len(), 16);
         assert!(

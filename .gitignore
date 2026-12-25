@@ -112,6 +112,8 @@ data/*
 pumpkin.toml
 nethernet-key.der
 .pumpkin-server-id
+.pumpkin/
+telemetry_key.bin
 
 
 *.local.nbt

@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use crate::placed_feature::{
-    value_to_block_direction, value_to_block_predicate, value_to_block_state,
-    uniform_int_default, value_to_block_state_codec, value_to_height_provider,
-    value_to_int_provider, value_to_int_provider_or,
+    uniform_int_default, value_to_block_direction, value_to_block_predicate, value_to_block_state,
+    value_to_block_state_codec, value_to_height_provider, value_to_int_provider,
+    value_to_int_provider_or,
 };
 
 fn load_configured_features() -> BTreeMap<String, Value> {
@@ -547,14 +547,10 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
                 .unwrap_or(true);
             // GeodeConfiguration.java:37-39: these three are `optionalFieldOf` with UniformInt
             // defaults that the datapack JSON omits precisely because they are the defaults.
-            let outer_wall_distance = value_to_int_provider_or(
-                &config["outer_wall_distance"],
-                uniform_int_default(4, 5),
-            );
-            let distribution_points = value_to_int_provider_or(
-                &config["distribution_points"],
-                uniform_int_default(3, 4),
-            );
+            let outer_wall_distance =
+                value_to_int_provider_or(&config["outer_wall_distance"], uniform_int_default(4, 5));
+            let distribution_points =
+                value_to_int_provider_or(&config["distribution_points"], uniform_int_default(3, 4));
             let point_offset =
                 value_to_int_provider_or(&config["point_offset"], uniform_int_default(1, 2));
             let min_gen_offset = config["min_gen_offset"].as_i64().unwrap_or(-16) as i32;
@@ -1013,7 +1009,11 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
                             let weight = e["weight"].as_i64().unwrap_or(1) as i32;
                             let rotations: Vec<TokenStream> = data["rotations"]
                                 .as_array()
-                                .map(|rots| rots.iter().map(|r| value_to_rotation(r.as_str().unwrap_or("none"))).collect())
+                                .map(|rots| {
+                                    rots.iter()
+                                        .map(|r| value_to_rotation(r.as_str().unwrap_or("none")))
+                                        .collect()
+                                })
                                 .unwrap_or_else(|| {
                                     // `Rotation.CODEC.listOf().optionalFieldOf("rotations", List.of(Rotation.values()))`
                                     // (`TemplateFeatureConfiguration.java:20-23`).

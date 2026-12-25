@@ -816,10 +816,7 @@ impl ToTokens for Block {
             quote! { None }
         };
         // Generate state tokens
-        let states = self
-            .states
-            .iter()
-            .map(|state| state.to_tokens(&self.name));
+        let states = self.states.iter().map(|state| state.to_tokens(&self.name));
         let loot_table = crate::loot_table::block_loot_table_tokens(&self.name);
 
         let default_state_ref: &BlockState = self

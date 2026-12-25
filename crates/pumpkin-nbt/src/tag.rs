@@ -415,6 +415,64 @@ impl NbtTag {
         }
     }
 
+    /// Converts any numeric tag to an integer as `NumericTag.intValue` does: longs wrap,
+    /// floating-point values are rounded down (`FloatTag.java`, `DoubleTag.java`).
+    #[must_use]
+    pub fn as_i32(&self) -> Option<i32> {
+        match self {
+            Self::Byte(value) => Some(i32::from(*value)),
+            Self::Short(value) => Some(i32::from(*value)),
+            Self::Int(value) => Some(*value),
+            Self::Long(value) => Some(*value as i32),
+            Self::Float(value) => Some(value.floor() as i32),
+            Self::Double(value) => Some(value.floor() as i32),
+            _ => None,
+        }
+    }
+
+    /// Converts any numeric tag to a byte (`NumericTag.byteValue`), wrapping.
+    #[must_use]
+    pub fn as_i8(&self) -> Option<i8> {
+        self.as_i32().map(|value| value as i8)
+    }
+
+    /// Converts any numeric tag to a short (`NumericTag.shortValue`), wrapping.
+    #[must_use]
+    pub fn as_i16(&self) -> Option<i16> {
+        self.as_i32().map(|value| value as i16)
+    }
+
+    /// Converts any numeric tag to a long (`NumericTag.longValue`).
+    #[must_use]
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Self::Long(value) => Some(*value),
+            Self::Float(value) => Some(*value as i64),
+            Self::Double(value) => Some(value.floor() as i64),
+            other => other.as_i32().map(i64::from),
+        }
+    }
+
+    /// Converts any numeric tag to a float (`NumericTag.floatValue`).
+    #[must_use]
+    pub fn as_f32(&self) -> Option<f32> {
+        match self {
+            Self::Float(value) => Some(*value),
+            Self::Double(value) => Some(*value as f32),
+            other => other.as_i64().map(|value| value as f32),
+        }
+    }
+
+    /// Converts any numeric tag to a double (`NumericTag.doubleValue`).
+    #[must_use]
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Self::Float(value) => Some(f64::from(*value)),
+            Self::Double(value) => Some(*value),
+            other => other.as_i64().map(|value| value as f64),
+        }
+    }
+
     /// Returns the contained byte, if this is a byte tag.
     #[must_use]
     pub const fn extract_byte(&self) -> Option<i8> {

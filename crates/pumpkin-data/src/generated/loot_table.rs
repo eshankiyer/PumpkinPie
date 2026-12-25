@@ -33376,6 +33376,517 @@ pub static ENTITIES_ZOMBIFIED_PIGLIN: LootTable = LootTable {
         },
     ]),
 };
+pub static EQUIPMENT_TRIAL_CHAMBER: LootTable = LootTable {
+    r#type: LootTableType::Equipment,
+    random_sequence: Some("minecraft:equipment/trial_chamber"),
+    pools: Some(&[LootPool {
+        entries: &[
+            LootPoolEntry {
+                content: LootPoolEntryTypes::InlineLootTable(&LootTable {
+                    r#type: LootTableType::Empty,
+                    random_sequence: None,
+                    pools: Some(&[
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:chainmail_helmet",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:bolt\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:chainmail_chestplate",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:bolt\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                    ]),
+                }),
+                weight: 4i32,
+                quality: 0i32,
+                conditions: None,
+                functions: None,
+            },
+            LootPoolEntry {
+                content: LootPoolEntryTypes::InlineLootTable(&LootTable {
+                    r#type: LootTableType::Empty,
+                    random_sequence: None,
+                    pools: Some(&[
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:iron_helmet",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:flow\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:iron_chestplate",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:flow\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                    ]),
+                }),
+                weight: 2i32,
+                quality: 0i32,
+                conditions: None,
+                functions: None,
+            },
+            LootPoolEntry {
+                content: LootPoolEntryTypes::InlineLootTable(&LootTable {
+                    r#type: LootTableType::Empty,
+                    random_sequence: None,
+                    pools: Some(&[
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:diamond_helmet",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:flow\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                        LootPool {
+                            entries: &[LootPoolEntry {
+                                content: LootPoolEntryTypes::Item(ItemEntry {
+                                    name: "minecraft:diamond_chestplate",
+                                }),
+                                weight: 1i32,
+                                quality: 0i32,
+                                conditions: None,
+                                functions: Some(&[
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetComponents {
+                                            components: &[(
+                                                "minecraft:trim",
+                                                "{\"material\":\"minecraft:copper\",\"pattern\":\"minecraft:flow\"}",
+                                            )],
+                                        },
+                                        conditions: None,
+                                    },
+                                    LootFunction {
+                                        content: LootFunctionTypes::SetEnchantments {
+                                            enchantments: &[
+                                                (
+                                                    "minecraft:fire_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:projectile_protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                                (
+                                                    "minecraft:protection",
+                                                    LootFunctionNumberProvider::Constant {
+                                                        value: 4f32,
+                                                    },
+                                                ),
+                                            ],
+                                            add: false,
+                                        },
+                                        conditions: None,
+                                    },
+                                ]),
+                            }],
+                            rolls: LootNumberProviderTypes::Constant(1f32),
+                            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+                            conditions: Some(&[LootCondition::RandomChance { chance: 0.5f32 }]),
+                            functions: None,
+                        },
+                    ]),
+                }),
+                weight: 1i32,
+                quality: 0i32,
+                conditions: None,
+                functions: None,
+            },
+        ],
+        rolls: LootNumberProviderTypes::Constant(1f32),
+        bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+        conditions: None,
+        functions: None,
+    }]),
+};
+pub static EQUIPMENT_TRIAL_CHAMBER_MELEE: LootTable = LootTable {
+    r#type: LootTableType::Equipment,
+    random_sequence: Some("minecraft:equipment/trial_chamber_melee"),
+    pools: Some(&[
+        LootPool {
+            entries: &[LootPoolEntry {
+                content: LootPoolEntryTypes::LootTable(LootTableEntry {
+                    value: "minecraft:equipment/trial_chamber",
+                }),
+                weight: 1i32,
+                quality: 0i32,
+                conditions: None,
+                functions: None,
+            }],
+            rolls: LootNumberProviderTypes::Constant(1f32),
+            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+            conditions: None,
+            functions: None,
+        },
+        LootPool {
+            entries: &[
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:iron_sword",
+                    }),
+                    weight: 4i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: None,
+                },
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:iron_sword",
+                    }),
+                    weight: 1i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: Some(&[LootFunction {
+                        content: LootFunctionTypes::SetEnchantments {
+                            enchantments: &[(
+                                "minecraft:sharpness",
+                                LootFunctionNumberProvider::Constant { value: 1f32 },
+                            )],
+                            add: false,
+                        },
+                        conditions: None,
+                    }]),
+                },
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:iron_sword",
+                    }),
+                    weight: 1i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: Some(&[LootFunction {
+                        content: LootFunctionTypes::SetEnchantments {
+                            enchantments: &[(
+                                "minecraft:knockback",
+                                LootFunctionNumberProvider::Constant { value: 1f32 },
+                            )],
+                            add: false,
+                        },
+                        conditions: None,
+                    }]),
+                },
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:diamond_sword",
+                    }),
+                    weight: 1i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: None,
+                },
+            ],
+            rolls: LootNumberProviderTypes::Constant(1f32),
+            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+            conditions: None,
+            functions: None,
+        },
+    ]),
+};
+pub static EQUIPMENT_TRIAL_CHAMBER_RANGED: LootTable = LootTable {
+    r#type: LootTableType::Equipment,
+    random_sequence: Some("minecraft:equipment/trial_chamber_ranged"),
+    pools: Some(&[
+        LootPool {
+            entries: &[LootPoolEntry {
+                content: LootPoolEntryTypes::LootTable(LootTableEntry {
+                    value: "minecraft:equipment/trial_chamber",
+                }),
+                weight: 1i32,
+                quality: 0i32,
+                conditions: None,
+                functions: None,
+            }],
+            rolls: LootNumberProviderTypes::Constant(1f32),
+            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+            conditions: None,
+            functions: None,
+        },
+        LootPool {
+            entries: &[
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:bow",
+                    }),
+                    weight: 2i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: None,
+                },
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:bow",
+                    }),
+                    weight: 1i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: Some(&[LootFunction {
+                        content: LootFunctionTypes::SetEnchantments {
+                            enchantments: &[(
+                                "minecraft:power",
+                                LootFunctionNumberProvider::Constant { value: 1f32 },
+                            )],
+                            add: false,
+                        },
+                        conditions: None,
+                    }]),
+                },
+                LootPoolEntry {
+                    content: LootPoolEntryTypes::Item(ItemEntry {
+                        name: "minecraft:bow",
+                    }),
+                    weight: 1i32,
+                    quality: 0i32,
+                    conditions: None,
+                    functions: Some(&[LootFunction {
+                        content: LootFunctionTypes::SetEnchantments {
+                            enchantments: &[(
+                                "minecraft:punch",
+                                LootFunctionNumberProvider::Constant { value: 1f32 },
+                            )],
+                            add: false,
+                        },
+                        conditions: None,
+                    }]),
+                },
+            ],
+            rolls: LootNumberProviderTypes::Constant(1f32),
+            bonus_rolls: LootNumberProviderTypes::Constant(0f32),
+            conditions: None,
+            functions: None,
+        },
+    ]),
+};
 static CHESTS_ABANDONED_MINESHAFT_POOL0_ENTRIES: &[ChestLootEntry] = &[
     ChestLootEntry {
         item: "minecraft:golden_apple",
@@ -39605,8 +40116,8 @@ static CHESTS_WOODLAND_MANSION_POOLS: &[ChestLootPool] = &[
 pub static CHESTS_WOODLAND_MANSION: ChestLootTable = ChestLootTable {
     pools: CHESTS_WOODLAND_MANSION_POOLS,
 };
-#[doc = r" Looks up a block or entity loot table by key (`minecraft:blocks/stone` or"]
-#[doc = r" `blocks/stone`)."]
+#[doc = r" Looks up a block, entity or equipment loot table by key (`minecraft:blocks/stone`"]
+#[doc = r" or `blocks/stone`)."]
 #[must_use]
 pub fn get_loot_table(key: &str) -> Option<&'static LootTable> {
     match key {
@@ -41993,6 +42504,15 @@ pub fn get_loot_table(key: &str) -> Option<&'static LootTable> {
         }
         "minecraft:entities/zombified_piglin" | "entities/zombified_piglin" => {
             Some(&ENTITIES_ZOMBIFIED_PIGLIN)
+        }
+        "minecraft:equipment/trial_chamber" | "equipment/trial_chamber" => {
+            Some(&EQUIPMENT_TRIAL_CHAMBER)
+        }
+        "minecraft:equipment/trial_chamber_melee" | "equipment/trial_chamber_melee" => {
+            Some(&EQUIPMENT_TRIAL_CHAMBER_MELEE)
+        }
+        "minecraft:equipment/trial_chamber_ranged" | "equipment/trial_chamber_ranged" => {
+            Some(&EQUIPMENT_TRIAL_CHAMBER_RANGED)
         }
         _ => None,
     }

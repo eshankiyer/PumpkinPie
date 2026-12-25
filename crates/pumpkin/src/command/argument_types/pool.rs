@@ -24,7 +24,7 @@ impl<S: CommandSource> ArgumentType<S> for PoolNameArgumentType {
     ) -> Suggestions {
         let names = pumpkin_world::generation::structure::template::all_pool_names();
         builder
-            .filter_and_suggest_iter(names.iter().map(|n| format!("minecraft:{n}")))
+            .filter_and_suggest_iter(names.iter().copied())
             .build()
     }
 

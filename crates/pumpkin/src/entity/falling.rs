@@ -349,23 +349,44 @@ impl FallingEntity {
     }
 }
 
+/// `BlockState.CODEC`: `{Name, Properties}`.
+pub(crate) fn write_block_state(state_id: BlockStateId) -> NbtCompound {
+    let block = Block::from_state_id(state_id);
+    let mut block_state_compound = NbtCompound::new();
+    block_state_compound.put_string("Name", format!("minecraft:{}", block.name));
+    if let Some(properties) = block.properties(state_id) {
+        let props = properties.to_props();
+        if !props.is_empty() {
+            let mut properties_compound = NbtCompound::new();
+            for (key, value) in props {
+                properties_compound.put_string(key, value.to_string());
+            }
+            block_state_compound.put_compound("Properties", properties_compound);
+        }
+    }
+    block_state_compound
+}
+
+/// Reads the compound written by [`write_block_state`]; absent properties keep their defaults.
+pub(crate) fn read_block_state(nbt: &NbtCompound) -> Option<&'static BlockState> {
+    let name = nbt.get_string("Name")?;
+    let properties = nbt
+        .get_compound("Properties")
+        .map_or_else(Vec::new, |properties| {
+            properties
+                .child_tags
+                .iter()
+                .filter_map(|(key, value)| {
+                    Some((key.to_string(), value.extract_string()?.to_string()))
+                })
+                .collect()
+        });
+    BlockStateResolver::resolve_simple(&PaletteEntry::with_properties(name.to_string(), properties))
+}
+
 impl NBTStorage for FallingEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        let state_id = self.block_state_id.load();
-        let block = Block::from_state_id(state_id);
-        let mut block_state_compound = NbtCompound::new();
-        block_state_compound.put_string("Name", format!("minecraft:{}", block.name));
-        if let Some(properties) = block.properties(state_id) {
-            let props = properties.to_props();
-            if !props.is_empty() {
-                let mut properties_compound = NbtCompound::new();
-                for (key, value) in props {
-                    properties_compound.put_string(key, value.to_string());
-                }
-                block_state_compound.put_compound("Properties", properties_compound);
-            }
-        }
-        nbt.put_compound("BlockState", block_state_compound);
+        nbt.put_compound("BlockState", write_block_state(self.block_state_id.load()));
 
         nbt.put_int("Time", self.time.load(Ordering::Relaxed));
         nbt.put_bool("DropItem", self.drop_item.load(Ordering::Relaxed));
@@ -383,32 +404,11 @@ impl NBTStorage for FallingEntity {
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
-        if let Some(block_state_compound) = nbt.get_compound("BlockState")
-            && let Some(name) = block_state_compound.get_string("Name")
-        {
-            let properties = block_state_compound.get_compound("Properties").map_or_else(
-                Vec::new,
-                |props_compound| {
-                    props_compound
-                        .child_tags
-                        .iter()
-                        .filter_map(|(key, value)| {
-                            if let pumpkin_nbt::tag::NbtTag::String(v) = value {
-                                Some((key.to_string(), v.to_string()))
-                            } else {
-                                None
-                            }
-                        })
-                        .collect()
-                },
-            );
-            let entry = PaletteEntry::with_properties(name.to_string(), properties);
-            if let Some(state) = BlockStateResolver::resolve_simple(&entry) {
-                self.block_state_id.store(state.id);
-                self.entity
-                    .data
-                    .store(i32::from(state.id.as_u16()), Ordering::Relaxed);
-            }
+        if let Some(state) = nbt.get_compound("BlockState").and_then(read_block_state) {
+            self.block_state_id.store(state.id);
+            self.entity
+                .data
+                .store(i32::from(state.id.as_u16()), Ordering::Relaxed);
         }
 
         self.time

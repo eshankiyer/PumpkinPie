@@ -381,10 +381,10 @@ pub struct CraftingDyeRecipeStruct {
 
 impl ToTokens for CraftingDyeRecipeStruct {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        let category = self
-            .category
-            .as_ref()
-            .map_or_else(|| RecipeCategoryTypes::Misc.to_token_stream(), ToTokens::to_token_stream);
+        let category = self.category.as_ref().map_or_else(
+            || RecipeCategoryTypes::Misc.to_token_stream(),
+            ToTokens::to_token_stream,
+        );
         let group = self
             .group
             .as_ref()
@@ -416,10 +416,10 @@ pub struct CraftingImbueRecipeStruct {
 
 impl ToTokens for CraftingImbueRecipeStruct {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        let category = self
-            .category
-            .as_ref()
-            .map_or_else(|| RecipeCategoryTypes::Misc.to_token_stream(), ToTokens::to_token_stream);
+        let category = self.category.as_ref().map_or_else(
+            || RecipeCategoryTypes::Misc.to_token_stream(),
+            ToTokens::to_token_stream,
+        );
         let group = self
             .group
             .as_ref()
@@ -536,8 +536,8 @@ impl ToTokens for RecipeResultStruct {
         for (key, value) in &self.components {
             match key.as_str() {
                 "minecraft:suspicious_stew_effects" => {
-                    let entries: Vec<StewEffectEntryStruct> =
-                        serde_json::from_value(value.clone()).unwrap_or_else(|err| {
+                    let entries: Vec<StewEffectEntryStruct> = serde_json::from_value(value.clone())
+                        .unwrap_or_else(|err| {
                             panic!("Bad suspicious_stew_effects on result {}: {err}", self.id)
                         });
                     let entries = entries.iter().map(|entry| {

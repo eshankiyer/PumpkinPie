@@ -3359,7 +3359,6 @@ dependencies = [
  "num-bigint 0.5.1",
  "ordered-float",
  "postcard",
- "pumpkin-codecs",
  "pumpkin-command",
  "pumpkin-config",
  "pumpkin-data",

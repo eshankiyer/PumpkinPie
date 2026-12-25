@@ -89,6 +89,30 @@ fn load_test_instances_recursive(
     }
 }
 
+/// Datapack `test_environment` entries are not synced, only `minecraft:default` is. A client
+/// refuses the registries, and so the connection, if a reference cannot be resolved, so every
+/// reference is sent as the default. `minecraft:all_of` nests further environments.
+fn synced_environment(environment: &Value) -> Value {
+    match environment {
+        Value::String(_) => Value::String("minecraft:default".to_string()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    let value = match value {
+                        Value::Array(definitions) if key == "definitions" => {
+                            definitions.iter().map(synced_environment).collect()
+                        }
+                        other => other.clone(),
+                    };
+                    (key.clone(), value)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 /// Encodes the datapack test definition using the same map shape consumed by
 /// `GameTestInstance.CODEC` / `TestData.CODEC` in vanilla.
 ///
@@ -103,7 +127,10 @@ pub fn to_registry_entry(entry_id: String, instance: &TestInstance) -> RegistryE
         }
         .to_string(),
     );
-    nbt.put("environment", json_value_to_nbt(&instance.environment));
+    nbt.put(
+        "environment",
+        json_value_to_nbt(&synced_environment(&instance.environment)),
+    );
     nbt.put_string("structure", instance.structure.clone());
     nbt.put_int("max_ticks", instance.max_ticks);
     nbt.put_int("setup_ticks", instance.setup_ticks);
@@ -121,7 +148,7 @@ pub fn to_registry_entry(entry_id: String, instance: &TestInstance) -> RegistryE
     }
 }
 
-fn json_value_to_nbt(value: &Value) -> NbtTag {
+pub(crate) fn json_value_to_nbt(value: &Value) -> NbtTag {
     match value {
         Value::Null => NbtTag::String(String::new().into()),
         Value::Bool(value) => NbtTag::Byte(i8::from(*value)),
@@ -159,6 +186,26 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    #[test]
+    fn only_the_default_environment_is_referenced_on_the_client() {
+        let default = Value::String("minecraft:default".into());
+        assert_eq!(
+            synced_environment(&Value::String("pack:night".into())),
+            default
+        );
+        let weather = serde_json::json!({"type": "minecraft:weather", "weather": "clear"});
+        assert_eq!(
+            synced_environment(&serde_json::json!({
+                "type": "minecraft:all_of",
+                "definitions": ["pack:night", weather],
+            })),
+            serde_json::json!({
+                "type": "minecraft:all_of",
+                "definitions": ["minecraft:default", weather],
+            })
+        );
+    }
 
     #[test]
     fn loads_block_based_test_instance_with_vanilla_defaults() {

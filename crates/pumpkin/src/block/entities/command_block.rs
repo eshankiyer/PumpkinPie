@@ -1,6 +1,6 @@
 use std::sync::{
     Mutex as StdMutex,
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering},
 };
 
 use crossbeam::atomic::AtomicCell;
@@ -15,7 +15,9 @@ use pumpkin_util::text::TextComponent;
 use super::BlockEntity;
 use crate::world::World;
 
-// todo: LastExecution, UpdateLastExecution
+/// `BaseCommandBlock.NO_LAST_EXECUTION` (`BaseCommandBlock.java:26`).
+const NO_LAST_EXECUTION: i64 = -1;
+
 pub struct CommandBlockEntity {
     pub position: AtomicCell<BlockPos>,
     pub powered: AtomicBool,
@@ -26,6 +28,12 @@ pub struct CommandBlockEntity {
     pub last_output: StdMutex<String>,
     pub track_output: AtomicBool,
     pub success_count: AtomicU32,
+    /// `BaseCommandBlock.lastExecution`: the game time of the last run, or
+    /// [`NO_LAST_EXECUTION`].
+    pub last_execution: AtomicI64,
+    /// `BaseCommandBlock.updateLastExecution`: when off, the block may run more than once per
+    /// tick.
+    pub update_last_execution: AtomicBool,
     /// Mirrors `BaseCommandBlock.customName`, applied by the live item-component placement path.
     /// (`CommandBlockEntity.java:29-62, 160-164`.)
     pub custom_name: StdMutex<Option<TextComponent>>,
@@ -45,8 +53,64 @@ impl CommandBlockEntity {
             last_output: StdMutex::new(String::new()),
             track_output: AtomicBool::new(track_output),
             success_count: AtomicU32::new(0),
+            last_execution: AtomicI64::new(NO_LAST_EXECUTION),
+            update_last_execution: AtomicBool::new(true),
             custom_name: StdMutex::new(None),
         }
+    }
+
+    /// The guard at the top of `BaseCommandBlock.performCommand` (`BaseCommandBlock.java:90`):
+    /// a block that already ran in this tick does not run again.
+    #[must_use]
+    pub fn has_executed_at(&self, game_time: i64) -> bool {
+        self.last_execution.load(Ordering::Acquire) == game_time
+    }
+
+    /// The end of `BaseCommandBlock.performCommand` (`BaseCommandBlock.java:123-127`).
+    pub fn record_execution(&self, game_time: i64) {
+        let last_execution = if self.update_last_execution.load(Ordering::Acquire) {
+            game_time
+        } else {
+            NO_LAST_EXECUTION
+        };
+        self.last_execution.store(last_execution, Ordering::Release);
+    }
+
+    /// The execution-time part of `BaseCommandBlock.save` (`BaseCommandBlock.java:55-58`).
+    ///
+    /// Vanilla leaves `LastExecution` out where this writes -1, and reads both the same way. The
+    /// tag tells [`Self::read_last_execution`] that `UpdateLastExecution` means something.
+    pub fn write_last_execution(&self, nbt: &mut NbtCompound) {
+        let update = self.update_last_execution.load(Ordering::Acquire);
+        nbt.put_bool("UpdateLastExecution", update);
+        nbt.put_long(
+            "LastExecution",
+            if update {
+                self.last_execution.load(Ordering::Acquire)
+            } else {
+                NO_LAST_EXECUTION
+            },
+        );
+    }
+
+    /// The execution-time part of `BaseCommandBlock.load` (`BaseCommandBlock.java:72-77`).
+    ///
+    /// Earlier versions of this server saved `UpdateLastExecution:0b` for every block without
+    /// using it, which would leave the chains of old worlds free to loop. They are recognised by
+    /// a plain string as `LastOutput` (vanilla saves a component with a timestamp) and no
+    /// `LastExecution`.
+    pub fn read_last_execution(&self, nbt: &NbtCompound) {
+        let saved_by_earlier_version =
+            nbt.get_string("LastOutput").is_some() && nbt.get("LastExecution").is_none();
+        let update =
+            saved_by_earlier_version || nbt.get_bool("UpdateLastExecution").unwrap_or(true);
+        let last_execution = if update {
+            nbt.get_long("LastExecution").unwrap_or(NO_LAST_EXECUTION)
+        } else {
+            NO_LAST_EXECUTION
+        };
+        self.update_last_execution.store(update, Ordering::Release);
+        self.last_execution.store(last_execution, Ordering::Release);
     }
 
     /// Applies the command block's implicit custom-name component.
@@ -151,7 +215,7 @@ impl CommandBlockEntity {
         );
         nbt.put_bool("powered", self.powered.load(Ordering::SeqCst));
         nbt.put_bool("TrackOutput", self.track_output.load(Ordering::SeqCst));
-        nbt.put_bool("UpdateLastExecution", false);
+        self.write_last_execution(nbt);
         nbt.put_int(
             "SuccessCount",
             self.success_count.load(Ordering::SeqCst).cast_signed(),
@@ -194,7 +258,7 @@ impl BlockEntity for CommandBlockEntity {
             .get_string("CustomName")
             .and_then(|name| pumpkin_util::serde_json::from_str(name).ok());
 
-        Self {
+        let entity = Self {
             position: AtomicCell::new(position),
             condition_met,
             auto,
@@ -203,9 +267,13 @@ impl BlockEntity for CommandBlockEntity {
             last_output,
             track_output,
             success_count,
+            last_execution: AtomicI64::new(NO_LAST_EXECUTION),
+            update_last_execution: AtomicBool::new(true),
             dirty: AtomicBool::new(false),
             custom_name: StdMutex::new(custom_name),
-        }
+        };
+        entity.read_last_execution(nbt);
+        entity
     }
 
     fn write_nbt(&self, nbt: &mut NbtCompound) {
@@ -229,13 +297,56 @@ impl BlockEntity for CommandBlockEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::CommandBlockEntity;
+    use super::{BlockEntity, CommandBlockEntity};
     use pumpkin_data::data_component::DataComponent;
     use pumpkin_data::data_component_impl::CustomNameImpl;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_nbt::compound::NbtCompound;
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::text::TextComponent;
+
+    /// `BaseCommandBlock.performCommand` runs a block once per tick unless
+    /// `UpdateLastExecution` is off (`BaseCommandBlock.java:90,123-127`).
+    #[test]
+    fn a_command_block_runs_once_per_tick() {
+        let entity = CommandBlockEntity::new(BlockPos::new(0, 64, 0), true, true);
+        assert!(!entity.has_executed_at(100));
+        entity.record_execution(100);
+        assert!(entity.has_executed_at(100));
+        assert!(!entity.has_executed_at(101));
+
+        let mut nbt = NbtCompound::new();
+        entity.write_nbt(&mut nbt);
+        assert_eq!(nbt.get_bool("UpdateLastExecution"), Some(true));
+        assert_eq!(nbt.get_long("LastExecution"), Some(100));
+        let loaded = CommandBlockEntity::from_nbt(&nbt, BlockPos::new(0, 64, 0));
+        assert!(loaded.has_executed_at(100));
+
+        nbt.put_bool("UpdateLastExecution", false);
+        let unguarded = CommandBlockEntity::from_nbt(&nbt, BlockPos::new(0, 64, 0));
+        assert!(!unguarded.has_executed_at(100));
+        unguarded.record_execution(100);
+        assert!(!unguarded.has_executed_at(100));
+
+        // The tag is absent on a block placed with partial data.
+        let partial = CommandBlockEntity::from_nbt(&NbtCompound::new(), BlockPos::new(0, 64, 0));
+        partial.record_execution(7);
+        assert!(partial.has_executed_at(7));
+
+        // Earlier versions of this server saved the flag as off for every block.
+        nbt.child_tags.retain(|key, _| &**key != "LastExecution");
+        let old = CommandBlockEntity::from_nbt(&nbt, BlockPos::new(0, 64, 0));
+        old.record_execution(7);
+        assert!(old.has_executed_at(7));
+
+        // A block whose flag was turned off keeps it over a save.
+        let mut saved = NbtCompound::new();
+        unguarded.write_nbt(&mut saved);
+        let reloaded = CommandBlockEntity::from_nbt(&saved, BlockPos::new(0, 64, 0));
+        reloaded.record_execution(7);
+        assert!(!reloaded.has_executed_at(7));
+    }
 
     #[test]
     fn custom_name_component_is_applied() {

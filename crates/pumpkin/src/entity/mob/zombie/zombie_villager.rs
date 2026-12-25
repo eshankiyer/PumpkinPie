@@ -466,10 +466,8 @@ impl NBTStorage for ZombieVillagerEntity {
             .get_compound("VillagerData")
             .and_then(VillagerData::from_nbt)
         {
-            *self
-                .villager_data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = parsed;
+            // Also publishes it: the constructor already sent a random profession.
+            self.set_villager_data(parsed);
             self.villager_data_finalized.store(true, Ordering::Relaxed);
         }
         if nbt.get_bool("VillagerDataFinalized").unwrap_or(false) {
@@ -489,14 +487,7 @@ impl NBTStorage for ZombieVillagerEntity {
 
         let conversion_time = nbt.get_int("ConversionTime").unwrap_or(-1);
         if conversion_time != -1 {
-            let starter = nbt.get_int_array("ConversionPlayer").map(|a| {
-                Uuid::from_u128(
-                    (a[0] as u128) << 96
-                        | (a[1] as u128) << 64
-                        | (a[2] as u128) << 32
-                        | (a[3] as u128),
-                )
-            });
+            let starter = nbt.get_uuid("ConversionPlayer");
             *self
                 .conversion_starter
                 .lock()

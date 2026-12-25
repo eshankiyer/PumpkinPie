@@ -27,6 +27,10 @@ pub const HEADER_TIMESTAMP: &str = "X-Telemetry-Timestamp";
 /// Maximum allowable clock drift between telemetry client and server (300 seconds / 5 minutes).
 pub const MAX_CLOCK_DRIFT_SECS: u64 = 300;
 
+/// The server waits for its tasks before it saves the worlds, so an unreachable endpoint must not
+/// hold the shutdown up for the full request timeout.
+const SHUTDOWN_NOTICE_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Information about an active plugin on the server.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PluginInfo {
@@ -498,7 +502,11 @@ pub fn start_telemetry_with_config(server: Arc<Server>, config: &TelemetryConfig
 
             let payload = build_heartbeat_payload(&server_task, &config);
 
-            match telemetry_client.send_heartbeat(&payload).await {
+            let result = tokio::select! {
+                result = telemetry_client.send_heartbeat(&payload) => result,
+                () = crate::STOP_INTERRUPT.cancelled() => break,
+            };
+            match result {
                 Ok(resp) => {
                     tracing::trace!(
                         "Telemetry heartbeat successfully transmitted (status: {}, public_key: {})",
@@ -513,11 +521,15 @@ pub fn start_telemetry_with_config(server: Arc<Server>, config: &TelemetryConfig
         }
 
         // Trigger shutdown telemetry on server termination / SIGTERM
-        if let Err(err) = telemetry_client
-            .send_shutdown(Some("server shutdown"))
-            .await
-        {
-            tracing::debug!("Telemetry shutdown message failed to send: {err}");
+        let shutdown = telemetry_client.send_shutdown(Some("server shutdown"));
+        match tokio::time::timeout(SHUTDOWN_NOTICE_TIMEOUT, shutdown).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                tracing::debug!("Telemetry shutdown message failed to send: {err}");
+            }
+            Err(_) => {
+                tracing::debug!("Telemetry shutdown message timed out");
+            }
         }
     });
 }

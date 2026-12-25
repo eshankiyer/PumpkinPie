@@ -20,7 +20,7 @@ impl JavaClient {
                 let mut sent_dimension_type = false;
                 let mut sent_test_instance = false;
 
-                for reg in &registry {
+                for mut reg in registry {
                     if reg.registry_id == "minecraft:dimension_type" {
                         sent_dimension_type = true;
                     }
@@ -28,13 +28,21 @@ impl JavaClient {
                     if reg.registry_id == "minecraft:test_instance" {
                         sent_test_instance = true;
 
-                        let packet = CRegistryData::new(&reg.registry_id, &test_instance_entries);
-
-                        if let Ok(data) = Self::serialize_packet_for_version(&packet, version) {
-                            packets.push(data);
-                        }
-
-                        continue;
+                        // Datapack tests come on top of the built-in entries
+                        // (`minecraft:always_pass`), which are not block based and so are not
+                        // among the loaded ones.
+                        reg.registry_entries.retain(|built_in| {
+                            !test_instance_entries
+                                .iter()
+                                .any(|entry| entry.entry_id == built_in.entry_id)
+                        });
+                        reg.registry_entries
+                            .extend(test_instance_entries.iter().map(|entry| {
+                                pumpkin_data::registry::RegistryEntryData {
+                                    entry_id: entry.entry_id.clone(),
+                                    data: entry.data.clone(),
+                                }
+                            }));
                     }
 
                     let packet = CRegistryData::new(&reg.registry_id, &reg.registry_entries);

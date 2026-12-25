@@ -165,7 +165,10 @@ fn main() {
         &arms.templates,
     ));
 
-    template_out.push_str(&name_list_fn("_generated_all_pool_names", &arms.pools));
+    template_out.push_str(&name_list_fn(
+        "_generated_all_pool_names",
+        &arms.template_pool_json,
+    ));
 
     // ---------------------------------------------------------------------
     // Datapack identity

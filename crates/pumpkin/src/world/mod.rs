@@ -28,6 +28,8 @@ pub mod map;
 pub mod portal;
 pub mod random_sequences;
 pub mod stopwatches;
+#[cfg(test)]
+pub mod test_support;
 pub mod time;
 pub mod villager_poi;
 
@@ -42,9 +44,7 @@ use crate::{
         {OnNeighborUpdateArgs, OnScheduledTickArgs},
     },
     command::client_suggestions,
-    entity::{
-        Entity, EntityBase, NBTStorage, RemovalReason, mob::Mob, player::Player, r#type::from_type,
-    },
+    entity::{Entity, EntityBase, RemovalReason, mob::Mob, player::Player, r#type::from_type},
     error::PumpkinError,
     net::{ClientPlatform, bedrock::BedrockClient, java::JavaClient},
     plugin::{
@@ -9135,8 +9135,7 @@ impl WorldPortalExt for WorldPortal {
                 &self.0,
                 Uuid::new_v4(),
             );
-            entity.get_entity().read_nbt_non_mut(&nbt);
-            entity.read_nbt_non_mut(&nbt);
+            crate::entity::load_entity_nbt(entity.as_ref(), &nbt);
             // Reading the template tag marks the entity as restored from disk, which
             // suppresses the `Mob.finalizeSpawn` work. A structure entity is not a reload:
             // `StructureTemplate.placeEntities` (`StructureTemplate.java:512-513`) calls

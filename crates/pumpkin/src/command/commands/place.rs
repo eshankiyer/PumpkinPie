@@ -711,3 +711,34 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
             ),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::context::command_source::CommandSource;
+    use std::sync::Arc;
+
+    /// The embedded names carry their namespace already, so a completed name must be accepted.
+    #[test]
+    fn completed_template_and_pool_names_parse() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for (input, expected) in [
+            ("place template minecraft:igloo/t", "minecraft:igloo/top"),
+            (
+                "place jigsaw minecraft:village/plains/hou",
+                "minecraft:village/plains/houses",
+            ),
+        ] {
+            let parsed = dispatcher.parse_input(input, &source);
+            let suggestions = dispatcher.get_completion_suggestions_at_end(parsed);
+            let texts: Vec<_> = suggestions
+                .suggestions
+                .iter()
+                .map(|suggestion| suggestion.text_as_str().to_string())
+                .collect();
+            assert!(texts.iter().any(|text| text == expected), "{texts:?}");
+        }
+    }
+}

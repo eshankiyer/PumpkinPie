@@ -127,12 +127,7 @@ impl BlockEntity for MobSpawnerBlockEntity {
     where
         Self: Sized,
     {
-        let get_num = |name: &str| {
-            nbt.get_short(name)
-                .map(i32::from)
-                .or_else(|| nbt.get_int(name))
-                .or_else(|| nbt.get_byte(name).map(i32::from))
-        };
+        let get_num = |name: &str| nbt.get_int(name);
 
         let delay = get_num("Delay").unwrap_or(Self::DEFAULT_DELAY);
         let min_delay = get_num("MinSpawnDelay").unwrap_or(Self::DEFAULT_MIN_SPAWN_DELAY);

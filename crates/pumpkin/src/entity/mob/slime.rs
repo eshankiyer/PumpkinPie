@@ -383,8 +383,10 @@ impl NBTStorage for SlimeEntity {
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        // The size comes first (`AbstractCubeMob.java:107-111`): it sets the maximum health that
+        // a tag without `Health` falls back to.
+        self.set_size(nbt.get_int("Size").unwrap_or(0).saturating_add(1), false);
         self.entity.living_entity.read_nbt_non_mut(nbt);
-        self.set_size(nbt.get_int("Size").unwrap_or(0) + 1, false);
         self.was_on_ground.store(
             nbt.get_bool("wasOnGround").unwrap_or(false),
             Ordering::Relaxed,

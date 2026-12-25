@@ -456,20 +456,12 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
         let mut entity = Self::new(position);
 
         // Load brew time / fuel if present in NBT
-        // Vanilla writes these as Short and Byte. Older Pumpkin worlds hold Ints, so
-        // accept both on read.
-        if let Some(bt) = nbt
-            .get_short("BrewTime")
-            .map(i32::from)
-            .or_else(|| nbt.get_int("BrewTime"))
-        {
+        // Vanilla writes these as Short and Byte. Older Pumpkin worlds hold Ints; `get_int`
+        // reads every numeric tag.
+        if let Some(bt) = nbt.get_int("BrewTime") {
             entity.brew_time.store(bt, Ordering::Relaxed);
         }
-        if let Some(f) = nbt
-            .get_byte("Fuel")
-            .map(i32::from)
-            .or_else(|| nbt.get_int("Fuel"))
-        {
+        if let Some(f) = nbt.get_int("Fuel") {
             entity.fuel.store(f, Ordering::Relaxed);
         }
 

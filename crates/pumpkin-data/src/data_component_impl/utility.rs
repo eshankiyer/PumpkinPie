@@ -579,11 +579,7 @@ impl FireworksImpl {
     }
     pub fn read_data(tag: &NbtTag) -> Option<Self> {
         let compound = tag.extract_compound()?;
-        let flight_duration = compound
-            .get_byte("flight_duration")
-            .map(i32::from)
-            .or_else(|| compound.get_int("flight_duration"))
-            .unwrap_or(1);
+        let flight_duration = compound.get_int("flight_duration").unwrap_or(1);
         let mut explosions = Vec::new();
         if let Some(list) = compound.get_list("explosions") {
             for item in list {

@@ -70,14 +70,12 @@ impl TemplateCache {
     /// Used to make a runtime-captured (structure block SAVE) template immediately
     /// available to LOAD without a filesystem round-trip.
     pub fn insert(&self, name: &str, template: Arc<StructureTemplate>) {
-        let name = name.strip_prefix("minecraft:").unwrap_or(name);
-        self.cache.insert(name.to_owned(), template);
+        self.cache.insert(canonicalize(name), template);
     }
 
     /// Removes a cached template by name.
     pub fn remove(&self, name: &str) {
-        let name = name.strip_prefix("minecraft:").unwrap_or(name);
-        self.cache.remove(name);
+        self.cache.remove(&canonicalize(name));
     }
 
     /// Gets a template by name, returning an error if loading fails.
@@ -215,4 +213,26 @@ pub fn template_bytes(name: &str) -> Option<&'static [u8]> {
 #[allow(clippy::used_underscore_items)]
 pub const fn all_embedded_datapack_names() -> &'static [&'static str] {
     _generated_all_embedded_datapack_names()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A structure block saves and loads under whatever name the player typed.
+    #[test]
+    fn a_saved_template_is_found_under_both_forms_of_its_name() {
+        let cache = TemplateCache::new();
+        let template = Arc::new(StructureTemplate::default());
+        for (saved, loaded) in [("house", "minecraft:house"), ("minecraft:hut", "hut")] {
+            cache.insert(saved, Arc::clone(&template));
+            assert!(Arc::ptr_eq(&cache.get(saved).unwrap(), &template));
+            assert!(Arc::ptr_eq(&cache.get(loaded).unwrap(), &template));
+            cache.remove(loaded);
+            assert!(cache.get(saved).is_none());
+        }
+        cache.insert("pack:house", Arc::clone(&template));
+        assert!(cache.get("pack:house").is_some());
+        assert!(cache.get("house").is_none());
+    }
 }

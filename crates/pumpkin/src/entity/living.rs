@@ -3717,7 +3717,18 @@ impl LivingEntity {
             let killer = kill_credit.as_deref().or(cause);
 
             // Statistics updates
-            self.update_death_stats(&*dyn_self, killer);
+            self.update_death_stats(&*dyn_self, killer, &damage_type);
+            // `Player.killedEntity` (`Player.java:1509-1512`) runs on the entity of the damage
+            // source, not on the kill credit; `ServerPlayer.die` never calls it.
+            if dyn_self.get_player().is_none()
+                && let Some(player) = cause.and_then(|cause| cause.get_player())
+            {
+                player.increment_stat(
+                    StatisticCategory::Killed,
+                    self.entity.entity_type.id as i32,
+                    1,
+                );
+            }
 
             // Raider.die (Raider.java): report the removal to the owning raid, hand out
             // Hero of the Village credit, and clear the wave-leader slot if this was the banner
@@ -4004,7 +4015,12 @@ impl LivingEntity {
     }
 
     #[expect(clippy::too_many_lines)]
-    fn update_death_stats(&self, dyn_self: &dyn EntityBase, cause: Option<&dyn EntityBase>) {
+    fn update_death_stats(
+        &self,
+        dyn_self: &dyn EntityBase,
+        cause: Option<&dyn EntityBase>,
+        damage_type: &DamageType,
+    ) {
         if let Some(victim_player) = dyn_self.get_player() {
             victim_player.increment_custom_stat(CustomStatistic::Deaths, 1);
             victim_player.set_stat(
@@ -4055,21 +4071,19 @@ impl LivingEntity {
                         }
                     );
 
-                if resource_name == "skeleton" {
-                    let distance_sq = killer_player
-                        .position()
-                        .squared_distance_to_vec(&self.entity.pos.load());
+                // adventure/sniper_duel.json: a projectile kill, 50 blocks away horizontally.
+                if resource_name == "skeleton"
+                    && damage_type.has_tag(&tag::DamageType::MINECRAFT_IS_PROJECTILE)
+                {
+                    let killer_pos = killer_player.position();
+                    let victim_pos = self.entity.pos.load();
+                    let distance_sq = (killer_pos.x - victim_pos.x).powi(2)
+                        + (killer_pos.z - victim_pos.z).powi(2);
                     if distance_sq >= 2500.0 {
                         killer_player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::SniperDuel);
                     }
                 }
             }
-            killer_player.increment_stat(
-                StatisticCategory::Killed,
-                self.entity.entity_type.id as i32,
-                1,
-            );
-
             // `Entity.awardKillScore` triggers the player-killed-entity criterion, while the
             // `ServerPlayer` override updates total/player kill objectives
             // (`Entity.java:2021-2024`; `ServerPlayer.java:955-968`). The statistic updates above
@@ -5779,43 +5793,13 @@ impl NBTStorage for LivingEntity {
                 nbt.put("active_effects", NbtTag::List(effects_list));
             }
         }
-        let equipment = self
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut hand_items = Vec::with_capacity(2);
-        for slot in [EquipmentSlot::MAIN_HAND, EquipmentSlot::OFF_HAND] {
-            let stack = equipment.get(&slot);
-            let mut item_nbt = NbtCompound::new();
-            if !stack.is_empty() {
-                stack.write_item_stack(&mut item_nbt);
-            }
-            hand_items.push(NbtTag::Compound(item_nbt));
-        }
-        nbt.put("HandItems", NbtTag::List(hand_items));
-
-        let mut armor_items = Vec::with_capacity(4);
-        for slot in [
-            EquipmentSlot::FEET,
-            EquipmentSlot::LEGS,
-            EquipmentSlot::CHEST,
-            EquipmentSlot::HEAD,
-        ] {
-            let stack = equipment.get(&slot);
-            let mut item_nbt = NbtCompound::new();
-            if !stack.is_empty() {
-                stack.write_item_stack(&mut item_nbt);
-            }
-            armor_items.push(NbtTag::Compound(item_nbt));
-        }
-        nbt.put("ArmorItems", NbtTag::List(armor_items));
+        self.save_equipment_to_nbt(nbt);
         // todo more...
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.entity.read_nbt_non_mut(nbt);
         load_attributes_from_nbt(&self.attributes, nbt);
-        self.health.store(nbt.get_float("Health").unwrap_or(0.0));
         if self.entity.entity_type != &EntityType::PLAYER
             && let Some(air) = nbt
                 .get_int("Air")
@@ -5919,6 +5903,15 @@ impl NBTStorage for LivingEntity {
             }
         }
 
+        // `LivingEntity.java:813`: without the tag the entity is at full health, and `setHealth`
+        // clamps to the maximum. Read after the effects, whose modifiers can raise it.
+        let max_health = self.get_max_health();
+        self.health.store(
+            nbt.get_float("Health")
+                .unwrap_or(max_health)
+                .clamp(0.0, max_health.max(0.0)),
+        );
+
         self.load_equipment_from_nbt(nbt);
         // todo more...
     }
@@ -5974,6 +5967,57 @@ impl LivingEntity {
         }
     }
 
+    /// Writes `HandItems`, `ArmorItems` and the remaining slots of `equipment`.
+    fn save_equipment_to_nbt(&self, nbt: &mut NbtCompound) {
+        let equipment = self
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut hand_items = Vec::with_capacity(2);
+        for slot in [EquipmentSlot::MAIN_HAND, EquipmentSlot::OFF_HAND] {
+            let stack = equipment.get(&slot);
+            let mut item_nbt = NbtCompound::new();
+            if !stack.is_empty() {
+                stack.write_item_stack(&mut item_nbt);
+            }
+            hand_items.push(NbtTag::Compound(item_nbt));
+        }
+        nbt.put("HandItems", NbtTag::List(hand_items));
+
+        let mut armor_items = Vec::with_capacity(4);
+        for slot in [
+            EquipmentSlot::FEET,
+            EquipmentSlot::LEGS,
+            EquipmentSlot::CHEST,
+            EquipmentSlot::HEAD,
+        ] {
+            let stack = equipment.get(&slot);
+            let mut item_nbt = NbtCompound::new();
+            if !stack.is_empty() {
+                stack.write_item_stack(&mut item_nbt);
+            }
+            armor_items.push(NbtTag::Compound(item_nbt));
+        }
+        nbt.put("ArmorItems", NbtTag::List(armor_items));
+
+        // The two lists have no place for these; they go where vanilla puts every slot
+        // (`LivingEntity.java:771-773`). The player inventory writes this tag itself.
+        if self.entity.entity_type != &EntityType::PLAYER {
+            let mut saved = NbtCompound::new();
+            for slot in [EquipmentSlot::BODY, EquipmentSlot::SADDLE] {
+                let stack = equipment.get(&slot);
+                if !stack.is_empty() {
+                    let mut item_nbt = NbtCompound::new();
+                    stack.write_item_stack(&mut item_nbt);
+                    saved.put_compound(slot.get_serialized_name(), item_nbt);
+                }
+            }
+            if !saved.is_empty() {
+                nbt.put_compound("equipment", saved);
+            }
+        }
+    }
+
     /// Restores the `HandItems` / `ArmorItems` lists written by `write_nbt`. Split out of
     /// `read_nbt_non_mut` purely to keep that function within its line budget.
     fn load_equipment_from_nbt(&self, nbt: &NbtCompound) {
@@ -6008,6 +6052,32 @@ impl LivingEntity {
                     continue;
                 };
                 equipment.put(slot, stack);
+            }
+        }
+
+        // Vanilla's own format (`EntityEquipment.CODEC`), as commands and datapacks write it.
+        // The player inventory reads this tag itself.
+        if self.entity.entity_type == &EntityType::PLAYER {
+            return;
+        }
+        let Some(saved) = nbt.get_compound("equipment") else {
+            return;
+        };
+        for slot in [
+            EquipmentSlot::MAIN_HAND,
+            EquipmentSlot::OFF_HAND,
+            EquipmentSlot::FEET,
+            EquipmentSlot::LEGS,
+            EquipmentSlot::CHEST,
+            EquipmentSlot::HEAD,
+            EquipmentSlot::BODY,
+            EquipmentSlot::SADDLE,
+        ] {
+            if let Some(stack) = saved
+                .get_compound(slot.get_serialized_name())
+                .and_then(ItemStack::read_item_stack)
+            {
+                equipment.put(&slot, stack);
             }
         }
     }

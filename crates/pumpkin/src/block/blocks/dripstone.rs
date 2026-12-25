@@ -10,7 +10,7 @@ use crate::{
 };
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{
-    Block, BlockDirection, BlockStateId,
+    Block, BlockDirection, BlockState, BlockStateId,
     block_properties::{PointedDripstoneLikeProperties, SpeleothemThickness, VerticalDirection},
 };
 use pumpkin_macros::pumpkin_block_from_tag;
@@ -434,12 +434,12 @@ fn can_place_at_pos(
     ) else {
         return false;
     };
-    let support_pos = match support_block_vertical_direction {
-        VerticalDirection::Up => position.up(),
-        VerticalDirection::Down => position.down(),
-    };
-    let support_block = block_accessor.get_block(&support_pos);
-    can_support_dripstone(support_block, speleothem)
+    has_support(
+        block_accessor,
+        speleothem,
+        position,
+        support_block_vertical_direction,
+    )
 }
 
 fn get_support_block_vertical_direction(
@@ -458,24 +458,21 @@ fn get_support_block_vertical_direction(
         let props = PointedDripstoneLikeProperties::from_state_id(state.id);
         return Some(flip_dir(props.vertical_direction));
     };
+    let supported = |support| has_support(block_accessor, speleothem, position, support);
     match block_direction_to_vertical_direction(placing_direction) {
         Some(ver_dir) => match ver_dir {
             VerticalDirection::Up => {
-                let block_above = block_accessor.get_block(&position.up());
-                let block_below = block_accessor.get_block(&position.down());
-                if can_support_dripstone(block_above, speleothem) {
+                if supported(VerticalDirection::Up) {
                     return Some(VerticalDirection::Up);
-                } else if can_support_dripstone(block_below, speleothem) {
+                } else if supported(VerticalDirection::Down) {
                     return Some(VerticalDirection::Down);
                 }
                 None
             }
             VerticalDirection::Down => {
-                let block_above = block_accessor.get_block(&position.up());
-                let block_below = block_accessor.get_block(&position.down());
-                if can_support_dripstone(block_below, speleothem) {
+                if supported(VerticalDirection::Down) {
                     return Some(VerticalDirection::Down);
-                } else if can_support_dripstone(block_above, speleothem) {
+                } else if supported(VerticalDirection::Up) {
                     return Some(VerticalDirection::Up);
                 }
                 None
@@ -483,15 +480,10 @@ fn get_support_block_vertical_direction(
         },
         None => player_option.map_or(Some(VerticalDirection::Up), |player| {
             let (_, pitch) = player.rotation();
-            let (can_place_above, can_place_below) = {
-                let block_above = block_accessor.get_block(&position.up());
-                let block_below = block_accessor.get_block(&position.down());
-                (
-                    can_support_dripstone(block_above, speleothem),
-                    can_support_dripstone(block_below, speleothem),
-                )
-            };
-            match (can_place_above, can_place_below) {
+            match (
+                supported(VerticalDirection::Up),
+                supported(VerticalDirection::Down),
+            ) {
                 (true, true) => {
                     if pitch > 0.0 {
                         Some(VerticalDirection::Down)
@@ -509,12 +501,31 @@ fn get_support_block_vertical_direction(
 /// `SpeleothemBlock.isValidSpeleothemPlacement` (SpeleothemBlock.java:174-180): a sturdy face
 /// behind, or another speleothem of the *same* block (`behindState.is(this)`), so a sulfur
 /// spike never hangs off a pointed dripstone.
-fn can_support_dripstone(support_block: &Block, speleothem: &Block) -> bool {
-    if support_block == speleothem {
-        return true;
-    }
-    support_block.default_state.is_solid_render()
+fn has_support(
+    block_accessor: &dyn BlockAccessor,
+    speleothem: &Block,
+    position: &BlockPos,
+    support: VerticalDirection,
+) -> bool {
+    let (support_pos, tip_direction) = match support {
+        VerticalDirection::Up => (position.up(), BlockDirection::Down),
+        VerticalDirection::Down => (position.down(), BlockDirection::Up),
+    };
+    let (support_block, support_state) = block_accessor.get_block_and_state(&support_pos);
+    can_support_dripstone(support_block, support_state, speleothem, tip_direction)
 }
+
+/// The block-state part of [`has_support`]. `isFaceSturdy` looks at the support shape only, so
+/// slime blocks, mangrove roots or a spawner hold a speleothem although they do not occlude.
+fn can_support_dripstone(
+    support_block: &Block,
+    support_state: &BlockState,
+    speleothem: &Block,
+    tip_direction: BlockDirection,
+) -> bool {
+    support_block == speleothem || support_state.is_side_solid(tip_direction)
+}
+
 fn modify_dripstone_thickness_to(
     world: &Arc<World>,
     speleothem: &Block,
@@ -561,6 +572,33 @@ fn flip_dir(dir: VerticalDirection) -> VerticalDirection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `isFaceSturdy` does not ask whether the support occludes, and it is per face.
+    #[test]
+    fn speleothems_hang_from_any_sturdy_face() {
+        use BlockDirection::{Down, Up};
+        let supports = |block: &Block, tip| {
+            can_support_dripstone(block, block.default_state, &Block::POINTED_DRIPSTONE, tip)
+        };
+        for block in [
+            &Block::STONE,
+            &Block::SLIME_BLOCK,
+            &Block::MANGROVE_ROOTS,
+            &Block::SPAWNER,
+            &Block::SHULKER_BOX,
+            &Block::GLASS,
+        ] {
+            assert!(supports(block, Down), "{}", block.name);
+            assert!(supports(block, Up), "{}", block.name);
+        }
+        // The default slab is a bottom slab: only its underside is a full face.
+        assert!(supports(&Block::STONE_SLAB, Down));
+        assert!(!supports(&Block::STONE_SLAB, Up));
+        assert!(!supports(&Block::AIR, Down));
+        // A spike only continues a column of its own kind.
+        assert!(supports(&Block::POINTED_DRIPSTONE, Down));
+        assert!(!supports(&Block::SULFUR_SPIKE, Down));
+    }
 
     #[test]
     fn stalactite_damage_clamps_to_six() {

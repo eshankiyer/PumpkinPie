@@ -99,19 +99,21 @@ impl NBTStorageInit for pumpkin_data::potion::Effect {
             warn!("Unable to read effect. Effect id is not present");
             return None;
         };
-        let Some(effect_type) = StatusEffect::from_minecraft_name(effect_id) else {
-            warn!("Unable to read effect. Unknown effect type: {effect_id}");
-            return None;
+        let namespaced_id = if effect_id.contains(':') {
+            effect_id.to_string()
+        } else {
+            format!("minecraft:{effect_id}")
         };
-        let Some(show_icon) = nbt.get_byte("show_icon") else {
-            warn!("Unable to read effect. Show icon is not present");
+        let Some(effect_type) = StatusEffect::from_minecraft_name(&namespaced_id) else {
+            warn!("Unable to read effect. Unknown effect type: {effect_id}");
             return None;
         };
         let amplifier = nbt.get_int("amplifier").unwrap_or(0) as u8;
         let duration = nbt.get_int("duration").unwrap_or(0);
-        let ambient = nbt.get_byte("ambient").unwrap_or(0) == 1;
-        let show_particles = nbt.get_byte("show_particles").unwrap_or(1) == 1;
-        let show_icon = show_icon == 1;
+        let ambient = nbt.get_bool("ambient").unwrap_or(false);
+        let show_particles = nbt.get_bool("show_particles").unwrap_or(true);
+        // `MobEffectInstance.Details.create`: the icon follows the particles when it is absent.
+        let show_icon = nbt.get_bool("show_icon").unwrap_or(show_particles);
         Some(Self {
             effect_type,
             duration,

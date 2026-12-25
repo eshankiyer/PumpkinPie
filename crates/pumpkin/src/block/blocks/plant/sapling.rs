@@ -139,8 +139,7 @@ impl BlockBehaviour for SaplingBlock {
     /// `SaplingBlock.isValidBonemealTarget` (`SaplingBlock.java:59-67`): the column up to the
     /// trunk placer's base height must be inside the build height.
     ///
-    /// A tag member with no grower declines, leaving the generic stage-advance in
-    /// `item/items/bone_meal.rs` to handle it exactly as before.
+    /// A block with no grower declines, so bone meal does nothing to it.
     fn is_valid_bonemeal_target(&self, args: BonemealArgs<'_>) -> bool {
         TreeGrower::for_block(args.block).is_some_and(|grower| {
             args.world

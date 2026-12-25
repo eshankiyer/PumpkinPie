@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::random::RandomImpl;
 
 /// Represents a loot table used to generate items or rewards.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct LootTable {
     /// The type of loot table (e.g., `Entity`, `Block`, `Chest`).
     pub r#type: LootTableType,
@@ -18,7 +18,7 @@ pub struct LootTable {
 }
 
 /// Defines a loot pool containing entries, rolls, and conditions.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct LootPool {
     /// Entries contained in this loot pool.
     pub entries: &'static [LootPoolEntry],
@@ -77,6 +77,8 @@ pub enum LootPoolEntryTypes {
     Empty,
     Item(ItemEntry),
     LootTable(LootTableEntry),
+    /// A `minecraft:loot_table` entry whose value is a whole table instead of a key.
+    InlineLootTable(&'static LootTable),
     Dynamic(DynamicEntry),
     Tag(TagEntry),
     Alternatives(AlternativeEntry),
@@ -204,6 +206,12 @@ pub enum LootFunctionTypes {
     SetEnchantments {
         enchantments: &'static [(&'static str, LootFunctionNumberProvider)],
         add: bool,
+    },
+    /// Applies a component patch to the stack.
+    /// Mirrors `SetComponentsFunction.run` (`SetComponentsFunction.java:31-34`).
+    SetComponents {
+        /// Component ids and their values as raw JSON.
+        components: &'static [(&'static str, &'static str)],
     },
     /// Increases the count of items based on the item's enchantments.
     EnchantedCountIncrease {
@@ -402,6 +410,8 @@ pub enum LootTableType {
     Block,
     /// Chest loot table.
     Chest,
+    /// Mob equipment loot table.
+    Equipment,
 }
 
 /// Represents structured number providers used in loot rolls.
