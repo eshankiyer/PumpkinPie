@@ -1611,8 +1611,7 @@ impl Player {
         let world = self.world();
         world.remove_player(self, true).await;
 
-        let cylindrical = self.watched_section.load();
-        self.clean_up_chunk_tickets(&world.level);
+        let cylindrical = self.stop_watching_chunks(&world.level);
         if let Ok(mut sender) = self.chunk_sender.lock() {
             sender.reset();
         }
@@ -1665,6 +1664,25 @@ impl Player {
         vehicle
             .get_entity()
             .add_passenger(vehicle.clone(), self.clone());
+    }
+
+    /// Empties the watched section and drops the tickets as one step, and returns the section the
+    /// caller has to unwatch.
+    ///
+    /// `chunker::refresh_outdated_view` runs on the world tick. The sender lock keeps it from
+    /// moving the view, and from adding tickets nobody would remove, once this has read it.
+    fn stop_watching_chunks(&self, level: &Arc<pumpkin_world::level::Level>) -> Cylindrical {
+        let sender = self
+            .chunk_sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let watched = self.watched_section.swap(Cylindrical::new(
+            Vector2::new(0, 0),
+            NonZero::new(1).unwrap_or(NonZero::<u8>::MIN),
+        ));
+        self.clean_up_chunk_tickets(level);
+        drop(sender);
+        watched
     }
 
     pub fn clean_up_chunk_tickets(&self, level: &Arc<pumpkin_world::level::Level>) {
@@ -5267,8 +5285,8 @@ impl Player {
     }
 
     pub async fn unload_watched_chunks(&self, world: &World) {
-        let radial_chunks = self.watched_section.load().all_chunks_within();
         let level = &world.level;
+        let radial_chunks = self.stop_watching_chunks(level).all_chunks_within();
         let chunks_to_clean = level.mark_chunks_as_not_watched(radial_chunks).await;
         if !chunks_to_clean.is_empty() {
             world.remove_entities_in_chunks(&chunks_to_clean).await;
@@ -5278,11 +5296,6 @@ impl Player {
             self.send_client_packet(&CUnloadChunk::new(chunk.x, chunk.y))
                 .await;
         }
-
-        self.watched_section.store(Cylindrical::new(
-            Vector2::new(0, 0),
-            NonZero::new(1).unwrap_or(NonZero::<u8>::MIN),
-        ));
     }
 
     /// Teleports the player to a different world or dimension with an optional position, yaw, and pitch.

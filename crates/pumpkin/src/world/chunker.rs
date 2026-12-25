@@ -1,5 +1,8 @@
 use pumpkin_util::math::vector2::Vector2;
-use std::{num::NonZero, sync::Arc};
+use std::{
+    num::NonZero,
+    sync::{Arc, MutexGuard},
+};
 
 use pumpkin_protocol::{
     bedrock::client::network_chunk_publisher_update::CNetworkChunkPublisherUpdate,
@@ -9,7 +12,7 @@ use pumpkin_world::cylindrical_chunk_iterator::Cylindrical;
 
 use crate::{
     entity::{EntityBase, player::Player},
-    net::ClientPlatform,
+    net::{ChunkSender, ClientPlatform},
     world::World,
 };
 
@@ -137,26 +140,35 @@ pub fn refresh_outdated_view(player: &Arc<Player>, world: &World) {
     ) {
         return;
     }
+    let sender = player
+        .chunk_sender
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // A player that is joining, leaving or changing worlds holds no tickets. Its view is set up
-    // by that code, not here.
+    // by that code, not here. `Player::stop_watching_chunks` takes them under the sender lock.
     let is_watching = player
         .held_chunk_tickets
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .is_some();
     if is_watching && std::ptr::eq(Arc::as_ptr(&player.world()), world) {
-        update_position(player);
+        update_position_with_sender(player, sender);
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub fn update_position(player: &Arc<Player>) {
-    // Held until the watched section is stored: the world tick and the player's connection both
-    // get here, and two updates that start from the same old section would count its chunks twice.
-    let mut sender = player
+    let sender = player
         .chunk_sender
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    update_position_with_sender(player, sender);
+}
+
+/// The sender lock is held until the watched section is stored: the world tick and the player's
+/// connection both get here, and two updates that start from the same old section would count
+/// its chunks twice.
+#[allow(clippy::too_many_lines)]
+fn update_position_with_sender(player: &Arc<Player>, mut sender: MutexGuard<'_, ChunkSender>) {
     let entity = &player.get_entity();
     let new_chunk_center = entity.chunk_pos.load();
     let old_cylindrical = player.watched_section.load();
