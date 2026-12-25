@@ -1,4 +1,4 @@
-//! Sleeping and waking up, with a real server and player.
+//! Sleeping, waking up and the night skip, with a real server and player.
 
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ use crate::entity::{EntityBase, NBTStorage};
 use crate::server::Server;
 use crate::world::World;
 use crate::world::test_support::{absent_player, test_player, test_server};
+use crate::world::weather::Weather;
 
 const HEAD: BlockPos = BlockPos(Vector3::new(4, 64, 4));
 const NIGHT: i64 = 18_000;
@@ -69,6 +70,10 @@ fn put_to_bed(world: &Arc<World>, player: &Player, head: BlockPos) {
 fn set_time(world: &Arc<World>, time: i64) {
     world.level_time.lock().unwrap().set_time(time);
     world.tick_environment();
+}
+
+fn thunderstorm(world: &World) {
+    *world.weather.lock().unwrap() = Weather::from_persisted(0, 10_000, true, 10_000, true);
 }
 
 fn assert_awake(player: &Player) {
@@ -363,4 +368,76 @@ async fn a_foot_without_a_head_is_no_bed() {
 
     assert_eq!(player.sleeping_pos.load(), None);
     assert_eq!(world.get_block_state_id(&HEAD), foot);
+}
+
+/// `ServerLevel.tick` (`ServerLevel.java:366-378`) has no condition on the time of day.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daytime_thunderstorm_can_be_slept_through() {
+    let (_directory, _server, world) = test_server().await;
+    let player = test_player(&world, "Sleeper").await;
+    thunderstorm(&world);
+    world.level_time.lock().unwrap().set_time(6_000);
+    place_bed(&world, HEAD);
+    put_to_bed(&world, &player, HEAD);
+
+    player.sleeping_since.store(Some(99));
+    world.tick_environment();
+    assert_eq!(world.get_time_of_day(), 6_001, "99 ticks are not enough");
+    assert!(world.is_dark_outside());
+
+    player.sleeping_since.store(Some(100));
+    world.tick_environment();
+
+    assert_eq!(world.get_time_of_day(), 24_000);
+    {
+        let weather = world.weather.lock().unwrap();
+        assert!(!weather.raining && !weather.thundering);
+    };
+    assert_awake(&player);
+    assert_eq!(occupied(&world, HEAD), [false; 2]);
+}
+
+/// `ServerLevel.tick` (`ServerLevel.java:374-376`) resets the weather only if the rule lets it
+/// change.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_night_skip_keeps_the_weather_when_it_is_frozen() {
+    let (_directory, _server, world) = test_server().await;
+    let player = test_player(&world, "Sleeper").await;
+    thunderstorm(&world);
+    world.level_info.rcu(|level_info| {
+        let mut level_info = (**level_info).clone();
+        level_info.game_rules.advance_weather = false;
+        level_info
+    });
+    place_bed(&world, HEAD);
+    put_to_bed(&world, &player, HEAD);
+    player.sleeping_since.store(Some(100));
+
+    world.tick_environment();
+
+    assert_awake(&player);
+    assert!(world.weather.lock().unwrap().thundering);
+}
+
+/// `SleepStatus.update` counts no spectators, and `sleepersNeeded` can ask for more sleepers
+/// than there are players.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_night_skip_counts_active_players() {
+    let (_directory, _server, world) = test_server().await;
+    let sleeper = test_player(&world, "Sleeper").await;
+    let other = test_player(&world, "Other").await;
+    place_bed(&world, HEAD);
+    put_to_bed(&world, &sleeper, HEAD);
+    sleeper.sleeping_since.store(Some(100));
+    assert!(!world.should_skip_night(), "one of two");
+
+    other.gamemode.store(GameMode::Spectator);
+    assert!(world.should_skip_night(), "the only active player");
+
+    world.level_info.rcu(|level_info| {
+        let mut level_info = (**level_info).clone();
+        level_info.game_rules.players_sleeping_percentage = 101;
+        level_info
+    });
+    assert!(!world.should_skip_night(), "above 100 % is never");
 }

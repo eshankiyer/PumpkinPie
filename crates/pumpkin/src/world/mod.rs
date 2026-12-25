@@ -2140,7 +2140,7 @@ impl World {
 
     #[expect(clippy::too_many_lines)]
     pub fn tick_environment(self: &Arc<Self>) {
-        let (world_age, is_night, time_of_day) = {
+        let (world_age, time_of_day) = {
             let mut level_time = self
                 .level_time
                 .lock()
@@ -2178,11 +2178,7 @@ impl World {
                     self.level.level_channel.notify();
                 }
             }
-            (
-                level_time.world_age,
-                level_time.is_night(),
-                level_time.time_of_day,
-            )
+            (level_time.world_age, level_time.time_of_day)
         };
 
         let (should_reset_weather, weather_cycle_enabled) = {
@@ -2204,8 +2200,10 @@ impl World {
         worldborder.tick(self);
         drop(worldborder);
 
-        if self.should_skip_night() && is_night {
-            // `ServerLevel.tick`: the clock only moves when the advance_time rule allows it,
+        // `ServerLevel.tick` (`ServerLevel.java:366-378`) does not ask for the time of day: a
+        // thunderstorm can be slept through at noon.
+        if self.should_skip_night() {
+            // The clock only moves when the advance_time rule allows it,
             // and `wakeUpAllPlayers` wakes the players who are actually asleep.
             if self.level_info.load().game_rules.advance_time {
                 let level_time = {
@@ -2221,12 +2219,13 @@ impl World {
             }
 
             for player in self.players.load().iter() {
-                if player.sleeping_since.load().is_some() {
-                    player.wake_up();
-                }
+                player.wake_up();
             }
 
-            if weather_cycle_enabled && should_reset_weather {
+            if self.level_info.load().game_rules.advance_weather
+                && weather_cycle_enabled
+                && should_reset_weather
+            {
                 let mut weather = self
                     .weather
                     .lock()
@@ -5055,36 +5054,28 @@ impl World {
         player.request_teleport(position, yaw, pitch);
     }
 
-    /// Returns true if enough players are sleeping and we should skip the night.
+    /// Whether enough players sleep deeply to skip the night: `SleepStatus.areEnoughDeepSleeping`
+    /// (`SleepStatus.java:17-24`). Spectators do not count (`SleepStatus.java:40-47`).
     pub fn should_skip_night(&self) -> bool {
-        let players = self.players.load();
-
-        let player_count = players.len();
-        let sleeping_player_count = players
-            .iter()
-            .filter(|player| {
-                // `Player.isSleepingLongEnough` is the vanilla 100-tick night-skip gate
-                // (`Player.java:1355-1357`).
-                player.is_sleeping_long_enough()
-            })
-            .count();
-        drop(players);
-
-        if player_count == 0 {
-            return false;
+        let mut active_players = 0usize;
+        let mut deep_sleepers = 0usize;
+        for player in self.players.load().iter() {
+            if !player.is_spectator() {
+                active_players += 1;
+                deep_sleepers += usize::from(player.is_sleeping_long_enough());
+            }
         }
 
+        // The rule has no upper limit. More than 100 % asks for more sleepers than there are.
         let sleep_percentage = self
             .level_info
             .load()
             .game_rules
-            .players_sleeping_percentage
-            .clamp(0, 100);
-        let required_sleeping =
-            ((player_count as f64 * sleep_percentage as f64) / 100.0).ceil() as usize;
-        let required_sleeping = required_sleeping.max(1);
+            .players_sleeping_percentage;
+        let sleepers_needed =
+            (active_players as f32 * sleep_percentage as f32 / 100.0).ceil() as usize;
 
-        sleeping_player_count >= required_sleeping
+        deep_sleepers >= sleepers_needed.max(1)
     }
 
     // NOTE: This function doesn't actually await on anything, it just spawns two tokio tasks
