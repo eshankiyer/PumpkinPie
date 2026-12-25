@@ -14,8 +14,11 @@ use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::is_air;
 use pumpkin_data::tag::Block::MINECRAFT_SCULK_REPLACEABLE;
 use pumpkin_data::tag::Block::MINECRAFT_SCULK_REPLACEABLE_WORLD_GEN;
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
+
+use crate::generation::structure::template::get_block_entity_id;
 
 pub mod growth;
 pub mod spreader;
@@ -106,9 +109,10 @@ pub fn is_sculk_replaceable(id: BlockId) -> bool {
     id.has_tag(MINECRAFT_SCULK_REPLACEABLE)
 }
 
-/// `state.getFluidState().is(Fluids.WATER)`: the state holds a water source. True for a
-/// level 0 water block, a waterlogged block and the plants and bubble columns that always
-/// hold water; false for flowing water, whose fluid is `Fluids.FLOWING_WATER`.
+/// `state.getFluidState().is(Fluids.WATER)`: the state holds a water source.
+///
+/// True for a level 0 water block, a waterlogged block and the plants and bubble columns that
+/// always hold water; false for flowing water, whose fluid is `Fluids.FLOWING_WATER`.
 #[must_use]
 pub fn holds_water_source(state: BlockStateId) -> bool {
     match state.to_block_id() {
@@ -127,6 +131,20 @@ pub fn holds_water_source(state: BlockStateId) -> bool {
 #[must_use]
 pub fn is_sculk_replaceable_world_gen(id: BlockId) -> bool {
     id.has_tag(MINECRAFT_SCULK_REPLACEABLE_WORLD_GEN)
+}
+
+/// The pending block entity of a sensor, shrieker or catalyst placed by a patch.
+///
+/// `WorldGenRegion.setBlock` stores such a tag for every state with a block entity. Nothing
+/// creates one later, so without it the block stays inert.
+fn pending_block_entity(pos: BlockPos, state: &BlockState) -> Option<NbtCompound> {
+    let id = get_block_entity_id(Block::from_id(state.id.to_block_id()).name)?;
+    let mut nbt = NbtCompound::new();
+    nbt.put_string("id", id.to_string());
+    nbt.put_int("x", pos.0.x);
+    nbt.put_int("y", pos.0.y);
+    nbt.put_int("z", pos.0.z);
+    Some(nbt)
 }
 
 /// Checks whether a sculk patch can originate at the given position.
@@ -183,6 +201,9 @@ impl<T: GenerationCache> SculkLevel for T {
 
     fn sculk_set(&mut self, pos: BlockPos, state: &'static BlockState) {
         GenerationCache::set_block_state(self, &pos.0, state);
+        if let Some(nbt) = pending_block_entity(pos, state) {
+            GenerationCache::add_block_entity(self, &pos.0, nbt);
+        }
     }
 
     fn sculk_is_air(&self, pos: BlockPos) -> bool {
@@ -252,6 +273,9 @@ impl SculkLevel for ProtoChunkSculkView<'_> {
         let local_x = pos.0.x & 15;
         let local_z = pos.0.z & 15;
         self.chunk.set_block_state(local_x, pos.0.y, local_z, state);
+        if let Some(nbt) = pending_block_entity(pos, state) {
+            self.chunk.add_block_entity(nbt);
+        }
     }
 
     fn sculk_is_air(&self, pos: BlockPos) -> bool {
@@ -322,6 +346,28 @@ pub mod test_utils {
 mod tests {
     use super::*;
     use test_utils::MockSculkLevel;
+
+    #[test]
+    fn placed_sensor_leaves_a_pending_block_entity() {
+        let generator = crate::generation::get_world_gen(
+            pumpkin_util::world_seed::Seed(0),
+            pumpkin_data::dimension::Dimension::OVERWORLD,
+            true,
+            Vec::new(),
+            String::new(),
+        );
+        let mut chunk = ProtoChunk::new(0, 0, &generator);
+        let mut view = ProtoChunkSculkView::new(&mut chunk);
+        view.sculk_set(BlockPos::new(3, 10, 5), Block::SCULK_SENSOR.default_state);
+        view.sculk_set(BlockPos::new(4, 10, 5), Block::SCULK.default_state);
+
+        let pending = chunk.take_pending_block_entities();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].get_string("id"), Some("minecraft:sculk_sensor"));
+        assert_eq!(pending[0].get_int("x"), Some(3));
+        assert_eq!(pending[0].get_int("y"), Some(10));
+        assert_eq!(pending[0].get_int("z"), Some(5));
+    }
 
     #[test]
     fn can_spread_from_water_source_origin() {

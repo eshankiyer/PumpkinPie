@@ -115,8 +115,48 @@ fn update_chunk_tickets(
     lock.send_change();
 }
 
+/// Whether the chunks a player watches no longer match its position or view distance
+/// (`ChunkMap.updateChunkTracking`).
+fn is_view_outdated(
+    watched: Cylindrical,
+    center: Vector2<i32>,
+    view_distance: NonZero<u8>,
+) -> bool {
+    watched != Cylindrical::new(center, view_distance)
+}
+
+/// `ChunkMap.tick` starts with `updateChunkTracking` for every player.
+///
+/// Position packets keep the view of a walking player current, but a passenger's client sends
+/// none that move it, and entity tracking and chunk broadcasts follow the watched section.
+pub fn refresh_outdated_view(player: &Arc<Player>, world: &World) {
+    if !is_view_outdated(
+        player.watched_section.load(),
+        player.get_entity().chunk_pos.load(),
+        get_view_distance(player),
+    ) {
+        return;
+    }
+    // A player that is joining, leaving or changing worlds holds no tickets. Its view is set up
+    // by that code, not here.
+    let is_watching = player
+        .held_chunk_tickets
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some();
+    if is_watching && std::ptr::eq(Arc::as_ptr(&player.world()), world) {
+        update_position(player);
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn update_position(player: &Arc<Player>) {
+    // Held until the watched section is stored: the world tick and the player's connection both
+    // get here, and two updates that start from the same old section would count its chunks twice.
+    let mut sender = player
+        .chunk_sender
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let entity = &player.get_entity();
     let new_chunk_center = entity.chunk_pos.load();
     let old_cylindrical = player.watched_section.load();
@@ -130,6 +170,7 @@ pub fn update_position(player: &Arc<Player>) {
     let new_cylindrical = Cylindrical::new(new_chunk_center, view_distance);
 
     if old_cylindrical == new_cylindrical {
+        drop(sender);
         // The watched chunks stay the same, but the entities in range may not.
         let world = player.world();
         if chunk_tickets_outdated(player, &world) {
@@ -163,19 +204,14 @@ pub fn update_position(player: &Arc<Player>) {
     let world = player.world();
     update_chunk_tickets(player, &world, new_chunk_center, view_distance);
 
-    {
-        let mut sender = player
-            .chunk_sender
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for pos in &unloading_chunks {
-            sender.unload_chunk(&player.client, *pos);
-        }
-        for pos in &loading_chunks {
-            sender.enqueue_chunk(*pos);
-        }
+    for pos in &unloading_chunks {
+        sender.unload_chunk(&player.client, *pos);
+    }
+    for pos in &loading_chunks {
+        sender.enqueue_chunk(*pos);
     }
     player.watched_section.store(new_cylindrical);
+    drop(sender);
 
     // Make sure the watched section and the chunk watcher updates are async atomic. We want to
     // ensure what we unload when the player disconnects is correct.
@@ -208,4 +244,19 @@ pub fn update_position(player: &Arc<Player>) {
         world.spawn_world_entity_chunks(player.clone(), loading_chunks);
     }
     world.entity_tracker.update_player_position(player, &world);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_is_outdated_after_a_chunk_or_view_distance_change() {
+        let distance = NonZero::new(8).unwrap();
+        let center = Vector2::new(3, -4);
+        let watched = Cylindrical::new(center, distance);
+        assert!(!is_view_outdated(watched, center, distance));
+        assert!(is_view_outdated(watched, Vector2::new(4, -4), distance));
+        assert!(is_view_outdated(watched, center, NonZero::new(9).unwrap()));
+    }
 }

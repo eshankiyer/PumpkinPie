@@ -1830,6 +1830,9 @@ impl World {
             });
         let entity_elapsed = t_entities.elapsed();
 
+        for player in self.players.load().iter() {
+            chunker::refresh_outdated_view(player, self);
+        }
         self.entity_tracker.update_all(self);
 
         let mut block_entities: Vec<Arc<dyn BlockEntity>> = Vec::new();
