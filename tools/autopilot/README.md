@@ -60,7 +60,8 @@ Changing the supervisor itself: edit `tools/autopilot/` by hand, commit, and re-
     /etc/pumpkinpie-autopilot/      config.env, claude.env (worker only), deploy_key (supervisor only)
     /srv/pumpkinpie/repo            clone; integration branch `autopilot`
     /srv/pumpkinpie/wt/{base,plan,lane-N}   worktrees
-    /srv/pumpkinpie/targets/        per-lane cargo target dirs (incremental across waves)
+    /srv/pumpkinpie/targets/        per-lane cargo target dirs (incremental across waves; emptied between
+                                    waves above CACHE_MAX_GB, or when less than MIN_FREE_GB is free)
     /srv/pumpkinpie/oracle/         vanilla 26.2 server (pumpkinpie-oracle.service, RCON 25576)
     /srv/pumpkinpie/vanilla-src/    decompiled reference (never committed)
     /srv/pumpkinpie/state/          ledger.jsonl, queue.json, baseline.json, status.json, gates/, runs/, logs/
