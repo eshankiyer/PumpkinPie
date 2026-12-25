@@ -259,26 +259,41 @@ pub fn get_power_on_side(
 ) -> u8 {
     let side_pos = pos.offset(side.to_block_direction().to_offset());
     let (side_block, side_state) = world.get_block_and_state(&side_pos);
+    let side_direction = side.to_block_direction();
 
     // `SignalGetter.getControlInputSignal`: a redstone block reads as 15 and wire as its power,
     // and everything else contributes its DIRECT signal, not its weak one. A redstone torch beside
     // a comparator emits weak 15 sideways but direct 0, so reading the weak signal here let it
     // feed the side input when vanilla ignores it.
     if only_gate {
-        if !is_diode(side_block) {
-            return 0;
+        if is_diode(side_block) {
+            world.block_registry.get_strong_redstone_power(
+                side_block,
+                world,
+                &side_pos,
+                side_state,
+                side_direction,
+            )
+        } else {
+            0
         }
     } else if side_block == &Block::REDSTONE_BLOCK {
-        return 15;
+        15
     } else if side_block == &Block::REDSTONE_WIRE {
-        return RedstoneWireLikeProperties::from_state_id(side_state.id).power;
+        let props = RedstoneWireLikeProperties::from_state_id(side_state.id);
+        props.power
+    } else if world
+        .block_registry
+        .emits_redstone_power(side_block, side_state, side_direction)
+    {
+        world.block_registry.get_strong_redstone_power(
+            side_block,
+            world,
+            &side_pos,
+            side_state,
+            side_direction,
+        )
+    } else {
+        0
     }
-
-    world.block_registry.get_strong_redstone_power(
-        side_block,
-        world,
-        &side_pos,
-        side_state,
-        side.to_block_direction(),
-    )
 }

@@ -15,5 +15,6 @@ impl JavaClient {
             .entity
             .horizontal_collision
             .store(ground.horizontal_collision, Ordering::Relaxed);
+        self.handle_player_stood_still(player);
     }
 }

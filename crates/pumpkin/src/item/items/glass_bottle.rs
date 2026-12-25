@@ -8,12 +8,13 @@ use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
+use pumpkin_data::block_properties::WaterCauldronLikeProperties;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::statistic::StatisticCategory;
-use pumpkin_data::{Block, BlockDirection};
+use pumpkin_data::{Block, BlockDirection, BlockId};
 use pumpkin_util::Hand;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -119,60 +120,35 @@ impl ItemBehaviour for GlassBottleItem {
         let check_pos = location;
         let (check_block, check_state_id) = world.get_block_and_state_id(&check_pos);
 
-        if check_block.id == Block::WATER_CAULDRON.id {
-            let cauldron_action = (check_block.id == Block::WATER_CAULDRON.id)
-                .then(|| {
-                    check_block.properties(check_state_id).and_then(|props| {
-                        let prop_map = props.to_props();
-                        prop_map
-                            .iter()
-                            .find(|(k, _)| *k == "level")
-                            .and_then(|(_, level_str)| level_str.parse::<u8>().ok())
-                            .map(|level| {
-                                if level > 1 {
-                                    let new_level = (level - 1).to_string();
-                                    let new_props: Vec<(&str, &str)> = prop_map
-                                        .iter()
-                                        .map(|(k, v)| {
-                                            if *k == "level" {
-                                                (*k, new_level.as_str())
-                                            } else {
-                                                (*k, *v)
-                                            }
-                                        })
-                                        .collect();
-                                    check_block
-                                        .from_properties(&new_props)
-                                        .to_state_id(check_block)
-                                } else {
-                                    Block::CAULDRON.default_state.id
-                                }
-                            })
-                    })
-                })
-                .flatten();
-
-            if let Some(new_state_id) = cauldron_action {
-                world.set_block_state(&check_pos, new_state_id, BlockFlags::NOTIFY_ALL);
-                player.increment_stat(
-                    pumpkin_data::statistic::StatisticCategory::Custom,
-                    pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
-                    1,
-                );
-            }
-
-            world.play_sound(
-                Sound::ItemBottleFill,
-                SoundCategory::Players,
-                &check_pos.to_f64(),
-            );
-
-            // `ItemUtils.createFilledResult` (`ItemUtils.java:15-37`): `ItemStack::new` gives
-            // POTION its water contents.
-            create_filled_result(item, player, ItemStack::new(1, &Item::POTION), true);
-            return BlockActionResult::Success;
+        // The clicked block may have been replaced since the packet was dispatched.
+        if check_block.id != BlockId::WATER_CAULDRON {
+            return BlockActionResult::Pass;
         }
-        BlockActionResult::Pass
+
+        let mut props = WaterCauldronLikeProperties::from_state_id(check_state_id);
+        let new_cauldron = if props.level > 1 {
+            props.level -= 1;
+            props.to_state_id(check_block)
+        } else {
+            Block::CAULDRON.default_state.id
+        };
+        world.set_block_state(&check_pos, new_cauldron, BlockFlags::NOTIFY_ALL);
+        player.increment_stat(
+            StatisticCategory::Custom,
+            pumpkin_data::statistic::CustomStatistic::UseCauldron as i32,
+            1,
+        );
+
+        world.play_sound(
+            Sound::ItemBottleFill,
+            SoundCategory::Players,
+            &check_pos.to_f64(),
+        );
+
+        // `ItemUtils.createFilledResult` (`ItemUtils.java:15-37`): `ItemStack::new` gives
+        // POTION its water contents.
+        create_filled_result(item, player, ItemStack::new(1, &Item::POTION), true);
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn Any {

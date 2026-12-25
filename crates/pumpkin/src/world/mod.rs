@@ -34,8 +34,8 @@ pub mod time;
 pub mod villager_poi;
 
 use crate::block::{HandlePrecipitationArgs, Precipitation, RandomTickArgs};
-use crate::world::chunker::is_within_view_distance;
-use crate::world::{chunker::get_view_distance, loot::LootContextParameters};
+use crate::world::chunker::is_within_chebyshev_distance;
+use crate::world::loot::LootContextParameters;
 use crate::{block::BlockEvent, entity::item::ItemEntity};
 use crate::{
     block::{
@@ -1608,7 +1608,7 @@ impl World {
         let chunk_pos = BlockPos::floored_v(*position).chunk_position();
 
         for player in self.players.load().iter() {
-            if is_within_view_distance(chunk_pos, player.get_entity().chunk_pos.load(), 1)
+            if is_within_chebyshev_distance(chunk_pos, player.get_entity().chunk_pos.load(), 1)
                 && let ClientPlatform::Bedrock(client) = player.client.as_ref()
                 && let Ok(data) = client.serialize_packet(&packet)
             {
@@ -1646,7 +1646,7 @@ impl World {
         let recipients = players.iter().filter(|p| {
             let center = p.get_entity().chunk_pos.load();
             // If the sound reaches their chunk, send it!
-            is_within_view_distance(chunk_pos, center, audible_chunks)
+            is_within_chebyshev_distance(chunk_pos, center, audible_chunks)
         });
 
         let recipients_by_version = Self::collect_java_recipients_by_version(recipients);
@@ -1676,7 +1676,7 @@ impl World {
             }
 
             let center = p.get_entity().chunk_pos.load();
-            is_within_view_distance(chunk_pos, center, audible_chunks)
+            is_within_chebyshev_distance(chunk_pos, center, audible_chunks)
         });
 
         let recipients_by_version = Self::collect_java_recipients_by_version(recipients);
@@ -2001,9 +2001,9 @@ impl World {
                 let mut java_recipients = Vec::new();
 
                 let recipients = players.iter().filter(|p| {
-                    let center = p.get_entity().chunk_pos.load();
-                    let view_distance = get_view_distance(p).get() as i32;
-                    is_within_view_distance(chunk_pos, center, view_distance)
+                    p.watched_section
+                        .load()
+                        .is_within_distance(chunk_pos.x, chunk_pos.y)
                 });
 
                 let mut bedrock_packets = Vec::new();
@@ -2080,9 +2080,10 @@ impl World {
             if !bedrock_water_packets.is_empty() {
                 let players = self.players.load();
                 let recipients = players.iter().filter(|player| {
-                    let center = player.get_entity().chunk_pos.load();
-                    let view_distance = get_view_distance(player).get() as i32;
-                    is_within_view_distance(chunk_pos, center, view_distance)
+                    player
+                        .watched_section
+                        .load()
+                        .is_within_distance(chunk_pos.x, chunk_pos.y)
                 });
                 for player in recipients {
                     if let ClientPlatform::Bedrock(client) = player.client.as_ref() {
@@ -2106,9 +2107,11 @@ impl World {
                 // one chunk may be on different protocol versions. Build per version group.
                 let players = self.players.load();
                 for player in players.iter() {
-                    let center = player.get_entity().chunk_pos.load();
-                    let view_distance = get_view_distance(player).get() as i32;
-                    if !is_within_view_distance(chunk_pos, center, view_distance) {
+                    if !player
+                        .watched_section
+                        .load()
+                        .is_within_distance(chunk_pos.x, chunk_pos.y)
+                    {
                         continue;
                     }
                     let ClientPlatform::Java(java) = player.client.as_ref() else {
@@ -2299,6 +2302,7 @@ impl World {
 
     #[expect(clippy::too_many_lines)]
     pub fn tick_chunks(self: &Arc<Self>, server: &Arc<Server>) {
+        const INHABITED_TIME_BATCH_SIZE: usize = 1024;
         let active_chunks = self.active_chunks.load();
         // Read the ArcSwap-backed level data once. Random tick sampling for this tick must use
         // the current `randomTickSpeed` rule without holding a world-info guard while chunks are
@@ -2444,14 +2448,18 @@ impl World {
             });
         }
 
-        // Update chunk inhabited time for active chunks in parallel with Rayon
+        // Batch these cheap lookups and atomic increments to avoid waking Rayon
+        // workers for tiny tasks every tick, while retaining parallelism for large sets.
         let loaded_chunks = self.level.loaded_chunks.clone();
         let active_chunks_vec: Vec<_> = active_chunks.iter().copied().collect();
-        active_chunks_vec.par_iter().for_each(|pos| {
-            if let Some(chunk) = loaded_chunks.get(pos) {
-                chunk.inhabited_time.fetch_add(1, Relaxed);
-            }
-        });
+        active_chunks_vec
+            .par_iter()
+            .with_min_len(INHABITED_TIME_BATCH_SIZE)
+            .for_each(|pos| {
+                if let Some(chunk) = loaded_chunks.get(pos) {
+                    chunk.inhabited_time.fetch_add(1, Relaxed);
+                }
+            });
     }
 
     /// `Biome#shouldFreeze(level, pos, true)`. `pos` is vanilla's `belowPos`
@@ -5078,22 +5086,13 @@ impl World {
 
     // NOTE: This function doesn't actually await on anything, it just spawns two tokio tasks
     /// IMPORTANT: Chunks have to be non-empty
-    fn spawn_world_entity_chunks(
-        self: &Arc<Self>,
-        player: Arc<Player>,
-        chunks: Vec<Vector2<i32>>,
-        center_chunk: Vector2<i32>,
-    ) {
+    fn spawn_world_entity_chunks(self: &Arc<Self>, player: Arc<Player>, chunks: Vec<Vector2<i32>>) {
         #[cfg(debug_assertions)]
         let inst = std::time::Instant::now();
 
-        // Sort such that the first chunks are closest to the center.
-        let mut chunks = chunks;
-        chunks.sort_unstable_by_key(|pos| {
-            let rel_x = pos.x - center_chunk.x;
-            let rel_z = pos.y - center_chunk.y;
-            rel_x * rel_x + rel_z * rel_z
-        });
+        // Note: `chunks` originates from `Cylindrical::changed_chunks`, which is
+        // already ordered from closest to farthest from center by the precompiled
+        // cylindrical chunk view LUT. No re-sorting needed.
 
         let mut entity_receiver = self.level.receive_entity_chunks(chunks);
         let level = self.level.clone();
@@ -5776,12 +5775,12 @@ impl World {
 
         let players = self.players.load();
         for player in players.iter() {
-            let center = player.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(player).get() as i32;
-
             // Vanilla `ServerPlayer.broadcastToPlayer` filters this pairing
             // (`ServerPlayer.java:1175-1181`).
-            if is_within_view_distance(chunk_pos, center, view_distance)
+            if player
+                .watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
                 && entity.broadcast_to_player(player)
             {
                 player.client.try_enqueue_spawn_packet(entity);
@@ -8440,11 +8439,13 @@ impl World {
 
         let mut block = BlockPos::floored(from.x, from.y, from.z);
 
-        let (collision, direction) = shape_check(self, &block, from, to);
-        if let Some(dir) = direction
-            && collision
-        {
-            return Some((block, dir));
+        if hit_check(&block, self) {
+            let (collision, direction) = shape_check(self, &block, from, to);
+            if let Some(dir) = direction
+                && collision
+            {
+                return Some((block, dir));
+            }
         }
 
         let difference = to.sub(&from);
@@ -8536,16 +8537,13 @@ impl World {
     }
 
     /// Broadcasts a packet to all players who currently have the target chunk loaded.
-    /// This uses highly optimized Chebyshev distance math (Chunk Grid) instead of floating point distance checks.
     pub fn broadcast_to_chunk<P: ClientPacket>(&self, chunk_pos: Vector2<i32>, packet: &P) {
         let players = self.players.load();
 
         let recipients = players.iter().filter(|p| {
-            let center = p.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(p).get() as i32;
-
-            // Chebyshev distance (Minecraft's chunk loading shape)
-            is_within_view_distance(chunk_pos, center, view_distance)
+            p.watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
         });
 
         let recipients_by_version = Self::collect_java_recipients_by_version(recipients);
@@ -8559,9 +8557,10 @@ impl World {
     ) {
         let players = self.players.load();
         let recipients = players.iter().filter_map(|player| {
-            let center = player.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(player).get() as i32;
-            if is_within_view_distance(chunk_pos, center, view_distance)
+            if player
+                .watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
                 && let ClientPlatform::Bedrock(client) = player.client.as_ref()
             {
                 return Some(client);
@@ -8582,9 +8581,9 @@ impl World {
         let mut bedrock_recipients = Vec::new();
 
         let recipients = players.iter().filter(|p| {
-            let center = p.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(p).get() as i32;
-            is_within_view_distance(chunk_pos, center, view_distance)
+            p.watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
         });
 
         for p in recipients {
@@ -8613,10 +8612,9 @@ impl World {
             if except.contains(&p.get_entity().entity_uuid) {
                 return false;
             }
-            let center = p.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(p).get() as i32;
-
-            is_within_view_distance(chunk_pos, center, view_distance)
+            p.watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
         });
 
         let recipients_by_version = Self::collect_java_recipients_by_version(recipients);
@@ -8635,10 +8633,9 @@ impl World {
             if except.contains(&p.get_entity().entity_uuid) {
                 return false;
             }
-            let center = p.get_entity().chunk_pos.load();
-            let view_distance = get_view_distance(p).get() as i32;
-
-            is_within_view_distance(chunk_pos, center, view_distance)
+            p.watched_section
+                .load()
+                .is_within_distance(chunk_pos.x, chunk_pos.y)
         });
 
         let mut java_recipients = Vec::new();

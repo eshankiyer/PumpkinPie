@@ -1,7 +1,7 @@
 // Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::entity::EntityBase;
-use crate::entity::living::LivingEntity;
+use crate::entity::living::{LivingEntity, scaled_instant_effect_amount};
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item_stack::ItemStack;
 
@@ -232,7 +232,7 @@ impl PotionContents {
                 // Apply instant effects logic directly as they don't tick
                 let inverted = target.is_undead();
                 if LivingEntity::instant_effect_is_damage(effect_type, inverted) {
-                    let amount = (6 * ((amplifier as i32) + 1)) as f32 * instant_scale;
+                    let amount = scaled_instant_effect_amount(6, amplifier, instant_scale);
 
                     let _ = target.damage(
                         target.get_entity(),
@@ -240,8 +240,11 @@ impl PotionContents {
                         pumpkin_data::damage::DamageType::MAGIC,
                     );
                 } else {
-                    let amount = (4 * ((amplifier as i32) + 1)) as f32 * instant_scale;
-                    target.heal(amount);
+                    let amount = scaled_instant_effect_amount(4, amplifier, instant_scale);
+                    // A weak splash rounds to nothing; vanilla's `heal(0)` has no effect either.
+                    if amount > 0.0 {
+                        target.heal(amount);
+                    }
                 }
                 // Vanilla applies instant effects via a direct heal/damage call only
                 // (ThrownSplashPotion#applyInstantaneousEffect / HealOrHarmMobEffect), never

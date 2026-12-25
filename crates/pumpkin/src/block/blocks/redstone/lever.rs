@@ -109,7 +109,7 @@ impl BlockBehaviour for LeverBlock {
     }
 
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props = LeverLikeProperties::from_state_id(args.block.default_state.id);
+        let mut props = LeverLikeProperties::default(args.block);
         (props.face, props.facing) =
             WallMountedBlock::get_placement_face(self, args.player, args.direction);
 

@@ -110,13 +110,21 @@ impl BlockBehaviour for DetectorRailBlock {
     }
 
     fn on_state_replaced(&self, args: OnStateReplacedArgs<'_>) {
-        // `BaseRailBlock.affectNeighborsAfterRemoval` (`BaseRailBlock.java:121-132`)
-        // updates the block above a removed ascending detector rail. DetectorRailBlock is
-        // not straight.
+        // `BaseRailBlock.affectNeighborsAfterRemoval` (BaseRailBlock.java:121-132).
+        // `DetectorRailBlock` passes `isStraight = true` (DetectorRailBlock.java:41), so what a
+        // removed pressed rail powered, through the block below it too, is told to switch off.
+        if args.moved {
+            return;
+        }
         let rail_props = RailProperties::new(args.old_state_id, args.block);
         if should_update_ascending_neighbor(args.moved, rail_props.shape()) {
-            args.world.update_neighbor(&args.position.up(), args.block);
+            args.world
+                .update_neighbors_at(&args.position.up(), args.block, None);
         }
+        args.world
+            .update_neighbors_at(args.position, args.block, None);
+        args.world
+            .update_neighbors_at(&args.position.down(), args.block, None);
     }
 
     fn emits_redstone_power(&self, _args: EmitsRedstonePowerArgs<'_>) -> bool {
@@ -137,7 +145,10 @@ impl BlockBehaviour for DetectorRailBlock {
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
         // `DetectorRailBlock.hasAnalogOutputSignal` and `getAnalogOutputSignal`
         // (DetectorRailBlock.java:140-159) read the first command cart, then the first container
-        // cart, and return zero for every other cart.
+        // cart, and return zero for every other cart and for a rail that is not pressed.
+        if !RailProperties::new(args.state.id, args.block).is_powered() {
+            return Some(0);
+        }
         let carts = args
             .world
             .get_entities_at_box(&SEARCH_BOX.at_pos(*args.position));
@@ -204,6 +215,10 @@ impl DetectorRailBlock {
         if should_be_pressed {
             world.schedule_block_tick(block, *pos, PRESSED_CHECK_PERIOD, TickPriority::Normal);
         }
+
+        // `updateNeighbourForOutputSignal` runs on every check, so a comparator follows a cart
+        // whose contents change while it stands on the rail.
+        world.update_comparators(pos, block);
     }
 
     /// `DetectorRailBlock.updatePowerToConnected` (DetectorRailBlock.java:117-124): the rails this

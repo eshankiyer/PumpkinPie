@@ -29,16 +29,15 @@ pub fn get_view_distance(player: &Player) -> NonZero<u8> {
         .clamp(fallback, max_view_distance)
 }
 
-// Checks if the target chunk is within the view distance
-// of the center chunk. Uses Chebyshev distance.
+// Checks if the target chunk is within Chebyshev distance (L_infinity) of the center chunk.
 #[must_use]
 #[inline]
-pub fn is_within_view_distance(
+pub fn is_within_chebyshev_distance(
     center: Vector2<i32>,
     target: Vector2<i32>,
-    view_distance: i32,
+    distance: i32,
 ) -> bool {
-    (target.x - center.x).abs().max((target.y - center.y).abs()) <= view_distance
+    (target.x - center.x).abs().max((target.y - center.y).abs()) <= distance
 }
 
 /// The negation of `ChunkMap.skipPlayer`, which drops both the player ticket and the simulation
@@ -206,7 +205,7 @@ pub fn update_position(player: &Arc<Player>) {
     }
 
     if !loading_chunks.is_empty() {
-        world.spawn_world_entity_chunks(player.clone(), loading_chunks, new_chunk_center);
+        world.spawn_world_entity_chunks(player.clone(), loading_chunks);
     }
     world.entity_tracker.update_player_position(player, &world);
 }

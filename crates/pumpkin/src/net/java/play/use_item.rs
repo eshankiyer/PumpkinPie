@@ -1,5 +1,6 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use pumpkin_util::version::JavaMinecraftVersion;
 
 impl JavaClient {
     pub fn handle_use_item(&self, player: &Arc<Player>, use_item: &SUseItem, server: &Arc<Server>) {
@@ -14,6 +15,17 @@ impl JavaClient {
             self.try_kick(&TextComponent::text("InvalidHand"));
             return;
         };
+        // Clients before 1.21 do not send a rotation with this packet; the server already holds
+        // the one they mean.
+        let (use_yaw, use_pitch) = if self.version.load() >= JavaMinecraftVersion::V_1_21 {
+            if !use_item.yaw.is_finite() || !use_item.pitch.is_finite() {
+                self.try_kick(&TextComponent::text("Invalid item use rotation"));
+                return;
+            }
+            (use_item.yaw, use_item.pitch)
+        } else {
+            player.rotation()
+        };
 
         let mut item_in_hand = inventory.get_stack_in_hand(hand);
         if item_in_hand.is_empty() {
@@ -21,8 +33,8 @@ impl JavaClient {
         }
 
         let entity = player.get_entity();
-        let target_yaw = wrap_degrees(use_item.yaw) % 360.0;
-        let target_pitch = wrap_degrees(use_item.pitch);
+        let target_yaw = wrap_degrees(use_yaw) % 360.0;
+        let target_pitch = wrap_degrees(use_pitch);
         if target_yaw != entity.yaw.load() || target_pitch != entity.pitch.load() {
             entity.set_rotation(target_yaw, target_pitch);
         }
@@ -60,10 +72,9 @@ impl JavaClient {
 
         let hit_result = player.world().raycast(
             player.eye_position(),
-            player.eye_position().add(
-                &(Vector3::rotation_vector(f64::from(use_item.pitch), f64::from(use_item.yaw))
-                    * 4.5),
-            ),
+            player
+                .eye_position()
+                .add(&(Vector3::rotation_vector(f64::from(use_pitch), f64::from(use_yaw)) * 4.5)),
             |pos, world| {
                 let block = world.get_block(pos);
                 block != &Block::AIR && block != &Block::WATER && block != &Block::LAVA
@@ -91,7 +102,9 @@ impl JavaClient {
             server;
             event;
             'after: {
-                server.item_registry.on_use(&stack_for_use, player);
+                server
+                    .item_registry
+                    .on_use_with_rotation(&stack_for_use, player, use_yaw, use_pitch);
             }
         }}
     }

@@ -56,10 +56,7 @@ fn can_be_lit(block: &Block, state_id: BlockStateId) -> Option<BlockStateId> {
         return None;
     }
 
-    let mut props = {
-        let props = &block.properties(state_id)?;
-        props.to_props()
-    };
+    let mut props = block.properties(state_id)?.to_props();
 
     if block.has_tag(&tag::Block::MINECRAFT_CANDLES)
         && props
@@ -72,9 +69,10 @@ fn can_be_lit(block: &Block, state_id: BlockStateId) -> Option<BlockStateId> {
     }
 
     let (_, value) = props.iter_mut().find(|(k, _)| *k == "lit")?;
+    if *value == "true" {
+        return None;
+    }
+
     *value = "true";
-
-    let new_state_id = block.from_properties(&props).to_state_id(block);
-
-    (new_state_id != state_id).then_some(new_state_id)
+    Some(block.from_properties(&props).to_state_id(block))
 }

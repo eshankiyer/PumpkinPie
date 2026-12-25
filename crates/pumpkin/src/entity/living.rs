@@ -2023,7 +2023,9 @@ impl LivingEntity {
             || effect.effect_type.id == StatusEffect::INSTANT_DAMAGE.id;
         if !Self::instant_effect_is_damage(effect.effect_type, inverted) && is_instant {
             let heal_amount = instant_effect_amount(4, effect.amplifier).max(0.0);
-            self.heal(heal_amount);
+            if heal_amount > 0.0 {
+                self.heal(heal_amount);
+            }
             return true;
         } else if is_instant {
             let damage_amount = instant_effect_amount(6, effect.amplifier);
@@ -2035,60 +2037,63 @@ impl LivingEntity {
             if let Some(dyn_self) = dyn_self {
                 dyn_self.damage(&*dyn_self, damage_amount, DamageType::MAGIC);
             }
-        } else {
-            let did_apply = {
-                let mut active_effects = self
-                    .active_effects
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let mut hidden_effects = self
-                    .hidden_effects
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let Some(current) = active_effects.get(effect.effect_type) {
-                    let mut chain = Vec::with_capacity(2);
-                    chain.push(current.clone());
-                    if let Some(hidden) = hidden_effects.get(effect.effect_type) {
-                        chain.extend_from_slice(hidden);
-                    }
-                    let changed = update_effect_chain(&mut chain, 0, &effect);
-                    effect = chain.remove(0);
-                    active_effects.insert(effect.effect_type, effect.clone());
-                    if chain.is_empty() {
-                        hidden_effects.remove(effect.effect_type);
-                    } else {
-                        hidden_effects.insert(effect.effect_type, chain);
-                    }
-                    changed
-                } else {
-                    active_effects.insert(effect.effect_type, effect.clone());
-                    true
+            // Like vanilla's instantaneous effects, a hit is applied once and never lingers as an
+            // active effect, so clients must not be told about one either.
+            return true;
+        }
+
+        let did_apply = {
+            let mut active_effects = self
+                .active_effects
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut hidden_effects = self
+                .hidden_effects
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(current) = active_effects.get(effect.effect_type) {
+                let mut chain = Vec::with_capacity(2);
+                chain.push(current.clone());
+                if let Some(hidden) = hidden_effects.get(effect.effect_type) {
+                    chain.extend_from_slice(hidden);
                 }
-            };
-
-            // Vanilla runs `MobEffectInstance.onEffectStarted` on every application, including
-            // one that loses the merge, so absorption is granted before that check. It dispatches
-            // to the added effect's own `MobEffect`, and only `AbsorptionMobEffect` overrides it,
-            // so no other effect may touch the absorption amount.
-            if effect.effect_type == &StatusEffect::ABSORPTION {
-                self.start_absorption(applied_amplifier);
+                let changed = update_effect_chain(&mut chain, 0, &effect);
+                effect = chain.remove(0);
+                active_effects.insert(effect.effect_type, effect.clone());
+                if chain.is_empty() {
+                    hidden_effects.remove(effect.effect_type);
+                } else {
+                    hidden_effects.insert(effect.effect_type, chain);
+                }
+                changed
+            } else {
+                active_effects.insert(effect.effect_type, effect.clone());
+                true
             }
+        };
 
-            if !did_apply {
-                return false;
-            }
+        // Vanilla runs `MobEffectInstance.onEffectStarted` on every application, including
+        // one that loses the merge, so absorption is granted before that check. It dispatches
+        // to the added effect's own `MobEffect`, and only `AbsorptionMobEffect` overrides it,
+        // so no other effect may touch the absorption amount.
+        if effect.effect_type == &StatusEffect::ABSORPTION {
+            self.start_absorption(applied_amplifier);
+        }
 
-            self.apply_effect_attribute_modifiers(&effect);
+        if !did_apply {
+            return false;
+        }
 
-            // Apply invisible effect
-            if effect.effect_type == &StatusEffect::INVISIBILITY && !self.is_armor_stand() {
-                self.entity.set_invisible(true);
-            }
+        self.apply_effect_attribute_modifiers(&effect);
 
-            // Apply glowing effect
-            if effect.effect_type == &StatusEffect::GLOWING {
-                self.entity.set_glowing(true);
-            }
+        // Apply invisible effect
+        if effect.effect_type == &StatusEffect::INVISIBILITY && !self.is_armor_stand() {
+            self.entity.set_invisible(true);
+        }
+
+        // Apply glowing effect
+        if effect.effect_type == &StatusEffect::GLOWING {
+            self.entity.set_glowing(true);
         }
 
         self.sync_effect_to_clients(&effect);
@@ -8034,6 +8039,13 @@ fn instant_effect_amount(base: i32, amplifier: u8) -> f32 {
     (base.wrapping_shl(u32::from(amplifier) & 31)) as f32
 }
 
+/// Vanilla `HealOrHarmMobEffect.applyInstantaneousEffect`:
+/// `(int)(scale * (base << amplifier) + 0.5)`, so a scaled splash or cloud dose always lands on a
+/// whole number of health points.
+pub(crate) fn scaled_instant_effect_amount(base: i32, amplifier: u8, scale: f32) -> f32 {
+    f64::from(scale).mul_add(f64::from(instant_effect_amount(base, amplifier)), 0.5) as i32 as f32
+}
+
 /// Vanilla `AbsorptionMobEffect.onEffectStarted` combined with the clamp in
 /// `LivingEntity.setAbsorptionAmount`.
 fn absorption_after_application(current: f32, amplifier: u8, max_absorption: f32) -> f32 {
@@ -8095,7 +8107,7 @@ fn update_effect_chain(chain: &mut Vec<Effect>, index: usize, take_over: &Effect
 
 #[cfg(test)]
 mod instant_effect_amount_tests {
-    use super::instant_effect_amount;
+    use super::{instant_effect_amount, scaled_instant_effect_amount};
 
     #[test]
     fn the_amount_doubles_with_every_level() {
@@ -8112,6 +8124,15 @@ mod instant_effect_amount_tests {
         assert!((instant_effect_amount(4, 32) - 4.0).abs() < f32::EPSILON);
         assert!(instant_effect_amount(4, 29) < 0.0);
         assert!(instant_effect_amount(4, 29).max(0.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_scaled_dose_rounds_to_whole_health_points() {
+        // `HealOrHarmMobEffect.applyInstantaneousEffect`.
+        assert!((scaled_instant_effect_amount(6, 1, 1.0) - 12.0).abs() < f32::EPSILON);
+        assert!((scaled_instant_effect_amount(4, 2, 0.5) - 8.0).abs() < f32::EPSILON);
+        assert!((scaled_instant_effect_amount(6, 0, 0.75) - 5.0).abs() < f32::EPSILON);
+        assert!(scaled_instant_effect_amount(4, 0, 0.1).abs() < f32::EPSILON);
     }
 }
 

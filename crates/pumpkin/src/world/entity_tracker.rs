@@ -17,6 +17,7 @@ use pumpkin_protocol::{BClientPacket, ClientPacket};
 use pumpkin_util::math::get_section_cord;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::version::JavaMinecraftVersion;
+use pumpkin_world::cylindrical_chunk_iterator::Cylindrical;
 use uuid::Uuid;
 
 use crate::entity::EntityBase;
@@ -25,13 +26,15 @@ use crate::entity::player::Player;
 use crate::net::ClientPlatform;
 use crate::net::java::JavaClient;
 use crate::world::World;
-use crate::world::chunker::{get_view_distance, is_within_view_distance};
+use crate::world::chunker::get_view_distance;
 
 /// A player that may see tracked entities, with what [`TrackedEntity::update_viewer`] needs of it
 /// read once instead of once per entity.
 struct Viewer<'a> {
     player: &'a Arc<Player>,
     view_distance: i32,
+    /// The chunks the client was told to load (`ServerPlayer.getChunkTrackingView`).
+    watched: Cylindrical,
 }
 
 impl<'a> Viewer<'a> {
@@ -45,6 +48,7 @@ impl<'a> Viewer<'a> {
             .then(|| Self {
                 player,
                 view_distance: NonZeroI32::from(get_view_distance(player)).get(),
+                watched: player.watched_section.load(),
             })
     }
 }
@@ -186,14 +190,13 @@ impl TrackedEntity {
         dx.mul_add(dx, dz * dz)
     }
 
+    /// The view-distance half of `visibleRange` and `ChunkMap.isChunkTracked`
+    /// (`ChunkMap.java:227-229,1390-1397`).
     fn is_in_view_distance(&self, viewer: &Viewer<'_>) -> bool {
+        let chunk = self.entity.get_entity().chunk_pos.load();
         self.horizontal_distance_squared(viewer.player)
             <= chunks_to_blocks_squared(viewer.view_distance)
-            && is_within_view_distance(
-                self.entity.get_entity().chunk_pos.load(),
-                viewer.player.get_entity().chunk_pos.load(),
-                viewer.view_distance,
-            )
+            && viewer.watched.is_within_distance(chunk.x, chunk.y)
     }
 
     /// Passengers can only extend the range, so they matter only beyond the entity's own.

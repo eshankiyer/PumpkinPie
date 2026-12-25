@@ -15,10 +15,9 @@ impl ActivePlayerArea {
     }
 
     fn chunks(self) -> impl Iterator<Item = Vector2<i32>> {
-        let range = -self.simulation_distance..=self.simulation_distance;
-        range
-            .clone()
-            .flat_map(move |dx| range.clone().map(move |dz| self.center.add_raw(dx, dz)))
+        pumpkin_data::chunk_view_lut::get_chebyshev_square(self.simulation_distance.max(0) as u8)
+            .iter()
+            .map(move |&(dx, dz)| self.center.add_raw(i32::from(dx), i32::from(dz)))
     }
 }
 
