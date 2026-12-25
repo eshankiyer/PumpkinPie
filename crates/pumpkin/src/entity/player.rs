@@ -2549,7 +2549,7 @@ impl Player {
                 self.increment_stat(StatisticCategory::Used, held.item.id as i32, 1);
             }
             if block_drop {
-                self.increment_stat(StatisticCategory::Mined, state.id.as_u16() as i32, 1);
+                self.increment_stat(StatisticCategory::Mined, i32::from(block.id.as_u16()), 1);
             }
         }
         true
