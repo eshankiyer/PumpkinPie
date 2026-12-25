@@ -14,7 +14,7 @@ use std::array::from_fn;
 
 use crate::world::World;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_world::inventory::Inventory;
+use pumpkin_inventory::Inventory;
 
 pub mod barrel;
 pub mod beacon;
@@ -72,7 +72,7 @@ pub mod trial_spawner;
 pub mod vault;
 
 pub use furnace_like_block_entity::ExperienceContainer;
-pub use pumpkin_world::block::entities::PropertyDelegate;
+pub use pumpkin_inventory::PropertyDelegate;
 
 //TODO: We need a mark_dirty for chests
 pub trait BlockEntity: Any + Send + Sync {
@@ -295,7 +295,7 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
                 })
                 .unwrap_or_else(|| ItemStack::EMPTY.clone())
         });
-        pumpkin_world::inventory::sync_write_items_to_nbt(&items, &mut nbt);
+        pumpkin_inventory::sync_write_items_to_nbt(&items, &mut nbt);
         return block_entity_from_nbt_at(&nbt, position);
     }
 
@@ -325,7 +325,7 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
                     })
                     .unwrap_or_else(|| ItemStack::EMPTY.clone())
             });
-        pumpkin_world::inventory::sync_write_items_to_nbt(&items, &mut nbt);
+        pumpkin_inventory::sync_write_items_to_nbt(&items, &mut nbt);
         return block_entity_from_nbt_at(&nbt, position);
     }
 
@@ -354,7 +354,7 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
         nbt.put_int("x", position.0.x);
         nbt.put_int("y", position.0.y);
         nbt.put_int("z", position.0.z);
-        pumpkin_world::inventory::sync_write_items_to_nbt(&items, &mut nbt);
+        pumpkin_inventory::sync_write_items_to_nbt(&items, &mut nbt);
         return block_entity_from_nbt_at(&nbt, position);
     }
 
@@ -423,7 +423,7 @@ pub(crate) fn apply_components_from_item_stack_with_permission(
         nbt.put_int("x", position.0.x);
         nbt.put_int("y", position.0.y);
         nbt.put_int("z", position.0.z);
-        pumpkin_world::inventory::sync_write_items_to_nbt(&items, &mut nbt);
+        pumpkin_inventory::sync_write_items_to_nbt(&items, &mut nbt);
         if let Some(loot) = stack.get_data_component::<ContainerLootImpl>() {
             nbt.put_string("LootTable", loot.loot_table.clone());
             if loot.seed != 0 {
@@ -1397,10 +1397,10 @@ mod test {
         PotDecorationsImpl, ProfileImpl,
     };
     use pumpkin_data::{data_component::DataComponent, item::Item, item_stack::ItemStack};
+    use pumpkin_inventory::Inventory;
     use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::text::TextComponent;
-    use pumpkin_world::inventory::Inventory;
     use std::sync::Arc;
 
     /// A loaded block entity is serialized back into its chunk with

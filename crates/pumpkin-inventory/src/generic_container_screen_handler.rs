@@ -11,8 +11,8 @@
 
 use std::{any::Any, sync::Arc};
 
+use crate::inventory::Inventory;
 use pumpkin_data::{item_stack::ItemStack, screen::WindowType};
-use pumpkin_world::inventory::Inventory;
 
 use crate::{
     player::player_inventory::PlayerInventory,
@@ -285,13 +285,13 @@ impl ScreenHandler for GenericContainerScreenHandler {
 
 #[cfg(test)]
 mod tests {
+    use crate::inventory::SimpleInventory;
     use pumpkin_data::statistic::StatisticCategory;
     use pumpkin_data::{data_component_impl::EquipmentSlot, item::Item, sound::Sound};
     use pumpkin_protocol::java::client::play::{
         CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem,
         CSetPlayerInventory, CSetSelectedSlot,
     };
-    use pumpkin_world::inventory::SimpleInventory;
     use std::sync::Mutex;
 
     use crate::{entity_equipment::EntityEquipment, screen_handler::ContainerAccess};

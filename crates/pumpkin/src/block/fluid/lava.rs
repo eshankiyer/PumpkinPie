@@ -11,6 +11,7 @@ use pumpkin_data::{
     damage::DamageType,
     fluid::{Falling, Fluid, FluidProperties, Level},
     sound::{Sound, SoundCategory},
+    tag::Taggable,
     world::WorldEvent,
 };
 use pumpkin_util::math::position::BlockPos;
@@ -98,22 +99,23 @@ impl FlowingLava {
         // block below is deliberately never tested, and the test is on the neighbour's fluid
         // state, so a waterlogged slab or stairs counts as water.
         for dir in BlockDirection::all() {
+            // Lava landing in water below is turned to stone by `spread_to`, so Down is skipped
+            // rather than ending the scan: water beneath *and* beside still forms cobblestone.
             if dir == BlockDirection::Down {
                 continue;
             }
+
             let neighbor_pos = block_pos.offset(dir.to_offset());
-            let (neighbor_fluid, _) = world.get_fluid_and_fluid_state(&neighbor_pos);
-            if neighbor_fluid == &Fluid::WATER || neighbor_fluid == &Fluid::FLOWING_WATER {
+            if world
+                .get_fluid(&neighbor_pos)
+                .has_tag(&pumpkin_data::tag::Fluid::MINECRAFT_WATER)
+            {
                 let block = if is_still {
                     Block::OBSIDIAN
                 } else {
                     Block::COBBLESTONE
                 };
-                world.set_block_state(
-                    block_pos,
-                    block.default_state.id,
-                    BlockFlags::NOTIFY_NEIGHBORS,
-                );
+                world.set_block_state(block_pos, block.default_state.id, BlockFlags::NOTIFY_ALL);
                 world.sync_world_event(WorldEvent::LavaFizz, *block_pos, 0);
                 return false;
             }
@@ -132,7 +134,7 @@ impl FlowingLava {
                 world.set_block_state(
                     block_pos,
                     Block::BASALT.default_state.id,
-                    BlockFlags::NOTIFY_NEIGHBORS,
+                    BlockFlags::NOTIFY_ALL,
                 );
                 world.sync_world_event(WorldEvent::LavaFizz, *block_pos, 0);
                 return false;

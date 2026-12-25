@@ -164,6 +164,10 @@ fn convert_argument(
             let position = coordinates()?.resolve(source);
             OwnedArg::Pos2D(Vector2::new(position.x, position.z))
         }
+        JavaClientArgumentType::ColumnPos => {
+            let column = BlockPos::floored_v(coordinates()?.resolve(source));
+            OwnedArg::Pos2D(Vector2::new(f64::from(column.0.x), f64::from(column.0.z)))
+        }
         JavaClientArgumentType::Rotation => {
             // Pitch is stored in `x` and yaw in `y`.
             let Coordinates::World(rotation) = coordinates()? else {
@@ -230,8 +234,8 @@ mod tests {
             block::BlockArgumentType,
             block_predicate::BlockPredicateArgumentType,
             coordinates::{
-                block_pos::BlockPosArgumentType, rotation::RotationArgumentType,
-                vec2::Vec2ArgumentType, vec3::Vec3ArgumentType,
+                block_pos::BlockPosArgumentType, column_pos::ColumnPosArgumentType,
+                rotation::RotationArgumentType, vec2::Vec2ArgumentType, vec3::Vec3ArgumentType,
             },
             core::{integer::IntegerArgumentType, string::StringArgumentType},
             difficulty::DifficultyArgumentType,
@@ -295,6 +299,8 @@ mod tests {
             if v == Vector3::new(1.5, 2.0, -2.0));
         assert_arg!(Vec2ArgumentType::Default, "~1 7.25", OwnedArg::Pos2D(v)
             if v.x == 11.5 && v.y == 7.25);
+        assert_arg!(ColumnPosArgumentType, "~ 7", OwnedArg::Pos2D(v)
+            if v.x == 10.0 && v.y == 7.0);
         assert_arg!(RotationArgumentType, "270 ~5",
             OwnedArg::Rotation(yaw, false, pitch, true) if yaw == -90.0 && pitch == 5.0);
     }

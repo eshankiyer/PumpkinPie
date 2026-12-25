@@ -327,4 +327,34 @@ mod tests {
             panic!("Expected smelting recipe");
         }
     }
+
+    /// 26.2 has no `minecraft:brewing` recipe type (`RecipeSerializers.java`): brewing is the fixed
+    /// table of `PotionBrewing.addVanillaMixes`, so such a file is an unknown recipe and must not
+    /// reach `/recipe` or the recipe book.
+    #[test]
+    fn brewing_recipe_type_is_unknown() {
+        let json = r#"{
+            "type": "minecraft:brewing",
+            "input": {
+                "item": "minecraft:potion",
+                "potion_contents": {
+                    "potions": "minecraft:water"
+                }
+            },
+            "output": {
+                "components": {
+                    "minecraft:potion_contents": {
+                        "potion": "minecraft:awkward"
+                    }
+                },
+                "id": "minecraft:potion"
+            },
+            "reagent": {
+                "item": "minecraft:nether_wart"
+            }
+        }"#;
+
+        let parsed = parse_recipe("minecraft", "brewing/potion_water_nether_wart", json);
+        assert!(parsed.is_none());
+    }
 }

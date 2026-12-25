@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::player::Player;
 use crate::entity::projectile::firework_rocket::FireworkRocketEntity;
 use crate::entity::{Entity, EntityBase};
@@ -37,11 +38,11 @@ impl ItemBehaviour for FireworkRocketItem {
         cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // Vanilla `FireworkRocketItem#useOn` returns PASS while the player is elytra flying,
         // so the block interaction happens instead of placing a rocket.
         if player.get_entity().is_fall_flying() {
-            return;
+            return BlockActionResult::Pass;
         }
 
         let world = player.world();
@@ -61,6 +62,7 @@ impl ItemBehaviour for FireworkRocketItem {
         if should_consume_rocket(player.is_creative()) {
             item.decrement(1);
         }
+        BlockActionResult::Success
     }
 
     fn normal_use(&self, _item: &Item, player: &Player) {

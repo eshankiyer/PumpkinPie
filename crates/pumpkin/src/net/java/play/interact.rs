@@ -122,16 +122,6 @@ impl JavaClient {
                             let mut stack = player.inventory().held_item();
                             let original_stack = stack.clone();
                             let creative = player.gamemode.load() == GameMode::Creative;
-                            // CuredZombieVillager fires when conversion actually completes
-                            // (ZombieVillagerEntity::finish_conversion), gated on the zombie
-                            // villager having Weakness -- not immediately on this click,
-                            // regardless of whether curing even started.
-                            let target_entity = event.target.get_entity();
-                            if target_entity.entity_type.resource_name == "zombie_villager"
-                                && stack.item.registry_key == "golden_apple"
-                            {
-                                player.trigger_advancement(crate::entity::player::advancement::trigger::AdvancementTrigger::CuredZombieVillager);
-                            }
 
                             let before = stack.clone();
                             let interacted = event.target.interact(player, &mut stack);

@@ -1,3 +1,4 @@
+use crate::block::registry::BlockActionResult;
 use crate::entity::{EntityBase, player::Player};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
@@ -32,12 +33,12 @@ impl ItemBehaviour for ShovelItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // Vanilla ShovelItem#useOn: `if (context.getClickedFace() == Direction.DOWN) return
         // InteractionResult.PASS;` guards the entire method, both flattening and campfire
         // dowsing -- shoveling the bottom face of a block never does anything.
         if face == BlockDirection::Down {
-            return;
+            return BlockActionResult::Pass;
         }
 
         let world = player.world();
@@ -110,6 +111,9 @@ impl ItemBehaviour for ShovelItem {
             if player.gamemode.load() != GameMode::Creative {
                 player.damage_held_item(1);
             }
+            BlockActionResult::Success
+        } else {
+            BlockActionResult::Pass
         }
     }
 

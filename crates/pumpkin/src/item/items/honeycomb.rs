@@ -44,16 +44,16 @@ impl ItemBehaviour for HoneyCombItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let world = player.world();
         let old_state_id = world.get_block_state_id(&location);
         let Some(new_state_id) = try_wax_block(&world, location, block) else {
-            return;
+            return BlockActionResult::Pass;
         };
         item.decrement_unless_creative(player.gamemode.load(), 1);
 
         let Some(player_arc) = world.get_player_by_id(player.get_entity().entity_id) else {
-            return;
+            return BlockActionResult::Success;
         };
         // Vanilla `HoneycombItem#useOn`: `gameEvent(BLOCK_CHANGE, pos, Context.of(player,
         // waxedState))`.
@@ -81,6 +81,7 @@ impl ItemBehaviour for HoneyCombItem {
                 world.sync_world_event(WorldEvent::ParticlesAndSoundWaxOn, neighbor_pos, 0);
             }
         }
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

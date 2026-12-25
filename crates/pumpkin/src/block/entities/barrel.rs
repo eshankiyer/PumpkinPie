@@ -18,7 +18,7 @@ use std::{
 
 use crate::block::viewer::{ViewerCountListener, ViewerCountTracker, ViewerCountTrackerExt};
 use crate::world::{BlockFlags, World};
-use pumpkin_world::inventory::{Clearable, Inventory, sync_write_items_to_nbt};
+use pumpkin_inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 
 use super::BlockEntity;
 
@@ -51,7 +51,7 @@ impl BlockEntity for BarrelBlockEntity {
             viewers: ViewerCountTracker::new(),
         };
 
-        pumpkin_world::inventory::sync_read_items_from_nbt(
+        pumpkin_inventory::sync_read_items_from_nbt(
             nbt,
             barrel
                 .items
@@ -279,8 +279,8 @@ impl Clearable for BarrelBlockEntity {
 #[cfg(test)]
 mod tests {
     use super::BarrelBlockEntity;
+    use pumpkin_inventory::Inventory;
     use pumpkin_util::math::position::BlockPos;
-    use pumpkin_world::inventory::Inventory;
 
     #[test]
     fn container_size_and_open_close_lifecycle_match_vanilla() {

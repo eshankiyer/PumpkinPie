@@ -4,10 +4,10 @@ use pumpkin_data::BlockDirection;
 use pumpkin_data::block_properties::CrafterLikeProperties;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_inventory::crafting::recipes::RecipeInputInventory;
+use pumpkin_inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_world::inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 use pumpkin_world::world::BlockFlags;
 use std::any::Any;
 use std::array::from_fn;
@@ -440,9 +440,9 @@ mod tests {
     use super::CrafterBlockEntity;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_inventory::Inventory;
     use pumpkin_inventory::crafting::crafting_screen_handler::match_crafting_recipe;
     use pumpkin_util::math::position::BlockPos;
-    use pumpkin_world::inventory::Inventory;
 
     fn crafter() -> CrafterBlockEntity {
         CrafterBlockEntity::new(BlockPos::new(0, 0, 0))

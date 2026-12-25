@@ -12,6 +12,7 @@ use crate::block::entities::{BlockEntity, shulker_box::ShulkerBoxBlockEntity};
 use pumpkin_data::BlockStateId;
 use pumpkin_data::translation;
 use pumpkin_data::{BlockDirection, FacingExt};
+use pumpkin_inventory::Inventory;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
@@ -20,7 +21,6 @@ use pumpkin_inventory::shulker_box_screen_handler::ShulkerBoxScreenHandler;
 use pumpkin_macros::pumpkin_block_from_tag;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::text::TextComponent;
-use pumpkin_world::inventory::Inventory;
 use std::sync::Mutex;
 
 /// Inventory plus whether the opener is a spectator (not counted as a viewer).

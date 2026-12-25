@@ -164,7 +164,7 @@ pub trait FlowingFluid: Send + Sync {
         } else if below_fluid != &Fluid::EMPTY {
             physics::can_be_replaced_with(
                 below_fluid,
-                below_fluid_state,
+                &below_fluid_state,
                 fluid,
                 BlockDirection::Down,
             )

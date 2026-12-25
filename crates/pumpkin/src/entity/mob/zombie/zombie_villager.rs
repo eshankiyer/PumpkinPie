@@ -15,6 +15,7 @@ use pumpkin_data::{Block, effect::StatusEffect, tag::Taggable};
 use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use pumpkin_protocol::java::client::play::{MerchantOffer, Metadata};
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
 use std::sync::Mutex;
 use uuid::Uuid;
 
@@ -22,6 +23,7 @@ use crate::entity::ageable::AgeableMob;
 use crate::entity::mob::zombie::{
     ZombieEntityBase, ZombieFamily, ignite_target_on_hit, zombie_killed_entity,
 };
+use crate::entity::mob::zombification;
 use crate::entity::mob::{Mob, MobEntity};
 use crate::entity::passive::villager::VillagerEntity;
 use crate::entity::passive::villager::data::{
@@ -61,6 +63,12 @@ const PROFESSIONS: [VillagerProfession; 15] = [
 fn conversion_strength_amplifier(difficulty_id: i32) -> u8 {
     let capped = (difficulty_id - 1).min(0);
     if capped < 0 { 0 } else { capped as u8 }
+}
+
+/// ZombieVillager.java:289 (`getConversionProgress`): iron bars and beds near a converting
+/// zombie villager speed the cure up.
+fn speeds_up_conversion(block: &Block) -> bool {
+    block == &Block::IRON_BARS || block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS)
 }
 
 fn zombie_villager_voice_pitch(is_baby: bool, first: f32, second: f32) -> f32 {
@@ -209,6 +217,9 @@ impl ZombieVillagerEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = starter;
         self.conversion_time.store(ticks, Ordering::Relaxed);
         self.converting.store(true, Ordering::Relaxed);
+        // The client shakes the model while this is set (`ZombieVillager.java:196-203`).
+        self.get_entity()
+            .set_synced_data(tracked_data::zombie_villager::DATA_CONVERTING_ID, true);
 
         let living = &self.get_mob_entity().living_entity;
         living.remove_effect(&StatusEffect::WEAKNESS);
@@ -240,7 +251,9 @@ impl ZombieVillagerEntity {
         }
 
         let world = self.get_entity().world.load();
-        let center = self.get_entity().block_pos.load().0;
+        // `(int)this.getX()` truncates toward zero, unlike the floored block position.
+        let pos = self.get_entity().pos.load();
+        let center = Vector3::new(pos.x as i32, pos.y as i32, pos.z as i32);
         let mut hits = 0;
         'scan: for xx in (center.x - 4)..(center.x + 4) {
             for yy in (center.y - 4)..(center.y + 4) {
@@ -249,9 +262,7 @@ impl ZombieVillagerEntity {
                         break 'scan;
                     }
                     let (block, _state) = world.get_block_and_state(&BlockPos::new(xx, yy, zz));
-                    if block == &Block::IRON_BARS
-                        || block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_BEDS)
-                    {
+                    if speeds_up_conversion(block) {
                         hits += 1;
                         if rand::random::<f32>() < 0.3 {
                             amount += 1;
@@ -265,9 +276,9 @@ impl ZombieVillagerEntity {
     }
 
     /// ZombieVillager.java:231-272 (`finishConversion`) via `ConversionType.SINGLE`
-    /// (ConversionType.java): spawns the replacement `Villager`, carries over position,
-    /// velocity, rotation, ground state, age/baby, invulnerability, custom name and
-    /// active effects, adds the post-cure Nausea, then discards the zombie villager.
+    /// (ConversionType.java): spawns the replacement `Villager` with the state
+    /// [`zombification::prepare_conversion`] carries over (persistence, no-AI, custom name,
+    /// active effects...), adds the post-cure Nausea, then discards the zombie villager.
     ///
     /// The gossips and trade offers the infection path stored come back to the villager, and a
     /// baby zombie villager cures into a baby villager (`ConversionType.convertCommon`). The age
@@ -283,34 +294,24 @@ impl ZombieVillagerEntity {
     fn finish_conversion(&self) {
         let old_entity = self.get_entity();
         let world = old_entity.world.load().clone();
-        let pos = old_entity.pos.load();
 
-        let new_entity = Entity::new(world.clone(), pos, &EntityType::VILLAGER);
-        let villager = VillagerEntity::new(new_entity);
+        // `ConversionParams.single(this, false, false)`: no equipment is carried over.
+        let villager = zombification::prepare_conversion_with_equipment(
+            self.get_mob_entity(),
+            &EntityType::VILLAGER,
+            false,
+            VillagerEntity::new,
+        );
+        // Vanilla runs `villager.finalizeSpawn(CONVERSION)` here (`ZombieVillager.java:256`),
+        // which the restored flag raised by the helper would suppress.
+        villager
+            .get_entity()
+            .restored_from_nbt
+            .store(false, Ordering::Relaxed);
 
-        let data = self.get_villager_data();
-        villager.set_villager_data(data);
+        villager.set_villager_data(self.get_villager_data());
         villager.xp.store(self.get_villager_xp(), Ordering::Relaxed);
 
-        let new_entity = villager.get_entity();
-        new_entity.velocity.store(old_entity.velocity.load());
-        new_entity.yaw.store(old_entity.yaw.load());
-        new_entity.pitch.store(old_entity.pitch.load());
-        new_entity.on_ground.store(
-            old_entity.on_ground.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        new_entity.invulnerable.store(
-            old_entity.invulnerable.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        if let Some(name) = &**old_entity.custom_name.load() {
-            new_entity.set_custom_name(name.clone());
-            new_entity.custom_name_visible.store(
-                old_entity.custom_name_visible.load(Ordering::Relaxed),
-                Ordering::Relaxed,
-            );
-        }
         // `if (from.isBaby()) to.setBaby(true)` (`ConversionType.java:79-81`).
         if self.mob_entity.is_baby() {
             villager.set_baby(true);
@@ -340,19 +341,7 @@ impl ZombieVillagerEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = offers;
         }
 
-        let effects: Vec<_> = self
-            .get_mob_entity()
-            .living_entity
-            .active_effects
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
         let new_living = &villager.get_mob_entity().living_entity;
-        for effect in effects {
-            new_living.add_effect(effect);
-        }
         new_living.add_effect(Effect {
             effect_type: &StatusEffect::NAUSEA,
             duration: 200, // ZombieVillager.java:266
@@ -364,11 +353,14 @@ impl ZombieVillagerEntity {
         });
 
         world.spawn_entity(villager.clone());
-        world.sync_world_event(
-            WorldEvent::SoundZombieConverted, // ZombieVillager.java:268, levelEvent 1027
-            self.get_entity().block_pos.load(),
-            0,
-        );
+        // `if (!this.isSilent()) level.levelEvent(null, 1027, ...)` (ZombieVillager.java:267-269).
+        if !old_entity.is_silent() {
+            world.sync_world_event(
+                WorldEvent::SoundZombieConverted,
+                old_entity.block_pos.load(),
+                0,
+            );
+        }
 
         // ZombieVillager.java:259-262: both the advancement trigger and the
         // `ZOMBIE_VILLAGER_CURED` reputation event (`Villager::onReputationEventFrom`,
@@ -487,14 +479,8 @@ impl NBTStorage for ZombieVillagerEntity {
 
         let conversion_time = nbt.get_int("ConversionTime").unwrap_or(-1);
         if conversion_time != -1 {
-            let starter = nbt.get_uuid("ConversionPlayer");
-            *self
-                .conversion_starter
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = starter;
-            self.conversion_time
-                .store(conversion_time, Ordering::Relaxed);
-            self.converting.store(true, Ordering::Relaxed);
+            // `readAdditionalSaveData` restarts the conversion (`ZombieVillager.java:120-123`).
+            self.start_converting(nbt.get_uuid("ConversionPlayer"), conversion_time);
         }
     }
 }
@@ -502,6 +488,12 @@ impl NBTStorage for ZombieVillagerEntity {
 impl Mob for ZombieVillagerEntity {
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity.mob_entity
+    }
+
+    /// `ZombieVillager.removeWhenFarAway` (`ZombieVillager.java:187-189`): a zombie villager
+    /// being cured, or one that has traded, is never despawned.
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        !self.converting.load(Ordering::Relaxed) && self.get_villager_xp() == 0
     }
 
     /// `ZombieVillager.applyImplicitComponent` (`ZombieVillager.java:384-392`): a
@@ -627,7 +619,20 @@ impl Mob for ZombieVillagerEntity {
 
 #[cfg(test)]
 mod tests {
-    use super::{PROFESSIONS, conversion_strength_amplifier, zombie_villager_voice_pitch};
+    use super::{
+        Block, PROFESSIONS, conversion_strength_amplifier, speeds_up_conversion,
+        zombie_villager_voice_pitch,
+    };
+
+    #[test]
+    fn only_iron_bars_and_beds_speed_up_the_cure() {
+        assert!(speeds_up_conversion(&Block::IRON_BARS));
+        assert!(speeds_up_conversion(&Block::RED_BED));
+        assert!(speeds_up_conversion(&Block::WHITE_BED));
+        assert!(!speeds_up_conversion(&Block::COPPER_BARS));
+        assert!(!speeds_up_conversion(&Block::STONE));
+        assert!(!speeds_up_conversion(&Block::RED_WOOL));
+    }
 
     #[test]
     fn conversion_timer_stays_in_vanilla_range() {

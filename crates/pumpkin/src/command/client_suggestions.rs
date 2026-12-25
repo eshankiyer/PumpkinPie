@@ -23,10 +23,11 @@ use rustc_hash::FxHashSet;
 #[allow(clippy::too_many_lines)]
 pub fn send_c_commands_packet(
     player: &Arc<Player>,
-    _server: &Server,
+    server: &Arc<Server>,
     dispatcher: &CommandDispatcher,
 ) {
-    let permitted_nodes = permitted_nodes_for_player(player, dispatcher);
+    let permitted_nodes =
+        permitted_nodes_for_source(dispatcher, &player.get_command_source(server));
     let mut proto_nodes: Vec<ProtoNode> = Vec::with_capacity(dispatcher.tree.len());
 
     for node in &dispatcher.tree {
@@ -51,13 +52,9 @@ pub fn send_c_commands_packet(
                             ),
                             _ => (false, ""),
                         };
-                        if disabled {
-                            return false;
-                        }
-                        if name.starts_with("//") && dispatcher.tree.get(&name[1..]).is_some() {
-                            return false;
-                        }
-                        true
+                        !disabled
+                            && (!name.starts_with("//")
+                                || dispatcher.tree.get(&name[1..]).is_none())
                     })
                     .map(|id| VarInt((id.0.get() - 1) as i32))
                     .collect()

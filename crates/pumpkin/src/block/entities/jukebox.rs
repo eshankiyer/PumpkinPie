@@ -15,8 +15,8 @@ use crate::block::entities::BlockEntity;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use pumpkin_data::game_event::GameEvent;
+use pumpkin_inventory::{Clearable, Inventory};
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::inventory::{Clearable, Inventory};
 
 /// Matches vanilla's `JukeboxBlockEntity`
 pub struct JukeboxBlockEntity {
@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn extraction_requires_an_empty_destination_slot() {
         let jukebox = JukeboxBlockEntity::new(BlockPos(Vector3::new(0, 0, 0)));
-        let destination = pumpkin_world::inventory::SimpleInventory::new(1);
+        let destination = pumpkin_inventory::SimpleInventory::new(1);
         let record = ItemStack::new(1, &pumpkin_data::item::Item::MUSIC_DISC_CAT);
 
         assert!(jukebox.can_take_item(&destination, 0, &record));

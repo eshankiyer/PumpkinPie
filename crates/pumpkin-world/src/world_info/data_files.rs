@@ -6,6 +6,7 @@ use std::{
 
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
 use pumpkin_nbt::{compound::NbtCompound, nbt_compress::read_gzip_compound_tag, tag::NbtTag};
+use pumpkin_util::world_seed::Seed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 use tracing::warn;
@@ -375,79 +376,44 @@ pub fn write_weather(level_folder: &Path, data: &WeatherData) -> Result<(), Worl
 }
 
 #[must_use]
-pub fn json_to_nbt_tag(val: &serde_json::Value) -> NbtTag {
-    match val {
-        serde_json::Value::Null => NbtTag::End,
-        serde_json::Value::Bool(b) => NbtTag::Byte(i8::from(*b)),
-        serde_json::Value::Number(n) => n.as_i64().map_or_else(
-            || n.as_f64().map_or(NbtTag::End, NbtTag::Double),
-            |i| i32::try_from(i).map_or(NbtTag::Long(i), NbtTag::Int),
-        ),
-        serde_json::Value::String(s) => NbtTag::String(s.clone().into()),
-        serde_json::Value::Array(arr) => NbtTag::List(arr.iter().map(json_to_nbt_tag).collect()),
-        serde_json::Value::Object(map) => {
-            let mut compound = NbtCompound::new();
-            for (k, v) in map {
-                compound.put(k, json_to_nbt_tag(v));
-            }
-            NbtTag::Compound(compound)
-        }
-    }
-}
-
-#[must_use]
-pub fn nbt_tag_to_json(tag: &NbtTag) -> serde_json::Value {
-    match tag {
-        NbtTag::Byte(b) => serde_json::Value::Number((*b).into()),
-        NbtTag::Short(s) => serde_json::Value::Number((*s).into()),
-        NbtTag::Int(i) => serde_json::Value::Number((*i).into()),
-        NbtTag::Long(l) => serde_json::Value::Number((*l).into()),
-        NbtTag::Float(f) => serde_json::Number::from_f64(*f as f64)
-            .map_or(serde_json::Value::Null, serde_json::Value::Number),
-        NbtTag::Double(d) => serde_json::Number::from_f64(*d)
-            .map_or(serde_json::Value::Null, serde_json::Value::Number),
-        NbtTag::String(s) => serde_json::Value::String(s.to_string()),
-        NbtTag::List(list) => serde_json::Value::Array(list.iter().map(nbt_tag_to_json).collect()),
-        NbtTag::Compound(comp) => {
-            let mut map = serde_json::Map::new();
-            for (k, v) in &comp.child_tags {
-                map.insert(k.to_string(), nbt_tag_to_json(v));
-            }
-            serde_json::Value::Object(map)
-        }
-        NbtTag::ByteArray(arr) => serde_json::Value::Array(
-            arr.iter()
-                .map(|b| serde_json::Value::Number((*b).into()))
-                .collect(),
-        ),
-        NbtTag::IntArray(arr) => serde_json::Value::Array(
-            arr.iter()
-                .map(|i| serde_json::Value::Number((*i).into()))
-                .collect(),
-        ),
-        NbtTag::LongArray(arr) => serde_json::Value::Array(
-            arr.iter()
-                .map(|l| serde_json::Value::Number((*l).into()))
-                .collect(),
-        ),
-        NbtTag::End => serde_json::Value::Null,
-    }
-}
-
 pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> {
-    let path = minecraft_data_dir(level_folder).join("world_gen_settings.dat");
-    if !path.exists() {
-        return None;
+    // Support world generation settings locations used by vanilla and Paper-derived 26.x worlds.
+    let paths = [
+        minecraft_data_dir(level_folder).join("world_gen_settings.dat"),
+        level_folder
+            .join("dimensions")
+            .join("minecraft")
+            .join("overworld")
+            .join("data")
+            .join("minecraft")
+            .join("world_gen_settings.dat"),
+    ];
+
+    for path in paths.iter().filter(|path| path.exists()) {
+        if let Some(settings) = read_world_gen_settings_file(path) {
+            return Some(settings);
+        }
     }
-    match File::open(&path) {
+
+    None
+}
+
+fn read_world_gen_settings_file(path: &Path) -> Option<WorldGenSettings> {
+    match File::open(path) {
         Ok(f) => match read_gzip_compound_tag(f) {
             Ok(compound) => {
-                let data = compound.get_compound("data")?;
-                let Some(seed) = data.get_long("seed") else {
-                    warn!("world_gen_settings.dat has no seed");
+                let Some(data) = world_gen_settings_payload(&compound) else {
+                    warn!("{} has no seed", path.display());
                     return None;
                 };
-                let dimensions = dimensions_from_nbt(data)?;
+                let seed = data.get_long("seed")?;
+                // Some converted worlds store nothing but the seed; they have the default
+                // dimensions. Dimensions that are there but invalid reject the file.
+                let dimensions = if data.get_compound("dimensions").is_some() {
+                    dimensions_from_nbt(data)?
+                } else {
+                    WorldGenSettings::new(Seed(seed as u64)).dimensions
+                };
                 Some(WorldGenSettings {
                     seed,
                     generate_structures: data.get_bool("generate_structures").unwrap_or(true),
@@ -459,14 +425,28 @@ pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> 
                 })
             }
             Err(e) => {
-                warn!("Failed to deserialize world_gen_settings.dat: {e}");
+                warn!("Failed to deserialize {}: {e}", path.display());
                 None
             }
         },
         Err(e) => {
-            warn!("Failed to open world_gen_settings.dat: {e}");
+            warn!("Failed to open {}: {e}", path.display());
             None
         }
+    }
+}
+
+/// Finds the compound holding the seed: vanilla nests it in `data`, some converters once more
+/// in `Data`.
+fn world_gen_settings_payload(mut compound: &NbtCompound) -> Option<&NbtCompound> {
+    loop {
+        if compound.get_long("seed").is_some() {
+            return Some(compound);
+        }
+
+        compound = compound
+            .get_compound("data")
+            .or_else(|| compound.get_compound("Data"))?;
     }
 }
 
@@ -582,6 +562,10 @@ fn dimension_to_nbt(dimension: &Dimension) -> NbtCompound {
                 source.put_string("preset", preset.clone());
                 source.put_string("type", biome_type.clone());
             }
+            BiomeSource::Fixed { biome, biome_type } => {
+                source.put_string("biome", biome.clone());
+                source.put_string("type", biome_type.clone());
+            }
             BiomeSource::Simple { biome_type } => source.put_string("type", biome_type.clone()),
             BiomeSource::Compound(value) => {
                 if let Some(NbtTag::Compound(compound)) = json_to_nbt(value) {
@@ -620,6 +604,11 @@ fn dimension_from_nbt(value: &NbtCompound) -> Option<Dimension> {
         if let Some(preset) = source.get_string("preset") {
             Some(BiomeSource::WithPreset {
                 preset: preset.to_string(),
+                biome_type,
+            })
+        } else if let Some(biome) = source.get_string("biome") {
+            Some(BiomeSource::Fixed {
+                biome: biome.to_string(),
                 biome_type,
             })
         } else if source.child_tags.len() > 1 {

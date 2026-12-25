@@ -9,10 +9,10 @@ use crate::entity::passive::copper_golem::{CopperGolemEntity, CopperGolemState};
 use crate::world::World;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, item_stack::ItemStack};
+use pumpkin_inventory::Inventory;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::inventory::Inventory;
 use rand::RngExt;
 
 /// Ports the item-fetching half of vanilla's `TransportItemsBetweenContainers` behavior

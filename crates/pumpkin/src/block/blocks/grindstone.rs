@@ -5,6 +5,7 @@ use pumpkin_data::{
     Block, BlockDirection, BlockStateId, HorizontalFacingExt,
     block_properties::{AttachFace, GrindstoneLikeProperties},
 };
+use pumpkin_inventory::SimpleInventory;
 use pumpkin_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_inventory::screen_handler::{
@@ -110,7 +111,7 @@ impl ScreenHandlerFactory for GrindstoneScreenFactory {
         player_inventory: &Arc<PlayerInventory>,
         _player: &dyn InventoryPlayer,
     ) -> Option<SharedScreenHandler> {
-        let inventory = Arc::new(pumpkin_world::inventory::SimpleInventory::new(3));
+        let inventory = Arc::new(SimpleInventory::new(3));
         let handler: SharedScreenHandler = Arc::new(Mutex::new(GrindstoneScreenHandler::new(
             sync_id,
             player_inventory,

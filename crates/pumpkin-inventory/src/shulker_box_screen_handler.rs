@@ -14,13 +14,13 @@ use std::{
     },
 };
 
+use crate::inventory::Inventory;
 use pumpkin_data::{
     Block,
     item_stack::ItemStack,
     screen::WindowType,
     tag::{self, Taggable},
 };
-use pumpkin_world::inventory::Inventory;
 
 use crate::{
     player::player_inventory::PlayerInventory,
@@ -201,8 +201,8 @@ impl ScreenHandler for ShulkerBoxScreenHandler {
 #[cfg(test)]
 mod tests {
 
+    use crate::inventory::SimpleInventory;
     use pumpkin_data::item::Item;
-    use pumpkin_world::inventory::SimpleInventory;
     use std::sync::Mutex;
 
     use crate::entity_equipment::EntityEquipment;

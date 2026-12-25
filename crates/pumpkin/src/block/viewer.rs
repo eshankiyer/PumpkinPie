@@ -7,7 +7,7 @@ use crate::{
     world::{World, game_event},
 };
 
-pub use pumpkin_world::block::viewer::ViewerCountTracker;
+pub use pumpkin_inventory::ViewerCountTracker;
 
 pub trait ViewerCountTrackerExt {
     fn update_viewer_count<T>(&self, entity: &T, world: &Arc<World>, position: &BlockPos)

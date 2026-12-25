@@ -1,7 +1,7 @@
 use crate::{
     block::{
         BlockBehaviour, BlockIsReplacing, BlockMetadata, GetStateForNeighborUpdateArgs,
-        OnPlaceArgs, OnScheduledTickArgs, PlacedArgs,
+        OnPlaceArgs, OnScheduledTickArgs, PlacedArgs, pathfindable::state_fluid_is_water,
     },
     entity::falling::FallingEntity,
 };
@@ -110,7 +110,7 @@ pub fn concrete_for_powder(block: &Block) -> Option<&'static Block> {
 
 /// `ConcretePowderBlock.canSolidify`: `state.getFluidState().is(FluidTags.WATER)`.
 fn can_solidify(state: &BlockState) -> bool {
-    state.is_waterlogged() || Block::from_state_id(state.id) == &Block::WATER
+    state_fluid_is_water(state)
 }
 
 /// `ConcretePowderBlock.touchesLiquid`. Note the quirk faithfully ported from vanilla: due to how
@@ -275,6 +275,9 @@ mod tests {
     #[test]
     fn can_solidify_matches_water_block() {
         assert!(can_solidify(Block::WATER.default_state));
+        assert!(can_solidify(Block::BUBBLE_COLUMN.default_state));
+        assert!(can_solidify(Block::SEAGRASS.default_state));
+        assert!(!can_solidify(Block::LAVA.default_state));
         assert!(!can_solidify(Block::STONE.default_state));
     }
 

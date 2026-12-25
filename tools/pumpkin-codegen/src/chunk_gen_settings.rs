@@ -564,6 +564,7 @@ pub fn build() -> TokenStream {
     }
 
     let mut const_defs = TokenStream::new();
+    let mut name_arms = Vec::new();
 
     for (name, settings) in &json {
         let upper_name = name.to_uppercase();
@@ -572,6 +573,7 @@ pub fn build() -> TokenStream {
         const_defs.extend(quote!(
             pub const #const_name: GenerationSettings = #settings;
         ));
+        name_arms.push(quote!(#name => Some(&Self::#const_name),));
     }
 
     quote!(
@@ -729,6 +731,15 @@ pub fn build() -> TokenStream {
 
         impl GenerationSettings {
             #const_defs
+
+            /// The settings with this vanilla id, e.g. `minecraft:amplified`.
+            #[must_use]
+            pub fn from_name(name: &str) -> Option<&'static Self> {
+                match name.strip_prefix("minecraft:").unwrap_or(name) {
+                    #(#name_arms)*
+                    _ => None,
+                }
+            }
 
             #[must_use]
             pub fn from_dimension(dimension: &Dimension) -> &'static Self {

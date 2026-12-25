@@ -75,7 +75,7 @@ fn fetch_all_contributors_cached() -> Vec<Contributor> {
 }
 
 async fn fetch_all_contributors() -> Vec<Contributor> {
-    let client = pumpkin_util::client_builder()
+    let client = pumpkin_auth::client_builder()
         .user_agent("PumpkinPie")
         .build()
         .unwrap_or_default();

@@ -97,64 +97,70 @@ fn has_arrow_in_button(
         })
 }
 
+/// Presses the button, unless it is already pressed. Returns whether it was pressed, so callers
+/// can tell the two cases apart the way vanilla's `ButtonBlock.useWithoutItem` does.
 fn click_button(
     world: &Arc<World>,
     block_pos: &BlockPos,
     block: &Block,
     player: Option<&Arc<Player>>,
-) {
+) -> bool {
     let (_, state) = world.get_block_and_state_id(block_pos);
 
     let mut button_props = ButtonLikeProperties::from_state_id(state);
-    if !button_props.powered {
-        button_props.powered = true;
-        world.set_block_state(
-            block_pos,
-            button_props.to_state_id(block),
-            BlockFlags::NOTIFY_ALL,
-        );
-        // Vanilla `ticksToStayPressed`: 20 for the stone button (`ButtonBlock.java`
-        // registration in `Blocks.java`), 30 for every other set.
-        let delay = if *block == Block::STONE_BUTTON {
-            20
-        } else {
-            30
-        };
-        world.schedule_block_tick(block, *block_pos, delay, TickPriority::Normal);
-        ButtonBlock::update_neighbors(world, block_pos, button_props);
+    if button_props.powered {
+        return false;
+    }
 
-        // Vanilla `press` (ButtonBlock.java:94-100): click-on sound and a BLOCK_ACTIVATE
-        // game event whose source is the pressing player (null for explosions,
-        // `ButtonBlock.java:88-90`). `playSound(pressed ? player : null, ...)` excludes the
-        // pressing player's own client, which already renders the click via local
-        // prediction.
-        if let Some(player) = player {
-            world.play_block_sound_expect(
-                player,
-                button_click_sound(block, true),
-                SoundCategory::Blocks,
-                *block_pos,
-            );
-        } else {
-            world.play_block_sound(
-                button_click_sound(block, true),
-                SoundCategory::Blocks,
-                *block_pos,
-            );
-        }
-        emit_game_event(
-            world,
-            &GameEvent::BlockActivate,
-            Vector3::new(
-                f64::from(block_pos.0.x) + 0.5,
-                f64::from(block_pos.0.y) + 0.5,
-                f64::from(block_pos.0.z) + 0.5,
-            ),
-            &player.map_or_else(GameEventContext::none, |player| {
-                GameEventContext::of_entity(player.clone())
-            }),
+    button_props.powered = true;
+    world.set_block_state(
+        block_pos,
+        button_props.to_state_id(block),
+        BlockFlags::NOTIFY_ALL,
+    );
+    // Vanilla `ticksToStayPressed`: 20 for the stone button (`ButtonBlock.java`
+    // registration in `Blocks.java`), 30 for every other set.
+    let delay = if *block == Block::STONE_BUTTON {
+        20
+    } else {
+        30
+    };
+    world.schedule_block_tick(block, *block_pos, delay, TickPriority::Normal);
+    ButtonBlock::update_neighbors(world, block_pos, button_props);
+
+    // Vanilla `press` (ButtonBlock.java:94-100): click-on sound and a BLOCK_ACTIVATE
+    // game event whose source is the pressing player (null for explosions,
+    // `ButtonBlock.java:88-90`). `playSound(pressed ? player : null, ...)` excludes the
+    // pressing player's own client, which already renders the click via local
+    // prediction.
+    if let Some(player) = player {
+        world.play_block_sound_expect(
+            player,
+            button_click_sound(block, true),
+            SoundCategory::Blocks,
+            *block_pos,
+        );
+    } else {
+        world.play_block_sound(
+            button_click_sound(block, true),
+            SoundCategory::Blocks,
+            *block_pos,
         );
     }
+    emit_game_event(
+        world,
+        &GameEvent::BlockActivate,
+        Vector3::new(
+            f64::from(block_pos.0.x) + 0.5,
+            f64::from(block_pos.0.y) + 0.5,
+            f64::from(block_pos.0.z) + 0.5,
+        ),
+        &player.map_or_else(GameEventContext::none, |player| {
+            GameEventContext::of_entity(player.clone())
+        }),
+    );
+
+    true
 }
 
 #[pumpkin_block_from_tag("minecraft:buttons")]
@@ -164,15 +170,11 @@ impl BlockBehaviour for ButtonBlock {
     /// Vanilla `useWithoutItem` (ButtonBlock.java:76-83): an already-pressed button only
     /// consumes the interaction; otherwise it presses and succeeds.
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
-        let state = args.world.get_block_state(args.position);
-        let props = ButtonLikeProperties::from_state_id(state.id);
-        if props.powered {
-            return BlockActionResult::Consume;
+        if click_button(args.world, args.position, args.block, Some(args.player)) {
+            BlockActionResult::Success
+        } else {
+            BlockActionResult::Consume
         }
-
-        click_button(args.world, args.position, args.block, Some(args.player));
-
-        BlockActionResult::Success
     }
 
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {

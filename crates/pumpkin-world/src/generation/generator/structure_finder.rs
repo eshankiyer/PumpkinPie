@@ -108,23 +108,14 @@ pub fn find_nearest_structure_start(
     max_search_radius: i32,
     generator: &WorldGenerator,
 ) -> Option<BlockPos> {
-    use crate::{
-        ProtoChunk,
-        biome::{BiomeSupplier, MultiNoiseBiomeSupplier},
-        generation::{
-            biome_coords,
-            noise::router::{
-                multi_noise_sampler::{MultiNoiseSampler, MultiNoiseSamplerBuilderOptions},
-                surface_height_sampler::{
-                    SurfaceHeightEstimateSampler, SurfaceHeightSamplerBuilderOptions,
-                },
-            },
-            positions::chunk_pos::{start_block_x, start_block_z},
-            structure::{
-                lazily_generate_structure,
-                placement::should_generate_structure,
-                structures::{StructureGeneratorContext, create_chunk_random},
-            },
+    use crate::generation::{
+        noise::router::multi_noise_sampler::{MultiNoiseSampler, MultiNoiseSamplerBuilderOptions},
+        positions::chunk_pos::{start_block_x, start_block_z},
+        structure::{
+            height_sampler::NoiseHeightSampler,
+            lazily_generate_structure,
+            placement::should_generate_structure,
+            structures::{StructureGeneratorContext, create_chunk_random},
         },
     };
     use pumpkin_data::structures::Structure;
@@ -158,15 +149,12 @@ pub fn find_nearest_structure_start(
                     region_origin_z + region_z_offset,
                     structure_set.placement.salt,
                 );
-                let placement_chunk = ProtoChunk::new(chunk_x, chunk_z, generator);
                 if !should_generate_structure(
                     &structure_set.placement,
                     &noise_generator.structure_calculator,
                     chunk_x,
                     chunk_z,
                     global_cache,
-                    &placement_chunk,
-                    &[],
                 ) {
                     continue;
                 }
@@ -177,32 +165,26 @@ pub fn find_nearest_structure_start(
                             let start_x = start_block_x(chunk_x);
                             let start_z = start_block_z(chunk_z);
                             let settings = noise_generator.settings;
-                            let mut height_sampler = SurfaceHeightEstimateSampler::generate(
-                                &noise_generator.base_router.surface_estimator,
-                                &SurfaceHeightSamplerBuilderOptions::new(
-                                    biome_coords::from_block(start_x),
-                                    biome_coords::from_block(start_z),
-                                    4,
-                                    settings.shape.min_y as i32,
-                                    settings.shape.height as i32,
-                                    (settings.shape.height
-                                        / settings.shape.vertical_cell_block_count() as u16)
-                                        as usize,
-                                ),
-                            );
+                            // The start is cached for chunk generation, so it must be
+                            // computed from the same heights and biomes as there.
+                            let mut height_sampler =
+                                NoiseHeightSampler::new(noise_generator, start_x, start_z);
                             let mut biome_sampler = MultiNoiseSampler::generate(
                                 &noise_generator.base_router.multi_noise,
                                 &MultiNoiseSamplerBuilderOptions::new(0, 0, 0),
                             );
-                            let biome_supplier: &dyn BiomeSupplier =
-                                &MultiNoiseBiomeSupplier::OVERWORLD;
                             let context = StructureGeneratorContext {
                                 seed: world_seed,
                                 chunk_x,
                                 chunk_z,
                                 random: create_chunk_random(world_seed, chunk_x, chunk_z),
                                 sea_level: settings.sea_level,
-                                min_y: noise_generator.dimension.min_y,
+                                min_y: (settings.shape.min_y as i32)
+                                    .max(noise_generator.dimension.min_y),
+                                height: settings
+                                    .shape
+                                    .height
+                                    .min(noise_generator.dimension.height as u16),
                                 height_sampler: Some(&mut height_sampler),
                                 structure_key: Some(key),
                             };
@@ -210,7 +192,7 @@ pub fn find_nearest_structure_start(
                                 &key,
                                 Structure::get(&key),
                                 context,
-                                biome_supplier,
+                                &noise_generator.biome_supplier,
                                 &mut biome_sampler,
                             )
                         });

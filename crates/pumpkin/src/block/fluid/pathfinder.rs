@@ -28,7 +28,7 @@ fn is_hole(world: &Arc<World>, fluid: &Fluid, pos: &BlockPos) -> bool {
     if below_block.is_waterlogged(below_state.id) {
         false
     } else if below_fluid != &Fluid::EMPTY {
-        physics::can_be_replaced_with(below_fluid, below_fluid_state, fluid, BlockDirection::Down)
+        physics::can_be_replaced_with(below_fluid, &below_fluid_state, fluid, BlockDirection::Down)
     } else {
         physics::can_be_replaced(below_state, below_block, fluid)
     }
@@ -69,7 +69,7 @@ pub fn get_spread<T: FlowingFluid + Sync + ?Sized>(
         let can_replace = if side_block.is_waterlogged(side_state.id) {
             false
         } else if side_fluid != &Fluid::EMPTY {
-            physics::can_be_replaced_with(side_fluid, side_fluid_state, fluid, direction)
+            physics::can_be_replaced_with(side_fluid, &side_fluid_state, fluid, direction)
         } else {
             physics::can_be_replaced(side_state, side_block, fluid)
         };
@@ -215,7 +215,7 @@ pub fn get_in_flow_down_distance_iterative<T: FlowingFluid + Sync + ?Sized>(
             let can_replace = if next_block.is_waterlogged(next_state.id) {
                 false
             } else if next_fluid != &Fluid::EMPTY {
-                physics::can_be_replaced_with(next_fluid, next_fluid_state, fluid, direction)
+                physics::can_be_replaced_with(next_fluid, &next_fluid_state, fluid, direction)
             } else {
                 physics::can_be_replaced(next_state, next_block, fluid)
             };

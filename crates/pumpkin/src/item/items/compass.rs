@@ -1,5 +1,6 @@
 use std::any::Any;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::{EntityBase, player::Player};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
@@ -88,9 +89,9 @@ impl ItemBehaviour for CompassItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         if block != &Block::LODESTONE {
-            return;
+            return BlockActionResult::Pass;
         }
 
         let world = player.world();
@@ -126,6 +127,7 @@ impl ItemBehaviour for CompassItem {
                 .inventory()
                 .offer_or_drop_stack(lodestone_compass, player);
         }
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn Any {

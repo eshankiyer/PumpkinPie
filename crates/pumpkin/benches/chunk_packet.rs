@@ -21,11 +21,11 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use flate2::{Compress, Compression, FlushCompress};
+use pumpkin::net::java::chunk_data::CChunkData;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_protocol::ClientPacket;
-use pumpkin_protocol::java::client::play::CChunkData;
 use pumpkin_util::world_seed::Seed;
 use pumpkin_world::chunk::ChunkData;
 use pumpkin_world::chunk_system::{Chunk, StagedChunkEnum, generate_single_chunk};

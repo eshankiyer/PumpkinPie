@@ -8,7 +8,7 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::world::WorldEvent;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::{codec::var_int::VarInt, java::client::play::CWorldEvent};
+use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::Difficulty;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -490,12 +490,11 @@ impl WitherEntity {
                 );
                 if !entity.is_silent() {
                     // `level.globalLevelEvent(1023, blockPosition(), 0)`.
-                    world.broadcast_packet_all(&CWorldEvent::new(
-                        WorldEvent::SoundWitherBossSpawn as i32,
+                    world.sync_global_world_event(
+                        WorldEvent::SoundWitherBossSpawn,
                         entity.block_pos.load(),
                         0,
-                        true,
-                    ));
+                    );
                 }
             }
             self.set_invulnerable_ticks(next);

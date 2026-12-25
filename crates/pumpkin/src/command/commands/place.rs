@@ -27,13 +27,15 @@ use crate::command::node::{CommandExecutor, CommandExecutorResult};
 use crate::world::block_placer::WorldBlockPlacer;
 use pumpkin_world::generation::feature::configured_features::CONFIGURED_FEATURES;
 use pumpkin_world::generation::feature::placed_features::{Feature, PLACED_FEATURES};
-use pumpkin_world::generation::structure::structures::StructureGeneratorContext;
+use pumpkin_world::generation::generator::WorldGenerator;
+use pumpkin_world::generation::structure::height_sampler::NoiseHeightSampler;
 use pumpkin_world::generation::structure::structures::jigsaw::{
     PoolElementStructurePiece, place_pool_element_templates,
 };
 use pumpkin_world::generation::structure::structures::jigsaw_placement::{
     DimensionPadding, JigsawPlacement, LiquidSettings, MaxDistance, PoolAliasLookup,
 };
+use pumpkin_world::generation::structure::structures::{HeightSampler, StructureGeneratorContext};
 use pumpkin_world::generation::structure::template::BlockPlacer;
 
 use pumpkin_util::PermissionLvl;
@@ -200,7 +202,9 @@ impl CommandExecutor for PlaceJigsawExecutor {
                 chunk_z: 0,
                 random,
                 sea_level: settings.sea_level,
+                // `JigsawPlacement.addPieces` limits pieces by the height of the level.
                 min_y: world_gen.dimension().min_y,
+                height: world_gen.dimension().height as u16,
                 height_sampler: None,
                 structure_key: None,
             };
@@ -307,7 +311,9 @@ impl CommandExecutor for PlaceStructureExecutor {
                         chunk_z: block_pos.0.z >> 4,
                         random,
                         sea_level: settings.sea_level,
+                        // `JigsawPlacement.addPieces` limits pieces by the height of the level.
                         min_y: world_gen.dimension().min_y,
+                        height: world_gen.dimension().height as u16,
                         height_sampler: None,
                         structure_key: Some(key),
                     },
@@ -346,6 +352,19 @@ impl CommandExecutor for PlaceStructureExecutor {
             } else {
                 let random = RandomGenerator::Legacy(LegacyRand::from_seed(seed));
 
+                // `NetherFossilStructure.findGenerationPoint` looks for ground in the base
+                // column of the generator; the other structures take the ground set up below.
+                let mut column_sampler = match &*world_gen {
+                    WorldGenerator::Noise(generator) if key == StructureKeys::NetherFossil => {
+                        Some(NoiseHeightSampler::new(
+                            generator,
+                            block_pos.0.x & !15,
+                            block_pos.0.z & !15,
+                        ))
+                    }
+                    _ => None,
+                };
+
                 let position = pumpkin_world::generation::structure::generate_structure_position(
                     &key,
                     structure,
@@ -355,8 +374,14 @@ impl CommandExecutor for PlaceStructureExecutor {
                         chunk_z: block_pos.0.z >> 4,
                         random,
                         sea_level: settings.sea_level,
-                        min_y: world_gen.dimension().min_y,
-                        height_sampler: None,
+                        min_y: (settings.shape.min_y as i32).max(world_gen.dimension().min_y),
+                        height: settings
+                            .shape
+                            .height
+                            .min(world_gen.dimension().height as u16),
+                        height_sampler: column_sampler
+                            .as_mut()
+                            .map(|sampler| sampler as &mut dyn HeightSampler),
                         structure_key: Some(key),
                     },
                 )

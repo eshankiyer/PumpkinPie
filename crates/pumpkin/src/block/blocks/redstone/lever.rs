@@ -9,12 +9,10 @@ use pumpkin_data::{
     Block, BlockDirection, BlockStateId, HorizontalFacingExt,
     block_properties::{AttachFace, LeverLikeProperties},
     game_event::GameEvent,
-    sound::Sound,
-    sound::SoundCategory,
+    sound::{Sound, SoundCategory},
 };
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::world::BlockFlags;
 
 use crate::{
@@ -39,34 +37,29 @@ fn toggle_lever(world: &Arc<World>, block_pos: &BlockPos) {
 
     LeverBlock::update_neighbors(world, block_pos, lever_props);
 
-    // LeverBlock.java:97-100 (`playSound`) / :93-94 (`pull`): LEVER_CLICK at volume 0.3,
-    // pitch 0.6 when switching on / 0.5 when switching off, plus BLOCK_ACTIVATE /
-    // BLOCK_DEACTIVATE with no source entity (vanilla always pulls with a null player,
-    // `LeverBlock.java:72`).
-    world.play_sound_raw(
-        Sound::BlockLeverClick as u16,
+    // `LeverBlock.pull` (LeverBlock.java:89-95): click, then BLOCK_ACTIVATE / BLOCK_DEACTIVATE.
+    // Vanilla always pulls with a null player (`LeverBlock.java:72`), so there is no source.
+    play_lever_sound(world, block_pos, lever_props.powered);
+
+    let game_event = if lever_props.powered {
+        GameEvent::BlockActivate
+    } else {
+        GameEvent::BlockDeactivate
+    };
+    let event_pos = block_pos.to_centered_f64();
+    emit_game_event(world, &game_event, event_pos, &GameEventContext::none());
+    // `emit_game_event` reaches vibration listeners; this one tells plugins (`GenericGameEvent`).
+    world.emit_game_event(game_event.name(), event_pos);
+}
+
+/// `LeverBlock.playSound` (LeverBlock.java:97-100).
+fn play_lever_sound(world: &World, block_pos: &BlockPos, powered: bool) {
+    world.play_sound_fine(
+        Sound::BlockLeverClick,
         SoundCategory::Blocks,
-        &Vector3::new(
-            f64::from(block_pos.0.x) + 0.5,
-            f64::from(block_pos.0.y) + 0.5,
-            f64::from(block_pos.0.z) + 0.5,
-        ),
+        &block_pos.to_centered_f64(),
         0.3,
-        if lever_props.powered { 0.6 } else { 0.5 },
-    );
-    emit_game_event(
-        world,
-        &if lever_props.powered {
-            GameEvent::BlockActivate
-        } else {
-            GameEvent::BlockDeactivate
-        },
-        Vector3::new(
-            f64::from(block_pos.0.x) + 0.5,
-            f64::from(block_pos.0.y) + 0.5,
-            f64::from(block_pos.0.z) + 0.5,
-        ),
-        &GameEventContext::none(),
+        if powered { 0.6 } else { 0.5 },
     );
 }
 

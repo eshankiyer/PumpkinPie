@@ -40,7 +40,7 @@ macro_rules! impl_block_entity_for_chest {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .is_some();
                 if !has_loot_table {
-                    pumpkin_world::inventory::sync_read_items_from_nbt(
+                    pumpkin_inventory::sync_read_items_from_nbt(
                         nbt,
                         chest
                             .items
@@ -53,7 +53,7 @@ macro_rules! impl_block_entity_for_chest {
             }
 
             fn write_nbt(&self, nbt: &mut pumpkin_nbt::compound::NbtCompound) {
-                use pumpkin_world::inventory::Inventory;
+                use pumpkin_inventory::Inventory;
 
                 let loot_table_key = {
                     let guard = self
@@ -84,9 +84,7 @@ macro_rules! impl_block_entity_for_chest {
                 );
             }
 
-            fn get_inventory(
-                self: Arc<Self>,
-            ) -> Option<Arc<dyn pumpkin_world::inventory::Inventory>> {
+            fn get_inventory(self: Arc<Self>) -> Option<Arc<dyn pumpkin_inventory::Inventory>> {
                 Some(self)
             }
 
@@ -111,7 +109,7 @@ macro_rules! impl_block_entity_for_chest {
                         .items
                         .read()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    pumpkin_world::inventory::sync_write_items_to_nbt(&*items, &mut nbt);
+                    pumpkin_inventory::sync_write_items_to_nbt(&*items, &mut nbt);
                 }
                 Some(nbt)
             }
@@ -142,7 +140,7 @@ macro_rules! impl_block_entity_for_chest {
 #[macro_export]
 macro_rules! impl_inventory_for_chest {
     ($struct_name:ty) => {
-        impl pumpkin_world::inventory::Inventory for $struct_name {
+        impl pumpkin_inventory::Inventory for $struct_name {
             fn size(&self) -> usize {
                 Self::INVENTORY_SIZE
             }
@@ -219,14 +217,14 @@ macro_rules! impl_inventory_for_chest {
 #[macro_export]
 macro_rules! impl_clearable_for_chest {
     ($struct_name:ty) => {
-        impl pumpkin_world::inventory::Clearable for $struct_name {
+        impl pumpkin_inventory::Clearable for $struct_name {
             fn clear(&self) {
                 let mut items = self
                     .items
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 items.fill_with(|| ItemStack::EMPTY.clone());
-                <$struct_name as pumpkin_world::inventory::Inventory>::mark_dirty(self);
+                <$struct_name as pumpkin_inventory::Inventory>::mark_dirty(self);
             }
         }
     };

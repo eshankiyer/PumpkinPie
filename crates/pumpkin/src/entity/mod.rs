@@ -243,6 +243,12 @@ fn team_allows_push(
     collision_rule_permits_push(pusher_rule, other_rule, same_team)
 }
 
+/// The `maxEntityCramming` test of vanilla `LivingEntity.pushEntities`
+/// (`LivingEntity.java:3225-3235`); a limit of zero or less turns cramming off.
+const fn exceeds_cramming_limit(max_cramming: i64, entities: usize) -> bool {
+    max_cramming > 0 && entities as i64 > max_cramming - 1
+}
+
 /// Resolves the pusher's own collision rule/team name once per `push_entities` call, and whether
 /// any teams exist at all (so the common no-teams case can skip per-candidate locking entirely).
 fn pusher_team_state(
@@ -1055,7 +1061,7 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
                 vel.x -= dx;
                 vel.z -= dz;
                 self_entity.velocity.store(vel);
-                self_entity.send_velocity();
+                self_entity.velocity_dirty.store(true, Ordering::SeqCst);
             }
 
             if !other_entity.has_passengers() && entity.is_pushable() {
@@ -1063,7 +1069,7 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
                 vel.x += dx;
                 vel.z += dz;
                 other_entity.velocity.store(vel);
-                other_entity.send_velocity();
+                other_entity.velocity_dirty.store(true, Ordering::SeqCst);
             }
         }
     }
@@ -1206,40 +1212,48 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
                 }
             }
         } else {
-            let other_entities = world.get_entities_at_box(&entity_bb);
-            for other in other_entities {
-                if other.get_entity().entity_id != self_entity.entity_id
-                    // Vanilla `EntitySelector.pushableBy` (`EntitySelector.java:29-51`).
-                    && other.is_pushable()
-                    && (!has_teams
-                        || team_allows_push(
-                            &world,
-                            pusher_collision_rule,
-                            pusher_team_name.as_deref(),
-                            other.as_ref(),
-                        ))
-                {
-                    dyn_self.push(other.as_ref());
-                    pushed = true;
-                }
+            // Vanilla `EntitySelector.pushableBy` (`EntitySelector.java:29-51`). Players are
+            // not asked `is_pushable`, which also refuses creative mode here.
+            let pushable: Vec<Arc<dyn EntityBase>> = world
+                .get_all_at_box(&entity_bb)
+                .into_iter()
+                .filter(|other| {
+                    other.get_entity().entity_id != self_entity.entity_id
+                        && !other.is_spectator()
+                        && (other.get_player().is_some() || other.is_pushable())
+                        && (!has_teams
+                            || team_allows_push(
+                                &world,
+                                pusher_collision_rule,
+                                pusher_team_name.as_deref(),
+                                other.as_ref(),
+                            ))
+                })
+                .collect();
+
+            // `LivingEntity.pushEntities` (`LivingEntity.java:3225-3238`): the roll is made on
+            // the whole list, the damage on its members that ride nothing.
+            let max_cramming = world.level_info.load().game_rules.max_entity_cramming;
+            if exceeds_cramming_limit(max_cramming, pushable.len())
+                && rand::random_range(0..4) == 0
+                && exceeds_cramming_limit(
+                    max_cramming,
+                    pushable
+                        .iter()
+                        .filter(|other| !other.is_passenger())
+                        .count(),
+                )
+            {
+                dyn_self.damage(dyn_self, 6.0, DamageType::CRAMMING);
             }
 
-            let players = world.get_players_at_box(&entity_bb);
-            for player in players {
-                if player.get_entity().entity_id != self_entity.entity_id
-                    // `Parrot.doPush` (`Parrot.java:389-394`) skips players.
-                    && self_entity.entity_type != &EntityType::PARROT
-                    && (!has_teams
-                        || team_allows_push(
-                            &world,
-                            pusher_collision_rule,
-                            pusher_team_name.as_deref(),
-                            player.as_ref(),
-                        ))
-                {
-                    dyn_self.push(player.as_ref());
-                    pushed = true;
+            for other in pushable {
+                // `Parrot.doPush` (`Parrot.java:389-394`) skips players.
+                if self_entity.entity_type == &EntityType::PARROT && other.get_player().is_some() {
+                    continue;
                 }
+                dyn_self.push(other.as_ref());
+                pushed = true;
             }
         }
 
@@ -2616,6 +2630,26 @@ impl Entity {
         self.send_velocity_forced();
     }
 
+    /// Vanilla `ServerEntity.sendChanges` for `Entity.needsSync` (`ServerEntity.java:173-196`):
+    /// the players tracking this entity get the motion, the entity itself does not.
+    pub(crate) fn send_velocity_to_trackers(&self) {
+        let velocity = self.velocity.load();
+        if !velocity_needs_resend(velocity, self.last_sent_velocity.load()) {
+            return;
+        }
+        self.last_sent_velocity.store(velocity);
+        self.world.load().broadcast_to_chunk_except_editioned(
+            self.chunk_pos.load(),
+            &[self.entity_uuid],
+            &CEntityVelocity::new(self.entity_id.into(), velocity),
+            &CSetActorMotion {
+                target_runtime_id: VarULong(self.entity_id as u64),
+                motion: Vector3::new(velocity.x as f32, velocity.y as f32, velocity.z as f32),
+                tick: VarULong(0),
+            },
+        );
+    }
+
     /// Sends motion without the ordinary delta threshold. Vanilla sends this forced packet for
     /// `hurtMarked` after `ServerEntity.sendChanges` (`ServerEntity.java:224-228`).
     pub(crate) fn send_velocity_forced(&self) {
@@ -3725,7 +3759,8 @@ impl Entity {
 
         let mut fluid_height: [f64; 2] = [0.0, 0.0];
 
-        let bounding_box = self.bounding_box.load().expand(-0.001, -0.001, -0.001);
+        let entity_box = self.bounding_box.load();
+        let bounding_box = entity_box.expand(-0.001, -0.001, -0.001);
 
         let min = bounding_box.min_block_pos();
 
@@ -3741,11 +3776,11 @@ impl Entity {
                     let (fluid, state) = world.get_fluid_and_fluid_state(&pos);
 
                     if fluid.id != Fluid::EMPTY.id {
-                        let marginal_height = world.get_fluid_height(&pos, fluid, state)
-                            + f64::from(y)
-                            - bounding_box.min.y;
+                        let surface_y =
+                            f64::from(world.get_fluid_height(&pos, fluid, &state)) + f64::from(y);
 
-                        if marginal_height >= 0.0 {
+                        if surface_y >= bounding_box.min.y {
+                            let marginal_height = surface_y - entity_box.min.y;
                             let i = usize::from(
                                 fluid.id == Fluid::FLOWING_LAVA.id || fluid.id == Fluid::LAVA.id,
                             );
@@ -3760,7 +3795,7 @@ impl Entity {
                                 continue;
                             }
 
-                            let mut fluid_velo = world.get_fluid_velocity(pos, fluid, state);
+                            let mut fluid_velo = world.get_fluid_velocity(pos, fluid, &state);
 
                             if fluid_height[i] < 0.4 {
                                 fluid_velo = fluid_velo * fluid_height[i];
@@ -3854,7 +3889,9 @@ impl Entity {
         let (fluid, state) = world.get_fluid_and_fluid_state(&eye_block);
 
         fluid.has_tag(fluid_tag)
-            && f64::from(eye_block.0.y) + world.get_fluid_height(&eye_block, fluid, state) >= eye_y
+            && f64::from(eye_block.0.y)
+                + f64::from(world.get_fluid_height(&eye_block, fluid, &state))
+                >= eye_y
     }
 
     /// Port of vanilla's `Entity::doWaterSplashEffect`. Simplified: no controlling-passenger
@@ -7635,6 +7672,23 @@ mod entity_hook_tests {
         assert!(uses_animal_dismount(&EntityType::COW));
         assert!(uses_animal_dismount(&EntityType::HORSE));
         assert!(!uses_animal_dismount(&EntityType::ZOMBIE));
+    }
+}
+
+#[cfg(test)]
+mod cramming_limit_tests {
+    use super::exceeds_cramming_limit;
+
+    /// `LivingEntity.pushEntities` (`LivingEntity.java:3225-3235`): with the default limit of 24
+    /// the 24th neighbour is the first that can hurt, and a limit of zero turns cramming off.
+    #[test]
+    fn cramming_starts_at_the_limit_and_zero_disables_it() {
+        assert!(!exceeds_cramming_limit(24, 23));
+        assert!(exceeds_cramming_limit(24, 24));
+        assert!(!exceeds_cramming_limit(0, 1000));
+        assert!(!exceeds_cramming_limit(-1, 1000));
+        assert!(!exceeds_cramming_limit(1, 0));
+        assert!(exceeds_cramming_limit(1, 1));
     }
 }
 

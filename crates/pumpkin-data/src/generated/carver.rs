@@ -4,25 +4,30 @@ use pumpkin_util::math::float_provider::{
     TrapezoidFloatProvider, UniformFloatProvider,
 };
 use pumpkin_util::y_offset::{AboveBottom, Absolute, BelowTop, YOffset};
+#[derive(Clone, Debug)]
 pub enum HeightProvider {
     Uniform(UniformHeightProvider),
     Trapezoid(TrapezoidHeightProvider),
     VeryBiasedToBottom(VeryBiasedToBottomHeightProvider),
 }
+#[derive(Clone, Debug)]
 pub struct UniformHeightProvider {
     pub min_inclusive: YOffset,
     pub max_inclusive: YOffset,
 }
+#[derive(Clone, Debug)]
 pub struct TrapezoidHeightProvider {
     pub min_inclusive: YOffset,
     pub max_inclusive: YOffset,
     pub plateau: Option<i32>,
 }
+#[derive(Clone, Debug)]
 pub struct VeryBiasedToBottomHeightProvider {
     pub min_inclusive: YOffset,
     pub max_inclusive: YOffset,
     pub inner: Option<std::num::NonZero<u32>>,
 }
+#[derive(Clone, Debug)]
 pub struct CaveCarverConfig {
     pub horizontal_radius_multiplier: FloatProvider,
     pub vertical_radius_multiplier: FloatProvider,
@@ -38,6 +43,7 @@ impl CaveCarverConfig {
         }
     }
 }
+#[derive(Clone, Debug)]
 pub struct CanyonShapeConfig {
     pub distance_factor: FloatProvider,
     pub thickness: FloatProvider,
@@ -46,15 +52,18 @@ pub struct CanyonShapeConfig {
     pub vertical_radius_default_factor: f32,
     pub vertical_radius_center_factor: f32,
 }
+#[derive(Clone, Debug)]
 pub struct CanyonCarverConfig {
     pub vertical_rotation: FloatProvider,
     pub shape: CanyonShapeConfig,
 }
+#[derive(Clone, Debug)]
 pub enum CarverAdditionalConfig {
     Cave(CaveCarverConfig),
     NetherCave(CaveCarverConfig),
     Canyon(CanyonCarverConfig),
 }
+#[derive(Clone, Debug)]
 pub struct CarverConfig {
     pub probability: f32,
     pub y: HeightProvider,

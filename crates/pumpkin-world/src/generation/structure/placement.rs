@@ -14,8 +14,19 @@ use std::f64::consts::PI;
 use std::sync::OnceLock;
 
 use crate::ProtoChunk;
+use crate::biome::{ActiveBiomeSupplier, BiomeSupplier};
+use crate::generation::{
+    GlobalRandomConfig,
+    noise::router::{
+        multi_noise_sampler::{MultiNoiseSampler, MultiNoiseSamplerBuilderOptions},
+        proto_noise_router::{ProtoMultiNoiseRouter, ProtoNoiseRouters},
+    },
+};
 use dashmap::DashMap;
+use pumpkin_data::biome::Biome;
+use pumpkin_data::noise_router::BaseNoiseRouters;
 use pumpkin_data::structures::StructureKeys;
+use pumpkin_data::tag::{RegistryKey, get_tag_ids};
 
 use super::structures::StructurePosition;
 /// A thread-safe global cache for structures that require world-wide placement calculations
@@ -24,8 +35,11 @@ use super::structures::StructurePosition;
 /// This prevents chunk generation deadlocks by allowing chunks to query a pre-calculated
 /// mathematical layout in `O(1)` time instead of triggering cascading chunk loads.
 pub struct GlobalStructureCache {
-    /// A cached list of mathematically predicted (`chunk_x`, `chunk_z`) coordinates.
+    /// The ring positions of the strongholds, computed on first use.
     stronghold_chunks: OnceLock<Vec<(i32, i32)>>,
+    /// What the ring positions are computed from; `None` when the biome source cannot
+    /// generate a stronghold.
+    stronghold_search: Option<StrongholdSearch>,
     /// Memoized structure starts, keyed by (structure, start chunk x, start chunk z).
     ///
     /// A jigsaw structure's placement is fully determined by its start chunk and the
@@ -33,20 +47,203 @@ pub struct GlobalStructureCache {
     /// surrounding chunk whose structure references overlap it.
     structure_starts: OnceLock<DashMap<(StructureKeys, i32, i32), Option<StructurePosition>>>,
 }
+
+/// The generator state that `ChunkGeneratorStructureState.generateRingPositions` reads.
+pub struct StrongholdSearch {
+    pub seed: u64,
+    pub legacy_random_source: bool,
+    pub base_router: &'static BaseNoiseRouters,
+    pub biome_supplier: ActiveBiomeSupplier,
+}
+
+impl StrongholdSearch {
+    /// Calculates the ring positions of the stronghold structure set.
+    ///
+    /// Runs on scoped threads rather than on rayon: the result is awaited inside a `OnceLock`
+    /// by the generation workers, and a rayon worker that waits steals other chunk jobs, which
+    /// could ask for the same `OnceLock` again on the same thread.
+    fn run(&self) -> Vec<(i32, i32)> {
+        let StructurePlacementType::ConcentricRings(placement) =
+            &StructureSet::STRONGHOLDS.placement.placement_type
+        else {
+            return Vec::new();
+        };
+        let random_config = GlobalRandomConfig::new(self.seed, self.legacy_random_source);
+        let routers = ProtoNoiseRouters::generate(self.base_router, &random_config);
+        let preferred_biomes = preferred_biomes(placement);
+        let mut tasks = ring_tasks(self.seed, placement);
+
+        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let tasks_per_thread = tasks.len().div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = tasks
+                .chunks_mut(tasks_per_thread)
+                .map(|tasks| {
+                    let multi_noise = &routers.multi_noise;
+                    scope.spawn(move || {
+                        find_ring_positions(
+                            tasks,
+                            &self.biome_supplier,
+                            preferred_biomes,
+                            multi_noise,
+                        )
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| match worker.join() {
+                    Ok(positions) => positions,
+                    Err(panic) => std::panic::resume_unwind(panic),
+                })
+                .collect()
+        })
+    }
+}
+
+struct RingTask {
+    initial_x: i32,
+    initial_z: i32,
+    search_random: LegacyRand,
+}
+
+fn preferred_biomes(placement: &ConcentricRingsStructurePlacement) -> &'static [u16] {
+    get_tag_ids(
+        RegistryKey::WorldgenBiome,
+        placement
+            .preferred_biomes
+            .strip_prefix('#')
+            .unwrap_or(placement.preferred_biomes),
+    )
+    .unwrap_or(&[])
+}
+
+/// The sequential part of `ChunkGeneratorStructureState.generateRingPositions`: the unbiased
+/// position of every ring entry plus the random forked for its biome search.
+fn ring_tasks(seed: u64, placement: &ConcentricRingsStructurePlacement) -> Vec<RingTask> {
+    let distance = f64::from(placement.distance);
+    let count = placement.count;
+    let mut spread = placement.spread;
+
+    let mut random = LegacyRand::from_seed(seed);
+    let mut angle = random.next_f64() * PI * 2.0;
+    let mut position_in_circle = 0;
+    let mut circle = 0;
+
+    let mut tasks = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let dist = 4.0 * distance
+            + distance * f64::from(circle) * 6.0
+            + (random.next_f64() - 0.5) * (distance * 2.5);
+        tasks.push(RingTask {
+            initial_x: (angle.cos() * dist + 0.5).floor() as i32,
+            initial_z: (angle.sin() * dist + 0.5).floor() as i32,
+            // `LegacyRandomSource.fork`
+            search_random: LegacyRand::from_seed(random.next_i64() as u64),
+        });
+
+        angle += (PI * 2.0) / f64::from(spread);
+        position_in_circle += 1;
+        if position_in_circle == spread {
+            circle += 1;
+            position_in_circle = 0;
+            spread += 2 * spread / (circle + 1);
+            spread = spread.min(count - i);
+            angle += random.next_f64() * PI * 2.0;
+        }
+    }
+    tasks
+}
+
+/// Moves every ring entry to a random preferred biome within 112 blocks, as
+/// `BiomeSource.findBiomeHorizontal` (and its `FixedBiomeSource` override) does.
+fn find_ring_positions(
+    tasks: &mut [RingTask],
+    supplier: &ActiveBiomeSupplier,
+    preferred_biomes: &[u16],
+    multi_noise: &ProtoMultiNoiseRouter,
+) -> Vec<(i32, i32)> {
+    const SEARCH_RADIUS: i32 = 112;
+
+    let options = MultiNoiseSamplerBuilderOptions::new(0, 0, 0);
+    let mut sampler = MultiNoiseSampler::generate(multi_noise, &options);
+    let is_preferred = |biome: &Biome| preferred_biomes.contains(&u16::from(biome.id));
+
+    tasks
+        .iter_mut()
+        .map(|task| {
+            let origin_x = (task.initial_x << 4) + 8;
+            let origin_z = (task.initial_z << 4) + 8;
+            let random = &mut task.search_random;
+            let mut result = None;
+
+            if let ActiveBiomeSupplier::Fixed(source) = supplier {
+                if is_preferred(source.biome) {
+                    let x =
+                        origin_x - SEARCH_RADIUS + random.next_bounded_i32(SEARCH_RADIUS * 2 + 1);
+                    let z =
+                        origin_z - SEARCH_RADIUS + random.next_bounded_i32(SEARCH_RADIUS * 2 + 1);
+                    result = Some((x >> 4, z >> 4));
+                }
+            } else {
+                let quart_radius = SEARCH_RADIUS >> 2;
+                let mut found = 0;
+                for z in -quart_radius..=quart_radius {
+                    for x in -quart_radius..=quart_radius {
+                        let quart_x = (origin_x >> 2) + x;
+                        let quart_z = (origin_z >> 2) + z;
+                        if is_preferred(supplier.biome(quart_x, 0, quart_z, &mut sampler)) {
+                            if result.is_none() || random.next_bounded_i32(found + 1) == 0 {
+                                result = Some((quart_x >> 2, quart_z >> 2));
+                            }
+                            found += 1;
+                        }
+                    }
+                }
+            }
+
+            result.unwrap_or((task.initial_x, task.initial_z))
+        })
+        .collect()
+}
+
 impl GlobalStructureCache {
-    /// Creates a new, empty global structure cache.
+    /// Creates a structure cache for a world without strongholds.
     #[must_use]
     pub const fn new() -> Self {
         Self {
             stronghold_chunks: OnceLock::new(),
+            stronghold_search: None,
             structure_starts: OnceLock::new(),
         }
     }
 
+    /// Creates a structure cache whose stronghold positions come from `search`. As vanilla's
+    /// `ChunkGeneratorStructureState.generatePositions`, it has none when no structure of the
+    /// set can generate in a biome of the source.
+    #[must_use]
+    pub fn with_stronghold_search(search: StrongholdSearch) -> Self {
+        let can_generate = match &search.biome_supplier {
+            ActiveBiomeSupplier::MultiNoise(source) => !source.is_nether(),
+            ActiveBiomeSupplier::End(_) => false,
+            ActiveBiomeSupplier::Fixed(source) => {
+                ProtoChunk::get_allowed_biomes(&StructureSet::STRONGHOLDS)
+                    .contains(&u16::from(source.biome.id))
+            }
+        };
+        Self {
+            stronghold_search: can_generate.then_some(search),
+            ..Self::new()
+        }
+    }
+
+    /// The start chunks of all strongholds. The first call computes them.
     pub fn get_stronghold_chunks(&self) -> &[(i32, i32)] {
-        self.stronghold_chunks
-            .get()
-            .map_or(&[], std::vec::Vec::as_slice)
+        self.stronghold_chunks.get_or_init(|| {
+            self.stronghold_search
+                .as_ref()
+                .map_or_else(Vec::new, StrongholdSearch::run)
+        })
     }
 
     /// Returns the memoized structure start for the given structure and start chunk,
@@ -70,101 +267,6 @@ impl GlobalStructureCache {
         cache.insert((key, chunk_x, chunk_z), computed.clone());
         computed
     }
-
-    /// Retrieves the list of chunk coordinates for Concentric Ring structures.
-    /// If the cache is empty, it calculates the 128 ring positions mathematically.
-    #[allow(clippy::cast_precision_loss)]
-    pub fn get_or_calculate_strongholds(
-        &self,
-        seed: i64,
-        placement: &ConcentricRingsStructurePlacement,
-        biome_supplier: &ProtoChunk,
-        allowed_biomes: &[u16],
-    ) -> &[(i32, i32)] {
-        self.stronghold_chunks.get_or_init(|| {
-            let mut chunks = Vec::with_capacity(placement.count as usize);
-
-            let distance_param = f64::from(placement.distance); // Usually 32
-            let mut spread = placement.spread; // Usually 3
-            let count = placement.count; // Usually 128
-
-            // The random generator for stronghold placement is based on the world seed and a fixed salt.
-            // This ensures that the stronghold layout is consistent across all worlds with the same seed.
-            let mut random = RandomGenerator::Legacy(LegacyRand::from_seed(seed as u64));
-
-            // The initial angle includes a random rotation jitter for the whole world
-            let mut angle = random.next_f64() * PI * 2.0;
-            let mut position_in_circle = 0;
-            let mut circle = 0;
-
-            for i in 0..count {
-                // 1. Distance Formula
-                // dist = (4 * spacing) + (spacing * ring_index * 6) + (random_jitter)
-                // The jitter is +/- (spacing * 1.25)
-                let dist = 4.0 * distance_param
-                    + distance_param * f64::from(circle) * 6.0
-                    + (random.next_f64() - 0.5) * (distance_param * 2.5);
-
-                let initial_x = (angle.cos() * dist + 0.5).floor() as i32;
-                let initial_z = (angle.sin() * dist + 0.5).floor() as i32;
-
-                // 2. RNG Forking
-                // We must fork/split the random generator for the biome search.
-                // This keeps the main angle/distance sequence identical across all worlds.
-                let fork_seed = random.next_i64();
-
-                let mut biome_search_generator =
-                    RandomGenerator::Legacy(LegacyRand::from_seed(fork_seed as u64));
-
-                // 3. Reservoir Sampling Biome Search
-                // Strongholds search the entire 112-block square
-                // and pick one valid location at random (Reservoir Sampling).
-                let mut found_pos = None;
-                let mut found_count = 0;
-
-                let center_block_x = (initial_x << 4) + 8;
-                let center_block_z = (initial_z << 4) + 8;
-                let step = 4;
-                let search_radius = 112;
-
-                for dz in (-search_radius..=search_radius).step_by(step as usize) {
-                    for dx in (-search_radius..=search_radius).step_by(step as usize) {
-                        let test_x = center_block_x + dx;
-                        let test_z = center_block_z + dz;
-
-                        let biome = biome_supplier.get_biome(test_x, 0, test_z);
-
-                        if allowed_biomes.contains(&(biome.id as u16)) {
-                            found_count += 1;
-                            // Reservoir sampling: Pick the Nth valid biome with 1/N probability
-                            if found_pos.is_none()
-                                || biome_search_generator.next_bounded_i32(found_count) == 0
-                            {
-                                found_pos = Some((test_x >> 4, test_z >> 4));
-                            }
-                        }
-                    }
-                }
-
-                let (final_chunk_x, final_chunk_z) = found_pos.unwrap_or((initial_x, initial_z));
-                chunks.push((final_chunk_x, final_chunk_z));
-
-                // 4. Dynamic Ring Progression
-                angle += (PI * 2.0) / f64::from(spread);
-                position_in_circle += 1;
-
-                if position_in_circle == spread {
-                    circle += 1;
-                    position_in_circle = 0;
-
-                    spread += 2 * spread / (circle + 1);
-                    spread = spread.min(count - i);
-                    angle += random.next_f64() * PI * 2.0;
-                }
-            }
-            chunks
-        })
-    }
 }
 
 impl Default for GlobalStructureCache {
@@ -174,15 +276,12 @@ impl Default for GlobalStructureCache {
 }
 
 #[must_use]
-// #[expect(clippy::too_many_arguments)]
 pub fn should_generate_structure(
     placement: &StructurePlacement,
     calculator: &StructurePlacementCalculator,
     chunk_x: i32,
     chunk_z: i32,
     global_cache: &GlobalStructureCache,
-    biome_supplier: &ProtoChunk,
-    allowed_biomes: &[u16],
 ) -> bool {
     is_start_chunk(
         &placement.placement_type,
@@ -191,8 +290,6 @@ pub fn should_generate_structure(
         chunk_z,
         placement.salt,
         global_cache,
-        biome_supplier,
-        allowed_biomes,
     ) && apply_frequency_reduction(
         placement.frequency_reduction_method,
         calculator.seed,
@@ -206,18 +303,9 @@ pub fn should_generate_structure(
             .strip_prefix("minecraft:")
             .unwrap_or(zone.other_set);
         StructureSet::get(set_name).is_some_and(|set| {
-            let allowed_biomes = ProtoChunk::get_allowed_biomes(set);
             (chunk_x - zone.chunk_count..=chunk_x + zone.chunk_count).any(|x| {
                 (chunk_z - zone.chunk_count..=chunk_z + zone.chunk_count).any(|z| {
-                    should_generate_structure(
-                        &set.placement,
-                        calculator,
-                        x,
-                        z,
-                        global_cache,
-                        biome_supplier,
-                        &allowed_biomes,
-                    )
+                    should_generate_structure(&set.placement, calculator, x, z, global_cache)
                 })
             })
         })
@@ -276,7 +364,6 @@ fn should_generate_frequency(
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 fn is_start_chunk(
     placement_type: &StructurePlacementType,
     calculator: &StructurePlacementCalculator,
@@ -284,22 +371,14 @@ fn is_start_chunk(
     chunk_z: i32,
     salt: u32,
     global_cache: &GlobalStructureCache,
-    biome_supplier: &ProtoChunk,
-    allowed_biomes: &[u16],
 ) -> bool {
     match placement_type {
         StructurePlacementType::RandomSpread(placement) => {
             is_start_chunk_random_spread(placement, calculator, chunk_x, chunk_z, salt)
         }
-        StructurePlacementType::ConcentricRings(placement) => {
-            let strongholds = global_cache.get_or_calculate_strongholds(
-                calculator.seed,
-                placement,
-                biome_supplier,
-                allowed_biomes,
-            );
-            strongholds.contains(&(chunk_x, chunk_z))
-        }
+        StructurePlacementType::ConcentricRings(_) => global_cache
+            .get_stronghold_chunks()
+            .contains(&(chunk_x, chunk_z)),
     }
 }
 
@@ -394,8 +473,6 @@ pub fn apply_interactions_with_other_structures(
     chunk_x: i32,
     chunk_z: i32,
     global_cache: &GlobalStructureCache,
-    biome_supplier: &ProtoChunk,
-    _allowed_biomes: &[u16],
 ) -> bool {
     placement.exclusion_zone.as_ref().is_none_or(|zone| {
         let set_name = zone
@@ -405,15 +482,7 @@ pub fn apply_interactions_with_other_structures(
         StructureSet::get(set_name).is_none_or(|set| {
             !(chunk_x - zone.chunk_count..=chunk_x + zone.chunk_count).any(|x| {
                 (chunk_z - zone.chunk_count..=chunk_z + zone.chunk_count).any(|z| {
-                    should_generate_structure(
-                        &set.placement,
-                        calculator,
-                        x,
-                        z,
-                        global_cache,
-                        biome_supplier,
-                        &ProtoChunk::get_allowed_biomes(set),
-                    )
+                    should_generate_structure(&set.placement, calculator, x, z, global_cache)
                 })
             })
         })
@@ -422,28 +491,120 @@ pub fn apply_interactions_with_other_structures(
 
 #[cfg(test)]
 mod tests {
-    use pumpkin_data::{
-        dimension::Dimension,
-        structures::{RandomSpreadStructurePlacement, StructurePlacementCalculator, StructureSet},
+    use pumpkin_data::structures::{
+        RandomSpreadStructurePlacement, StructurePlacementCalculator, StructureSet,
     };
     use pumpkin_util::random::{
         RandomGenerator, RandomImpl, get_region_seed, legacy_rand::LegacyRand,
     };
-    use pumpkin_util::world_seed::Seed;
 
-    use crate::{
-        ProtoChunk,
-        generation::{
-            get_world_gen,
-            structure::placement::{
-                GlobalStructureCache, apply_additional_chunk_restrictions,
-                apply_frequency_reduction, get_locate_pos, get_start_chunk_random_spread,
-                is_start_chunk, should_generate_structure,
-            },
+    use crate::biome::{ActiveBiomeSupplier, FixedBiomeSupplier};
+    use crate::generation::{
+        GlobalRandomConfig,
+        noise::router::proto_noise_router::ProtoNoiseRouters,
+        structure::placement::{
+            GlobalStructureCache, StrongholdSearch, apply_additional_chunk_restrictions,
+            apply_frequency_reduction, find_ring_positions, get_locate_pos,
+            get_start_chunk_random_spread, is_start_chunk, preferred_biomes, ring_tasks,
+            should_generate_structure,
         },
     };
-    use pumpkin_data::structures::StructurePlacement;
+    use pumpkin_data::{
+        biome::Biome,
+        dimension::Dimension,
+        noise_router::BaseNoiseRouters,
+        structures::{StructurePlacement, StructurePlacementType},
+    };
     use pumpkin_util::math::{position::BlockPos, vector2::Vector2};
+
+    /// The first six stronghold ring positions for `seed`.
+    fn first_ring_positions(seed: u64, supplier: &ActiveBiomeSupplier) -> Vec<(i32, i32)> {
+        let StructurePlacementType::ConcentricRings(placement) =
+            &StructureSet::STRONGHOLDS.placement.placement_type
+        else {
+            panic!("strongholds use concentric rings");
+        };
+        let routers = ProtoNoiseRouters::generate(
+            BaseNoiseRouters::from_dimension(&Dimension::OVERWORLD),
+            &GlobalRandomConfig::new(seed, false),
+        );
+        let mut tasks = ring_tasks(seed, placement);
+        assert_eq!(tasks.len(), 128);
+        find_ring_positions(
+            &mut tasks[..6],
+            supplier,
+            preferred_biomes(placement),
+            &routers.multi_noise,
+        )
+    }
+
+    /// Reference values from the real vanilla 26.2 classes: a throwaway Java program on the
+    /// `server-26.2.jar` classpath called `ChunkGeneratorStructureState.generateRingPositions`
+    /// with the overworld biome source and with a plains `FixedBiomeSource`.
+    #[test]
+    fn stronghold_rings_match_vanilla() {
+        let overworld = ActiveBiomeSupplier::from_dimension(&Dimension::OVERWORLD);
+        assert_eq!(
+            first_ring_positions(0, &overworld),
+            [
+                (-13, -106),
+                (125, 57),
+                (-87, 71),
+                (-73, -346),
+                (223, -203),
+                (278, 96)
+            ]
+        );
+        assert_eq!(
+            first_ring_positions(42, &overworld),
+            [
+                (-25, -141),
+                (107, 48),
+                (-121, 96),
+                (324, 13),
+                (170, 312),
+                (-170, 289)
+            ]
+        );
+
+        let plains = ActiveBiomeSupplier::Fixed(FixedBiomeSupplier::new(&Biome::PLAINS));
+        assert_eq!(
+            first_ring_positions(-5i64 as u64, &plains),
+            [
+                (-10, 115),
+                (-83, -73),
+                (86, -44),
+                (-309, -61),
+                (-86, -270),
+                (192, -219)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_sources_with_stronghold_biomes_have_rings() {
+        let cache = |supplier| {
+            GlobalStructureCache::with_stronghold_search(StrongholdSearch {
+                seed: 42,
+                legacy_random_source: false,
+                base_router: BaseNoiseRouters::from_dimension(&Dimension::OVERWORLD),
+                biome_supplier: supplier,
+            })
+        };
+        let nether = cache(ActiveBiomeSupplier::from_dimension(&Dimension::THE_NETHER));
+        assert_eq!(nether.get_stronghold_chunks().len(), 0);
+        let end = cache(ActiveBiomeSupplier::from_dimension(&Dimension::THE_END));
+        assert_eq!(end.get_stronghold_chunks().len(), 0);
+
+        // A fixed source draws its positions without sampling any noise.
+        let plains = cache(ActiveBiomeSupplier::Fixed(FixedBiomeSupplier::new(
+            &Biome::PLAINS,
+        )));
+        let chunks = plains.get_stronghold_chunks();
+        assert_eq!(chunks.len(), 128);
+        assert_eq!(chunks[0], (-20, -136));
+        assert_eq!(chunks[127], (685, 1352));
+    }
 
     #[test]
     fn get_start_chunk_random() {
@@ -469,14 +630,6 @@ mod tests {
         let seed = 0;
         let calculator = StructurePlacementCalculator::new(seed);
         let cache = GlobalStructureCache::new();
-        let generator = get_world_gen(
-            Seed(seed as u64),
-            Dimension::OVERWORLD,
-            false,
-            Vec::new(),
-            String::new(),
-        );
-        let chunk = ProtoChunk::new(0, 0, &generator);
         let outposts = &StructureSet::PILLAGER_OUTPOSTS;
         let villages = &StructureSet::VILLAGES;
         let excluded = (-1002, -595);
@@ -487,8 +640,6 @@ mod tests {
             excluded.1,
             outposts.placement.salt,
             &cache,
-            &chunk,
-            &[],
         ));
         assert!(apply_frequency_reduction(
             outposts.placement.frequency_reduction_method,
@@ -507,8 +658,6 @@ mod tests {
                     excluded.1 + dz,
                     villages.placement.salt,
                     &cache,
-                    &chunk,
-                    &[],
                 )
             })
         }));
@@ -519,8 +668,6 @@ mod tests {
             excluded.0,
             excluded.1,
             &cache,
-            &chunk,
-            &[],
         ));
     }
 

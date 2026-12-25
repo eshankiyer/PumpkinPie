@@ -2433,6 +2433,13 @@ pub fn build() -> TokenStream {
 
     let (overworld_router, overworld_compiled) =
         reprs.overworld.into_token_stream_compiled("overworld");
+    // Only the data of these two is needed; the runtime interprets the component stacks.
+    let (amplified_router, _) = reprs
+        .overworld_amplified
+        .into_token_stream_compiled("amplified");
+    let (large_biomes_router, _) = reprs
+        .overworld_large_biomes
+        .into_token_stream_compiled("large_biomes");
     let (nether_router, nether_compiled) = reprs.nether.into_token_stream_compiled("nether");
     let (end_router, end_compiled) = reprs.end.into_token_stream_compiled("end");
 
@@ -2754,5 +2761,33 @@ pub fn build() -> TokenStream {
         pub const OVERWORLD_BASE_NOISE_ROUTER: BaseNoiseRouters = #overworld_router;
         pub const NETHER_BASE_NOISE_ROUTER: BaseNoiseRouters = #nether_router;
         pub const END_BASE_NOISE_ROUTER: BaseNoiseRouters = #end_router;
+        pub const AMPLIFIED_BASE_NOISE_ROUTER: BaseNoiseRouters = #amplified_router;
+        pub const LARGE_BIOMES_BASE_NOISE_ROUTER: BaseNoiseRouters = #large_biomes_router;
+
+        impl BaseNoiseRouters {
+            /// The router of the noise settings with this vanilla id, e.g. `minecraft:amplified`.
+            #[must_use]
+            pub fn from_name(name: &str) -> Option<&'static Self> {
+                match name.strip_prefix("minecraft:").unwrap_or(name) {
+                    "overworld" => Some(&OVERWORLD_BASE_NOISE_ROUTER),
+                    "amplified" => Some(&AMPLIFIED_BASE_NOISE_ROUTER),
+                    "large_biomes" => Some(&LARGE_BIOMES_BASE_NOISE_ROUTER),
+                    "nether" => Some(&NETHER_BASE_NOISE_ROUTER),
+                    "end" => Some(&END_BASE_NOISE_ROUTER),
+                    _ => None,
+                }
+            }
+
+            #[must_use]
+            pub fn from_dimension(dimension: &crate::dimension::Dimension) -> &'static Self {
+                if dimension == &crate::dimension::Dimension::OVERWORLD {
+                    &OVERWORLD_BASE_NOISE_ROUTER
+                } else if dimension == &crate::dimension::Dimension::THE_NETHER {
+                    &NETHER_BASE_NOISE_ROUTER
+                } else {
+                    &END_BASE_NOISE_ROUTER
+                }
+            }
+        }
     }
 }

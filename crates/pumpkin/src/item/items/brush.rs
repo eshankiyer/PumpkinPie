@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::block::blocks::brushable_block::brush_sound;
 use crate::block::entities::brushable_block::BrushableBlockBlockEntity;
+use crate::block::registry::BlockActionResult;
 use crate::entity::item::ItemEntity;
 use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
@@ -39,14 +40,14 @@ impl ItemBehaviour for BrushItem {
         _cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let world = player.world();
         let (start, end) = self.get_start_and_end_pos(player);
         if world
             .raycast(start, end, |pos, w| !w.get_block_state(pos).is_air())
             .is_none()
         {
-            return;
+            return BlockActionResult::Consume;
         }
 
         let off_hand = player.inventory().off_hand_item();
@@ -54,6 +55,7 @@ impl ItemBehaviour for BrushItem {
         player
             .living_entity
             .set_active_hand(hand, item.clone(), Self::USE_DURATION);
+        BlockActionResult::Consume
     }
 
     /// `BrushItem.onUseTick` (`BrushItem.java:57-96`): one brush stroke lands on every

@@ -17,16 +17,14 @@ use std::{
 };
 
 use pumpkin_data::{item_stack::ItemStack, screen::WindowType};
-use pumpkin_world::{
-    block::entities::PropertyDelegate,
-    inventory::{Clearable, Inventory},
-};
 
 use crate::{
     crafting::{crafting_screen_handler::match_crafting_recipe, recipes::RecipeInputInventory},
+    inventory::{Clearable, Inventory},
     player::player_inventory::PlayerInventory,
     screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour, ScreenProperty},
     slot::Slot,
+    window_property::PropertyDelegate,
 };
 
 /// Input slots of a crafter (`CrafterMenu.java:13`).
@@ -404,8 +402,8 @@ impl ScreenHandler for CrafterScreenHandler {
 mod tests {
     use std::sync::atomic::{AtomicI32, Ordering as AtomicOrdering};
 
+    use crate::inventory::SimpleInventory;
     use pumpkin_data::item::Item;
-    use pumpkin_world::inventory::SimpleInventory;
     use std::sync::Mutex;
 
     use crate::entity_equipment::EntityEquipment;

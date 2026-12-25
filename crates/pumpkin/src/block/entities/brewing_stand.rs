@@ -6,16 +6,17 @@ use std::sync::{
 };
 
 use crate::block::entities::PropertyDelegate;
-use pumpkin_data::data_component_impl::DataComponentImpl;
+use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_impl::{DataComponentImpl, PotionContentsImpl};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion_brewing::{ITEM_RECIPES, POTION_RECIPES};
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_inventory::{Inventory, sync_read_items_from_nbt, sync_write_items_to_nbt};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::inventory::{Inventory, sync_read_items_from_nbt, sync_write_items_to_nbt};
 
 pub struct BrewingStandBlockEntity {
     pub position: BlockPos,
@@ -112,6 +113,45 @@ impl BrewingStandBlockEntity {
         false
     }
 
+    /// `PotionBrewing.mix` (`PotionBrewing.java`): what the bottle `source` becomes, or `None` if
+    /// it stays as it is. The result is always one fresh bottle holding nothing but the potion
+    /// (`PotionContents.createItemStack`), and a bottle without a potion never changes.
+    fn mix(ingredient_id: u16, source: &ItemStack) -> Option<ItemStack> {
+        let potion_id = source
+            .get_data_component::<PotionContentsImpl>()
+            .and_then(|contents| contents.potion_id)?;
+
+        let item_id = source.get_item().id;
+        let (item, potion_id) = ITEM_RECIPES
+            .iter()
+            .find(|recipe| {
+                recipe.from().id == item_id
+                    && recipe.ingredient().iter().any(|i| i.id == ingredient_id)
+            })
+            .map(|recipe| (recipe.to(), potion_id))
+            .or_else(|| {
+                POTION_RECIPES
+                    .iter()
+                    .find(|recipe| {
+                        i32::from(recipe.from().id) == potion_id
+                            && recipe.ingredient().iter().any(|i| i.id == ingredient_id)
+                    })
+                    .map(|recipe| (source.get_item(), i32::from(recipe.to().id)))
+            })?;
+
+        let contents = PotionContentsImpl {
+            potion_id: Some(potion_id),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        };
+        Some(ItemStack::new_with_component(
+            1,
+            item,
+            vec![(DataComponent::PotionContents, Some(contents.to_dyn()))],
+        ))
+    }
+
     // Vanilla `BrewingStandBlockEntity.doBrew` (`BrewingStandBlockEntity.java:173-193`)
     // returns an ingredient remainder when the consumed stack is exhausted and drops it when
     // another ingredient item remains.
@@ -192,63 +232,7 @@ impl BrewingStandBlockEntity {
                 continue;
             }
 
-            let mut new_stack_opt: Option<ItemStack> = None;
-
-            // Try item recipes first (potion -> splash/lingering)
-            for recipe in &ITEM_RECIPES {
-                if slot.get_item().id == recipe.from().id
-                    && recipe.ingredient().iter().any(|i| i.id == ingredient_id)
-                {
-                    let new_item = recipe.to();
-                    let potion_comp = slot.get_data_component::<pumpkin_data::data_component_impl::PotionContentsImpl>().cloned();
-                    let new_stack = potion_comp.map_or_else(
-                        || ItemStack::new(slot.item_count, new_item),
-                        |pc| {
-                            ItemStack::new_with_component(
-                                slot.item_count,
-                                new_item,
-                                vec![(
-                                    pumpkin_data::data_component::DataComponent::PotionContents,
-                                    Some(pc.to_dyn()),
-                                )],
-                            )
-                        },
-                    );
-                    new_stack_opt = Some(new_stack);
-                    break;
-                }
-            }
-
-            // Try potion recipes (modify potion type) if item recipe didn't apply
-            if new_stack_opt.is_none()
-                && let Some(pc) = slot
-                    .get_data_component::<pumpkin_data::data_component_impl::PotionContentsImpl>()
-                && let Some(potion_id) = pc.potion_id
-            {
-                for recipe in &POTION_RECIPES {
-                    if recipe.from().id as i32 == potion_id
-                        && recipe.ingredient().iter().any(|i| i.id == ingredient_id)
-                    {
-                        let new_pc = pumpkin_data::data_component_impl::PotionContentsImpl {
-                            potion_id: Some(recipe.to().id as i32),
-                            custom_color: pc.custom_color,
-                            custom_effects: pc.custom_effects.clone(),
-                            custom_name: pc.custom_name.clone(),
-                        };
-                        let new_stack = ItemStack::new_with_component(
-                            slot.item_count,
-                            slot.get_item(),
-                            vec![(
-                                pumpkin_data::data_component::DataComponent::PotionContents,
-                                Some(new_pc.to_dyn()),
-                            )],
-                        );
-                        new_stack_opt = Some(new_stack);
-                        break;
-                    }
-                }
-            }
-
+            let new_stack_opt = Self::mix(ingredient_id, slot);
             drop(items);
 
             // Update the slot using set_stack if a recipe was applied
@@ -280,13 +264,10 @@ impl BrewingStandBlockEntity {
 
         // Mark dirty to trigger update
         self.mark_dirty();
-
-        // Handle crafting remainder (like glass bottles from honey bottles)
-        // TODO: Implement remainder handling when item lookup by ID is available
     }
 }
 
-impl pumpkin_world::inventory::Inventory for BrewingStandBlockEntity {
+impl pumpkin_inventory::Inventory for BrewingStandBlockEntity {
     fn size(&self) -> usize {
         Self::INVENTORY_SIZE
     }
@@ -429,7 +410,7 @@ impl pumpkin_world::inventory::Inventory for BrewingStandBlockEntity {
     }
 }
 
-impl pumpkin_world::inventory::Clearable for BrewingStandBlockEntity {
+impl pumpkin_inventory::Clearable for BrewingStandBlockEntity {
     fn clear(&self) {
         let mut items = self
             .items
@@ -698,8 +679,11 @@ impl PropertyDelegate for BrewingStandBlockEntity {
 #[cfg(test)]
 mod tests {
     use super::BrewingStandBlockEntity;
+    use pumpkin_data::data_component::DataComponent;
+    use pumpkin_data::data_component_impl::{DataComponentImpl, PotionContentsImpl};
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_data::potion::Potion;
 
     #[test]
     fn only_brewing_mix_ingredients_are_accepted() {
@@ -723,6 +707,72 @@ mod tests {
                 &ItemStack::new(1, item)
             ));
         }
+    }
+
+    fn bottle(item: &'static Item, contents: PotionContentsImpl) -> ItemStack {
+        ItemStack::new_with_component(
+            1,
+            item,
+            vec![(DataComponent::PotionContents, Some(contents.to_dyn()))],
+        )
+    }
+
+    fn contents(potion: Option<&Potion>, custom_color: Option<i32>) -> PotionContentsImpl {
+        PotionContentsImpl {
+            potion_id: potion.map(|potion| i32::from(potion.id)),
+            custom_color,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        }
+    }
+
+    fn mixed(ingredient: &Item, source: &ItemStack) -> Option<(u16, Option<i32>, Option<i32>)> {
+        BrewingStandBlockEntity::mix(ingredient.id, source).map(|stack| {
+            let contents = stack
+                .get_data_component::<PotionContentsImpl>()
+                .expect("a brewed bottle holds a potion");
+            (
+                stack.get_item().id,
+                contents.potion_id,
+                contents.custom_color,
+            )
+        })
+    }
+
+    /// `addVanillaMixes` turns every potion into a splash one, including luck, which the data
+    /// driven recipes of later versions leave out.
+    #[test]
+    fn container_mix_keeps_the_potion() {
+        for potion in [&Potion::WATER, &Potion::LUCK] {
+            let source = bottle(&Item::POTION, contents(Some(potion), None));
+            assert_eq!(
+                mixed(&Item::GUNPOWDER, &source),
+                Some((Item::SPLASH_POTION.id, Some(i32::from(potion.id)), None))
+            );
+        }
+    }
+
+    #[test]
+    fn potion_mix_keeps_the_bottle_and_drops_custom_contents() {
+        let source = bottle(
+            &Item::SPLASH_POTION,
+            contents(Some(&Potion::AWKWARD), Some(0x00FF_0000)),
+        );
+        assert_eq!(
+            mixed(&Item::SUGAR, &source),
+            Some((
+                Item::SPLASH_POTION.id,
+                Some(i32::from(Potion::SWIFTNESS.id)),
+                None
+            ))
+        );
+        assert_eq!(mixed(&Item::NETHER_WART, &source), None);
+    }
+
+    #[test]
+    fn bottle_without_a_potion_does_not_change() {
+        let source = bottle(&Item::POTION, contents(None, Some(0x00FF_0000)));
+        assert_eq!(mixed(&Item::GUNPOWDER, &source), None);
     }
 
     #[test]

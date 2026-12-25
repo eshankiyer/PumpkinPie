@@ -11,6 +11,7 @@ use crate::world::World;
 use pumpkin_data::Block;
 use pumpkin_data::block_properties::LadderLikeProperties;
 use pumpkin_data::{BlockStateId, translation};
+use pumpkin_inventory::ViewerCountTracker;
 use pumpkin_inventory::{
     generic_container_screen_handler::create_generic_9x3,
     player::ender_chest_inventory::EnderChestInventory,
@@ -20,7 +21,6 @@ use pumpkin_inventory::{
 use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::text::TextComponent;
-use pumpkin_world::block::viewer::ViewerCountTracker;
 use pumpkin_world::tick::TickPriority;
 
 pub struct EnderChestScreenFactory {

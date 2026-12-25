@@ -27,6 +27,7 @@ use crate::screen_handler::{
 };
 use crate::slot::{NormalSlot, Slot};
 
+use crate::inventory::Inventory;
 use pumpkin_data::Enchantment;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
@@ -44,7 +45,6 @@ use pumpkin_data::statistic::StatisticCategory;
 use pumpkin_data::tag;
 use pumpkin_data::tag::Taggable;
 use pumpkin_protocol::codec::recipe::{DynamicRecipe, OwnedCraftingRecipe};
-use pumpkin_world::inventory::Inventory;
 use std::sync::Mutex;
 
 /// The result slot in a crafting screen.

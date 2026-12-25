@@ -1,3 +1,4 @@
+use crate::block::registry::BlockActionResult;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
@@ -30,7 +31,7 @@ impl ItemBehaviour for HoeItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // Yes, Minecraft does hardcode these
         if block == &Block::GRASS_BLOCK
             || block == &Block::DIRT_PATH
@@ -105,12 +106,14 @@ impl ItemBehaviour for HoeItem {
                         ItemStack::new(1, &Item::HANGING_ROOTS),
                     );
                 }
-            }
 
-            if changed && player.gamemode.load() != GameMode::Creative {
-                player.damage_held_item(1);
+                if player.gamemode.load() != GameMode::Creative {
+                    player.damage_held_item(1);
+                }
+                return BlockActionResult::Success;
             }
         }
+        BlockActionResult::Pass
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

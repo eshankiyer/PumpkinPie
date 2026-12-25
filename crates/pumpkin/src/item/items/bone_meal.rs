@@ -2,6 +2,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use crate::block::blocks::coral::coral_fan::CoralWallFanLikeProperties;
+use crate::block::registry::BlockActionResult;
 use crate::entity::player::Player;
 use crate::item::items::bucket::set_waterlogged;
 use crate::item::{ItemBehaviour, ItemMetadata};
@@ -36,7 +37,7 @@ impl ItemBehaviour for BoneMealItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let world = player.world();
         let state_id = world.get_block_state_id(&location);
         if server
@@ -45,19 +46,23 @@ impl ItemBehaviour for BoneMealItem {
         {
             world.sync_world_event(WorldEvent::ParticlesAndSoundPlantGrowth, location, 15);
             item.decrement_unless_creative(player.gamemode.load(), 1);
-            return;
+            // `BoneMealItem.useOn` (`BoneMealItem.java:40-44`): the server swings the hand for a
+            // grown crop, but not for sea plants below.
+            return BlockActionResult::SuccessServer;
         }
 
         // BoneMealItem.java:49-57: when growCrop fails, bone meal applied to a sturdy face
         // seeds sea plants in the water block against that face.
         if !world.get_block_state(&location).is_side_solid(face) {
-            return;
+            return BlockActionResult::Pass;
         }
         let relative = BlockPos(location.0 + face.to_offset());
         if grow_water_plant(&world, server, relative, face) {
             world.sync_world_event(WorldEvent::ParticlesAndSoundPlantGrowth, relative, 15);
             item.decrement_unless_creative(player.gamemode.load(), 1);
+            return BlockActionResult::Success;
         }
+        BlockActionResult::Pass
     }
 
     fn as_any(&self) -> &dyn Any {

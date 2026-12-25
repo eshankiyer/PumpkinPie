@@ -3,7 +3,7 @@ use pumpkin_data::dimension::Dimension;
 use pumpkin_util::math::position::BlockPos;
 use rustc_hash::FxHashSet;
 
-use crate::biome::{BiomeSupplier, MultiNoiseBiomeSupplier, end::TheEndBiomeSupplier};
+use crate::biome::{ActiveBiomeSupplier, BiomeSupplier};
 use crate::generation::biome_coords;
 use crate::generation::noise::router::multi_noise_sampler::{
     MultiNoiseSampler, MultiNoiseSamplerBuilderOptions,
@@ -65,17 +65,11 @@ fn find_in_noise_world(
     // Vanilla intersects the request with `BiomeSource#possibleBiomes` first,
     // so asking for a biome that cannot generate in this dimension returns
     // immediately instead of scanning the whole search radius.
-    if targets.is_disjoint(&possible_biomes(&generator.dimension)) {
+    if targets.is_disjoint(&possible_biomes_of_source(&generator.biome_supplier)) {
         return None;
     }
 
-    let supplier: &dyn BiomeSupplier = if generator.dimension == Dimension::THE_END {
-        &TheEndBiomeSupplier
-    } else if generator.dimension == Dimension::THE_NETHER {
-        &MultiNoiseBiomeSupplier::NETHER
-    } else {
-        &MultiNoiseBiomeSupplier::OVERWORLD
-    };
+    let supplier = &generator.biome_supplier;
 
     let options = MultiNoiseSamplerBuilderOptions::new(1, 1, 1);
     let mut sampler = MultiNoiseSampler::generate(&generator.base_router.multi_noise, &options);
@@ -129,6 +123,18 @@ fn find_in_noise_world(
     }
 
     None
+}
+
+/// Vanilla `BiomeSource.possibleBiomes`.
+fn possible_biomes_of_source(supplier: &ActiveBiomeSupplier) -> FxHashSet<u8> {
+    match supplier {
+        ActiveBiomeSupplier::MultiNoise(source) if source.is_nether() => {
+            possible_biomes(&Dimension::THE_NETHER)
+        }
+        ActiveBiomeSupplier::MultiNoise(_) => possible_biomes(&Dimension::OVERWORLD),
+        ActiveBiomeSupplier::End(_) => possible_biomes(&Dimension::THE_END),
+        ActiveBiomeSupplier::Fixed(source) => std::iter::once(source.biome.id).collect(),
+    }
 }
 
 /// The ids of every biome the given dimension's biome source can produce.

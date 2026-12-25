@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::block::entities::mob_spawner::MobSpawnerBlockEntity;
 use crate::block::entities::trial_spawner::TrialSpawnerBlockEntity;
+use crate::block::registry::BlockActionResult;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::entity::r#type::from_type;
@@ -275,7 +276,7 @@ impl ItemBehaviour for SpawnEggItem {
         _cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         if let Some(entity_type) = entity_from_egg(item.item.id) {
             let world = player.world();
 
@@ -297,7 +298,7 @@ impl ItemBehaviour for SpawnEggItem {
                     translation::java::ADVMODE_NOTENABLED_SPAWNER,
                     vec![],
                 ));
-                return;
+                return BlockActionResult::Fail;
             }
 
             if let Some(block_entity) = player.world().get_block_entity(&location)
@@ -318,7 +319,7 @@ impl ItemBehaviour for SpawnEggItem {
                     );
                 }
                 item.decrement_unless_creative(player.gamemode.load(), 1);
-                return;
+                return BlockActionResult::Success;
             }
             // Vanilla `SpawnEggItem#useOn` (SpawnEggItem.java:54): the `Spawner`
             // check also matches trial spawner block entities, whose
@@ -341,7 +342,7 @@ impl ItemBehaviour for SpawnEggItem {
                     );
                 }
                 item.decrement_unless_creative(player.gamemode.load(), 1);
-                return;
+                return BlockActionResult::Success;
             }
             // Vanilla `SpawnEggItem#useOn`: the mob is placed inside the clicked block when
             // that block has no collision shape (grass, torches, ...), and only otherwise on
@@ -370,6 +371,9 @@ impl ItemBehaviour for SpawnEggItem {
             );
             spawn_egg_mob(entity_type, item, &world, pos, y_offset, player);
             item.decrement_unless_creative(player.gamemode.load(), 1);
+            BlockActionResult::Success
+        } else {
+            BlockActionResult::Fail
         }
     }
 

@@ -1,4 +1,5 @@
 use crate::block::entities::banner::BannerBlockEntity;
+use crate::block::registry::BlockActionResult;
 use crate::entity::player::Player;
 use crate::item::ItemBehaviour;
 use crate::item::ItemMetadata;
@@ -84,42 +85,48 @@ impl ItemBehaviour for MapItem {
         _cursor_pos: Vector3<f32>,
         block: &pumpkin_data::Block,
         server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // `MapItem.useOn` (`MapItem.java:324-337`) delegates banner marker changes to
         // `MapItemSavedData.toggleBanner` (`MapItemSavedData.java:392-419`).
         if item.item.id != Item::FILLED_MAP.id || !block.has_tag(&tag::Block::MINECRAFT_BANNERS) {
-            return;
+            return BlockActionResult::Pass;
         }
         let Some(map_id) = item
             .get_data_component::<MapIdImpl>()
             .map(|component| component.id)
         else {
-            return;
+            return BlockActionResult::Success;
         };
         let Some(map) = server.map_manager.get_map(map_id) else {
-            return;
+            return BlockActionResult::Success;
         };
         let Some(entity) = player.world().get_block_entity(&location) else {
-            return;
+            return BlockActionResult::Fail;
         };
         let Some(banner) = entity.as_any().downcast_ref::<BannerBlockEntity>() else {
-            return;
+            return BlockActionResult::Fail;
         };
         let Some(color) = block.name.strip_suffix("_banner") else {
-            return;
+            return BlockActionResult::Fail;
         };
         let decoration_name = format!("banner_{color}");
         let Some(decoration_type) = MapDecorationType::from_name(&decoration_name) else {
-            return;
+            return BlockActionResult::Fail;
         };
         let display_name = banner
             .custom_name
             .try_lock()
             .ok()
             .and_then(|name| name.clone());
-        map.lock()
+        let toggled = map
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .toggle_banner(location, decoration_type, display_name);
+        if toggled {
+            BlockActionResult::Success
+        } else {
+            BlockActionResult::Fail
+        }
     }
 
     fn as_any(&self) -> &dyn Any {

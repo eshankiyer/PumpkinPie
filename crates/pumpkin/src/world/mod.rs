@@ -46,7 +46,11 @@ use crate::{
     command::client_suggestions,
     entity::{Entity, EntityBase, RemovalReason, mob::Mob, player::Player, r#type::from_type},
     error::PumpkinError,
-    net::{ClientPlatform, bedrock::BedrockClient, java::JavaClient},
+    net::{
+        ClientPlatform,
+        bedrock::BedrockClient,
+        java::{ChunkLightExt, JavaClient},
+    },
     plugin::{
         block::block_break::BlockBreakEvent,
         player::{
@@ -90,6 +94,7 @@ use pumpkin_data::{
 };
 use pumpkin_inventory::crafting::recipe_provider::RecipeProvider;
 use pumpkin_inventory::screen_handler::InventoryPlayer;
+use pumpkin_inventory::{Clearable, Inventory};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::bedrock::client::set_actor_data::{CSetActorData, PropertySyncData};
 use pumpkin_protocol::bedrock::client::start_game::{CStartGame, ServerTelemetryData};
@@ -153,12 +158,10 @@ use pumpkin_util::{
     math::{get_section_cord, position::chunk_section_from_pos, vector2::Vector2},
     random::{RandomImpl, get_seed, xoroshiro128::Xoroshiro},
 };
-use pumpkin_world::inventory::Clearable;
 use pumpkin_world::world::{GetBlockError, WorldPortalExt};
 use pumpkin_world::{
     CURRENT_BEDROCK_MC_VERSION, biome,
     chunk::{io::Dirtiable, palette::bedrock_water_state},
-    inventory::Inventory,
 };
 use pumpkin_world::{chunk::ChunkData, world::BlockAccessor};
 use pumpkin_world::{
@@ -2608,7 +2611,7 @@ impl World {
                     let (fluid, state) = self.get_fluid_and_fluid_state(&pos);
 
                     if fluid.id != Fluid::EMPTY.id {
-                        let height = self.get_fluid_height(&pos, fluid, state);
+                        let height = f64::from(self.get_fluid_height(&pos, fluid, &state));
 
                         if height >= bounding_box.min.y {
                             collisions.push(fluid);
@@ -2634,7 +2637,7 @@ impl World {
                     let (fluid, state) = self.get_fluid_and_fluid_state(&pos);
 
                     if fluid.id != Fluid::EMPTY.id {
-                        let height = self.get_fluid_height(&pos, fluid, state);
+                        let height = f64::from(self.get_fluid_height(&pos, fluid, &state));
 
                         if height >= bounding_box.min.y {
                             return true;
@@ -6583,8 +6586,8 @@ impl World {
             let luck = cause.map_or(0.0, |player| player.get_luck());
 
             // Vanilla emits the destroy event from the original state before replacing the block
-            // (`Level.java:280-298`).
-            if Block::from_state_id(broken_block_state) != &Block::FIRE {
+            // (`Level.java:280-298`), except for both `BaseFireBlock`s.
+            if broken_block != &Block::FIRE && broken_block != &Block::SOUL_FIRE {
                 let je_particles_packet = CWorldEvent::new(
                     WorldEvent::ParticlesDestroyBlock as i32,
                     *position,
@@ -6593,11 +6596,7 @@ impl World {
                 );
                 let be_particles_packet = CLevelEvent {
                     event_id: VarInt(LevelEvent::ParticlesDestroyBlock as i32),
-                    position: Vector3::new(
-                        position.0.x as f32,
-                        position.0.y as f32,
-                        position.0.z as f32,
-                    ),
+                    position: position.to_centered_f64().to_f32_lossy(),
                     data: VarInt(BlockState::to_be_network_id(broken_block_state).into()),
                 };
                 let chunk_pos = position.chunk_position();
@@ -7145,6 +7144,35 @@ impl World {
         );
     }
 
+    /// `ServerLevel.globalLevelEvent` (`ServerLevel.java:1083-1104`): every player on the server
+    /// hears the event, from at most 32 blocks away in the direction of its origin.
+    pub fn sync_global_world_event(&self, world_event: WorldEvent, position: BlockPos, data: i32) {
+        if !self.level_info.load().game_rules.global_sound_events {
+            self.sync_world_event(world_event, position, data);
+            return;
+        }
+        let Some(server) = self.server.upgrade() else {
+            return;
+        };
+        let origin = position.to_centered_f64();
+        for player in server.get_all_players() {
+            let player_pos = player.position();
+            let sound_pos = if player.world().as_ref() != self {
+                player_pos
+            } else if player_pos.squared_distance_to_vec(&origin) < 32.0 * 32.0 {
+                origin
+            } else {
+                player_pos + (origin - player_pos).normalize() * 32.0
+            };
+            player.try_send_client_packet(&CWorldEvent::new(
+                world_event as i32,
+                BlockPos::floored_v(sound_pos),
+                data,
+                true,
+            ));
+        }
+    }
+
     pub fn set_block_destroy_stage(&self, entity_id: i32, location: BlockPos, stage: i8) {
         let chunk_pos = location.chunk_position();
         let packet = CSetBlockDestroyStage::new(entity_id.into(), location, stage);
@@ -7210,39 +7238,68 @@ impl World {
         self.get_block_state_id_if_loaded(position).is_some()
     }
 
-    pub fn get_fluid(&self, position: &BlockPos) -> &'static pumpkin_data::fluid::Fluid {
-        let id = self.get_block_state_id(position);
-        if Block::from_state_id(id) == &Block::BUBBLE_COLUMN {
-            return Fluid::FLOWING_WATER.to_flowing();
-        }
-        let fluid = Fluid::from_state_id(id).ok_or(&Fluid::EMPTY);
-        if let Ok(fluid) = fluid {
+    fn get_fluid_from_state_id(id: BlockStateId) -> &'static pumpkin_data::fluid::Fluid {
+        if let Some(fluid) = Fluid::from_state_id(id) {
             return fluid.to_flowing();
         }
-        let block = Block::from_state_id(id);
-        // `SeagrassBlock.getFluidState` (SeagrassBlock.java:85-88) and
-        // `TallSeagrassBlock.getFluidState` (TallSeagrassBlock.java:78-80) always report a full
-        // water source; neither block has a `waterlogged` property to derive the fluid from.
-        // Like the waterlogged path below, water presence is reported as FLOWING_WATER.
-        if block.name == "seagrass" || block.name == "tall_seagrass" {
-            return &Fluid::FLOWING_WATER;
+        // These blocks contain source water without a `waterlogged` property.
+        if matches!(
+            id.to_block_id(),
+            pumpkin_data::BlockId::KELP
+                | pumpkin_data::BlockId::KELP_PLANT
+                | pumpkin_data::BlockId::SEAGRASS
+                | pumpkin_data::BlockId::TALL_SEAGRASS
+                | pumpkin_data::BlockId::BUBBLE_COLUMN
+        ) || id.is_waterlogged()
+        {
+            &Fluid::FLOWING_WATER
+        } else {
+            &Fluid::EMPTY
         }
-        block
-            .properties(id)
-            .and_then(|props| {
-                props
-                    .to_props()
-                    .into_iter()
-                    .find(|p| p.0 == "waterlogged")
-                    .map(|(_, value)| {
-                        if value == "true" {
-                            &Fluid::FLOWING_WATER
-                        } else {
-                            &Fluid::EMPTY
-                        }
-                    })
-            })
-            .unwrap_or(&Fluid::EMPTY)
+    }
+
+    fn fluid_state_from_block_state(id: BlockStateId) -> (&'static Fluid, FluidState) {
+        let fluid = Self::get_fluid_from_state_id(id);
+        let source = if fluid.matches_type(&Fluid::WATER) {
+            &Fluid::WATER
+        } else if fluid.matches_type(&Fluid::LAVA) {
+            &Fluid::LAVA
+        } else {
+            &Fluid::EMPTY
+        };
+        let mut state = source.states[source.default_state_index as usize].clone();
+
+        if matches!(
+            id.to_block_id(),
+            pumpkin_data::BlockId::WATER | pumpkin_data::BlockId::LAVA
+        ) {
+            // LiquidBlock#getFluidState: source, amounts 7..1, then falling amount 8.
+            // The fluid family's first state is not the state of the actual block.
+            let level =
+                pumpkin_data::block_properties::WaterLikeProperties::from_state_id(id).level;
+            let amount = if level == 0 || level >= 8 {
+                8
+            } else {
+                8 - level
+            };
+            state.height = f32::from(amount) / 9.0;
+            state.level = i16::from(amount);
+            state.is_source = level == 0;
+            state.is_still = state.is_source;
+            state.falling = level >= 8;
+            state.block_state_id = pumpkin_data::block_properties::WaterLikeProperties {
+                level: level.min(8),
+            }
+            .to_state_id(id.to_block());
+        }
+
+        // Keep the normalized family used by fluid callbacks, independently of source state.
+        (fluid, state)
+    }
+
+    pub fn get_fluid(&self, position: &BlockPos) -> &'static pumpkin_data::fluid::Fluid {
+        let id = self.get_block_state_id(position);
+        Self::get_fluid_from_state_id(id)
     }
 
     pub fn get_block_and_fluid(
@@ -7253,104 +7310,23 @@ impl World {
         &'static pumpkin_data::fluid::Fluid,
     ) {
         let id = self.get_block_state_id(position);
-        let block = Block::from_state_id(id);
-
-        if block == &Block::BUBBLE_COLUMN {
-            return (block, Fluid::FLOWING_WATER.to_flowing());
-        }
-
-        let fluid = if block.name == "seagrass" || block.name == "tall_seagrass" {
-            &Fluid::FLOWING_WATER
-        } else {
-            Fluid::from_state_id(id)
-                .map(Fluid::to_flowing)
-                .ok_or(&Fluid::EMPTY)
-                .unwrap_or_else(|_| {
-                    block
-                        .properties(id)
-                        .and_then(|props| {
-                            props
-                                .to_props()
-                                .into_iter()
-                                .find(|p| p.0 == "waterlogged")
-                                .map(|(_, value)| {
-                                    if value == "true" {
-                                        &Fluid::FLOWING_WATER
-                                    } else {
-                                        &Fluid::EMPTY
-                                    }
-                                })
-                        })
-                        .unwrap_or(&Fluid::EMPTY)
-                })
-        };
-        (block, fluid)
+        (id.to_block(), Self::get_fluid_from_state_id(id))
     }
 
-    pub fn get_fluid_and_fluid_state(
-        &self,
-        position: &BlockPos,
-    ) -> (&'static Fluid, &'static FluidState) {
+    pub fn get_fluid_and_fluid_state(&self, position: &BlockPos) -> (&'static Fluid, FluidState) {
         let id = self.get_block_state_id(position);
-
-        let Some(raw_fluid) = Fluid::from_state_id(id) else {
-            let block = Block::from_state_id(id);
-            if block == &Block::BUBBLE_COLUMN {
-                return crate::block::blocks::bubble_column::BubbleColumnBlock::fluid_state();
-            }
-            // `SeagrassBlock.getFluidState` (SeagrassBlock.java:85-88) and
-            // `TallSeagrassBlock.getFluidState` (TallSeagrassBlock.java:78-80) always report a
-            // full water source; neither block has a `waterlogged` property, so mirror the
-            // waterlogged branch below by reporting the source WATER fluid state.
-            if block.name == "seagrass" || block.name == "tall_seagrass" {
-                return (&Fluid::WATER, &Fluid::WATER.states[0]);
-            }
-            if let Some(properties) = block.properties(id) {
-                for (name, value) in properties.to_props() {
-                    if name == "waterlogged" {
-                        if value == "true" {
-                            let state = &Fluid::WATER.states[0];
-                            return (&Fluid::WATER, state);
-                        }
-
-                        break;
-                    }
-                }
-            }
-
-            let state = &Fluid::EMPTY.states[0];
-            return (&Fluid::EMPTY, state);
-        };
-
-        // Air is represented by the EMPTY fluid registry entry. It has no
-        // fluid properties, so asking it for an indexed state would panic.
-        if raw_fluid == &Fluid::EMPTY {
-            return (&Fluid::EMPTY, &Fluid::EMPTY.states[0]);
-        }
-
-        // Keep the state variant selected by the block state.  Converting source water/lava
-        // to its flowing registry entry and then taking states[0] loses the level/height of
-        // partial fluid blocks, which is observable by entity eye-fluid checks. Only the
-        // flowing fluids carry a level property; `Fluid::properties` panics for the others,
-        // and air maps to `Fluid::EMPTY`, which every entity tick asks about.
-        let state = if raw_fluid == &Fluid::FLOWING_WATER || raw_fluid == &Fluid::FLOWING_LAVA {
-            let index = raw_fluid.properties(id).to_index() as usize;
-            &raw_fluid.states[index]
-        } else {
-            &raw_fluid.states[0]
-        };
-
-        (raw_fluid, state)
+        Self::fluid_state_from_block_state(id)
     }
 
-    // FlowingFluid.getHeight()
-    pub fn get_fluid_height(&self, position: &BlockPos, fluid: &Fluid, state: &FluidState) -> f64 {
-        let (above_fluid, _) = self.get_fluid_and_fluid_state(&position.up());
-
-        if fluid.matches_type(above_fluid) {
+    /// `FluidState#getHeight` includes the full block when the same fluid is above.
+    /// Keep `state.height` as the own height used by flow-velocity calculations.
+    pub fn get_fluid_height(&self, position: &BlockPos, fluid: &Fluid, state: &FluidState) -> f32 {
+        if state.is_empty {
+            0.0
+        } else if fluid.matches_type(self.get_fluid(&position.up())) {
             1.0
         } else {
-            f64::from(state.height)
+            state.height
         }
     }
 
@@ -9084,7 +9060,7 @@ impl WorldPortalExt for WorldPortal {
     ) -> bool {
         self.0.block_registry.can_place_at(
             None,
-            None,
+            Some(&self.0),
             block_accessor,
             None,
             block,
@@ -9229,11 +9205,70 @@ pub fn calculate_celestial_angle(time_of_day: i64) -> f32 {
 mod tests {
     use pumpkin_data::{
         Block,
-        block_properties::{ChestLikeProperties, ChestType, HorizontalFacing},
+        block_properties::{ChestLikeProperties, ChestType, HorizontalFacing, WaterLikeProperties},
+        fluid::Fluid,
     };
     use pumpkin_util::math::position::BlockPos;
 
-    use super::{bedrock_block_breaking_rate, bedrock_chest_block_actor};
+    use super::{World, bedrock_block_breaking_rate, bedrock_chest_block_actor};
+
+    #[test]
+    fn liquid_block_states_preserve_source_flow_and_falling_depths() {
+        // Liquid block level and fluid amount are different: all falling levels
+        // resolve to amount 8, rather than wrapping through the fluid state array.
+        let amounts = [8, 7, 6, 5, 4, 3, 2, 1, 8, 8, 8, 8, 8, 8, 8, 8];
+        for (block, expected_fluid) in [
+            (&Block::WATER, &Fluid::FLOWING_WATER),
+            (&Block::LAVA, &Fluid::FLOWING_LAVA),
+        ] {
+            for (level, amount) in amounts.into_iter().enumerate() {
+                let id = WaterLikeProperties { level: level as u8 }.to_state_id(block);
+                let (fluid, state) = World::fluid_state_from_block_state(id);
+                assert_eq!(fluid.id, expected_fluid.id);
+                assert_eq!(state.level, amount);
+                assert!((state.height - f32::from(amount) / 9.0).abs() < f32::EPSILON);
+                assert_eq!(state.is_source, level == 0);
+                assert_eq!(state.is_still, level == 0);
+                assert_eq!(state.falling, level >= 8);
+                assert!(!state.is_empty);
+                assert_eq!(
+                    state.block_state_id,
+                    WaterLikeProperties {
+                        level: level.min(8) as u8
+                    }
+                    .to_state_id(block)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn aquatic_and_waterlogged_blocks_contain_source_water() {
+        let wet_stairs = Block::OAK_STAIRS
+            .set_waterlogged(Block::OAK_STAIRS.default_state.id, true)
+            .unwrap();
+        for id in [
+            Block::KELP.default_state.id,
+            Block::KELP_PLANT.default_state.id,
+            Block::SEAGRASS.default_state.id,
+            Block::TALL_SEAGRASS.default_state.id,
+            Block::BUBBLE_COLUMN.default_state.id,
+            wet_stairs,
+        ] {
+            let (fluid, state) = World::fluid_state_from_block_state(id);
+            assert!(fluid.matches_type(&Fluid::WATER));
+            assert!(state.is_source && state.is_still && !state.is_empty && !state.falling);
+            assert_eq!(state.level, 8);
+            assert!((state.height - 8.0 / 9.0).abs() < f32::EPSILON);
+        }
+
+        for block in [&Block::AIR, &Block::OAK_STAIRS, &Block::WATER_CAULDRON] {
+            let (fluid, state) = World::fluid_state_from_block_state(block.default_state.id);
+            assert_eq!(fluid.id, Fluid::EMPTY.id);
+            assert!(state.is_empty);
+            assert_eq!(state.height, 0.0);
+        }
+    }
 
     use super::*;
 

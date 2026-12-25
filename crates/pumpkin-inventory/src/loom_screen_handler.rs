@@ -10,6 +10,9 @@ use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU8, Ordering};
 
+use crate::inventory::Inventory;
+use crate::inventory::SimpleInventory;
+use crate::window_property::PropertyDelegate;
 use pumpkin_data::data_component_impl::{
     BannerPatternLayer, BannerPatternsImpl, DyeImpl, ProvidesBannerPatternsImpl,
 };
@@ -19,9 +22,6 @@ use pumpkin_data::screen::WindowType;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{BannerPattern, Item as ItemTag, RegistryKey, Taggable, get_tag_values};
 use pumpkin_protocol::java::server::play::SlotActionType;
-use pumpkin_world::block::entities::PropertyDelegate;
-use pumpkin_world::inventory::Inventory;
-use pumpkin_world::inventory::SimpleInventory;
 
 use crate::player::player_inventory::PlayerInventory;
 use crate::screen_handler::{

@@ -10,6 +10,7 @@ use pumpkin_data::loot_table::get_chest_loot_table;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Block, BlockDirection, BlockId, HorizontalFacingExt, tag, translation};
+use pumpkin_inventory::Inventory;
 use pumpkin_inventory::double::DoubleInventory;
 use pumpkin_inventory::generic_container_screen_handler::{create_generic_9x3, create_generic_9x6};
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
@@ -22,7 +23,6 @@ use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
-use pumpkin_world::inventory::Inventory;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 use std::sync::Mutex;
@@ -32,7 +32,7 @@ use crate::block::{
     BlockBehaviour, BrokenArgs, EmitsRedstonePowerArgs, GetComparatorOutputArgs,
     GetRedstonePowerArgs, GetScreenHandlerFactoryArgs, GetStateForNeighborUpdateArgs,
     NormalUseArgs, OnPlaceArgs, OnStateReplacedArgs, OnSyncedBlockEventArgs, PlacedArgs,
-    PlayerPlacedArgs, RandomTickArgs, registry::BlockActionResult,
+    RandomTickArgs, registry::BlockActionResult,
 };
 use crate::entity::EntityBase;
 use crate::entity::mob::piglin_shared;
@@ -240,19 +240,7 @@ fn placed_chest_impl<E: BlockEntity + 'static>(
     }
 }
 
-fn player_placed_chest_impl(args: &PlayerPlacedArgs<'_>) {
-    let position = pumpkin_util::math::vector3::Vector3::new(
-        args.position.0.x as f64 + 0.5,
-        args.position.0.y as f64 + 0.5,
-        args.position.0.z as f64 + 0.5,
-    );
-    args.world.play_bedrock_level_sound(
-        "place",
-        &position,
-        i32::from(pumpkin_data::BlockState::to_be_network_id(args.state_id)),
-    );
-}
-
+/// Computes the comparator output for a chest, combining both halves for double chests.
 fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8> {
     // Vanilla DoubleBlockCombiner.combineWithNeigbour (DoubleBlockCombiner.java:29-30, 47-49):
     // a blocked chest (solid block above / sitting cat) combines to `acceptNone`, so its
@@ -540,10 +528,6 @@ impl BlockBehaviour for ChestBlock {
         placed_chest_impl(&args, ChestBlockEntity::new, false);
     }
 
-    fn player_placed(&self, args: PlayerPlacedArgs<'_>) {
-        player_placed_chest_impl(&args);
-    }
-
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         normal_use_chest_impl(&args, pumpkin_data::statistic::CustomStatistic::OpenChest)
     }
@@ -591,10 +575,6 @@ impl BlockBehaviour for CopperChestBlock {
 
     fn placed(&self, args: PlacedArgs<'_>) {
         placed_chest_impl(&args, ChestBlockEntity::new, true);
-    }
-
-    fn player_placed(&self, args: PlayerPlacedArgs<'_>) {
-        player_placed_chest_impl(&args);
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
@@ -679,10 +659,6 @@ impl BlockBehaviour for TrappedChestBlock {
     fn placed(&self, args: PlacedArgs<'_>) {
         use crate::block::entities::trapped_chest::TrappedChestBlockEntity;
         placed_chest_impl(&args, TrappedChestBlockEntity::new, false);
-    }
-
-    fn player_placed(&self, args: PlayerPlacedArgs<'_>) {
-        player_placed_chest_impl(&args);
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {

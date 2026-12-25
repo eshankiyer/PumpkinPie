@@ -71,19 +71,32 @@ pub trait RedstoneGateBlock<T: Send + Sync + BlockProperties + RedstoneGateBlock
     where
         Self: Send + Sync,
     {
+        // Vanilla `DiodeBlock.neighborChanged`: `getBlockState(pos).is(this)` first.
+        // Shape updates may already have popped this cell (`replaceWithStateForNeighborUpdate`).
+        if args.world.get_block(args.position) != args.block {
+            return;
+        }
         let state = args.world.get_block_state(args.position);
         if RedstoneGateBlock::can_place_at(self, args.world.as_ref(), *args.position) {
             self.update_powered(args.world, *args.position, state, args.block);
             return;
         }
-        // `DiodeBlock.neighborChanged` (DiodeBlock.java:77-79) calls `dropResources` before
-        // `removeBlock`, so a repeater or comparator whose support is broken drops as an item.
-        // Writing AIR straight into the world skipped the drop and destroyed the gate.
-        args.world
-            .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
+        // `DiodeBlock.neighborChanged` (DiodeBlock.java:77-83): `dropResources`, `removeBlock`,
+        // then `updateNeighborsAt` around each neighbour with this diode as the source. A plugin
+        // may cancel the break; the gate then stays, and updating around it would come back here.
+        if args
+            .world
+            .break_block(args.position, None, BlockFlags::NOTIFY_ALL)
+            .is_none()
+        {
+            return;
+        }
         for dir in BlockDirection::all() {
-            args.world
-                .update_neighbor(&args.position.offset(dir.to_offset()), args.source_block);
+            args.world.update_neighbors_at(
+                &args.position.offset(dir.to_offset()),
+                args.block,
+                None,
+            );
         }
     }
 

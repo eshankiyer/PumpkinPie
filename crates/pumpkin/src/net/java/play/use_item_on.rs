@@ -1,5 +1,6 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use crate::item::registry::{ItemRegistry, should_try_block_placement};
 use pumpkin_data::tag::Taggable;
 
 /// `AxeItem.useOn` (`AxeItem.java:64-66`) does not use a main-hand axe while an
@@ -217,9 +218,9 @@ impl JavaClient {
             PlayerInventory::OFF_HAND_SLOT
         };
 
-        if item.is_empty() {
-            // TODO item cool down
-            // If the hand is empty we stop here
+        // `ServerPlayerGameMode.useItemOn` (`ServerPlayerGameMode.java:386-404`) passes for an
+        // empty hand and for a stack on cooldown, which also covers block placement.
+        if item.is_empty() || ItemRegistry::is_on_cooldown(&item, player) {
             return Ok(());
         }
 
@@ -245,7 +246,7 @@ impl JavaClient {
             return Ok(());
         }
 
-        server
+        let item_result = server
             .item_registry
             .use_on_block(&mut item, player, position, face, cursor_pos, block, server);
 
@@ -253,7 +254,8 @@ impl JavaClient {
         let item_id = item.item.id;
         // `PlaceOnWaterBlockItem.useOn` returns PASS: lily pads and frogspawn are only placed
         // by `use`, which aims at the fluid surface (`item/items/place_on_water.rs`).
-        if let Some(block) = Block::from_item_id(item_id)
+        if should_try_block_placement(&item_result)
+            && let Some(block) = Block::from_item_id(item_id)
             && !places_only_on_water(item_id)
         {
             should_try_decrement =
@@ -269,6 +271,12 @@ impl JavaClient {
         }
 
         let after = item.clone();
+
+        // `ServerGamePacketListenerImpl.handleUseItemOn` swings the hand for SUCCESS_SERVER; the
+        // client already swings by itself for SUCCESS.
+        if matches!(item_result, BlockActionResult::SuccessServer) {
+            player.swing_hand(hand, true);
+        }
 
         // NOTE: the equipment-break entity status (item_break sound/particles) is NOT
         // broadcast here. A stack reaching zero via placement/consumption (spawn eggs,

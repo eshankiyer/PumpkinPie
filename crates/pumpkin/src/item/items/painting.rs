@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::decoration::painting::{
@@ -144,21 +145,21 @@ impl ItemBehaviour for PaintingItem {
         _cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // `HangingEntityItem.mayPlace` (`HangingEntityItem.java:79-81`) rejects the
         // vertical faces that item frames accept.
         if !face.is_horizontal() {
-            return;
+            return BlockActionResult::Fail;
         }
         let anchor = BlockPos(location.0 + face.to_offset());
         let world = player.world();
         if !world.is_in_height_limit(anchor.0.y) {
-            return;
+            return BlockActionResult::Fail;
         }
         // `HangingEntityItem.mayPlace` checks `Player.mayUseItemAt`
         // (`HangingEntityItem.java:79-81`).
         if !player.may_use_item_at(&anchor, face, item) {
-            return;
+            return BlockActionResult::Fail;
         }
 
         let border = world
@@ -184,11 +185,11 @@ impl ItemBehaviour for PaintingItem {
             .map(|variant| variant.width_quads * variant.height_quads)
             .max()
         else {
-            return;
+            return BlockActionResult::Consume;
         };
         candidates.retain(|variant| variant.width_quads * variant.height_quads == largest_area);
         let Some(&random_choice) = candidates.choose(&mut rand::rng()) else {
-            return;
+            return BlockActionResult::Consume;
         };
 
         // `EntityType.createDefaultStackConfig` applies the stack's `PAINTING_VARIANT`
@@ -208,7 +209,7 @@ impl ItemBehaviour for PaintingItem {
                 &border,
             )
         {
-            return;
+            return BlockActionResult::Consume;
         }
         drop(border);
 
@@ -238,6 +239,7 @@ impl ItemBehaviour for PaintingItem {
 
         world.spawn_entity(Arc::new(painting));
         item.decrement_unless_creative(player.gamemode.load(), 1);
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

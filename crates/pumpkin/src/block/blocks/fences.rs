@@ -18,7 +18,7 @@ impl BlockBehaviour for FenceBlock {
     // player's nearby leashed mobs to this fence when the empty-hand path reaches the block.
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {
         if crate::item::items::lead::bind_player_mobs(args.player, *args.position) {
-            BlockActionResult::Success
+            BlockActionResult::SuccessServer
         } else {
             BlockActionResult::Pass
         }

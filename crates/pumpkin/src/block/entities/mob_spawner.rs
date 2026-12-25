@@ -228,6 +228,15 @@ fn roll_delay(delay: &AtomicI32, config: BaseSpawnerConfig) {
     delay.store(next_delay, Ordering::Relaxed);
 }
 
+/// Random spawn position around the spawner (`BaseSpawner.serverTick`, BaseSpawner.java:108-111).
+fn random_spawn_pos(pos: Vector3<i32>, spawn_range: f64) -> Vector3<f64> {
+    Vector3::new(
+        f64::from(pos.x) + spawn_offset(rand::random(), rand::random(), spawn_range) + 0.5,
+        f64::from(pos.y + rand::random_range(0..3) - 1),
+        f64::from(pos.z) + spawn_offset(rand::random(), rand::random(), spawn_range) + 0.5,
+    )
+}
+
 /// Core of `BaseSpawner.serverTick` (BaseSpawner.java:88-192), shared by the
 /// spawner block entity and the minecart spawner, whose only difference in
 /// vanilla is the `broadcastEvent` override (a block event for the block,
@@ -282,23 +291,7 @@ pub(crate) fn base_spawner_server_tick(
     for _ in 0..config.spawn_count {
         let pos = position.0;
 
-        let spawn_pos = Vector3::new(
-            pos.x as f64
-                + spawn_offset(
-                    rand::random(),
-                    rand::random(),
-                    f64::from(config.spawn_range),
-                )
-                + 0.5,
-            (pos.y + rand::random_range(0..3) - 1) as f64,
-            pos.z as f64
-                + spawn_offset(
-                    rand::random(),
-                    rand::random(),
-                    f64::from(config.spawn_range),
-                )
-                + 0.5,
-        );
+        let spawn_pos = random_spawn_pos(pos, f64::from(config.spawn_range));
         // `BaseSpawner.serverTick` (BaseSpawner.java:118) tests `getSpawnAABB`, which
         // applies the spawn dimension scale; the raw registry dimensions used before
         // checked a quarter-size box for slimes and magma cubes.
@@ -341,6 +334,21 @@ pub(crate) fn base_spawner_server_tick(
         entity
             .get_entity()
             .set_rotation(rand::random::<f32>() * 360.0, 0.0);
+
+        let mut event = crate::plugin::api::events::entity::spawner_spawn::SpawnerSpawnEvent::new(
+            entity.get_entity().entity_id,
+            position,
+        );
+        if let Some(server) = world.server.upgrade() {
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        if event.cancelled {
+            // A cancelled spawn counts as a completed attempt, so the spawner goes on its normal
+            // cooldown instead of retrying every tick for as long as a plugin keeps cancelling.
+            update_spawns = true;
+            continue;
+        }
+
         world.spawn_entity(entity.clone());
         // `BaseSpawner.serverTick` (`BaseSpawner.java:169-177`) invokes `Mob.spawnAnim` after
         // the entity has been added to the level.
@@ -351,6 +359,9 @@ pub(crate) fn base_spawner_server_tick(
         update_spawns = true;
     }
     if update_spawns {
+        // `if (delay) this.delay(level, pos)` (BaseSpawner.java:185-187): a finished cycle rolls a
+        // new delay, otherwise the spawner would act again on the very next tick.
+        roll_delay(delay, config);
         notify = true;
     }
     notify

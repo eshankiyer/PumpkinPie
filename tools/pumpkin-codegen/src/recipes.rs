@@ -1177,3 +1177,13 @@ pub fn build() -> TokenStream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_recipes() {
+        let _ = build();
+    }
+}

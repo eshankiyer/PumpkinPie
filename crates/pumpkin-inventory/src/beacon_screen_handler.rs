@@ -1,7 +1,8 @@
 use std::{any::Any, sync::Arc};
 
+use crate::inventory::Inventory;
+use crate::window_property::PropertyDelegate;
 use pumpkin_data::{item_stack::ItemStack, screen::WindowType};
-use pumpkin_world::{block::entities::PropertyDelegate, inventory::Inventory};
 
 use crate::{
     player::player_inventory::PlayerInventory,

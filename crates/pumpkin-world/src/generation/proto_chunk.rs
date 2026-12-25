@@ -1,4 +1,5 @@
 use crate::generation::structure::placement::GlobalStructureCache;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
@@ -34,7 +35,7 @@ use super::{
     section_coords,
     surface::{MaterialRuleContext, estimate_surface_height, terrain::SurfaceTerrainBuilder},
 };
-use crate::biome::{BiomeSupplier, MultiNoiseBiomeSupplier, end::TheEndBiomeSupplier};
+use crate::biome::{ActiveBiomeSupplier, BiomeSupplier};
 use crate::chunk::format::{LightContainer, block_entity_position_from_tag};
 use crate::chunk::{ChunkData, ChunkHeightmapType, ChunkLight};
 use crate::chunk_system::{StagedChunkEnum, generation_cache::SurfaceBiomeNeighborhood};
@@ -62,12 +63,6 @@ use pumpkin_nbt::compound::NbtCompound;
 
 use crate::generation::structure::template::BlockPlacer;
 use crate::tick::{ScheduledTick, TickPriority};
-
-enum ActiveSupplier {
-    Overworld(MultiNoiseBiomeSupplier),
-    Nether(MultiNoiseBiomeSupplier),
-    End(TheEndBiomeSupplier),
-}
 
 /// The block-level surface every worldgen feature actually uses.
 ///
@@ -393,13 +388,32 @@ static NETHER_FEATURES_PER_STEP: LazyLock<Vec<Vec<PlacedFeature>>> = LazyLock::n
 static END_FEATURES_PER_STEP: LazyLock<Vec<Vec<PlacedFeature>>> =
     LazyLock::new(|| build_features_per_step(&possible_biomes_for_dimension(&Dimension::THE_END)));
 
-fn features_per_step_for_dimension(dimension: &Dimension) -> &'static [Vec<PlacedFeature>] {
-    if dimension == &Dimension::THE_NETHER {
-        &NETHER_FEATURES_PER_STEP
-    } else if dimension == &Dimension::THE_END {
-        &END_FEATURES_PER_STEP
-    } else {
-        &OVERWORLD_FEATURES_PER_STEP
+/// Vanilla `ChunkGenerator.featuresPerStep`: `FeatureSorter.buildFeaturesPerStep` over the
+/// possible biomes of the biome source, so a fixed source sorts the features of its one biome.
+fn features_per_step_for_source(
+    supplier: &ActiveBiomeSupplier,
+) -> Cow<'static, [Vec<PlacedFeature>]> {
+    match supplier {
+        ActiveBiomeSupplier::MultiNoise(source) if source.is_nether() => {
+            Cow::Borrowed(&NETHER_FEATURES_PER_STEP)
+        }
+        ActiveBiomeSupplier::MultiNoise(_) => Cow::Borrowed(&OVERWORLD_FEATURES_PER_STEP),
+        ActiveBiomeSupplier::End(_) => Cow::Borrowed(&END_FEATURES_PER_STEP),
+        ActiveBiomeSupplier::Fixed(source) => {
+            Cow::Owned(build_features_per_step(&[source.biome.id]))
+        }
+    }
+}
+
+/// Vanilla `BiomeSource.possibleBiomes()` in the order `FeatureSorter` sees them.
+fn possible_biomes_for_source(supplier: &ActiveBiomeSupplier) -> Vec<u8> {
+    match supplier {
+        ActiveBiomeSupplier::MultiNoise(source) if source.is_nether() => {
+            possible_biomes_for_dimension(&Dimension::THE_NETHER)
+        }
+        ActiveBiomeSupplier::MultiNoise(_) => possible_biomes_for_dimension(&Dimension::OVERWORLD),
+        ActiveBiomeSupplier::End(_) => possible_biomes_for_dimension(&Dimension::THE_END),
+        ActiveBiomeSupplier::Fixed(source) => vec![source.biome.id],
     }
 }
 
@@ -1164,18 +1178,7 @@ impl ProtoChunk {
         generator: &super::generator::VanillaGenerator,
         multi_noise_sampler: &mut MultiNoiseSampler,
     ) {
-        let dimension = &generator.dimension;
-        let active_supplier = if dimension == &Dimension::THE_END {
-            ActiveSupplier::End(TheEndBiomeSupplier)
-        } else if dimension == &Dimension::THE_NETHER {
-            ActiveSupplier::Nether(MultiNoiseBiomeSupplier::NETHER)
-        } else {
-            ActiveSupplier::Overworld(MultiNoiseBiomeSupplier::OVERWORLD)
-        };
-        let base_supplier: &dyn BiomeSupplier = match &active_supplier {
-            ActiveSupplier::End(s) => s,
-            ActiveSupplier::Nether(s) | ActiveSupplier::Overworld(s) => s,
-        };
+        let base_supplier: &dyn BiomeSupplier = &generator.biome_supplier;
         let blender = Blender::empty();
         let biome_supplier = blender.get_biome_supplier(base_supplier);
         let min_y = self.bottom_y();
@@ -1506,7 +1509,7 @@ impl ProtoChunk {
         cache: &mut T,
         block_registry: &dyn WorldPortalExt,
         random_config: &GlobalRandomConfig,
-        dimension: &Dimension,
+        supplier: &ActiveBiomeSupplier,
     ) {
         let (center_x, center_z, min_y, generation_min_y, generation_height) = {
             let chunk = cache.get_center_chunk();
@@ -1519,7 +1522,7 @@ impl ProtoChunk {
             )
         };
 
-        let source_biomes = possible_biomes_for_dimension(dimension);
+        let source_biomes = possible_biomes_for_source(supplier);
         let mut possible_biomes =
             collect_possible_biomes_3x3(center_x, center_z, |chunk_x, chunk_z| {
                 cache.get_chunk_biomes(chunk_x, chunk_z)
@@ -1535,7 +1538,7 @@ impl ProtoChunk {
         let population_seed =
             WorldgenRandom::get_population_seed(random_config.seed, start_block_x, start_block_z);
 
-        let features_per_step = features_per_step_for_dimension(dimension);
+        let features_per_step = features_per_step_for_source(supplier);
         for step in 0..11.max(features_per_step.len()) {
             Self::generate_structure_step(
                 cache,
@@ -1549,7 +1552,7 @@ impl ProtoChunk {
                 continue;
             };
             let feature_indices_to_run =
-                features_for_biomes_at_step(&possible_biomes, step, features_per_step);
+                features_for_biomes_at_step(&possible_biomes, step, &features_per_step);
 
             for global_index_of_feature in feature_indices_to_run {
                 let feature_enum = features_in_step[global_index_of_feature];
@@ -1711,17 +1714,14 @@ impl ProtoChunk {
             );
 
         for (i, set) in StructureSet::ALL.iter().enumerate() {
-            let allowed_biomes = &generator.structure_allowed_biomes[&i];
+            if let Some(ref enabled) = generator.enabled_structure_sets
+                && !enabled.contains(&i)
+            {
+                continue;
+            }
 
-            if !should_generate_structure(
-                &set.placement,
-                calculator,
-                self.x,
-                self.z,
-                global_cache,
-                self,
-                allowed_biomes,
-            ) {
+            if !should_generate_structure(&set.placement, calculator, self.x, self.z, global_cache)
+            {
                 continue;
             }
 
@@ -1794,7 +1794,7 @@ impl ProtoChunk {
             let center_z = chunk_pos::get_center_z(self.z);
             let start_y = height_sampler.estimate_ocean_floor_height(center_x, center_z);
             if !crate::generation::structure::structures::ocean_monument::has_valid_biomes(
-                &MultiNoiseBiomeSupplier::OVERWORLD,
+                &generator.biome_supplier,
                 &mut sampler,
                 self.x,
                 self.z,
@@ -1833,7 +1833,6 @@ impl ProtoChunk {
         debug_assert_eq!(self.stage, StagedChunkEnum::StructureStart);
         let random_config = &generator.random_config;
         let settings = generator.settings;
-        let dimension = &generator.dimension;
         let noise_router = &generator.base_router;
         let global_cache = &generator.global_structure_cache;
         let calculator = &generator.structure_calculator;
@@ -1845,18 +1844,7 @@ impl ProtoChunk {
 
         let seed = random_config.seed as i64;
 
-        let active_supplier = if *dimension == Dimension::THE_END {
-            ActiveSupplier::End(TheEndBiomeSupplier)
-        } else if *dimension == Dimension::THE_NETHER {
-            ActiveSupplier::Nether(MultiNoiseBiomeSupplier::NETHER)
-        } else {
-            ActiveSupplier::Overworld(MultiNoiseBiomeSupplier::OVERWORLD)
-        };
-
-        let base_supplier: &dyn BiomeSupplier = match &active_supplier {
-            ActiveSupplier::End(s) => s,
-            ActiveSupplier::Nether(s) | ActiveSupplier::Overworld(s) => s,
-        };
+        let base_supplier: &dyn BiomeSupplier = &generator.biome_supplier;
         let blender = Blender::empty();
         let biome_supplier = blender.get_biome_supplier(base_supplier);
         let multi_noise_config = MultiNoiseSamplerBuilderOptions::new(0, 0, 0);
@@ -1871,9 +1859,19 @@ impl ProtoChunk {
         let mut references = Vec::new();
         // Constant across every chunk in the dimension, so hoist it out of the loop
         // and out of the (cached) structure-start computation below.
-        let chunk_min_y = self.bottom_y() as i32;
+        // Matches vanilla WorldGenerationContext:
+        // minY = Math.max(heightAccessor.getMinY(), generator.getMinY())
+        // height = Math.min(heightAccessor.getHeight(), generator.getGenDepth())
+        let chunk_min_y = (self.generation_bottom_y() as i32).max(self.bottom_y() as i32);
+        let chunk_height = self.generation_height().min(self.height());
 
         for (set_index, set) in StructureSet::ALL.iter().enumerate() {
+            if let Some(ref enabled) = generator.enabled_structure_sets
+                && !enabled.contains(&set_index)
+            {
+                continue;
+            }
+
             let mut candidate_chunks = Vec::new();
 
             match &set.placement.placement_type {
@@ -1895,15 +1893,8 @@ impl ProtoChunk {
                         }
                     }
                 }
-                StructurePlacementType::ConcentricRings(rings) => {
-                    let allowed_biomes = Self::get_allowed_biomes(set);
-                    let strongholds = global_cache.get_or_calculate_strongholds(
-                        seed,
-                        rings,
-                        self,
-                        &allowed_biomes,
-                    );
-                    for &(cx, cz) in strongholds {
+                StructurePlacementType::ConcentricRings(_) => {
+                    for &(cx, cz) in global_cache.get_stronghold_chunks() {
                         if (cx - self.x).abs() <= 8 && (cz - self.z).abs() <= 8 {
                             candidate_chunks.push((cx, cz));
                         }
@@ -1918,8 +1909,6 @@ impl ProtoChunk {
                     candidate_chunk_x,
                     candidate_chunk_z,
                     global_cache,
-                    self,
-                    &generator.structure_allowed_biomes[&set_index],
                 ) {
                     continue;
                 }
@@ -1950,6 +1939,7 @@ impl ProtoChunk {
                                     ),
                                     sea_level: settings.sea_level,
                                     min_y: chunk_min_y,
+                                    height: chunk_height,
                                     height_sampler: Some(&mut height_sampler),
                                     structure_key: Some(entry.structure),
                                 };

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::decoration::armor_stand::ArmorStandEntity;
 use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase};
@@ -35,11 +36,11 @@ impl ItemBehaviour for ArmorStandItem {
         _cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // `ArmorStandItem.useOn` (`world/item/ArmorStandItem.java:28-31`): clicking the
         // underside of a block always fails, before any collision/entity check.
         if face == BlockDirection::Down {
-            return;
+            return BlockActionResult::Fail;
         }
 
         let world = player.world();
@@ -96,6 +97,9 @@ impl ItemBehaviour for ArmorStandItem {
                 );
             }
             item.decrement_unless_creative(player.gamemode.load(), 1);
+            BlockActionResult::Success
+        } else {
+            BlockActionResult::Fail
         }
     }
 

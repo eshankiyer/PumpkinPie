@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -69,7 +70,7 @@ impl ItemBehaviour for PotionItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &crate::server::Server,
-    ) {
+    ) -> BlockActionResult {
         let is_water = item
             .get_data_component::<PotionContentsImpl>()
             .is_some_and(|contents| {
@@ -80,7 +81,7 @@ impl ItemBehaviour for PotionItem {
             || !block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_CONVERTABLE_TO_MUD)
             || !is_water
         {
-            return;
+            return BlockActionResult::Pass;
         }
 
         let world = player.world();
@@ -132,6 +133,7 @@ impl ItemBehaviour for PotionItem {
             Block::MUD.default_state.id,
             BlockFlags::NOTIFY_ALL,
         );
+        BlockActionResult::Success
     }
 }
 

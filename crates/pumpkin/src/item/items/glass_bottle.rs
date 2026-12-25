@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::player::Player;
 use crate::item::item_utils::create_filled_result;
 use crate::item::{ItemBehaviour, ItemMetadata};
@@ -109,11 +110,11 @@ impl ItemBehaviour for GlassBottleItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let world = player.world();
 
         if block.id != Block::WATER_CAULDRON.id {
-            return;
+            return BlockActionResult::Pass;
         }
         let check_pos = location;
         let (check_block, check_state_id) = world.get_block_and_state_id(&check_pos);
@@ -169,7 +170,9 @@ impl ItemBehaviour for GlassBottleItem {
             // `ItemUtils.createFilledResult` (`ItemUtils.java:15-37`): `ItemStack::new` gives
             // POTION its water contents.
             create_filled_result(item, player, ItemStack::new(1, &Item::POTION), true);
+            return BlockActionResult::Success;
         }
+        BlockActionResult::Pass
     }
 
     fn as_any(&self) -> &dyn Any {

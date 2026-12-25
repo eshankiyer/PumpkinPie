@@ -8,6 +8,9 @@ use crate::screen_handler::{
 };
 use crate::slot::Slot;
 
+use crate::inventory::Inventory;
+use crate::inventory::SimpleInventory;
+use crate::window_property::PropertyDelegate;
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{DataComponentImpl, TrimImpl};
 use pumpkin_data::item_stack::ItemStack;
@@ -15,9 +18,6 @@ use pumpkin_data::screen::WindowType;
 use pumpkin_data::smithing;
 use pumpkin_data::statistic::StatisticCategory;
 use pumpkin_protocol::java::server::play::SlotActionType;
-use pumpkin_world::block::entities::PropertyDelegate;
-use pumpkin_world::inventory::Inventory;
-use pumpkin_world::inventory::SimpleInventory;
 
 pub const TEMPLATE_SLOT: usize = 0;
 pub const BASE_SLOT: usize = 1;

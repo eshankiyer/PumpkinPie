@@ -15,9 +15,9 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::statistic::StatisticCategory;
+use pumpkin_inventory::Inventory;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::vector3::Vector3;
-use pumpkin_world::inventory::Inventory;
 
 /// Vanilla `CrossbowItem#getShootingPower`: `1.6F` if the charged ammo is a firework
 /// rocket, else the usual `3.15F` arrow power.

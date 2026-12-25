@@ -1,9 +1,9 @@
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipes::RecipeIngredientTypes;
+use pumpkin_inventory::Inventory;
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_protocol::codec::recipe::OwnedRecipeIngredient;
-use pumpkin_world::inventory::Inventory;
 
 #[derive(Clone, Copy)]
 pub enum GenericIngredient<'a> {

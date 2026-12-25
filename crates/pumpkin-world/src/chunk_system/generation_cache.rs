@@ -728,7 +728,7 @@ impl Cache {
                         self,
                         block_registry,
                         &noise_gen.random_config,
-                        &noise_gen.dimension,
+                        &noise_gen.biome_supplier,
                     );
                 }
                 generator::WorldGenerator::Flat(_) => {

@@ -6920,6 +6920,9 @@ impl LivingEntity {
                 let resistance = self.get_attribute_value(&Attributes::KNOCKBACK_RESISTANCE);
                 self.entity
                     .apply_knockback(knockback_after_resistance(0.4, resistance), dx, dz);
+                // `Player.attack` sends the victim its motion at once, before friction and
+                // gravity decay it (`Player.java:1152-1156`); waiting for the per-tick sync
+                // would weaken the knockback a player feels.
                 self.entity.send_velocity();
             }
         }
@@ -7268,7 +7271,9 @@ impl EntityBase for LivingEntity {
             // dispatch dynamically, since `Mob`/`Player` `is_pushable` must not gate the pusher.
             if self.entity.entity_type == &EntityType::ARMOR_STAND {
                 caller.push_entities(caller);
-            } else {
+            } else if caller.get_mob().is_none_or(Mob::mob_pushes_entities) {
+                // `Bat.pushEntities` (`Bat.java:96-98`) is empty, so a bat takes no cramming
+                // damage either.
                 self.push_entities(caller);
             }
             // The shared movement emission path emits sounds and STEP/SWIM events after
@@ -7294,8 +7299,14 @@ impl EntityBase for LivingEntity {
 
         // Vanilla `ServerEntity` consumes `Entity.hurtMarked` after the entity tick and
         // sends motion even when the hit did not change velocity (`ServerEntity.java:225-228`).
+        // `Entity.needsSync` (a push, a jump) goes only to the players tracking the entity
+        // (`ServerEntity.java:173-196`): a player simulates its own pushes, and echoing the
+        // server's motion back would make it stutter.
+        let velocity_dirty = self.entity.velocity_dirty.swap(false, SeqCst);
         if self.entity.hurt_marked.swap(false, Relaxed) {
             self.entity.send_velocity();
+        } else if velocity_dirty {
+            self.entity.send_velocity_to_trackers();
         }
 
         // Fetch supporting blocks for players or other entities

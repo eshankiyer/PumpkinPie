@@ -29,11 +29,12 @@ use pumpkin_data::{
     sound::{Sound, SoundCategory},
     tag::Taggable,
 };
+use pumpkin_inventory::Inventory;
 use pumpkin_util::{
     GameMode,
     math::{position::BlockPos, vector3::Vector3},
 };
-use pumpkin_world::{inventory::Inventory, tick::TickPriority, world::BlockFlags};
+use pumpkin_world::{tick::TickPriority, world::BlockFlags};
 use uuid::Uuid;
 
 use crate::world::World;

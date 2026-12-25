@@ -2,13 +2,13 @@ use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::inventory::Inventory;
+use crate::window_property::PropertyDelegate;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion_brewing::{ITEM_RECIPES, POTION_RECIPES};
 use pumpkin_data::screen::WindowType;
 use pumpkin_data::tag::{self, Taggable};
-use pumpkin_world::block::entities::PropertyDelegate;
-use pumpkin_world::inventory::Inventory;
 
 use crate::player::player_inventory::PlayerInventory;
 use crate::screen_handler::{
@@ -406,7 +406,7 @@ pub fn create_brewing(
 mod tests {
     use super::*;
     use crate::anvil::anvil_screen_handler::tests::DummyPlayer;
-    use pumpkin_world::inventory::SimpleInventory;
+    use crate::inventory::SimpleInventory;
 
     struct NoProperties;
     impl PropertyDelegate for NoProperties {

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::EntityBase;
 use crate::entity::decoration::leash_knot::LeashKnotEntity;
 use crate::entity::player::Player;
@@ -33,11 +34,17 @@ impl ItemBehaviour for LeadItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         if !block.has_tag(&pumpkin_data::tag::Block::MINECRAFT_FENCES) {
-            return;
+            return BlockActionResult::Pass;
         }
-        let _ = bind_player_mobs(player, location);
+        // `LeadItem.bindPlayerMobs` (`LeadItem.java:37-65`) returns SUCCESS_SERVER when a mob
+        // was tied to the fence, PASS otherwise.
+        if bind_player_mobs(player, location) {
+            BlockActionResult::SuccessServer
+        } else {
+            BlockActionResult::Pass
+        }
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

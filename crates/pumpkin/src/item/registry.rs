@@ -1,3 +1,4 @@
+use crate::block::registry::BlockActionResult;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::server::Server;
@@ -11,6 +12,10 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 use super::{ItemBehaviour, ItemMetadata};
+
+pub(crate) const fn should_try_block_placement(result: &BlockActionResult) -> bool {
+    matches!(result, BlockActionResult::Pass)
+}
 
 #[derive(Default)]
 pub struct ItemRegistry {
@@ -87,6 +92,19 @@ impl ItemRegistry {
             .filter(|&d| d > 0)
     }
 
+    /// `ItemCooldowns.isOnCooldown`: keyed by the `use_cooldown` component's group, falling back
+    /// to the item id.
+    #[must_use]
+    pub fn is_on_cooldown(stack: &ItemStack, player: &Player) -> bool {
+        let group = stack
+            .get_use_cooldown()
+            .and_then(|cooldown| cooldown.cooldown_group.clone())
+            .unwrap_or_else(|| stack.item.registry_key.to_string());
+        player.is_on_cooldown(&group)
+    }
+
+    /// `ItemStack.useOn` (`ItemStack.java:357-371`). The caller checks the cooldown first, and
+    /// using an item on a block never starts one: only `ItemStack.use` and `finishUsingItem` do.
     #[expect(clippy::too_many_arguments)]
     pub fn use_on_block(
         &self,
@@ -97,25 +115,11 @@ impl ItemRegistry {
         cursor_pos: Vector3<f32>,
         block: &Block,
         server: &Server,
-    ) {
-        let cooldown = stack.get_use_cooldown().cloned();
-        let cooldown_group = cooldown
-            .as_ref()
-            .and_then(|c| c.cooldown_group.clone())
-            .unwrap_or_else(|| stack.item.registry_key.to_string());
-
-        if player.is_on_cooldown(&cooldown_group) {
-            return;
-        }
-
-        let pumpkin_item = self.get_pumpkin_item(stack.item.id);
-        if let Some(pumpkin_item) = pumpkin_item {
-            pumpkin_item.use_on_block(stack, player, location, face, cursor_pos, block, server);
-        }
-
-        if let Some(cooldown) = cooldown {
-            player.start_cooldown(cooldown_group, (cooldown.seconds * 20.0) as i32);
-        }
+    ) -> BlockActionResult {
+        self.get_pumpkin_item(stack.item.id)
+            .map_or(BlockActionResult::Pass, |pumpkin_item| {
+                pumpkin_item.use_on_block(stack, player, location, face, cursor_pos, block, server)
+            })
     }
 
     pub fn use_on_entity(
@@ -155,5 +159,26 @@ impl ItemRegistry {
     #[must_use]
     pub fn get_pumpkin_item(&self, item: u16) -> Option<&Arc<dyn ItemBehaviour>> {
         self.items.get(&item)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_try_block_placement;
+    use crate::block::registry::BlockActionResult;
+
+    #[test]
+    fn block_placement_only_follows_pass() {
+        assert!(should_try_block_placement(&BlockActionResult::Pass));
+
+        for result in [
+            BlockActionResult::Success,
+            BlockActionResult::SuccessServer,
+            BlockActionResult::Consume,
+            BlockActionResult::Fail,
+            BlockActionResult::PassToDefaultBlockAction,
+        ] {
+            assert!(!should_try_block_placement(&result));
+        }
     }
 }

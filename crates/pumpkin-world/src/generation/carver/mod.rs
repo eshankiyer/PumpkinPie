@@ -3,6 +3,7 @@ pub mod cave;
 pub mod mask;
 
 use crate::ProtoChunk;
+use crate::biome::ActiveBiomeSupplier;
 use crate::generation::GlobalRandomConfig;
 use crate::generation::generator::VanillaGenerator;
 use crate::generation::noise::aquifer_sampler::CarverAquiferSampler;
@@ -13,18 +14,16 @@ use crate::generation::noise::router::surface_height_sampler::{
 use crate::generation::surface::rule::try_apply_material_rule;
 use crate::generation::surface::terrain::SurfaceTerrainBuilder;
 use crate::generation::surface::{MaterialRuleContext, steep_material_condition};
+use pumpkin_data::biome::Biome;
 use pumpkin_data::block_state::BlockState;
-use pumpkin_data::carver::{CANYON, CAVE, CAVE_EXTRA_UNDERGROUND, NETHER_CAVE};
 use pumpkin_data::carver::{CarverAdditionalConfig, CarverConfig};
 use pumpkin_data::chunk_gen_settings::MaterialRule;
+#[cfg(test)]
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::random::{RandomGenerator, RandomImpl};
-
-const OVERWORLD_CARVERS: [&CarverConfig; 3] = [&CAVE, &CAVE_EXTRA_UNDERGROUND, &CANYON];
-const NETHER_CARVERS: [&CarverConfig; 1] = [&NETHER_CAVE];
 
 pub struct CarverBlockIds {
     pub air: &'static BlockState,
@@ -125,7 +124,7 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
     let chunk_z = chunk.z;
     let chunk_pos = Vector2::new(chunk_x, chunk_z);
 
-    let carvers_to_use = carvers_for_dimension(&generator.dimension);
+    let carvers_to_use = carvers_for_source(&generator.biome_supplier);
 
     let start_x = crate::generation::positions::chunk_pos::start_block_x(chunk_x);
     let start_z = crate::generation::positions::chunk_pos::start_block_z(chunk_z);
@@ -185,8 +184,6 @@ pub fn carve(chunk: &mut ProtoChunk, generator: &VanillaGenerator) {
             let carver_z = chunk_z + dz;
             let carver_chunk_pos = Vector2::new(carver_x, carver_z);
 
-            // In vanilla, carvers are per-biome. Here we use the hardcoded list but
-            // maintain the random seed logic.
             for (index, &config) in carvers_to_use.iter().enumerate() {
                 let seed = get_large_feature_seed(
                     generator.random_config.seed + index as u64,
@@ -249,13 +246,19 @@ const fn new_carver_random(seed: u64) -> RandomGenerator {
     ))
 }
 
-fn carvers_for_dimension(dimension: &Dimension) -> &'static [&'static CarverConfig] {
-    if dimension == &Dimension::OVERWORLD {
-        &OVERWORLD_CARVERS
-    } else if dimension == &Dimension::THE_NETHER {
-        &NETHER_CARVERS
-    } else {
-        &[]
+/// The carvers of the biomes a source can produce.
+///
+/// Vanilla reads them from the biome at the corner of every source chunk
+/// (`NoiseBasedChunkGenerator.applyCarvers`), but all biomes of one source list the same
+/// carvers, so one of them stands for the rest and no biome has to be sampled.
+fn carvers_for_source(supplier: &ActiveBiomeSupplier) -> &'static [&'static CarverConfig] {
+    match supplier {
+        ActiveBiomeSupplier::MultiNoise(source) if source.is_nether() => {
+            Biome::NETHER_WASTES.carvers
+        }
+        ActiveBiomeSupplier::MultiNoise(_) => Biome::PLAINS.carvers,
+        ActiveBiomeSupplier::End(_) => Biome::THE_END.carvers,
+        ActiveBiomeSupplier::Fixed(source) => source.biome.carvers,
     }
 }
 
@@ -424,7 +427,9 @@ fn with_carve_run_options<F>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::generation::generator::biome_finder::possible_biomes;
     use pumpkin_data::Block;
+    use pumpkin_data::carver::CANYON;
     use pumpkin_data::chunk_gen_settings::{
         BlockMaterialRule, ConditionMaterialRule, MaterialCondition, SequenceMaterialRule,
         WaterMaterialCondition,
@@ -452,6 +457,27 @@ mod tests {
     static WATER_SENSITIVE_RULE: MaterialRule = MaterialRule::Sequence(SequenceMaterialRule {
         sequence: &WATER_SENSITIVE_RULES,
     });
+
+    #[test]
+    fn all_biomes_of_a_source_share_their_carvers() {
+        for (dimension, count) in [
+            (Dimension::OVERWORLD, 3),
+            (Dimension::THE_NETHER, 1),
+            (Dimension::THE_END, 0),
+        ] {
+            let carvers = carvers_for_source(&ActiveBiomeSupplier::from_dimension(&dimension));
+            assert_eq!(carvers.len(), count);
+            for id in possible_biomes(&dimension) {
+                let biome = Biome::from_id(id).unwrap();
+                assert_eq!(
+                    format!("{:?}", biome.carvers),
+                    format!("{carvers:?}"),
+                    "{}",
+                    biome.registry_id
+                );
+            }
+        }
+    }
 
     #[test]
     fn overworld_has_aquifer() {

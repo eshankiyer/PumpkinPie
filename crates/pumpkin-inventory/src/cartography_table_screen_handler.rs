@@ -6,6 +6,8 @@ use crate::player::player_inventory::PlayerInventory;
 use crate::screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour};
 use crate::slot::{PredicateSlot, Slot};
 
+use crate::inventory::Inventory;
+use crate::inventory::SimpleInventory;
 use pumpkin_data::data_component_impl::{
     DataComponentImpl, MapIdImpl, MapPostProcessing, MapPostProcessingImpl,
 };
@@ -14,8 +16,6 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::screen::WindowType;
 use pumpkin_data::sound::Sound;
 use pumpkin_protocol::java::server::play::SlotActionType;
-use pumpkin_world::inventory::Inventory;
-use pumpkin_world::inventory::SimpleInventory;
 
 /// `CartographyTableMenu.INV_SLOT_START` (`CartographyTableMenu.java:21`).
 const INV_SLOT_START: i32 = 3;

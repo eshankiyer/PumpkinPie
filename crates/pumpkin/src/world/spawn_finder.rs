@@ -471,7 +471,7 @@ fn has_fluid_collision(world: &World, bounding_box: BoundingBox) -> bool {
         }
 
         let fluid_min_y = f64::from(pos.0.y);
-        let fluid_max_y = fluid_min_y + world.get_fluid_height(&pos, fluid, state);
+        let fluid_max_y = fluid_min_y + f64::from(world.get_fluid_height(&pos, fluid, &state));
         fluid_max_y > bounding_box.min.y && fluid_min_y < bounding_box.max.y
     })
 }

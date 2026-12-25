@@ -626,11 +626,7 @@ impl RegionalDifficulty {
 #[must_use]
 fn moon_brightness(time_of_day: i64) -> f32 {
     let phase = (time_of_day / 24000 % 8) as i32;
-    if phase == 0 {
-        1.0
-    } else {
-        1.0 - (phase - 4).abs() as f32 / 4.0
-    }
+    (phase - 4).abs() as f32 / 4.0
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1123,7 +1119,7 @@ mod tests {
         available_spawn_enchantment_results, clear_enchantments,
         enchant_item_from_mob_spawn_equipment, enchant_item_from_single_enchantment,
         enchant_spawned_armor, enchant_spawned_equipment, enchant_spawned_weapon,
-        mob_spawn_equipment_base_cost, mob_spawn_equipment_provider_enchant,
+        mob_spawn_equipment_base_cost, mob_spawn_equipment_provider_enchant, moon_brightness,
         select_spawn_enchantments, weighted_random_enchantment,
     };
     use pumpkin_data::data_component_impl::{EnchantableImpl, EnchantmentsImpl};
@@ -1563,6 +1559,30 @@ mod tests {
             assert!(
                 def.enchanted,
                 "{name} calls populateDefaultEquipmentEnchantments"
+            );
+        }
+    }
+
+    #[test]
+    fn moon_brightness_matches_the_vanilla_phase_table() {
+        let expected = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
+        for (phase, want) in expected.into_iter().enumerate() {
+            let time_of_day = phase as i64 * 24000;
+            assert!(
+                (moon_brightness(time_of_day) - want).abs() < f32::EPSILON,
+                "phase {phase}: got {}, want {want}",
+                moon_brightness(time_of_day)
+            );
+        }
+    }
+
+    #[test]
+    fn moon_brightness_wraps_every_eight_days() {
+        for phase in 0..8i64 {
+            assert!(
+                (moon_brightness(phase * 24000) - moon_brightness((phase + 8) * 24000)).abs()
+                    < f32::EPSILON,
+                "phase {phase} does not wrap"
             );
         }
     }

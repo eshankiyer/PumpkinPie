@@ -15,7 +15,7 @@ use pumpkin_util::math::vector3::Vector3;
 
 use crate::block::entities::{BlockEntity, PropertyDelegate};
 use crate::world::World;
-use pumpkin_world::inventory::{Clearable, Inventory};
+use pumpkin_inventory::{Clearable, Inventory};
 
 pub struct BeaconBlockEntity {
     pub position: BlockPos,

@@ -8,8 +8,10 @@ impl JavaClient {
         let version = self.version.load();
 
         if version.supports_configuration_state() {
-            self.send_packet(&CFeatureFlags::new(&["minecraft:vanilla".to_string()]))
-                .await;
+            if version < JavaMinecraftVersion::V_1_20_5 {
+                let features = server.get_enabled_features();
+                self.send_packet(&CFeatureFlags::new(&features)).await;
+            }
 
             let test_instance_entries =
                 server.datapack_manager.get_test_instance_registry_entries();
@@ -28,9 +30,8 @@ impl JavaClient {
                     if reg.registry_id == "minecraft:test_instance" {
                         sent_test_instance = true;
 
-                        // Datapack tests come on top of the built-in entries
-                        // (`minecraft:always_pass`), which are not block based and so are not
-                        // among the loaded ones.
+                        // Loaded tests come on top of the built-in entries and replace those with
+                        // the same id (`minecraft:always_pass`).
                         reg.registry_entries.retain(|built_in| {
                             !test_instance_entries
                                 .iter()

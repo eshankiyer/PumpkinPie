@@ -702,7 +702,8 @@ impl EntityBase for TridentEntity {
                     1.0,
                     0.0,
                 );
-                world.broadcast_packet_all(&sound_packet);
+                let chunk_pos = entity.chunk_pos.load();
+                world.broadcast_to_chunk(chunk_pos, &sound_packet);
 
                 // Channeling (enchantment/channeling.json): post_attack summons a
                 // lightning bolt on the victim, gated on thundering weather and the

@@ -19,7 +19,7 @@ use pumpkin_data::tag::Block::MINECRAFT_PREVENT_MOB_SPAWNING_INSIDE;
 use pumpkin_data::tag::Fluid::{MINECRAFT_LAVA, MINECRAFT_WATER};
 use pumpkin_data::tag::Taggable;
 use pumpkin_data::tag::WorldgenBiome::MINECRAFT_REDUCE_WATER_AMBIENT_SPAWNS;
-use pumpkin_data::{Block, BlockDirection, BlockState};
+use pumpkin_data::{Block, BlockDirection, BlockState, SpawnFloorPredicate};
 use pumpkin_util::GameMode;
 use pumpkin_util::math::boundingbox::{BoundingBox, EntityDimensions};
 use pumpkin_util::math::get_section_cord;
@@ -1152,7 +1152,7 @@ pub fn is_spawn_position_ok(
             let up = world.get_block_state(&block_pos.up());
             let cur = world.get_block_state(block_pos);
             // TODO: blockState.allowsSpawning
-            let is_valid_spawn_below = is_valid_spawn_support(down, entity_type);
+            let is_valid_spawn_below = is_valid_spawn_floor(down, entity_type);
 
             if is_valid_spawn_below {
                 is_valid_empty_spawn_block(cur, entity_type)
@@ -1201,7 +1201,7 @@ pub fn is_spawn_position_ok_cache(
             let up = GenerationCache::get_block_state(cache, &up_pos).to_state();
 
             // Logic: solid surface below and low enough light level (if applicable in generation)
-            let is_valid_spawn_below = is_valid_spawn_support(down, entity_type);
+            let is_valid_spawn_below = is_valid_spawn_floor(down, entity_type);
 
             if is_valid_spawn_below {
                 is_valid_empty_spawn_block(state, entity_type)
@@ -1345,34 +1345,22 @@ pub fn is_valid_empty_spawn_block(
 
 /// Matches the support-block portion of vanilla `Mob.checkMobSpawnRules` (Mob.java:810-815),
 /// which delegates to `BlockState.isValidSpawn`. The default predicate is a sturdy top face
-/// plus a light emission below 14 (BlockBehaviour.java:1006-1009); the blocks listed here are
-/// the ones whose `BlockBehaviour.Properties.isValidSpawn` is overridden in `Blocks.java`, so a
-/// generic sturdy top-face check is not sufficient for them.
-fn is_valid_spawn_support(state: &'static BlockState, entity_type: &'static EntityType) -> bool {
-    let block = Block::from_state_id(state.id);
-
-    match block.name {
-        // `Blocks::never`: bedrock 282, glass 635, moving_piston 833, repeater 2132,
-        // barrier 2935, chorus_flower 3642, scaffolding 4378, tinted_glass 5114.
-        "bedrock" | "glass" | "moving_piston" | "repeater" | "barrier" | "chorus_flower"
-        | "scaffolding" | "tinted_glass" => false,
-        // `Blocks::never` for every trapdoor (Blocks.java:2145-2244, 2953, 4727, 4737, 5242)
-        // and every copper grate variant (Blocks.java:5255).
-        name if name.ends_with("_trapdoor") || name.ends_with("copper_grate") => false,
-        // `Blocks::always`: soul_sand 2025, carved_pumpkin 2102, jack_o_lantern 2113,
-        // redstone_lamp 2604, mud 5476. The light emitters among these spawn despite the
-        // default predicate's luminance limit, which is why the override exists.
-        "soul_sand" | "carved_pumpkin" | "jack_o_lantern" | "redstone_lamp" | "mud" => true,
-        // `Blocks::ocelotOrParrot` (Blocks.java:5728-5730), set by `leavesProperties`
-        // (5761-5773) and by the cherry and pale oak leaves registrations (584, 603).
-        name if name.ends_with("_leaves") => {
-            entity_type.id == EntityType::OCELOT.id || entity_type.id == EntityType::PARROT.id
+/// plus a light emission below 14 (BlockBehaviour.java:1006-1009); the blocks whose
+/// `BlockBehaviour.Properties.isValidSpawn` is overridden in `Blocks.java` are listed in
+/// `assets/spawn_floor_predicates.json`.
+#[must_use]
+fn is_valid_spawn_floor(state: &'static BlockState, entity_type: &'static EntityType) -> bool {
+    match Block::from_state_id(state.id).spawn_floor_predicate() {
+        SpawnFloorPredicate::Default => {
+            state.is_side_solid(BlockDirection::Up) && state.luminance < 14
         }
-        // Polar-bear-only overrides: ice 1954, frosted_ice 3735.
-        "ice" | "frosted_ice" => entity_type.id == EntityType::POLAR_BEAR.id,
-        // `entityType.fireImmune()` (Blocks.java:3747).
-        "magma_block" => entity_type.fire_immune,
-        _ => state.is_side_solid(BlockDirection::Up) && state.luminance < 14,
+        SpawnFloorPredicate::Never => false,
+        SpawnFloorPredicate::Always => true,
+        SpawnFloorPredicate::OcelotOrParrot => {
+            entity_type == &EntityType::OCELOT || entity_type == &EntityType::PARROT
+        }
+        SpawnFloorPredicate::PolarBear => entity_type == &EntityType::POLAR_BEAR,
+        SpawnFloorPredicate::FireImmune => entity_type.fire_immune,
     }
 }
 
@@ -1381,7 +1369,7 @@ mod tests {
     use super::{
         IndexedRandom, can_spawn_in_water, counts_for_natural_spawning,
         is_right_distance_to_player_and_spawn_point, is_spawner_allowed_in_biome,
-        is_valid_empty_spawn_block, is_valid_spawn_support, spawn_dimensions,
+        is_valid_empty_spawn_block, is_valid_spawn_floor, spawn_dimensions,
     };
     use pumpkin_data::Block;
     use pumpkin_data::biome::{Biome, Spawner};
@@ -1404,51 +1392,51 @@ mod tests {
     /// the default sturdy-face arm.
     #[test]
     fn support_overrides_match_blocks_is_valid_spawn_predicates() {
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::BEDROCK.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::COPPER_GRATE.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::WAXED_OXIDIZED_COPPER_GRATE.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::IRON_TRAPDOOR.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::JACK_O_LANTERN.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::SOUL_SAND.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::OAK_LEAVES.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::OAK_LEAVES.default_state,
             &EntityType::PARROT
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::FLOWERING_AZALEA_LEAVES.default_state,
             &EntityType::OCELOT
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::ICE.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::ICE.default_state,
             &EntityType::POLAR_BEAR
         ));
-        assert!(is_valid_spawn_support(
+        assert!(is_valid_spawn_floor(
             Block::STONE.default_state,
             &EntityType::ZOMBIE
         ));
@@ -1459,11 +1447,11 @@ mod tests {
     /// the ocelot-or-parrot override.
     #[test]
     fn firefly_bush_takes_the_default_support_predicate() {
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::FIREFLY_BUSH.default_state,
             &EntityType::ZOMBIE
         ));
-        assert!(!is_valid_spawn_support(
+        assert!(!is_valid_spawn_floor(
             Block::FIREFLY_BUSH.default_state,
             &EntityType::PARROT
         ));
@@ -1473,8 +1461,8 @@ mod tests {
     fn magma_support_requires_fire_immunity() {
         let magma = &Block::MAGMA_BLOCK.default_state;
 
-        assert!(!is_valid_spawn_support(magma, &EntityType::ZOMBIE));
-        assert!(is_valid_spawn_support(magma, &EntityType::BLAZE));
+        assert!(!is_valid_spawn_floor(magma, &EntityType::ZOMBIE));
+        assert!(is_valid_spawn_floor(magma, &EntityType::BLAZE));
     }
 
     /// Vanilla `WeightedList` picks entries proportionally to `weight` (e.g. `warm_ocean`'s
@@ -1672,5 +1660,28 @@ mod tests {
         assert_eq!(spawn_dimensions(&EntityType::SLIME).width, 2.08);
         assert_eq!(spawn_dimensions(&EntityType::MAGMA_CUBE).height, 2.08);
         assert_eq!(spawn_dimensions(&EntityType::SULFUR_CUBE).width, 0.98);
+    }
+
+    #[test]
+    fn vanilla_spawn_floor_predicates_are_preserved() {
+        for (block, entity_type, expected) in [
+            (&Block::BEDROCK, &EntityType::CREEPER, false),
+            (&Block::STONE, &EntityType::CREEPER, true),
+            (&Block::GLASS, &EntityType::CREEPER, false),
+            (&Block::OAK_LEAVES, &EntityType::OCELOT, true),
+            (&Block::OAK_LEAVES, &EntityType::CREEPER, false),
+            (&Block::ICE, &EntityType::POLAR_BEAR, true),
+            (&Block::ICE, &EntityType::CREEPER, false),
+            (&Block::MAGMA_BLOCK, &EntityType::BLAZE, true),
+            (&Block::MAGMA_BLOCK, &EntityType::CREEPER, false),
+            (&Block::JACK_O_LANTERN, &EntityType::CREEPER, true),
+        ] {
+            assert_eq!(
+                is_valid_spawn_floor(block.default_state, entity_type),
+                expected,
+                "{}",
+                block.name
+            );
+        }
     }
 }

@@ -1,6 +1,7 @@
 // Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::{EntityBase, player::Player};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
@@ -30,7 +31,6 @@ impl ItemMetadata for AxeItem {
 }
 
 impl ItemBehaviour for AxeItem {
-    #[expect(clippy::too_many_lines)]
     fn use_on_block(
         &self,
         _item: &mut ItemStack,
@@ -40,14 +40,14 @@ impl ItemBehaviour for AxeItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         // I tried to follow mojang order of doing things.
         let world = player.world();
         let replacement_block = try_use_axe(block.id);
         // First we try to strip the block. by getting his equivalent and applying it the axis.
 
         // If there is a strip equivalent.
-        let changed = if let Some((replacement, action)) = replacement_block {
+        if let Some((replacement, action)) = replacement_block {
             let new_block = replacement.to_block();
             // Bamboo blocks are pillars too, but they are not part of the logs tag.
             let new_state_id = if block.has_tag(&tag::Block::MINECRAFT_LOGS)
@@ -162,14 +162,12 @@ impl ItemBehaviour for AxeItem {
                 }
             }
 
-            true
-        } else {
-            false
-        };
-
-        if changed && player.gamemode.load() != GameMode::Creative {
-            player.damage_held_item(1);
+            if player.gamemode.load() != GameMode::Creative {
+                player.damage_held_item(1);
+            }
+            return BlockActionResult::Success;
         }
+        BlockActionResult::Pass
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

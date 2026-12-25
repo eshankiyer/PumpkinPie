@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -63,11 +64,11 @@ impl ItemBehaviour for MinecartItem {
         _cursor_pos: Vector3<f32>,
         block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let world = player.world();
 
         if !block.has_tag(&tag::Block::MINECRAFT_RAILS) {
-            return;
+            return BlockActionResult::Fail;
         }
         let state_id = world.get_block_state_id(&location);
         let is_ascending = if PoweredRailLikeProperties::handles_block_id(block.id) {
@@ -106,6 +107,7 @@ impl ItemBehaviour for MinecartItem {
 
         // Vanilla `MinecartItem#useOn` ends with `itemStack.shrink(1)`.
         item.decrement_unless_creative(player.gamemode.load(), 1);
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

@@ -25,12 +25,12 @@ use std::sync::{
 
 use crate::screen_handler::InventoryPlayer;
 
+use crate::inventory::Inventory;
 use pumpkin_data::Enchantment;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::Taggable;
-use pumpkin_world::inventory::Inventory;
 
 fn clone_stack_for_creative(stack: &ItemStack) -> ItemStack {
     // `Slot.safeClone` (`Slot.java:125-128`) returns no stack for an empty slot and otherwise

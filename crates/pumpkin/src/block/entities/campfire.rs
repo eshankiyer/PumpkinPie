@@ -6,11 +6,11 @@ use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipes::{CookingRecipeKind, get_cooking_recipe_with_ingredient};
+use pumpkin_inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::chunk::io::Dirtiable;
-use pumpkin_world::inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -376,8 +376,8 @@ impl Clearable for CampfireBlockEntity {
 mod tests {
     use super::{BlockEntity, CampfireBlockEntity};
     use pumpkin_data::{item::Item, item_stack::ItemStack};
+    use pumpkin_inventory::Inventory;
     use pumpkin_util::math::position::BlockPos;
-    use pumpkin_world::inventory::Inventory;
 
     #[test]
     fn chunk_data_contains_campfire_items() {

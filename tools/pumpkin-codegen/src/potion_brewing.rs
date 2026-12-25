@@ -140,3 +140,13 @@ pub fn build() -> TokenStream {
         pub const POTION_RECIPES: [PotionRecipe; #potion_len] = [#(#potion_recipes_tokens)*];
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_potion_brewing() {
+        let _ = build();
+    }
+}

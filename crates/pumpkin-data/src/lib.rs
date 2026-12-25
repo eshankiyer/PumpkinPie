@@ -436,7 +436,7 @@ pub use block_rotation::{Mirror, Rotation, transform_block_properties, transform
 #[cfg(feature = "block")]
 pub use block_state::{BlockState, BlockStateId, light_shape_occludes};
 #[cfg(feature = "block")]
-pub use blocks::{Block, BlockId};
+pub use blocks::{Block, BlockId, SpawnFloorPredicate};
 
 #[cfg(feature = "chunk_gen_settings")]
 #[rustfmt::skip]

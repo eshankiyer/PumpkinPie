@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::decoration::item_frame::ItemFrameEntity;
@@ -51,18 +52,18 @@ impl ItemBehaviour for ItemFrameItem {
         _cursor_pos: Vector3<f32>,
         _block: &Block,
         _server: &Server,
-    ) {
+    ) -> BlockActionResult {
         let target = BlockPos(location.0 + face.to_offset());
         // `ItemFrameItem.mayPlace` overrides `HangingEntityItem.mayPlace` and checks
         // `isInsideBuildHeight(blockPos)` without rejecting vertical directions.
         let world = player.world();
         if !world.is_in_height_limit(target.0.y) {
-            return;
+            return BlockActionResult::Fail;
         }
         // `ItemFrameItem.mayPlace` delegates to `Player.mayUseItemAt`
         // (`ItemFrameItem.java:14-17`).
         if !player.may_use_item_at(&target, face, item) {
-            return;
+            return BlockActionResult::Fail;
         }
 
         // `Vec3.atCenterOf(blockPos).relative(direction, -0.46875)` (line 116).
@@ -84,10 +85,10 @@ impl ItemBehaviour for ItemFrameItem {
                 && border.contains(pop_box.max.x - 1.0e-5, pop_box.max.z - 1.0e-5)
         };
         if !inside_border {
-            return;
+            return BlockActionResult::Consume;
         }
         if !world.is_space_empty(pop_box) {
-            return;
+            return BlockActionResult::Consume;
         }
         // `HangingEntity.canCoexist` (`HangingEntity.java:98-105`): only other hanging
         // entities (frames, glow frames, paintings) can block a placement -- unlike
@@ -100,7 +101,7 @@ impl ItemBehaviour for ItemFrameItem {
             is_hanging_entity && entity.data.load(Ordering::Relaxed) == i32::from(face.to_index())
         });
         if blocked_by_hanging_entity {
-            return;
+            return BlockActionResult::Consume;
         }
 
         let entity_type = Self::entity_type(item.item);
@@ -110,7 +111,7 @@ impl ItemBehaviour for ItemFrameItem {
 
         // `HangingEntity.survives` (`HangingEntity.java:82-92`): support-block check.
         if !frame.survives() {
-            return;
+            return BlockActionResult::Consume;
         }
 
         let is_glow = entity_type == &EntityType::GLOW_ITEM_FRAME;
@@ -135,6 +136,7 @@ impl ItemBehaviour for ItemFrameItem {
 
         world.spawn_entity(Arc::new(frame));
         item.decrement_unless_creative(player.gamemode.load(), 1);
+        BlockActionResult::Success
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
