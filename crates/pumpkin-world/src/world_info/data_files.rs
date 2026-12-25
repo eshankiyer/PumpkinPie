@@ -1518,6 +1518,38 @@ mod saved_data_tests {
     /// `MapIndex` stores the LAST issued id and defaults to -1, so a fresh world
     /// hands out 0 first (`MapIndex.java:12,27-31`).
     #[test]
+    fn saved_flat_world_keeps_its_layers_and_biome() {
+        let mut settings = crate::world_info::WorldGenSettings::from_preset_name(
+            "flat",
+            pumpkin_util::world_seed::Seed(42),
+        )
+        .unwrap();
+        let mut void = crate::world_info::FlatLevelGeneratorPreset::from_name("the_void")
+            .unwrap()
+            .settings;
+        void.lakes = true;
+        settings
+            .dimensions
+            .get_mut("minecraft:overworld")
+            .unwrap()
+            .generator
+            .settings = Some(crate::world_info::GeneratorSettings::Compound(
+            serde_json::to_value(&void).unwrap(),
+        ));
+
+        let temp_dir = TempDir::new().unwrap();
+        super::write_world_gen_settings(temp_dir.path(), &settings, 4903).unwrap();
+        let loaded = super::read_world_gen_settings(temp_dir.path()).unwrap();
+        let loaded = loaded.dimensions["minecraft:overworld"]
+            .generator
+            .settings
+            .as_ref()
+            .unwrap()
+            .as_flat_settings();
+        assert_eq!(loaded, Some(void));
+    }
+
+    #[test]
     fn map_index_stores_last_id_not_next_id() {
         let dir = TempDir::new().unwrap();
         write_next_map_id(dir.path(), 0, 4567).unwrap();

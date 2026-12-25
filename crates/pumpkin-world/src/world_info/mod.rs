@@ -235,7 +235,9 @@ impl GeneratorSettings {
             Self::Reference(preset_name) => {
                 FlatLevelGeneratorPreset::from_name(preset_name).map(|p| p.settings)
             }
-            Self::Compound(val) => serde_json::from_value(val.clone()).ok(),
+            Self::Compound(val) => serde_json::from_value(val.clone())
+                .inspect_err(|error| tracing::warn!("Invalid flat world settings: {error}"))
+                .ok(),
         }
     }
 }
@@ -329,6 +331,21 @@ pub struct FlatPresetLayer {
     pub height: i32,
 }
 
+/// Settings read back from `world_gen_settings.dat` have bytes where the presets have booleans,
+/// because NBT has no boolean tag.
+fn bool_or_byte<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum BoolOrByte {
+        Bool(bool),
+        Byte(i64),
+    }
+    Ok(match BoolOrByte::deserialize(deserializer)? {
+        BoolOrByte::Bool(value) => value,
+        BoolOrByte::Byte(value) => value != 0,
+    })
+}
+
 const fn default_layer_height() -> i32 {
     1
 }
@@ -336,9 +353,9 @@ const fn default_layer_height() -> i32 {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct FlatPresetSettings {
     pub biome: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "bool_or_byte")]
     pub features: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "bool_or_byte")]
     pub lakes: bool,
     #[serde(default)]
     pub layers: Vec<FlatPresetLayer>,

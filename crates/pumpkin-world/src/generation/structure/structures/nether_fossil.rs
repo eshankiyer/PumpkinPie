@@ -82,12 +82,10 @@ impl StructureGenerator for NetherFossilGenerator {
 
         let mut y = initial_y;
         if let Some(sampler) = context.height_sampler.as_deref_mut() {
-            let mut checked_column = false;
             while y > context.sea_level {
                 let Some(current) = sampler.sample_column_block(x, z, y) else {
                     break;
                 };
-                checked_column = true;
                 y -= 1;
                 let below = sampler
                     .sample_column_block(x, z, y)
@@ -100,7 +98,8 @@ impl StructureGenerator for NetherFossilGenerator {
                 }
             }
 
-            if checked_column && y <= context.sea_level {
+            // `NetherFossilStructure.java:48` rejects these even if the roll itself was at sea level.
+            if y <= context.sea_level {
                 return None;
             }
         }
@@ -348,6 +347,31 @@ mod tests {
                     pos.start_pos.0.y
                 );
             }
+        }
+    }
+
+    #[test]
+    fn nether_fossil_never_starts_at_sea_level() {
+        // `uniform(32, 125)` rolls the sea level itself about once in 94 tries.
+        for seed in 0..2000 {
+            let mut sampler = MockColumnSampler { ground_y: 20 };
+            let context = StructureGeneratorContext {
+                seed,
+                chunk_x: 0,
+                chunk_z: 0,
+                random: crate::generation::structure::structures::create_chunk_random(seed, 0, 0),
+                sea_level: 32,
+                min_y: 0,
+                height: 128,
+                height_sampler: Some(&mut sampler),
+                structure_key: Some(pumpkin_data::structures::StructureKeys::NetherFossil),
+            };
+            assert!(
+                NetherFossilGenerator
+                    .get_structure_position(context)
+                    .is_none(),
+                "seed {seed} placed a fossil without ground"
+            );
         }
     }
 
