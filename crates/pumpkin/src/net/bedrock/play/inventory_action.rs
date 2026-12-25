@@ -261,32 +261,15 @@ impl BedrockClient {
                         held_item = client_stack;
                     }
 
-                    let stack_before_block_use = held_item.clone();
-                    let result = server.block_registry.use_with_item(
-                        block,
-                        player,
-                        &data.block_position,
-                        &BlockHitResult {
-                            face: &face,
-                            cursor_pos: &data.click_position,
-                        },
-                        &mut held_item,
-                        &EquipmentSlot::MAIN_HAND,
-                        &server,
-                        &world,
-                    );
+                    // `ServerPlayerGameMode.useItemOn` skips the block while the player sneaks
+                    // with something in either hand.
+                    let suppress_using_block = player.get_entity().is_sneaking()
+                        && (!held_item.is_empty()
+                            || !player.inventory().off_hand_item().is_empty());
 
-                    if result.consumes_action() {
-                        player.write_back_used_stack(
-                            Hand::Right,
-                            &stack_before_block_use,
-                            held_item,
-                        );
-                        return;
-                    }
-
-                    if matches!(result, BlockActionResult::PassToDefaultBlockAction) {
-                        let result = server.block_registry.on_use(
+                    if !suppress_using_block {
+                        let stack_before_block_use = held_item.clone();
+                        let result = server.block_registry.use_with_item(
                             block,
                             player,
                             &data.block_position,
@@ -294,12 +277,37 @@ impl BedrockClient {
                                 face: &face,
                                 cursor_pos: &data.click_position,
                             },
+                            &mut held_item,
+                            &EquipmentSlot::MAIN_HAND,
                             &server,
                             &world,
                         );
 
                         if result.consumes_action() {
+                            player.write_back_used_stack(
+                                Hand::Right,
+                                &stack_before_block_use,
+                                held_item,
+                            );
                             return;
+                        }
+
+                        if matches!(result, BlockActionResult::PassToDefaultBlockAction) {
+                            let result = server.block_registry.on_use(
+                                block,
+                                player,
+                                &data.block_position,
+                                &BlockHitResult {
+                                    face: &face,
+                                    cursor_pos: &data.click_position,
+                                },
+                                &server,
+                                &world,
+                            );
+
+                            if result.consumes_action() {
+                                return;
+                            }
                         }
                     }
 
