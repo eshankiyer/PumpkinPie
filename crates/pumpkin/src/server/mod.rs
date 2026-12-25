@@ -29,7 +29,6 @@ use pumpkin_registry::RootRegistryOwner;
 use pumpkin_util::permission::PermissionManager;
 use pumpkin_util::text::color::NamedColor;
 use pumpkin_world::dimension::into_level;
-use pumpkin_world::generation::generator::GeneratorInit;
 use pumpkin_world::world::WorldPortalExt;
 use tracing::{debug, error, info, warn};
 
@@ -39,7 +38,7 @@ use pumpkin_protocol::{ClientPacket, java::client::config::CPluginMessage};
 use pumpkin_util::Difficulty;
 use pumpkin_util::text::TextComponent;
 use pumpkin_world::world_info::anvil::{
-    AnvilLevelInfo, LEVEL_DAT_BACKUP_FILE_NAME, LEVEL_DAT_FILE_NAME,
+    AnvilLevelInfo, LEVEL_DAT_BACKUP_FILE_NAME, LEVEL_DAT_FILE_NAME, create_world_info,
 };
 use pumpkin_world::world_info::{LevelData, WorldInfoError, WorldInfoReader, WorldInfoWriter};
 use rand::seq::IndexedRandom;
@@ -202,17 +201,17 @@ impl Server {
                 level_info
             }
             Err(WorldInfoError::InfoNotFound) => {
-                warn!(
-                    "No {LEVEL_DAT_FILE_NAME} in {}, creating a new world with seed {}",
-                    world_path.display(),
-                    basic_config.seed.0 as i64
-                );
-                let overworld_gen = pumpkin_world::generation::generator::VanillaGenerator::new(
-                    basic_config.seed,
-                    Dimension::OVERWORLD,
-                );
-                let default_data =
-                    LevelData::from_world_generator(basic_config.seed, &overworld_gen);
+                let default_data = match create_world_info(&world_path, basic_config.seed) {
+                    Ok(level_data) => level_data,
+                    Err(error) => {
+                        error!("Failed to load the world data in {}!", world_path.display());
+                        error!("{error}");
+                        error!(
+                            "Refusing to continue: there is no {LEVEL_DAT_FILE_NAME}, and a new world would generate different terrain on top of the existing region files. Restore one of the two files from a backup, or move the world folder aside to start a new world."
+                        );
+                        std::process::exit(1);
+                    }
+                };
                 if let Err(err) = AnvilLevelInfo.write_world_info(&default_data, &world_path) {
                     error!("Failed to save level.dat: {err}");
                 }

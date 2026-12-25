@@ -4,9 +4,10 @@ use std::{
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tracing::error;
+use tracing::{error, warn};
 
 use num_traits::FromPrimitive;
+use pumpkin_data::dimension::Dimension;
 use pumpkin_nbt::{
     compound::NbtCompound,
     nbt_compress::{read_gzip_compound_tag, write_gzip_compound_tag},
@@ -15,16 +16,18 @@ use pumpkin_nbt::{
 use pumpkin_util::{Difficulty, world_seed::Seed};
 use serde::{Deserialize, Serialize};
 
+use crate::generation::generator::{GeneratorInit, VanillaGenerator};
 use crate::world_info::{
     DataPacks, MAXIMUM_SUPPORTED_LEVEL_VERSION, MAXIMUM_SUPPORTED_WORLD_DATA_VERSION,
     MINIMUM_SUPPORTED_LEVEL_VERSION, MINIMUM_SUPPORTED_WORLD_DATA_VERSION, WorldVersion,
     data_files::{
         WorldBorderData, minecraft_data_dir, read_game_rules, read_next_map_id, read_scoreboard,
         read_wandering_trader, read_weather, read_world_border, read_world_clocks,
-        read_world_gen_settings, write_custom_boss_events_stub, write_game_rules,
-        write_next_map_id, write_random_sequences_stub, write_scheduled_events_stub,
-        write_scoreboard, write_stopwatches_stub, write_wandering_trader, write_weather,
-        write_world_border, write_world_clocks, write_world_gen_settings,
+        read_world_gen_settings, world_gen_settings_paths, write_custom_boss_events_stub,
+        write_game_rules, write_next_map_id, write_random_sequences_stub,
+        write_scheduled_events_stub, write_scoreboard, write_stopwatches_stub,
+        write_wandering_trader, write_weather, write_world_border, write_world_clocks,
+        write_world_gen_settings,
     },
     default_data_packs,
 };
@@ -559,6 +562,131 @@ fn existing_level_dat_root(path: &Path) -> Result<NbtCompound, WorldInfoError> {
     }
 }
 
+/// Overlays the per-type files of `<world>/data/` on `level_data`. A file that does not exist
+/// leaves the value that is already there.
+fn apply_saved_data(level_folder: &Path, level_data: &mut LevelData) {
+    // game_rules.dat – prefer the new file; fall back to level.dat values
+    if minecraft_data_dir(level_folder)
+        .join("game_rules.dat")
+        .exists()
+    {
+        level_data.game_rules = read_game_rules(level_folder);
+    }
+
+    if minecraft_data_dir(level_folder)
+        .join("world_clocks.dat")
+        .exists()
+    {
+        let clocks = read_world_clocks(level_folder);
+        if let Some(overworld) = clocks.clocks.get("minecraft:overworld") {
+            level_data.day_time = overworld.total_ticks;
+        }
+    }
+
+    // weather.dat
+    if minecraft_data_dir(level_folder)
+        .join("weather.dat")
+        .exists()
+    {
+        let weather = read_weather(level_folder);
+        level_data.clear_weather_time = weather.clear_weather_time;
+        level_data.rain_time = weather.rain_time;
+        level_data.raining = weather.raining;
+        level_data.thundering = weather.thundering;
+        level_data.thunder_time = weather.thunder_time;
+    }
+
+    // world_gen_settings.dat
+    if let Some(wgs) = read_world_gen_settings(level_folder) {
+        level_data.world_gen_settings = wgs;
+    }
+
+    // scoreboard.dat
+    level_data.scoreboard_data = read_scoreboard(level_folder);
+
+    // world_border.dat - vanilla `WorldBorder.TYPE` (`WorldBorder.java:25-27`).
+    // Absent means a pre-26.2 world, whose `Border*` keys were already read
+    // out of level.dat above, so leave those in place.
+    if let Some(border) = read_world_border(level_folder) {
+        level_data.border_center_x = border.center_x;
+        level_data.border_center_z = border.center_z;
+        level_data.border_damage_per_block = border.damage_per_block;
+        level_data.border_safe_zone = border.safe_zone;
+        level_data.border_size = border.size;
+        level_data.border_size_lerp_target = border.lerp_target;
+        level_data.border_size_lerp_time = border.lerp_time;
+        level_data.border_warning_blocks = f64::from(border.warning_blocks);
+        level_data.border_warning_time = f64::from(border.warning_time);
+    }
+
+    // maps/last_id.dat - vanilla `MapIndex.TYPE` (`MapIndex.java:15-17`).
+    if let Some(next_map_id) = read_next_map_id(level_folder) {
+        level_data.map_id = next_map_id;
+    }
+}
+
+/// Whether the overworld already has chunks on disk, in the 26.2 or the older layout.
+fn has_saved_chunks(level_folder: &Path) -> bool {
+    [
+        level_folder.join("dimensions/minecraft/overworld/region"),
+        level_folder.join("region"),
+    ]
+    .iter()
+    .any(|folder| fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()))
+}
+
+/// Builds the level data for a world folder that has neither `level.dat` nor `level.dat_old`.
+///
+/// Usually that is a new world, which gets `configured_seed`. If `data/` survived the loss of
+/// `level.dat`, its files are kept, as in vanilla, where `SavedDataStorage.computeIfAbsent`
+/// (`SavedDataStorage.java:65-74`) prefers them over defaults.
+///
+/// One deliberate difference: vanilla replaces the stored `world_gen_settings.dat` with the
+/// seed from server.properties (`MinecraftServer.java:333`), so new chunks no longer match the
+/// saved ones. Here the stored seed wins, and a settings file that exists but cannot be read is
+/// an error rather than a reason to pick another seed.
+pub fn create_world_info(
+    level_folder: &Path,
+    configured_seed: Seed,
+) -> Result<LevelData, WorldInfoError> {
+    let stored_seed = read_world_gen_settings(level_folder).map(|settings| settings.seed);
+    let seed = if let Some(seed) = stored_seed {
+        warn!(
+            "No {LEVEL_DAT_FILE_NAME} in {}, recreating it with the seed {seed} from world_gen_settings.dat",
+            level_folder.display()
+        );
+        Seed(seed as u64)
+    } else {
+        if let Some(path) = world_gen_settings_paths(level_folder)
+            .iter()
+            .find(|path| path.exists())
+        {
+            return Err(WorldInfoError::DeserializationError(format!(
+                "{} exists but its settings cannot be read",
+                path.display()
+            )));
+        }
+        let seed = configured_seed.0 as i64;
+        if has_saved_chunks(level_folder) {
+            warn!(
+                "{} has saved chunks but no stored seed, continuing with the configured seed {seed}. If the chunks were generated with another seed, new terrain will not line up with them",
+                level_folder.display()
+            );
+        } else {
+            warn!(
+                "No {LEVEL_DAT_FILE_NAME} in {}, creating a new world with seed {seed}",
+                level_folder.display()
+            );
+        }
+        configured_seed
+    };
+
+    let generator = VanillaGenerator::new(seed, Dimension::OVERWORLD);
+    let mut level_data = LevelData::from_world_generator(seed, &generator);
+    apply_saved_data(level_folder, &mut level_data);
+    Ok(level_data)
+}
+
 impl WorldInfoReader for AnvilLevelInfo {
     fn read_world_info(&self, level_folder: &Path) -> Result<LevelData, WorldInfoError> {
         let path = level_folder.join(LEVEL_DAT_FILE_NAME);
@@ -608,64 +736,7 @@ impl WorldInfoReader for AnvilLevelInfo {
         read_difficulty(data, &mut level_data);
         read_data_packs(data, &mut level_data);
 
-        // game_rules.dat – prefer the new file; fall back to level.dat values
-        if minecraft_data_dir(level_folder)
-            .join("game_rules.dat")
-            .exists()
-        {
-            level_data.game_rules = read_game_rules(level_folder);
-        }
-
-        if minecraft_data_dir(level_folder)
-            .join("world_clocks.dat")
-            .exists()
-        {
-            let clocks = read_world_clocks(level_folder);
-            if let Some(overworld) = clocks.clocks.get("minecraft:overworld") {
-                level_data.day_time = overworld.total_ticks;
-            }
-        }
-
-        // weather.dat
-        if minecraft_data_dir(level_folder)
-            .join("weather.dat")
-            .exists()
-        {
-            let weather = read_weather(level_folder);
-            level_data.clear_weather_time = weather.clear_weather_time;
-            level_data.rain_time = weather.rain_time;
-            level_data.raining = weather.raining;
-            level_data.thundering = weather.thundering;
-            level_data.thunder_time = weather.thunder_time;
-        }
-
-        // world_gen_settings.dat
-        if let Some(wgs) = read_world_gen_settings(level_folder) {
-            level_data.world_gen_settings = wgs;
-        }
-
-        // scoreboard.dat
-        level_data.scoreboard_data = read_scoreboard(level_folder);
-
-        // world_border.dat - vanilla `WorldBorder.TYPE` (`WorldBorder.java:25-27`).
-        // Absent means a pre-26.2 world, whose `Border*` keys were already read
-        // out of level.dat above, so leave those in place.
-        if let Some(border) = read_world_border(level_folder) {
-            level_data.border_center_x = border.center_x;
-            level_data.border_center_z = border.center_z;
-            level_data.border_damage_per_block = border.damage_per_block;
-            level_data.border_safe_zone = border.safe_zone;
-            level_data.border_size = border.size;
-            level_data.border_size_lerp_target = border.lerp_target;
-            level_data.border_size_lerp_time = border.lerp_time;
-            level_data.border_warning_blocks = f64::from(border.warning_blocks);
-            level_data.border_warning_time = f64::from(border.warning_time);
-        }
-
-        // maps/last_id.dat - vanilla `MapIndex.TYPE` (`MapIndex.java:15-17`).
-        if let Some(next_map_id) = read_next_map_id(level_folder) {
-            level_data.map_id = next_map_id;
-        }
+        apply_saved_data(level_folder, &mut level_data);
 
         // (wandering_trader.dat is not part of LevelData; stored separately when needed)
 
@@ -885,13 +956,16 @@ mod test {
             DataPacks, LevelData, MAXIMUM_SUPPORTED_LEVEL_VERSION,
             MAXIMUM_SUPPORTED_WORLD_DATA_VERSION, MINIMUM_SUPPORTED_LEVEL_VERSION,
             MINIMUM_SUPPORTED_WORLD_DATA_VERSION, WorldGenSettings, WorldInfoError, WorldVersion,
-            data_files::{minecraft_data_dir, read_world_gen_settings, write_world_gen_settings},
+            data_files::{
+                minecraft_data_dir, read_world_gen_settings, world_gen_settings_paths,
+                write_world_gen_settings,
+            },
         },
     };
 
     use super::{
         AnvilLevelInfo, LEVEL_DAT_BACKUP_FILE_NAME, LEVEL_DAT_FILE_NAME, LevelDat, WorldInfoReader,
-        WorldInfoWriter,
+        WorldInfoWriter, create_world_info,
     };
     use crate::world_info::data_files::ScoreboardData;
 
@@ -1337,6 +1411,89 @@ mod test {
             .collect();
         files.sort();
         assert_eq!(files, ["data", LEVEL_DAT_FILE_NAME]);
+    }
+
+    #[test]
+    fn create_world_info_uses_the_configured_seed_for_a_new_world() {
+        let temp_dir = TempDir::new().unwrap();
+
+        let data = create_world_info(&temp_dir.path().join("world"), Seed(1234)).unwrap();
+
+        assert_eq!(data.world_gen_settings, WorldGenSettings::new(Seed(1234)));
+        assert!(!data.initialized);
+    }
+
+    /// Without `level.dat` the chunks on disk still belong to the seed in `world_gen_settings.dat`,
+    /// and the first save must not reset the other files in `data/`.
+    #[test]
+    fn create_world_info_keeps_the_stored_seed_and_saved_data() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut original = LevelData::default(Seed(-42i64 as u64));
+        original.world_gen_settings.generate_structures = false;
+        original.day_time = 5000;
+        original.map_id = 7;
+        original.raining = true;
+        original.border_size = 512.0;
+        original.game_rules.keep_inventory = true;
+        AnvilLevelInfo
+            .write_world_info(&original, temp_dir.path())
+            .unwrap();
+        fs::remove_file(temp_dir.path().join(LEVEL_DAT_FILE_NAME)).unwrap();
+        assert!(matches!(
+            AnvilLevelInfo.read_world_info(temp_dir.path()),
+            Err(WorldInfoError::InfoNotFound)
+        ));
+
+        let recreated = create_world_info(temp_dir.path(), Seed(1234)).unwrap();
+        AnvilLevelInfo
+            .write_world_info(&recreated, temp_dir.path())
+            .unwrap();
+
+        let loaded = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap();
+        assert_eq!(loaded.world_gen_settings, original.world_gen_settings);
+        assert_eq!(loaded.day_time, 5000);
+        assert_eq!(loaded.map_id, 7);
+        assert!(loaded.raining);
+        assert_eq!(loaded.border_size, 512.0);
+        assert!(loaded.game_rules.keep_inventory);
+    }
+
+    /// Both places a world can keep `world_gen_settings.dat` in count: the vanilla one and the
+    /// per-dimension one of Paper-derived servers.
+    #[test]
+    fn create_world_info_rejects_unreadable_world_gen_settings() {
+        for index in 0..2 {
+            let temp_dir = TempDir::new().unwrap();
+            let path = &world_gen_settings_paths(temp_dir.path())[index];
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"not gzip").unwrap();
+
+            let error = create_world_info(temp_dir.path(), Seed(1234)).unwrap_err();
+
+            assert!(matches!(error, WorldInfoError::DeserializationError(_)));
+        }
+    }
+
+    #[test]
+    fn create_world_info_keeps_the_settings_of_the_per_dimension_layout() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut settings = WorldGenSettings::from_preset_name("flat", Seed(99)).unwrap();
+        settings.generate_structures = false;
+        write_world_gen_settings(temp_dir.path(), &settings, 4903).unwrap();
+        let [vanilla_path, dimension_path] = world_gen_settings_paths(temp_dir.path());
+        fs::create_dir_all(dimension_path.parent().unwrap()).unwrap();
+        fs::rename(vanilla_path, dimension_path).unwrap();
+
+        let data = create_world_info(temp_dir.path(), Seed(1234)).unwrap();
+
+        assert_eq!(data.world_gen_settings.seed, 99);
+        assert!(!data.world_gen_settings.generate_structures);
+        assert_eq!(
+            data.world_gen_settings.dimensions["minecraft:overworld"]
+                .generator
+                .generator_type,
+            "minecraft:flat"
+        );
     }
 
     #[test]

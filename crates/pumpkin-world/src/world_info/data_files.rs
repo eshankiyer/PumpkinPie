@@ -375,10 +375,10 @@ pub fn write_weather(level_folder: &Path, data: &WeatherData) -> Result<(), Worl
         .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
 }
 
-#[must_use]
-pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> {
-    // Support world generation settings locations used by vanilla and Paper-derived 26.x worlds.
-    let paths = [
+/// Where `world_gen_settings.dat` can be, in the order it is looked up: the location of vanilla,
+/// then the one of Paper-derived 26.x worlds.
+pub(crate) fn world_gen_settings_paths(level_folder: &Path) -> [PathBuf; 2] {
+    [
         minecraft_data_dir(level_folder).join("world_gen_settings.dat"),
         level_folder
             .join("dimensions")
@@ -387,15 +387,15 @@ pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> 
             .join("data")
             .join("minecraft")
             .join("world_gen_settings.dat"),
-    ];
+    ]
+}
 
-    for path in paths.iter().filter(|path| path.exists()) {
-        if let Some(settings) = read_world_gen_settings_file(path) {
-            return Some(settings);
-        }
-    }
-
-    None
+#[must_use]
+pub fn read_world_gen_settings(level_folder: &Path) -> Option<WorldGenSettings> {
+    world_gen_settings_paths(level_folder)
+        .iter()
+        .filter(|path| path.exists())
+        .find_map(|path| read_world_gen_settings_file(path))
 }
 
 fn read_world_gen_settings_file(path: &Path) -> Option<WorldGenSettings> {
