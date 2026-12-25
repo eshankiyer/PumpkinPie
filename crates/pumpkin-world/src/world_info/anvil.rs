@@ -686,6 +686,9 @@ impl WorldInfoWriter for AnvilLevelInfo {
         stamp_current_version(&mut level_data);
 
         // ── Write level.dat ───────────────────────────────────────────────────
+        // Vanilla creates the folder before the first save, when it takes the session lock
+        // (`DirectoryLock.create`). Here the first save of a new world is what creates it.
+        fs::create_dir_all(level_folder)?;
         let path = level_folder.join(LEVEL_DAT_FILE_NAME);
         // Vanilla `LevelStorageSource.LevelStorageAccess.saveLevelData` writes to a temporary
         // file, rotates the previous level.dat to level.dat_old and only then renames the new
@@ -718,10 +721,17 @@ impl WorldInfoWriter for AnvilLevelInfo {
         data_comp.put_compound("DataPacks", write_data_packs(&level_data));
         root.put_compound(LEVEL_DATA_TAG, data_comp);
 
-        if let Err(error) = write_gzip_compound_tag(root, world_info_file) {
+        if let Err(error) = write_gzip_compound_tag(root, &world_info_file) {
             let _ = fs::remove_file(&temp_path);
             return Err(WorldInfoError::SerializationError(error.to_string()));
         }
+        // Vanilla opens the file with SYNC (`NbtIo.java:27-29`): the contents must be on disk
+        // before the renames below, or a power loss could leave an empty level.dat.
+        if let Err(error) = world_info_file.sync_all() {
+            let _ = fs::remove_file(&temp_path);
+            return Err(error.into());
+        }
+        drop(world_info_file);
 
         let backup_path = level_folder.join(LEVEL_DAT_BACKUP_FILE_NAME);
         let had_current = path.exists();
@@ -1305,6 +1315,28 @@ mod test {
 
         let loaded = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap();
         assert!(!loaded.initialized);
+    }
+
+    /// The first save of a fresh world runs before anything else has created the folder.
+    #[test]
+    fn writes_level_dat_into_a_missing_world_folder() {
+        let temp_dir = TempDir::new().unwrap();
+        let level_folder = temp_dir.path().join("servers").join("world");
+
+        AnvilLevelInfo
+            .write_world_info(&LevelData::default(Seed(8_675_309)), &level_folder)
+            .unwrap();
+
+        let loaded = AnvilLevelInfo.read_world_info(&level_folder).unwrap();
+        assert_eq!(loaded.world_gen_settings.seed, 8_675_309);
+        assert!(!loaded.initialized);
+        // Nothing was replaced, so there is no backup and no temporary file left behind.
+        let mut files: Vec<_> = fs::read_dir(&level_folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["data", LEVEL_DAT_FILE_NAME]);
     }
 
     #[test]
