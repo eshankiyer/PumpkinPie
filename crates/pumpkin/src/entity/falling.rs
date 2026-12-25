@@ -488,7 +488,8 @@ impl EntityBase for FallingEntity {
         let pos_state = world.get_block_state(&pos);
         // Approximates vanilla's `isStuckInWater`; the two-step clip-based fast-fall check
         // (`ClipContext` scan for concrete moving faster than 1 block/tick) is not ported.
-        let is_stuck_in_water = is_concrete && pos_state.is_waterlogged();
+        let is_stuck_in_water =
+            is_concrete && crate::block::pathfindable::state_fluid_is_water(pos_state);
 
         if !on_ground && !is_stuck_in_water {
             let time = self.time.load(Ordering::Relaxed);

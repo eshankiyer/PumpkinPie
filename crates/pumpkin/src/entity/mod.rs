@@ -286,6 +286,35 @@ pub(crate) fn default_type_name(entity: &Entity) -> TextComponent {
     )
 }
 
+/// What mobs add to `LivingEntity.doPush` before the displacement.
+fn on_do_push(pusher: &dyn EntityBase, other: &Arc<dyn EntityBase>) {
+    let pusher_type = pusher.get_entity().entity_type;
+    let other_type = other.get_entity().entity_type;
+
+    // `Warden.doPush` (`Warden.java:528-537`).
+    if pusher_type == &EntityType::WARDEN
+        && let Some(warden) = pusher
+            .cast_any()
+            .downcast_ref::<crate::entity::mob::warden::WardenEntity>()
+    {
+        warden.on_push(other);
+    }
+
+    // `IronGolem.doPush` (`IronGolem.java:103-110`): a 1/20 roll to target an `Enemy` other
+    // than a creeper.
+    if pusher_type == &EntityType::IRON_GOLEM
+        && other_type.category == &pumpkin_data::entity::MobCategory::MONSTER
+        && other_type != &EntityType::CREEPER
+        && rand::random_range(0..20) == 0
+        && let Some(iron_golem) = pusher
+            .cast_any()
+            .downcast_ref::<crate::entity::passive::iron_golem::IronGolemEntity>(
+        )
+    {
+        iron_golem.mob_entity.set_target(Some(other.clone()));
+    }
+}
+
 pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     /// Called every tick for this entity.
     ///
@@ -986,41 +1015,6 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         let self_entity = self.get_entity();
         let other_entity = entity.get_entity();
 
-        // Vanilla `Warden.doPush` (`Warden.java:528-537`) runs from the living push
-        // override before the shared physical displacement. Reuse the existing collision
-        // call site so touch anger cannot become an uncalled helper.
-        if self_entity.entity_type == &EntityType::WARDEN
-            && let Some(warden) = self
-                .cast_any()
-                .downcast_ref::<crate::entity::mob::warden::WardenEntity>()
-            && let Some(entity_arc) = self_entity
-                .world
-                .load()
-                .get_entity_by_id(other_entity.entity_id)
-        {
-            warden.on_push(&entity_arc);
-        }
-
-        // Vanilla `IronGolem.doPush` (`IronGolem.java:103-110`) gives the golem a
-        // target with a 1/20 roll when it physically collides with an Enemy other
-        // than a creeper. `push_entities` reaches this shared collision method for
-        // every overlapping mob, so keep the species hook here rather than adding a
-        // second collision loop to IronGolemEntity.
-        if self_entity.entity_type == &EntityType::IRON_GOLEM
-            && other_entity.entity_type.category == &pumpkin_data::entity::MobCategory::MONSTER
-            && other_entity.entity_type != &EntityType::CREEPER
-            && rand::random_range(0..20) == 0
-            && let Some(iron_golem) =
-                self.cast_any()
-                    .downcast_ref::<crate::entity::passive::iron_golem::IronGolemEntity>()
-            && let Some(entity_arc) = self_entity
-                .world
-                .load()
-                .get_entity_by_id(other_entity.entity_id)
-        {
-            iron_golem.mob_entity.set_target(Some(entity_arc));
-        }
-
         if self_entity.no_physics.load(Ordering::Relaxed)
             || other_entity.no_physics.load(Ordering::Relaxed)
         {
@@ -1252,7 +1246,10 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
                 if self_entity.entity_type == &EntityType::PARROT && other.get_player().is_some() {
                     continue;
                 }
-                dyn_self.push(other.as_ref());
+                on_do_push(dyn_self, &other);
+                // `LivingEntity.doPush` (`LivingEntity.java:3270-3272`) calls the other entity's
+                // `push`, so a minecart applies its own rules.
+                other.push(dyn_self);
                 pushed = true;
             }
         }

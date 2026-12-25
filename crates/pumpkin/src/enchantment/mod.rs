@@ -899,7 +899,9 @@ pub fn apply_frost_walker(
                 if world.get_block(&pos) != &Block::WATER {
                     continue;
                 }
-                if world.get_fluid(&pos) != &Fluid::WATER {
+                // Vanilla asks for `minecraft:water`, the source fluid.
+                let (fluid, fluid_state) = world.get_fluid_and_fluid_state(&pos);
+                if !fluid.matches_type(&Fluid::WATER) || !fluid_state.is_source {
                     continue;
                 }
                 if !world
