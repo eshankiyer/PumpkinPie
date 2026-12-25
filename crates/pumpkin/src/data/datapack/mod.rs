@@ -19,6 +19,7 @@ use pumpkin_nbt::nbt_compress::read_gzip_compound_tag;
 use pumpkin_protocol::codec::recipe::DynamicRecipe;
 use pumpkin_util::text::TextComponent;
 
+use crate::command::CommandSender;
 use crate::command::context::command_source::{
     CommandSource, ResultValueTaker, ReturnValue, ReturnValueCallable,
 };
@@ -844,6 +845,31 @@ impl DatapackManager {
         Ok(run_in_chain(server, calls, false).executed)
     }
 
+    /// Runs every function of `tag` like `ServerFunctionManager.executeTagFunctions`: each one on
+    /// its own, so a function that cannot be instantiated or that uses up the command limit does
+    /// not affect the others.
+    pub fn execute_game_loop_tag(&self, server: &Arc<Server>, tag: &str) {
+        let ids = self.tagged_functions(tag);
+        if ids.is_empty() {
+            return;
+        }
+        let source = game_loop_source(CommandSender::Console.into_source(server));
+        for id in ids {
+            // Vanilla ignores `FunctionInstantiationException` here, and tags only hold functions
+            // that exist.
+            let _ = self.execute_function(server, &source, &id, None);
+        }
+    }
+
+    fn tagged_functions(&self, tag: &str) -> Vec<String> {
+        self.function_tags
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(tag)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Runs a function or function tag for `execute if|unless function`. Unlike
     /// [`Self::execute_function`] it is finished when this returns.
     ///
@@ -900,17 +926,7 @@ impl DatapackManager {
         // caller's result/feedback and use the suppressed copy for every function line.
         let function_source = function_source_for_execution(source);
         let tag = name.strip_prefix('#');
-        let ids = tag.map_or_else(
-            || vec![name.to_string()],
-            |tag| {
-                self.function_tags
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(tag)
-                    .cloned()
-                    .unwrap_or_default()
-            },
-        );
+        let ids = tag.map_or_else(|| vec![name.to_string()], |tag| self.tagged_functions(tag));
 
         let functions = self
             .functions
@@ -1328,7 +1344,7 @@ impl DatapackManager {
         server: &Arc<Server>,
         name: &str,
     ) -> Result<usize, String> {
-        let source = crate::command::CommandSender::Console.into_source(server);
+        let source = CommandSender::Console.into_source(server);
         server
             .datapack_manager
             .execute_function(server, &source, name, None)
@@ -1371,6 +1387,14 @@ fn run_in_chain(
                 .unwrap_or_else(LineOutcome::new)
         },
     )
+}
+
+/// `ServerFunctionManager.getGameLoopSender`: the server's source, silent and limited to game
+/// master permissions. `CommandSender::Dummy` is the sender with exactly that level.
+fn game_loop_source(server_source: CommandSource) -> CommandSource {
+    let mut source = server_source.with_silent();
+    source.output = CommandSender::Dummy;
+    source
 }
 
 /// Builds the execution source used by `FunctionCommand.runGuarded` after
@@ -1640,8 +1664,10 @@ mod tests {
     use super::{
         CommandSource, DatapackManager, ExecuteFunctionError, FunctionCall, FunctionChain,
         LineOutcome, LoadedFunction, MAX_QUEUED_CALLS, ReturnValue, function_source_for_execution,
-        run_function_calls,
+        game_loop_source, run_function_calls,
     };
+    use crate::command::CommandSender;
+    use pumpkin_util::PermissionLvl;
 
     fn insert_function(manager: &DatapackManager, name: &str, lines: &[&str]) {
         let lines: Vec<String> = lines.iter().map(|line| (*line).to_string()).collect();
@@ -1677,6 +1703,16 @@ mod tests {
             visited.push(line);
         }
         assert_eq!(visited, ["first command", "second command"]);
+    }
+
+    #[test]
+    fn game_loop_functions_run_silently_with_game_master_permissions() {
+        let mut server_source = CommandSource::dummy();
+        server_source.output = CommandSender::Console;
+        let source = game_loop_source(server_source);
+        assert!(source.silent);
+        assert!(source.output.has_permission_lvl(PermissionLvl::Two));
+        assert!(!source.output.has_permission_lvl(PermissionLvl::Three));
     }
 
     #[test]

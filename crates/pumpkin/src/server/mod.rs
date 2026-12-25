@@ -486,10 +486,9 @@ impl Server {
             .datapack_manager
             .load_all(&world_path, &enabled_packs, &server.recipe_manager);
 
-        let source = crate::command::CommandSender::Console.into_source(&server);
-        let _ = server
+        server
             .datapack_manager
-            .execute_function(&server, &source, "#minecraft:load", None);
+            .execute_game_loop_tag(&server, "minecraft:load");
 
         server
     }
@@ -602,10 +601,8 @@ impl Server {
         self.datapack_manager
             .load_all(&world_path, &enabled_packs, &self.recipe_manager);
 
-        let source = crate::command::CommandSender::Console.into_source(server);
-        let _ = self
-            .datapack_manager
-            .execute_function(server, &source, "#minecraft:load", None);
+        self.datapack_manager
+            .execute_game_loop_tag(server, "minecraft:load");
 
         let dynamic_recipes = self.recipe_manager.get_dynamic_recipes_internal();
         for player in self.get_all_players() {
@@ -1272,12 +1269,8 @@ impl Server {
     /// Ticks the game logic for all worlds. This is the part that is affected by `/tick freeze`.
     pub fn tick_worlds(self: &Arc<Self>) {
         // `ServerFunctionManager.tick` comes before the levels tick (`MinecraftServer.java:1087`).
-        let source = crate::command::CommandSender::Console
-            .into_source(self)
-            .with_silent();
-        let _ = self
-            .datapack_manager
-            .execute_function(self, &source, "#minecraft:tick", None);
+        self.datapack_manager
+            .execute_game_loop_tag(self, "minecraft:tick");
 
         self.task_scheduler.tick(self);
         // `ServerLevel.tickTime` runs the queue with the new game time before anything else in
