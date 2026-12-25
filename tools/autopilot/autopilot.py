@@ -13,6 +13,7 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -60,6 +61,10 @@ DEFAULTS = {
     "UPSTREAM_STEP": "40",
     "SYNC_MAX_REPAIRS": "4",
     "SYNC_SESSION_TIMEOUT": "21600",
+    # Cargo never deletes what it built for older code. Between waves a build cache larger than CACHE_MAX_GB is
+    # emptied, and while less than MIN_FREE_GB is free on the disk, so are the others, the largest first. 0 = off.
+    "CACHE_MAX_GB": "80",
+    "MIN_FREE_GB": "150",
 }
 PROTECTED = ["tools/autopilot/*", ".github/*", ".claude/*", "tools/run-tests.sh", "tools/clippy-gate.*"]
 LIMIT_RE = re.compile(r"usage limit|session limit|weekly limit|rate.?limit|limit (reached|will reset|resets)|overloaded|credit balance", re.I)
@@ -354,6 +359,46 @@ def prep_wt(name: str, ref: str, branch: str | None = None) -> Path:
       [ -e {wt}/target ] || ln -s $T/{tname} {wt}/target
       [ -e {wt}/tools/parity-bot/target ] || ln -s $T/bot-{tname} {wt}/tools/parity-bot/target"""], check=False)
     return wt
+
+
+def too_big(sizes: dict[str, float], free: float, most: float, low: float) -> list[str]:
+    """Which build caches to empty (sizes and free space in GB): the largest first, until enough is free."""
+    out = []
+    for name, size in sorted(sizes.items(), key=lambda x: -x[1]):
+        if size >= 1 and ((most and size > most) or (low and free < low)):
+            out.append(name)
+            free += size
+    return out
+
+
+def tidy() -> None:
+    """Empty build caches that have grown too large. Only called between waves, when no lane builds.
+
+    The folder of a lane stays: `prep_wt` fills a missing one with a copy of lane-9. A cache is renamed first, so a
+    build that starts meanwhile finds an empty one and not half of an old one."""
+    most, low = float(C["CACHE_MAX_GB"] or 0), float(C["MIN_FREE_GB"] or 0)
+    top, old = ROOT / "targets", ROOT / "targets" / ".old"
+    if not top.is_dir() or not (most or low):
+        return
+    try:
+        as_worker(["rm", "-rf", str(old)], check=False, timeout=3600)  # left by an interrupted round
+        sizes = {}
+        for d in sorted(top.iterdir()):
+            if (d / "debug").is_dir() and not d.is_symlink():
+                r = as_worker(["du", "-sxk", str(d / "debug")], check=False, timeout=1800)
+                sizes[d.name] = int((r.stdout.split() or ["0"])[0]) / 1e6
+        free = shutil.disk_usage(ROOT).free / 1e9
+        names = too_big(sizes, free, most, low)
+        if not names:
+            return
+        as_worker(["mkdir", "-p", str(old)])
+        for n in names:
+            as_worker(["mv", "-T", str(top / n / "debug"), str(old / n)])
+        as_worker(["nice", "-n", "10", "rm", "-rf", str(old)], check=False, timeout=3600)
+        log(f"build caches emptied: {', '.join(f'{n} ({sizes[n]:.0f} GB)' for n in names)}; free "
+            f"{free:.0f} -> {shutil.disk_usage(ROOT).free / 1e9:.0f} GB")
+    except Exception as e:  # tidying must never stop the loop
+        log(f"tidying the build caches failed: {e}")
 
 
 def push(refspec: str) -> bool:
@@ -811,6 +856,7 @@ def loop() -> None:
             time.sleep(1800)
             continue
         try:
+            tidy()
             promote()
             merged = wave()
             fruitless = 0 if merged else fruitless + 1
