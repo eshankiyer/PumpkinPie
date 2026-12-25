@@ -63,11 +63,9 @@ impl CatRelaxOnOwnerGoal {
         cat.is_tame() && !cat.mob_entity.is_ordered_to_sit()
     }
 
-    /// `Cat.java:542`: `owner.isSleeping()`. `Player::is_sleeping` is private to `entity::player`,
-    /// so the field it reads is used directly -- it is set on bed entry and cleared on wake
-    /// (`player.rs:2442`/`player.rs:2585`).
+    /// `Cat.java:542`: `owner.isSleeping()`.
     fn owner_is_sleeping(owner: &Player) -> bool {
-        owner.sleeping_since.load().is_some()
+        owner.is_sleeping()
     }
 
     /// `Cat.CatRelaxOnOwnerGoal.spaceIsOccupied` (lines 563-571).

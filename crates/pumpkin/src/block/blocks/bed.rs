@@ -216,6 +216,11 @@ impl BedBlock {
             (position.offset(bed_props.facing.to_offset()), *position)
         };
 
+        // `BedBlock.useWithoutItem` (`BedBlock.java:84-90`): a foot without its head does nothing.
+        if bed_props.part == BedPart::Foot && world.get_block(&bed_head_pos) != block {
+            return BlockActionResult::Consume;
+        }
+
         // Explode if bed rule explodes (EnvironmentAttributes.BED_RULE)
         if world.dimension.bed_rule.explodes {
             world.break_block(&bed_head_pos, None, BlockFlags::SKIP_DROPS);
@@ -294,6 +299,12 @@ impl BedBlock {
                 translation::java::BLOCK_MINECRAFT_BED_OCCUPIED,
                 translation::bedrock::TILE_BED_OCCUPIED
             ));
+            return BlockActionResult::SuccessServer;
+        }
+
+        // `ServerPlayer.startSleepInBed` (`ServerPlayer.java:1188`) refuses without a message. A
+        // sleeper who took a second bed would leave the first one occupied for good.
+        if player.is_sleeping() || player.living_entity.health.load() <= 0.0 {
             return BlockActionResult::SuccessServer;
         }
 
@@ -559,6 +570,11 @@ impl BedBlock {
         None
     }
 
+    /// Sets `occupied` on both halves of the bed whose half at `block_pos` is in `state_id`.
+    ///
+    /// A half that has changed in the meantime is left alone, so that a bed broken at the same
+    /// moment does not come back. Vanilla reaches the other half through `BedBlock.updateShape`,
+    /// which copies the value only from a bed of the same kind.
     pub fn set_occupied(
         occupied: bool,
         world: &Arc<World>,
@@ -568,8 +584,9 @@ impl BedBlock {
     ) {
         let mut bed_props = BedProperties::from_state_id(state_id);
         bed_props.occupied = occupied;
-        world.set_block_state(
+        world.set_block_state_if(
             block_pos,
+            state_id,
             bed_props.to_state_id(block),
             BlockFlags::NOTIFY_LISTENERS,
         );
@@ -584,11 +601,16 @@ impl BedBlock {
         } else {
             BedPart::Head
         };
-        world.set_block_state(
-            &other_half_pos,
-            bed_props.to_state_id(block),
-            BlockFlags::NOTIFY_LISTENERS,
-        );
+        let (other_block, other_state) = world.get_block_and_state_id(&other_half_pos);
+        if other_block == block && BedProperties::from_state_id(other_state).part == bed_props.part
+        {
+            world.set_block_state_if(
+                &other_half_pos,
+                other_state,
+                bed_props.to_state_id(block),
+                BlockFlags::NOTIFY_LISTENERS,
+            );
+        }
     }
 }
 

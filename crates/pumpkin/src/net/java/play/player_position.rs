@@ -184,7 +184,7 @@ impl JavaClient {
                 ticks_run_normally: server.tick_rate_manager.runs_normally(),
                 player_movement_check,
                 elytra_movement_check,
-                sleeping: player.sleeping_since.load().is_some(),
+                sleeping: player.is_sleeping(),
                 // `handleMovePlayer` exempts impulse grace time from the moved-wrongly check
                 // (`ServerGamePacketListenerImpl.java:1140-1145`).
                 post_impulse_grace_time: player.living_entity.is_in_post_impulse_grace_time(),
@@ -372,7 +372,7 @@ impl JavaClient {
                 ticks_run_normally: server.tick_rate_manager.runs_normally(),
                 player_movement_check,
                 elytra_movement_check,
-                sleeping: player.sleeping_since.load().is_some(),
+                sleeping: player.is_sleeping(),
                 // `handleMovePlayer` exempts impulse grace time from the moved-wrongly check
                 // (`ServerGamePacketListenerImpl.java:1140-1145`).
                 post_impulse_grace_time: player.living_entity.is_in_post_impulse_grace_time(),
