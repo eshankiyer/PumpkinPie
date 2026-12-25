@@ -1176,6 +1176,10 @@ impl Slot for ResultSlot {
                 }
             }
         }
+        // Vanilla's `craftSlots.removeItem` and `setItem` reach `CraftingMenu.slotsChanged`,
+        // which looks the recipe up again. Without that, a caller that takes in a loop
+        // (Ctrl+Q) crafts from an empty grid forever.
+        self.refill_output();
         self.mark_dirty();
     }
     fn can_insert(&self, _stack: &ItemStack) -> bool {
@@ -1362,7 +1366,8 @@ impl ScreenHandler for CraftingTableScreenHandler {
             if stack.is_empty() {
                 slot.set_stack_prev(ItemStack::EMPTY.clone(), stack_prev.clone());
             } else {
-                slot.mark_dirty();
+                // `slot_stack` is a copy. Vanilla shrinks the stack in the slot itself.
+                slot.set_stack(stack.clone());
             }
             if stack.item_count == stack_prev.item_count {
                 return ItemStack::EMPTY.clone();
@@ -1835,5 +1840,323 @@ mod match_crafting_recipe_tests {
         let inventory = grid(&[(4, &Item::OAK_PLANKS)]);
         let result = match_crafting_recipe(&inventory, None).expect("one plank is a button");
         assert_eq!(result.item_id, "minecraft:oak_button");
+    }
+}
+
+#[cfg(test)]
+mod result_take_tests {
+    use super::*;
+    use crate::entity_equipment::EntityEquipment;
+    use crate::player::player_screen_handler::PlayerScreenHandler;
+    use pumpkin_data::data_component_impl::EquipmentSlot;
+    use pumpkin_data::sound::Sound;
+    use pumpkin_protocol::java::client::play::{
+        CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem,
+        CSetPlayerInventory, CSetSelectedSlot,
+    };
+    use pumpkin_protocol::java::server::play::SlotActionType;
+
+    /// Records what it is told to drop. It panics on the eleventh drop, so a throw that never
+    /// ends fails the test instead of hanging it.
+    struct TestPlayer {
+        inventory: Arc<PlayerInventory>,
+        drops: Mutex<Vec<(&'static str, u8)>>,
+    }
+
+    impl TestPlayer {
+        fn new() -> Self {
+            Self {
+                inventory: Arc::new(PlayerInventory::new(
+                    Arc::new(Mutex::new(EntityEquipment::new())),
+                    Arc::new(crate::build_equipment_slots()),
+                )),
+                drops: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn drops(&self) -> Vec<(&'static str, u8)> {
+            self.drops.lock().unwrap().clone()
+        }
+
+        /// Everything the player holds, added up per item.
+        fn count(&self, item: &Item) -> u32 {
+            (0..self.inventory.size())
+                .map(|slot| self.inventory.get_stack(slot))
+                .filter(|stack| !stack.is_empty() && stack.item.id == item.id)
+                .map(|stack| u32::from(stack.item_count))
+                .sum()
+        }
+    }
+
+    impl InventoryPlayer for TestPlayer {
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+        fn drop_item(&self, item: ItemStack, _retain_ownership: bool) {
+            let mut drops = self.drops.lock().unwrap();
+            drops.push((item.item.registry_key, item.item_count));
+            let count = drops.len();
+            drop(drops);
+            assert!(count <= 10, "the throw does not end");
+        }
+        fn play_sound(&self, _sound: Sound) {}
+        fn play_block_sound(&self, _sound: Sound, _pitch: f32) {}
+        fn get_inventory(&self) -> Arc<PlayerInventory> {
+            self.inventory.clone()
+        }
+        fn has_infinite_materials(&self) -> bool {
+            false
+        }
+        fn is_creative(&self) -> bool {
+            false
+        }
+        fn experience_level(&self) -> i32 {
+            0
+        }
+        fn add_experience_levels(&self, _levels: i32) {}
+        fn enchantment_seed(&self) -> i32 {
+            0
+        }
+        fn set_enchantment_seed(&self, _seed: i32) {}
+        fn enqueue_inventory_packet(
+            &self,
+            _packet: &CSetContainerContent,
+            _window_type: Option<WindowType>,
+        ) {
+        }
+        fn enqueue_slot_packet(
+            &self,
+            _packet: &CSetContainerSlot,
+            _window_type: Option<WindowType>,
+            _total_slots: usize,
+        ) {
+        }
+        fn enqueue_cursor_packet(&self, _packet: &CSetCursorItem) {}
+        fn enqueue_property_packet(&self, _packet: &CSetContainerProperty) {}
+        fn enqueue_slot_set_packet(&self, _packet: &CSetPlayerInventory) {}
+        fn enqueue_set_held_item_packet(&self, _packet: &CSetSelectedSlot) {}
+        fn enqueue_equipment_change(&self, _slot: &EquipmentSlot, _stack: &ItemStack) {}
+        fn award_experience(&self, _amount: i32) {}
+        fn increment_stat(&self, _category: StatisticCategory, _stat_id: i32, _amount: i32) {}
+    }
+
+    const RESULT: i32 = 0;
+    const DROP_ALL: i32 = 1;
+
+    /// The crafting table and the 2x2 grid of the player's inventory, with their grid sizes.
+    fn both_handlers(player: &TestPlayer) -> [(Box<dyn ScreenHandler>, usize); 2] {
+        [
+            (
+                Box::new(CraftingTableScreenHandler::new(1, &player.inventory, None)),
+                9,
+            ),
+            (
+                Box::new(PlayerScreenHandler::new(&player.inventory, None, 0, None)),
+                4,
+            ),
+        ]
+    }
+
+    /// Fills menu slots and lets the menu notice, as the end of a click packet does.
+    fn fill(handler: &mut dyn ScreenHandler, stacks: &[(usize, u8, &'static Item)]) {
+        for (slot, count, item) in stacks {
+            handler.get_behaviour().slots[*slot].set_stack(ItemStack::new(*count, item));
+        }
+        handler.send_content_updates();
+    }
+
+    fn stack_in(handler: &dyn ScreenHandler, slot: usize) -> (&'static str, u8) {
+        let stack = handler.get_behaviour().slots[slot].get_cloned_stack();
+        if stack.is_empty() {
+            ("air", 0)
+        } else {
+            (stack.item.registry_key, stack.item_count)
+        }
+    }
+
+    fn assert_empty(handler: &dyn ScreenHandler, slots: std::ops::RangeInclusive<usize>) {
+        for slot in slots {
+            assert_eq!(stack_in(handler, slot), ("air", 0), "slot {slot}");
+        }
+    }
+
+    /// `AbstractContainerMenu.doClick` (`AbstractContainerMenu.java:523-531`) throws until the
+    /// result slot no longer holds the item; `ResultSlot.onTake` empties it with the last log.
+    #[test]
+    fn throwing_all_crafts_until_the_grid_is_empty() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            let (mut handler, grid) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(&mut *handler, &[(1, 3, &Item::OAK_LOG)]);
+
+            handler.on_slot_click(RESULT, DROP_ALL, SlotActionType::Throw, &player);
+
+            assert_eq!(player.drops(), [("oak_planks", 4); 3]);
+            assert_empty(&*handler, 0..=grid);
+        }
+    }
+
+    #[test]
+    fn throwing_one_crafts_once() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            let (mut handler, _) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(&mut *handler, &[(1, 3, &Item::OAK_LOG)]);
+
+            handler.on_slot_click(RESULT, 0, SlotActionType::Throw, &player);
+
+            assert_eq!(player.drops(), [("oak_planks", 4)]);
+            assert_eq!(stack_in(&*handler, 1), ("oak_log", 2));
+            assert_eq!(stack_in(&*handler, 0), ("oak_planks", 4));
+        }
+    }
+
+    /// Two planks above one another are sticks. The plank that is left is a button, which is a
+    /// different item, so the throw stops there.
+    #[test]
+    fn throwing_all_stops_when_the_grid_matches_another_recipe() {
+        for (index, below) in [(0, 4), (1, 3)] {
+            let player = TestPlayer::new();
+            let (mut handler, _) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(
+                &mut *handler,
+                &[(1, 2, &Item::OAK_PLANKS), (below, 1, &Item::OAK_PLANKS)],
+            );
+            assert_eq!(stack_in(&*handler, 0), ("stick", 4));
+
+            handler.on_slot_click(RESULT, DROP_ALL, SlotActionType::Throw, &player);
+
+            assert_eq!(player.drops(), [("stick", 4)]);
+            assert_eq!(stack_in(&*handler, 0), ("oak_button", 1));
+            assert_eq!(stack_in(&*handler, 1), ("oak_planks", 1));
+        }
+    }
+
+    /// `ItemStack.isSameItem` ignores the components. The slot with a single gunpowder is empty
+    /// after the first craft, so the second one gives rockets that fly less high.
+    #[test]
+    fn throwing_all_goes_on_when_only_the_components_change() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            let (mut handler, grid) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(
+                &mut *handler,
+                &[
+                    (1, 2, &Item::PAPER),
+                    (2, 2, &Item::GUNPOWDER),
+                    (3, 1, &Item::GUNPOWDER),
+                ],
+            );
+
+            handler.on_slot_click(RESULT, DROP_ALL, SlotActionType::Throw, &player);
+
+            assert_eq!(player.drops(), [("firework_rocket", 3); 2]);
+            assert_empty(&*handler, 0..=grid);
+        }
+    }
+
+    /// `CraftingMenu.quickMoveStack` shrinks the stack in the slot itself, so what does not fit
+    /// stays there and nothing is copied.
+    #[test]
+    fn shift_click_out_of_the_grid_moves_what_fits() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            for slot in 0..PlayerInventory::MAIN_SIZE {
+                player
+                    .inventory
+                    .set_stack(slot, ItemStack::new(64, &Item::DIRT));
+            }
+            player
+                .inventory
+                .set_stack(0, ItemStack::new(54, &Item::COBBLESTONE));
+            let (mut handler, _) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(&mut *handler, &[(1, 64, &Item::COBBLESTONE)]);
+
+            handler.on_slot_click(1, 0, SlotActionType::QuickMove, &player);
+
+            assert_eq!(player.count(&Item::COBBLESTONE), 64);
+            assert_eq!(stack_in(&*handler, 1), ("cobblestone", 54));
+        }
+    }
+
+    const CAKE: [(usize, u8, &Item); 9] = [
+        (1, 1, &Item::MILK_BUCKET),
+        (2, 1, &Item::MILK_BUCKET),
+        (3, 1, &Item::MILK_BUCKET),
+        (4, 2, &Item::SUGAR),
+        (5, 2, &Item::EGG),
+        (6, 2, &Item::SUGAR),
+        (7, 2, &Item::WHEAT),
+        (8, 2, &Item::WHEAT),
+        (9, 2, &Item::WHEAT),
+    ];
+
+    /// The milk is gone after the first cake, though the other ingredients last for two.
+    #[test]
+    fn throwing_all_leaves_the_remainders_in_the_grid() {
+        let player = TestPlayer::new();
+        let mut handler = CraftingTableScreenHandler::new(1, &player.inventory, None);
+        fill(&mut handler, &CAKE);
+
+        handler.on_slot_click(RESULT, DROP_ALL, SlotActionType::Throw, &player);
+
+        assert_eq!(player.drops(), [("cake", 1)]);
+        assert_empty(&handler, 0..=0);
+        for slot in 1..=3 {
+            assert_eq!(stack_in(&handler, slot), ("bucket", 1));
+        }
+        assert_eq!(stack_in(&handler, 5), ("egg", 1));
+    }
+
+    #[test]
+    fn shift_click_crafts_once_per_input() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            let (mut handler, grid) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(&mut *handler, &[(1, 3, &Item::OAK_LOG)]);
+
+            handler.on_slot_click(RESULT, 0, SlotActionType::QuickMove, &player);
+
+            assert_eq!(player.count(&Item::OAK_PLANKS), 12);
+            assert_eq!(player.drops(), []);
+            assert_empty(&*handler, 0..=grid);
+        }
+    }
+
+    #[test]
+    fn shift_click_crafts_one_cake_from_three_milk_buckets() {
+        let player = TestPlayer::new();
+        let mut handler = CraftingTableScreenHandler::new(1, &player.inventory, None);
+        fill(&mut handler, &CAKE);
+
+        handler.on_slot_click(RESULT, 0, SlotActionType::QuickMove, &player);
+
+        assert_eq!(player.count(&Item::CAKE), 1);
+        assert_empty(&handler, 0..=0);
+        assert_eq!(stack_in(&handler, 1), ("bucket", 1));
+    }
+
+    /// The result is up to date right after the take: a second click in the same tick must not
+    /// hand out what the grid no longer pays for.
+    #[test]
+    fn swap_and_pickup_craft_once_and_update_the_result() {
+        for index in 0..2 {
+            let player = TestPlayer::new();
+            let (mut handler, grid) = both_handlers(&player).into_iter().nth(index).unwrap();
+            fill(&mut *handler, &[(1, 2, &Item::OAK_LOG)]);
+
+            handler.on_slot_click(RESULT, 4, SlotActionType::Swap, &player);
+            assert_eq!(player.inventory.get_stack(4).item_count, 4);
+            assert_eq!(stack_in(&*handler, 1), ("oak_log", 1));
+            assert_eq!(stack_in(&*handler, 0), ("oak_planks", 4));
+
+            handler.on_slot_click(RESULT, 0, SlotActionType::Pickup, &player);
+            assert_empty(&*handler, 0..=grid);
+
+            handler.on_slot_click(RESULT, 0, SlotActionType::Pickup, &player);
+            let cursor = handler.get_behaviour().cursor_stack.lock().unwrap().clone();
+            assert_eq!(cursor.item_count, 4);
+            assert_eq!(player.count(&Item::OAK_PLANKS), 4);
+        }
     }
 }

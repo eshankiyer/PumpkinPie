@@ -1070,11 +1070,9 @@ pub trait ScreenHandler: Send + Sync {
                 let prev_stack = slot.get_cloned_stack();
                 if !prev_stack.is_empty() {
                     if button == 1 {
-                        // Throw all
-                        while slot
-                            .get_cloned_stack()
-                            .are_items_and_components_equal(&prev_stack)
-                        {
+                        // Throw all. `AbstractContainerMenu.doClick`
+                        // (`AbstractContainerMenu.java:523-531`) compares the item only.
+                        while slot.get_cloned_stack().is_same_item(&prev_stack) {
                             let drop_stack = slot.safe_take(prev_stack.item_count, u8::MAX, player);
                             // Vanilla's loop also stops once `safeTake` yields nothing (e.g. an
                             // anvil result the player cannot afford); otherwise the slot never
