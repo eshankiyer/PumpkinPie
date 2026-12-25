@@ -291,6 +291,9 @@ impl HopperBlockEntity {
             } else {
                 item_entity.init_data_tracker();
             }
+        } else {
+            // Whatever does not fit stays on the item entity (`HopperBlockEntity.addItem`).
+            item.item_count += 1;
         }
     }
 

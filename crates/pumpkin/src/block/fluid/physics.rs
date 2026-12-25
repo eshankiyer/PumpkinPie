@@ -30,6 +30,38 @@ pub fn can_be_replaced_with(
         && other.matches_type(&Fluid::WATER)
 }
 
+/// The fluid and block tests that `FlowingFluid.spread` and `FlowingFluid.canPassThrough` both
+/// apply to the position `fluid` wants to enter.
+#[must_use]
+pub fn can_flow_into(
+    target_state: &BlockState,
+    target_block: &Block,
+    (target_fluid, target_fluid_state): (&Fluid, &FluidState),
+    fluid: &Fluid,
+    direction: BlockDirection,
+) -> bool {
+    // `FlowingFluid.canHoldSpecificFluid`: the plants are `LiquidBlockContainer`s whose
+    // `canPlaceLiquid` is always false (`KelpBlock.java:51-53`). `FlowingFluid.canHoldAnyFluid`
+    // names the bubble column.
+    if [
+        Block::BUBBLE_COLUMN.id,
+        Block::KELP.id,
+        Block::KELP_PLANT.id,
+        Block::SEAGRASS.id,
+        Block::TALL_SEAGRASS.id,
+    ]
+    .contains(&target_block.id)
+        || target_block.is_waterlogged(target_state.id)
+    {
+        return false;
+    }
+    if target_fluid == &Fluid::EMPTY {
+        can_be_replaced(target_state, target_block, fluid)
+    } else {
+        can_be_replaced_with(target_fluid, target_fluid_state, fluid, direction)
+    }
+}
+
 /// Check if a specific block can be replaced by fluid (based on block properties)
 #[must_use]
 pub fn can_be_replaced(block_state: &BlockState, block: &Block, fluid: &Fluid) -> bool {
@@ -63,6 +95,11 @@ pub fn can_be_replaced(block_state: &BlockState, block: &Block, fluid: &Fluid) -
     }
 
     let id = block.id;
+
+    // Water below counts as a hole for water, but `FlowingFluid.canHoldAnyFluid` keeps lava out.
+    if id == Block::BUBBLE_COLUMN.id {
+        return fluid.matches_type(&Fluid::WATER);
+    }
 
     // Blocks that fluid should never replace
     if block.has_tag(&tag::Block::MINECRAFT_DOORS)
@@ -140,7 +177,33 @@ pub fn waterlogged_replacement_state(
 mod tests {
     use pumpkin_data::{Block, fluid::Fluid};
 
-    use super::{can_be_replaced, can_be_replaced_with, waterlogged_replacement_state};
+    use super::{
+        can_be_replaced, can_be_replaced_with, can_flow_into, waterlogged_replacement_state,
+    };
+
+    #[test]
+    fn lava_flows_down_into_water_but_not_into_plants_or_bubble_columns() {
+        let source = &Fluid::WATER.states[0];
+        let lava_enters = |block: &Block| {
+            can_flow_into(
+                block.default_state,
+                block,
+                (&Fluid::FLOWING_WATER, source),
+                &Fluid::FLOWING_LAVA,
+                pumpkin_data::BlockDirection::Down,
+            )
+        };
+        assert!(lava_enters(&Block::WATER));
+        for block in [
+            &Block::BUBBLE_COLUMN,
+            &Block::KELP,
+            &Block::KELP_PLANT,
+            &Block::SEAGRASS,
+            &Block::TALL_SEAGRASS,
+        ] {
+            assert!(!lava_enters(block), "{}", block.name);
+        }
+    }
 
     // Covers `FluidState.canBeReplacedWith` and the water/lava overrides read at
     // `FluidState.java:116-118`, `WaterFluid.java:117-119`, and `LavaFluid.java:170-172`.

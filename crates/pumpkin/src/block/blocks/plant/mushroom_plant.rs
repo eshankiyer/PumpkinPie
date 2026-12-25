@@ -89,10 +89,10 @@ impl MushroomPlantBlock {
         }
 
         for dy in 0..=tree_height {
-            let radius = if block == &Block::BROWN_MUSHROOM {
-                if dy <= 3 { 0 } else { 3 }
-            } else if (dy < tree_height && dy >= tree_height - 3) || dy == tree_height {
-                2
+            // `AbstractHugeMushroomFeature.isValidPosition` asks for the radius with a tree height
+            // of -1, for which `HugeRedMushroomFeature.getTreeRadiusForHeight` is always 0.
+            let radius = if block == &Block::BROWN_MUSHROOM && dy > 3 {
+                3
             } else {
                 0
             };

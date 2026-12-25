@@ -25,13 +25,13 @@ fn is_hole(world: &Arc<World>, fluid: &Fluid, pos: &BlockPos) -> bool {
     let (below_fluid, below_fluid_state) = world.get_fluid_and_fluid_state(&below_pos);
     // `FlowingFluid.getSlopeDistance` (`FlowingFluid.java:292-296`) asks the target fluid
     // state whether the incoming fluid may replace it before checking the block container.
-    if below_block.is_waterlogged(below_state.id) {
-        false
-    } else if below_fluid != &Fluid::EMPTY {
-        physics::can_be_replaced_with(below_fluid, &below_fluid_state, fluid, BlockDirection::Down)
-    } else {
-        physics::can_be_replaced(below_state, below_block, fluid)
-    }
+    physics::can_flow_into(
+        below_state,
+        below_block,
+        (below_fluid, &below_fluid_state),
+        fluid,
+        BlockDirection::Down,
+    )
 }
 
 /// Determines valid spread directions for fluid flow using hole-first priority.
@@ -66,13 +66,13 @@ pub fn get_spread<T: FlowingFluid + Sync + ?Sized>(
         let (side_fluid, side_fluid_state) = world.get_fluid_and_fluid_state(&side_pos);
         // `FlowingFluid.getSlopeDistance` (`FlowingFluid.java:292-296`) uses the horizontal
         // direction when testing a fluid state for replacement.
-        let can_replace = if side_block.is_waterlogged(side_state.id) {
-            false
-        } else if side_fluid != &Fluid::EMPTY {
-            physics::can_be_replaced_with(side_fluid, &side_fluid_state, fluid, direction)
-        } else {
-            physics::can_be_replaced(side_state, side_block, fluid)
-        };
+        let can_replace = physics::can_flow_into(
+            side_state,
+            side_block,
+            (side_fluid, &side_fluid_state),
+            fluid,
+            direction,
+        );
         if !can_replace
             || side_fluid_props
                 .as_ref()
@@ -212,13 +212,13 @@ pub fn get_in_flow_down_distance_iterative<T: FlowingFluid + Sync + ?Sized>(
             let (next_fluid, next_fluid_state) = world.get_fluid_and_fluid_state(&next_pos);
             // `FlowingFluid.getSlopeDistance` (`FlowingFluid.java:292-296`) applies the
             // replacement rule before extending the search through a neighboring block.
-            let can_replace = if next_block.is_waterlogged(next_state.id) {
-                false
-            } else if next_fluid != &Fluid::EMPTY {
-                physics::can_be_replaced_with(next_fluid, &next_fluid_state, fluid, direction)
-            } else {
-                physics::can_be_replaced(next_state, next_block, fluid)
-            };
+            let can_replace = physics::can_flow_into(
+                next_state,
+                next_block,
+                (next_fluid, &next_fluid_state),
+                fluid,
+                direction,
+            );
             if !can_replace {
                 continue;
             }
