@@ -138,6 +138,14 @@ fn uuids(entities: &[NbtCompound]) -> Vec<Uuid> {
         .collect()
 }
 
+/// The serialized `CustomName` of one stored entity, if it has one.
+fn stored_custom_name<'a>(entities: &'a [NbtCompound], uuid: Uuid) -> Option<&'a str> {
+    entities
+        .iter()
+        .find(|entity| entity.get_uuid("UUID") == Some(uuid))?
+        .get_string("CustomName")
+}
+
 fn live(world: &World) -> Vec<Uuid> {
     world
         .entities
@@ -177,16 +185,56 @@ async fn repeated_saves_keep_one_copy_in_the_newest_state() {
     let (_directory, _server, world) = test_server().await;
     let player = watch(&world).await;
     let (kept, removed) = (pig(&world, IN_ORIGIN), pig(&world, IN_ORIGIN));
-    let uuid = kept.get_entity().entity_uuid;
+    let (uuid, removed_uuid) = (
+        kept.get_entity().entity_uuid,
+        removed.get_entity().entity_uuid,
+    );
     world.add_entity_silent(kept.clone());
     world.add_entity_silent(removed.clone());
 
     kept.get_entity()
         .set_custom_name(TextComponent::text("older"));
     world.save().await;
+    // What `save()` wrote, before `remove_entity` or the unload can rewrite the record
+    // from live memory. A save that appends instead of replacing, or that keeps the
+    // older copy, must fail here.
+    let entities = stored(&world, ORIGIN)
+        .await
+        .expect("first save wrote the chunk");
+    assert_eq!(entities.len(), 2, "one copy of each live entity");
+    assert!(uuids(&entities).contains(&uuid));
+    assert!(uuids(&entities).contains(&removed_uuid));
+    let name = stored_custom_name(&entities, uuid).expect("kept pig has a name");
+    assert!(name.contains("older"), "first save stored {name}");
+    assert!(!name.contains("newest"), "first save stored {name}");
+
     kept.get_entity()
         .set_custom_name(TextComponent::text("newest"));
     world.save().await;
+    let entities = stored(&world, ORIGIN)
+        .await
+        .expect("second save wrote the chunk");
+    assert_eq!(
+        entities.len(),
+        2,
+        "second save replaced the first, it did not append to it"
+    );
+    assert_eq!(
+        uuids(&entities)
+            .iter()
+            .filter(|stored| **stored == uuid)
+            .count(),
+        1,
+        "one copy of the kept pig"
+    );
+    assert!(uuids(&entities).contains(&removed_uuid));
+    let name = stored_custom_name(&entities, uuid).expect("kept pig has a name");
+    assert!(name.contains("newest"), "second save stored {name}");
+    assert!(
+        !name.contains("older"),
+        "second save kept the older copy: {name}"
+    );
+
     world.remove_entity(removed.as_ref());
     unload(&world, player).await;
 
