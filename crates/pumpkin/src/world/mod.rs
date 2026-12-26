@@ -782,6 +782,13 @@ impl World {
         BlockPos::floored_v(entity.get_entity().pos.load()).chunk_position()
     }
 
+    /// Whether a live entity currently stands in `position`. Uses [`Self::storage_chunk`], not
+    /// `Entity::chunk_pos`, so a vehicle that moved into a newly received chunk by a direct
+    /// `pos` store (minecarts, projectiles) is still found for vehicle restoration.
+    fn entity_in_chunk(entity: &dyn EntityBase, position: Vector2<i32>) -> bool {
+        Self::storage_chunk(entity) == position
+    }
+
     /// Brings the entity records of all chunks up to date in memory. `Level::save_entity_chunks`
     /// writes them.
     ///
@@ -5169,7 +5176,7 @@ impl World {
                     // them) and already tracked: `EntityTracker::update_player_position`
                     // pairs this player with them. Only the logout vehicle is restored.
                     for entity in world.entities.load().iter() {
-                        if entity.get_entity().chunk_pos.load() == position {
+                        if World::entity_in_chunk(entity.as_ref(), position) {
                             player.try_restore_vehicle(entity);
                         }
                     }
@@ -9578,5 +9585,26 @@ mod tests {
             GameRuleValue::Int(v) => assert_eq!(*v, 20),
             GameRuleValue::Bool(_) => panic!("expected int"),
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn entity_in_chunk_uses_current_position_not_stale_chunk_pos() {
+        let (_directory, world) = crate::world::test_support::test_world();
+        let entity = from_type(
+            &EntityType::PIG,
+            Vector3::new(8.0, 64.0, 8.0),
+            &world,
+            Uuid::new_v4(),
+        );
+        assert_eq!(entity.get_entity().chunk_pos.load(), Vector2::new(0, 0));
+
+        // Minecarts and projectiles move by storing `pos` directly, bypassing
+        // `set_pos`, so `chunk_pos` stays behind. The vehicle has moved into
+        // chunk (1, 0) even though `chunk_pos` still says (0, 0).
+        entity.get_entity().pos.store(Vector3::new(20.0, 64.0, 8.0));
+        assert_eq!(entity.get_entity().chunk_pos.load(), Vector2::new(0, 0));
+
+        assert!(World::entity_in_chunk(entity.as_ref(), Vector2::new(1, 0)));
+        assert!(!World::entity_in_chunk(entity.as_ref(), Vector2::new(0, 0)));
     }
 }
