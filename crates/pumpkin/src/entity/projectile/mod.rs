@@ -428,6 +428,16 @@ fn is_wind_charge(caller: &dyn EntityBase) -> bool {
         .is_some()
 }
 
+/// Whether `caller` is one of vanilla's `AbstractHurtingProjectile`s.
+fn is_hurting_projectile(caller: &dyn EntityBase) -> bool {
+    let any = caller.cast_any();
+    is_wind_charge(caller)
+        || any.is::<small_fireball::SmallFireballEntity>()
+        || any.is::<fireball::FireballEntity>()
+        || any.is::<dragon_fireball::DragonFireballEntity>()
+        || any.is::<wither_skull::WitherSkullEntity>()
+}
+
 /// Helper to apply projectile spawned enchantment effects matching vanilla `Projectile::applyOnProjectileSpawned`.
 pub fn apply_on_projectile_spawned(
     projectile_entity: &Entity,
@@ -549,10 +559,11 @@ impl ThrownItemEntity {
         let mut velocity = entity.velocity.load();
         velocity.y -= self.get_gravity();
 
-        let inertia = if is_wind_charge(caller) {
+        let inertia = if is_hurting_projectile(caller) {
+            // `AbstractHurtingProjectile.tick` applies inertia once, in `applyInertia`, which
+            // the fireballs and the skull do before they get here. A wind charge has none:
             // `AbstractWindCharge.getInertia`/`getLiquidInertia`
-            // (`AbstractWindCharge.java:132-140`) both return 1.0F, overriding
-            // `AbstractHurtingProjectile`'s 0.95F/0.8F: a wind charge never decelerates.
+            // (`AbstractWindCharge.java:132-140`) both return 1.0F.
             1.0
         } else if entity.touching_water.load(Ordering::Relaxed) {
             0.8

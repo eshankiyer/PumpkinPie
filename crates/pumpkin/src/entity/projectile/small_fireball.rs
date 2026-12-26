@@ -189,7 +189,7 @@ impl EntityBase for SmallFireballEntity {
 mod tests {
     use super::SmallFireballEntity;
     use crate::{
-        entity::{Entity, projectile::fireball::accelerate_and_apply_inertia},
+        entity::{Entity, EntityBase, projectile::fireball::accelerate_and_apply_inertia},
         world::test_support::test_server,
     };
     use pumpkin_data::entity::EntityType;
@@ -211,5 +211,20 @@ mod tests {
 
         accelerate_and_apply_inertia(entity, fireball.acceleration_power());
         assert!((entity.velocity.load().x - 0.19).abs() < 1.0e-9);
+    }
+
+    /// `AbstractHurtingProjectile.tick` slows the fireball once per tick, not a second time
+    /// with the drag of a thrown item.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_ticking_fireball_is_slowed_once() {
+        let (_directory, server, world) = test_server().await;
+        let entity = Entity::new(
+            world,
+            Vector3::new(0.0, 80.0, 0.0),
+            &EntityType::SMALL_FIREBALL,
+        );
+        let fireball = SmallFireballEntity::new_directional(entity, Vector3::new(5.0, 0.0, 0.0));
+        fireball.tick(&fireball, &server);
+        assert!((fireball.get_entity().velocity.load().x - 0.19).abs() < 1.0e-9);
     }
 }
