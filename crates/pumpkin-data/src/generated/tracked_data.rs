@@ -3575,24 +3575,9 @@ pub mod abstract_nautilus {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DASHING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -12549,21 +12534,6 @@ pub mod camel {
     };
     pub const DASH: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 19u8,
-            v26_2: 19u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DASHING: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 18u8,
             v1_21_2: 18u8,
             v1_21_4: 18u8,
@@ -12572,8 +12542,8 @@ pub mod camel {
             v1_21_7: 18u8,
             v1_21_9: 18u8,
             v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 19u8,
+            v26_2: 19u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -12926,24 +12896,9 @@ pub mod camel_husk {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DASHING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -18640,13 +18595,13 @@ pub mod dolphin {
     pub const GOT_FISH: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -18655,13 +18610,13 @@ pub mod dolphin {
     pub const HAS_FISH: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
+            v1_21_2: 255u8,
+            v1_21_4: 255u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
@@ -26339,14 +26294,14 @@ pub mod goat {
     };
     pub const DATA_IS_SCREAMING_GOAT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -26471,21 +26426,6 @@ pub mod goat {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const SCREAMING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -27260,7 +27200,7 @@ pub mod happy_ghast {
         },
         r#type: MetaDataType::INT,
     };
-    pub const HAS_ROPES: TrackedData = TrackedData {
+    pub const IS_LEASH_HOLDER: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -27270,21 +27210,6 @@ pub mod happy_ghast {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const IS_LEASH_HOLDER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -27305,7 +27230,7 @@ pub mod happy_ghast {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const STAYING_STILL: TrackedData = TrackedData {
+    pub const STAYS_STILL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -27315,21 +27240,6 @@ pub mod happy_ghast {
             v1_21_7: 18u8,
             v1_21_9: 18u8,
             v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const STAYS_STILL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -36818,24 +36728,9 @@ pub mod nautilus {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DASHING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -40655,9 +40550,9 @@ pub mod pig {
     use super::*;
     pub const AGE_LOCKED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
+            v1_21: 255u8,
+            v1_21_2: 255u8,
+            v1_21_4: 255u8,
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
@@ -40952,6 +40847,21 @@ pub mod pig {
             v26_2: 19u8,
         },
         r#type: MetaDataType::PIG_VARIANT,
+    };
+    pub const SADDLED: TrackedData = TrackedData {
+        id: TrackedId {
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
+            v26_1: 255u8,
+            v26_2: 255u8,
+        },
+        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -42542,14 +42452,14 @@ pub mod polar_bear {
     };
     pub const DATA_STANDING_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -42599,21 +42509,6 @@ pub mod polar_bear {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const WARNING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -50459,9 +50354,9 @@ pub mod strider {
     use super::*;
     pub const AGE_LOCKED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
+            v1_21: 255u8,
+            v1_21_2: 255u8,
+            v1_21_4: 255u8,
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
@@ -50469,21 +50364,6 @@ pub mod strider {
             v1_21_11: 255u8,
             v26_1: 17u8,
             v26_2: 17u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const COLD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -50729,14 +50609,14 @@ pub mod strider {
     };
     pub const DATA_SUFFOCATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -50756,6 +50636,21 @@ pub mod strider {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
+    };
+    pub const SADDLED: TrackedData = TrackedData {
+        id: TrackedId {
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
+            v26_1: 255u8,
+            v26_2: 255u8,
+        },
+        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -50807,6 +50702,7 @@ pub mod strider {
     pub const DATA_STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const SUFFOCATING: TrackedData = DATA_SUFFOCATING;
+    pub const COLD: TrackedData = DATA_SUFFOCATING;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
@@ -55240,11 +55136,11 @@ pub mod turtle {
             v1_21: 19u8,
             v1_21_2: 19u8,
             v1_21_4: 19u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
@@ -55300,11 +55196,11 @@ pub mod turtle {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -59005,21 +58901,6 @@ pub mod wolf {
         },
         r#type: MetaDataType::INT,
     };
-    pub const BEGGING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -59187,14 +59068,14 @@ pub mod wolf {
     };
     pub const DATA_INTERESTED_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -60413,24 +60294,9 @@ pub mod zombie_nautilus {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DASHING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };

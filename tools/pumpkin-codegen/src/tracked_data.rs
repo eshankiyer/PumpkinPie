@@ -380,7 +380,8 @@ fn unify_field_names(
             unmatched.sort_by_key(|(_, info)| info.id);
             let mut open: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
             for (latest, _, ty) in latest_fields {
-                if !renamed.contains_key(latest) {
+                // `AGE_LOCKED` came with 26.1, so no older field can be its counterpart.
+                if latest != "AGE_LOCKED" && !renamed.contains_key(latest) {
                     open.entry(ty).or_default().push(latest);
                 }
             }
@@ -605,6 +606,9 @@ fn is_valid_ident(name: &str) -> bool {
 
 fn add_semantic_aliases(entity: &str, field: &str, aliases: &mut Vec<String>) {
     match (entity, field) {
+        ("strider", "DATA_SUFFOCATING") => {
+            aliases.push("COLD".to_string());
+        }
         (_, "DATA_LIVING_ENTITY_FLAGS") => {
             aliases.push("LIVING_FLAGS".to_string());
         }
@@ -804,6 +808,7 @@ mod tests {
             ("slime", "ID_SIZE", 16),
             ("creeper", "DATA_IS_POWERED", 17),
             ("ocelot", "DATA_TRUSTING", 17),
+            ("strider", "DATA_SUFFOCATING", 18),
         ] {
             let body = field_body(&generated, module, field);
             assert!(
