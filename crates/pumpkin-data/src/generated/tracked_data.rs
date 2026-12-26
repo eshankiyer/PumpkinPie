@@ -176,14 +176,14 @@ pub mod abstract_arrow {
     };
     pub const ID_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -216,21 +216,6 @@ pub mod abstract_arrow {
             v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PROJECTILE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BYTE,
     };
@@ -738,21 +723,6 @@ pub mod abstract_chested_horse {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const CHEST: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -875,14 +845,14 @@ pub mod abstract_chested_horse {
     };
     pub const DATA_ID_CHEST: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -2758,21 +2728,6 @@ pub mod abstract_hurting_projectile {
 }
 pub mod abstract_illager {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -3000,14 +2955,14 @@ pub mod abstract_illager {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -3064,21 +3019,6 @@ pub mod abstract_illager {
 }
 pub mod abstract_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -3123,21 +3063,6 @@ pub mod abstract_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -3189,11 +3114,11 @@ pub mod abstract_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -3219,11 +3144,11 @@ pub mod abstract_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -3360,21 +3285,6 @@ pub mod abstract_minecart {
 }
 pub mod abstract_minecart_container {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -3419,21 +3329,6 @@ pub mod abstract_minecart_container {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -3485,11 +3380,11 @@ pub mod abstract_minecart_container {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -3515,11 +3410,11 @@ pub mod abstract_minecart_container {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -4140,14 +4035,14 @@ pub mod abstract_piglin {
     };
     pub const DATA_IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -4273,21 +4168,6 @@ pub mod abstract_piglin {
         },
         r#type: MetaDataType::INT,
     };
-    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -4319,6 +4199,7 @@ pub mod abstract_piglin {
     pub const HEALTH_ID: TrackedData = DATA_HEALTH_ID;
     pub const DATA_HEALTH: TrackedData = DATA_HEALTH_ID;
     pub const HEALTH: TrackedData = DATA_HEALTH_ID;
+    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = DATA_IMMUNE_TO_ZOMBIFICATION;
     pub const LIVING_ENTITY_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const LIVING_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const MOB_FLAGS_ID: TrackedData = DATA_MOB_FLAGS_ID;
@@ -4951,7 +4832,7 @@ pub mod abstract_thrown_potion {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -4961,21 +4842,6 @@ pub mod abstract_thrown_potion {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -5062,8 +4928,6 @@ pub mod abstract_thrown_potion {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -6629,36 +6493,6 @@ pub mod ageable_water_creature {
 }
 pub mod allay {
     use super::*;
-    pub const CAN_DUPLICATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DANCING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -6691,14 +6525,14 @@ pub mod allay {
     };
     pub const DATA_CAN_DUPLICATE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -6736,14 +6570,14 @@ pub mod allay {
     };
     pub const DATA_DANCING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -6936,8 +6770,10 @@ pub mod allay {
     pub const ARROW_COUNT_ID: TrackedData = DATA_ARROW_COUNT_ID;
     pub const DATA_ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
     pub const ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
+    pub const CAN_DUPLICATE: TrackedData = DATA_CAN_DUPLICATE;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
+    pub const DANCING: TrackedData = DATA_DANCING;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const DATA_EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -7612,9 +7448,9 @@ pub mod area_effect_cloud {
     };
     pub const DATA_PARTICLE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
             v1_21_5: 10u8,
             v1_21_6: 10u8,
             v1_21_7: 10u8,
@@ -7642,14 +7478,14 @@ pub mod area_effect_cloud {
     };
     pub const DATA_RADIUS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -7702,51 +7538,6 @@ pub mod area_effect_cloud {
     };
     pub const DATA_WAITING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 9u8,
-            v26_2: 9u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const PARTICLE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::PARTICLE,
-    };
-    pub const RADIUS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const WAITING: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 9u8,
             v1_21_2: 9u8,
             v1_21_4: 9u8,
@@ -7755,8 +7546,8 @@ pub mod area_effect_cloud {
             v1_21_7: 9u8,
             v1_21_9: 9u8,
             v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 9u8,
+            v26_2: 9u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -7769,12 +7560,14 @@ pub mod area_effect_cloud {
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const PARTICLE: TrackedData = DATA_PARTICLE;
     pub const POSE: TrackedData = DATA_POSE;
+    pub const RADIUS: TrackedData = DATA_RADIUS;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const WAITING: TrackedData = DATA_WAITING;
 }
 pub mod armadillo {
     use super::*;
@@ -7795,14 +7588,14 @@ pub mod armadillo {
     };
     pub const ARMADILLO_STATE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -8063,21 +7856,6 @@ pub mod armadillo {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ARMADILLO_STATE,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -8117,21 +7895,6 @@ pub mod armadillo {
 }
 pub mod armor_stand {
     use super::*;
-    pub const ARMOR_STAND_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 15u8,
-            v1_21_6: 15u8,
-            v1_21_7: 15u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -8164,14 +7927,14 @@ pub mod armor_stand {
     };
     pub const DATA_BODY_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -8179,14 +7942,14 @@ pub mod armor_stand {
     };
     pub const DATA_CLIENT_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 15u8,
+            v1_21_6: 15u8,
+            v1_21_7: 15u8,
+            v1_21_9: 15u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -8254,14 +8017,14 @@ pub mod armor_stand {
     };
     pub const DATA_HEAD_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -8284,14 +8047,14 @@ pub mod armor_stand {
     };
     pub const DATA_LEFT_ARM_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -8299,14 +8062,14 @@ pub mod armor_stand {
     };
     pub const DATA_LEFT_LEG_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 20u8,
+            v1_21_2: 20u8,
+            v1_21_4: 20u8,
+            v1_21_5: 20u8,
+            v1_21_6: 20u8,
+            v1_21_7: 20u8,
+            v1_21_9: 20u8,
+            v1_21_11: 20u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -8359,14 +8122,14 @@ pub mod armor_stand {
     };
     pub const DATA_RIGHT_ARM_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -8374,14 +8137,14 @@ pub mod armor_stand {
     };
     pub const DATA_RIGHT_LEG_POSE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -8462,96 +8225,6 @@ pub mod armor_stand {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const TRACKER_BODY_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
-    pub const TRACKER_HEAD_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
-    pub const TRACKER_LEFT_ARM_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
-    pub const TRACKER_LEFT_LEG_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 20u8,
-            v1_21_2: 20u8,
-            v1_21_4: 20u8,
-            v1_21_5: 20u8,
-            v1_21_6: 20u8,
-            v1_21_7: 20u8,
-            v1_21_9: 20u8,
-            v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
-    pub const TRACKER_RIGHT_ARM_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
-    pub const TRACKER_RIGHT_LEG_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ROTATIONS,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -8592,21 +8265,6 @@ pub mod armor_stand {
 }
 pub mod arrow {
     use super::*;
-    pub const COLOR: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 11u8,
-            v1_21_4: 11u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -8729,14 +8387,14 @@ pub mod arrow {
     };
     pub const ID_EFFECT_COLOR: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 11u8,
+            v1_21_4: 11u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -8744,14 +8402,14 @@ pub mod arrow {
     };
     pub const ID_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -8784,21 +8442,6 @@ pub mod arrow {
             v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PROJECTILE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BYTE,
     };
@@ -8963,7 +8606,7 @@ pub mod avatar {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -8977,8 +8620,8 @@ pub mod avatar {
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -9059,36 +8702,6 @@ pub mod avatar {
         },
         r#type: MetaDataType::INT,
     };
-    pub const MAIN_ARM_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ARM,
-    };
-    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
@@ -9124,7 +8737,9 @@ pub mod avatar {
     pub const LIVING_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const PLAYER_MAIN_HAND: TrackedData = DATA_PLAYER_MAIN_HAND;
+    pub const MAIN_ARM_ID: TrackedData = DATA_PLAYER_MAIN_HAND;
     pub const PLAYER_MODE_CUSTOMISATION: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
+    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -9135,8 +8750,6 @@ pub mod avatar {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const MAIN_ARM: TrackedData = MAIN_ARM_ID;
-    pub const PLAYER_MODE_CUSTOMIZATION: TrackedData = PLAYER_MODE_CUSTOMIZATION_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod axolotl {
@@ -9323,14 +8936,14 @@ pub mod axolotl {
     };
     pub const DATA_PLAYING_DEAD: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -9413,14 +9026,14 @@ pub mod axolotl {
     };
     pub const DATA_VARIANT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -9441,21 +9054,6 @@ pub mod axolotl {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const PLAYING_DEAD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -9470,21 +9068,6 @@ pub mod axolotl {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -9511,6 +9094,7 @@ pub mod axolotl {
     pub const DATA_MOB_FLAGS: TrackedData = DATA_MOB_FLAGS_ID;
     pub const MOB_FLAGS: TrackedData = DATA_MOB_FLAGS_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
+    pub const PLAYING_DEAD: TrackedData = DATA_PLAYING_DEAD;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -9521,6 +9105,7 @@ pub mod axolotl {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const VARIANT: TrackedData = DATA_VARIANT;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod bamboo_chest_raft {
@@ -9997,21 +9582,6 @@ pub mod bamboo_raft {
 }
 pub mod bat {
     use super::*;
-    pub const BAT_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -10119,14 +9689,14 @@ pub mod bat {
     };
     pub const DATA_ID_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -10334,36 +9904,6 @@ pub mod bee {
         },
         r#type: MetaDataType::INT,
     };
-    pub const ANGER_END_TIME: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::LONG,
-    };
-    pub const BEE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -10388,7 +9928,7 @@ pub mod bee {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -10486,14 +10026,14 @@ pub mod bee {
     };
     pub const DATA_FLAGS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -10653,6 +10193,7 @@ pub mod bee {
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
+    pub const ANGER_END_TIME: TrackedData = DATA_ANGER_END_TIME;
     pub const ARROW_COUNT_ID: TrackedData = DATA_ARROW_COUNT_ID;
     pub const DATA_ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
     pub const ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
@@ -11596,51 +11137,6 @@ pub mod block_attached_entity {
 }
 pub mod block_display {
     use super::*;
-    pub const BILLBOARD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 15u8,
-            v1_21_6: 15u8,
-            v1_21_7: 15u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 23u8,
-            v1_21_2: 23u8,
-            v1_21_4: 23u8,
-            v1_21_5: 23u8,
-            v1_21_6: 23u8,
-            v1_21_7: 23u8,
-            v1_21_9: 23u8,
-            v1_21_11: 23u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BLOCK_STATE,
-    };
-    pub const BRIGHTNESS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -11658,14 +11154,14 @@ pub mod block_display {
     };
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 15u8,
+            v1_21_6: 15u8,
+            v1_21_7: 15u8,
+            v1_21_9: 15u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -11673,14 +11169,14 @@ pub mod block_display {
     };
     pub const DATA_BLOCK_STATE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 23u8,
+            v1_21_2: 23u8,
+            v1_21_4: 23u8,
+            v1_21_5: 23u8,
+            v1_21_6: 23u8,
+            v1_21_7: 23u8,
+            v1_21_9: 23u8,
+            v1_21_11: 23u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -11688,14 +11184,14 @@ pub mod block_display {
     };
     pub const DATA_BRIGHTNESS_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -11733,14 +11229,14 @@ pub mod block_display {
     };
     pub const DATA_GLOW_COLOR_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -11748,14 +11244,14 @@ pub mod block_display {
     };
     pub const DATA_HEIGHT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -11763,14 +11259,14 @@ pub mod block_display {
     };
     pub const DATA_LEFT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 13u8,
+            v1_21_2: 13u8,
+            v1_21_4: 13u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -11808,14 +11304,14 @@ pub mod block_display {
     };
     pub const DATA_POS_ROT_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -11823,14 +11319,14 @@ pub mod block_display {
     };
     pub const DATA_RIGHT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 14u8,
+            v1_21_2: 14u8,
+            v1_21_4: 14u8,
+            v1_21_5: 14u8,
+            v1_21_6: 14u8,
+            v1_21_7: 14u8,
+            v1_21_9: 14u8,
+            v1_21_11: 14u8,
             v26_1: 14u8,
             v26_2: 14u8,
         },
@@ -11838,14 +11334,14 @@ pub mod block_display {
     };
     pub const DATA_SCALE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 12u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -11853,14 +11349,14 @@ pub mod block_display {
     };
     pub const DATA_SHADOW_RADIUS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -11868,14 +11364,14 @@ pub mod block_display {
     };
     pub const DATA_SHADOW_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -11928,111 +11424,6 @@ pub mod block_display {
     };
     pub const DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 9u8,
-            v26_2: 9u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 11u8,
-            v26_2: 11u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 17u8,
-            v26_2: 17u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 20u8,
-            v26_2: 20u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const GLOW_COLOR_OVERRIDE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const HEIGHT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const INTERPOLATION_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 9u8,
             v1_21_2: 9u8,
             v1_21_4: 9u8,
@@ -12041,87 +11432,12 @@ pub mod block_display {
             v1_21_7: 9u8,
             v1_21_9: 9u8,
             v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 9u8,
+            v26_2: 9u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const LEFT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 13u8,
-            v1_21_2: 13u8,
-            v1_21_4: 13u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const RIGHT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 14u8,
-            v1_21_2: 14u8,
-            v1_21_4: 14u8,
-            v1_21_5: 14u8,
-            v1_21_6: 14u8,
-            v1_21_7: 14u8,
-            v1_21_9: 14u8,
-            v1_21_11: 14u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const SCALE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 12u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const SHADOW_RADIUS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const SHADOW_STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const START_INTERPOLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -12131,27 +11447,12 @@ pub mod block_display {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const TELEPORT_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TRANSLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
             v1_21_2: 11u8,
@@ -12161,12 +11462,12 @@ pub mod block_display {
             v1_21_7: 11u8,
             v1_21_9: 11u8,
             v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 11u8,
+            v26_2: 11u8,
         },
         r#type: MetaDataType::VECTOR3,
     };
-    pub const VIEW_RANGE: TrackedData = TrackedData {
+    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
@@ -12176,12 +11477,12 @@ pub mod block_display {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 17u8,
+            v26_2: 17u8,
         },
         r#type: MetaDataType::FLOAT,
     };
-    pub const WIDTH: TrackedData = TrackedData {
+    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -12191,8 +11492,8 @@ pub mod block_display {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 20u8,
+            v26_2: 20u8,
         },
         r#type: MetaDataType::FLOAT,
     };
@@ -12203,19 +11504,25 @@ pub mod block_display {
     pub const BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
+    pub const BILLBOARD: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BLOCK_STATE_ID: TrackedData = DATA_BLOCK_STATE_ID;
     pub const DATA_BLOCK_STATE: TrackedData = DATA_BLOCK_STATE_ID;
+    pub const BLOCK_STATE: TrackedData = DATA_BLOCK_STATE_ID;
     pub const BRIGHTNESS_OVERRIDE_ID: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const DATA_BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
+    pub const BRIGHTNESS: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const GLOW_COLOR_OVERRIDE_ID: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const DATA_GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
+    pub const GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const HEIGHT_ID: TrackedData = DATA_HEIGHT_ID;
     pub const DATA_HEIGHT: TrackedData = DATA_HEIGHT_ID;
+    pub const HEIGHT: TrackedData = DATA_HEIGHT_ID;
     pub const LEFT_ROTATION_ID: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const DATA_LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
+    pub const LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const POS_ROT_INTERPOLATION_DURATION_ID: TrackedData =
@@ -12223,14 +11530,19 @@ pub mod block_display {
     pub const DATA_POS_ROT_INTERPOLATION_DURATION: TrackedData =
         DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const POS_ROT_INTERPOLATION_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
+    pub const TELEPORT_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const RIGHT_ROTATION_ID: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const DATA_RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
+    pub const RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const SCALE_ID: TrackedData = DATA_SCALE_ID;
     pub const DATA_SCALE: TrackedData = DATA_SCALE_ID;
+    pub const SCALE: TrackedData = DATA_SCALE_ID;
     pub const SHADOW_RADIUS_ID: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const DATA_SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
+    pub const SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const SHADOW_STRENGTH_ID: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const DATA_SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
+    pub const SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -12243,18 +11555,24 @@ pub mod block_display {
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_DURATION: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
+    pub const INTERPOLATION_DURATION: TrackedData = DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
+    pub const START_INTERPOLATION: TrackedData =
+        DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSLATION_ID: TrackedData = DATA_TRANSLATION_ID;
     pub const DATA_TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
+    pub const TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
     pub const VIEW_RANGE_ID: TrackedData = DATA_VIEW_RANGE_ID;
     pub const DATA_VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
+    pub const VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
     pub const WIDTH_ID: TrackedData = DATA_WIDTH_ID;
     pub const DATA_WIDTH: TrackedData = DATA_WIDTH_ID;
+    pub const WIDTH: TrackedData = DATA_WIDTH_ID;
 }
 pub mod boat {
     use super::*;
@@ -12691,14 +12009,14 @@ pub mod bogged {
     };
     pub const DATA_SHEARED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -12749,21 +12067,6 @@ pub mod bogged {
         },
         r#type: MetaDataType::INT,
     };
-    pub const SHEARED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -12805,6 +12108,7 @@ pub mod bogged {
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
+    pub const SHEARED: TrackedData = DATA_SHEARED;
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const STINGER_COUNT_ID: TrackedData = DATA_STINGER_COUNT_ID;
     pub const DATA_STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
@@ -13530,21 +12834,6 @@ pub mod camel {
     };
     pub const LAST_POSE_CHANGE_TICK: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 20u8,
-            v26_2: 20u8,
-        },
-        r#type: MetaDataType::LONG,
-    };
-    pub const LAST_POSE_TICK: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 19u8,
             v1_21_2: 19u8,
             v1_21_4: 19u8,
@@ -13553,8 +12842,8 @@ pub mod camel {
             v1_21_7: 19u8,
             v1_21_9: 19u8,
             v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 20u8,
+            v26_2: 20u8,
         },
         r#type: MetaDataType::LONG,
     };
@@ -13922,24 +13211,9 @@ pub mod camel_husk {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
-        },
-        r#type: MetaDataType::LONG,
-    };
-    pub const LAST_POSE_TICK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::LONG,
     };
@@ -14013,36 +13287,6 @@ pub mod cat {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const CAT_VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::CAT_VARIANT,
-    };
-    pub const COLLAR_COLOR: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -14090,14 +13334,14 @@ pub mod cat {
     };
     pub const DATA_COLLAR_COLOR: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -14345,35 +13589,20 @@ pub mod cat {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
         r#type: MetaDataType::CAT_VARIANT,
     };
-    pub const HEAD_DOWN: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const IN_SLEEPING_POSE: TrackedData = TrackedData {
+    pub const IS_LYING: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -14383,21 +13612,6 @@ pub mod cat {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const IS_LYING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -14405,14 +13619,14 @@ pub mod cat {
     };
     pub const RELAX_STATE_ONE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -14443,6 +13657,7 @@ pub mod cat {
     pub const BABY_ID: TrackedData = DATA_BABY_ID;
     pub const DATA_BABY: TrackedData = DATA_BABY_ID;
     pub const BABY: TrackedData = DATA_BABY_ID;
+    pub const COLLAR_COLOR: TrackedData = DATA_COLLAR_COLOR;
     pub const CAT_COLLAR_COLOR: TrackedData = DATA_COLLAR_COLOR;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
@@ -14483,7 +13698,10 @@ pub mod cat {
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const CAT_VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const CAT_VARIANT_ID: TrackedData = DATA_VARIANT_ID;
+    pub const IN_SLEEPING_POSE: TrackedData = IS_LYING;
+    pub const HEAD_DOWN: TrackedData = RELAX_STATE_ONE;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod cave_spider {
@@ -15506,21 +14724,6 @@ pub mod chest_boat {
 }
 pub mod chest_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -15565,21 +14768,6 @@ pub mod chest_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -15631,11 +14819,11 @@ pub mod chest_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -15661,11 +14849,11 @@ pub mod chest_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -16313,11 +15501,11 @@ pub mod chicken {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -16337,21 +15525,6 @@ pub mod chicken {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::CHICKEN_VARIANT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -16393,6 +15566,7 @@ pub mod chicken {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod cod {
@@ -16688,36 +15862,6 @@ pub mod cod {
 }
 pub mod command_block_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const COMMAND: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 14u8,
-            v1_21_2: 14u8,
-            v1_21_4: 14u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::STRING,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -16762,21 +15906,6 @@ pub mod command_block_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -16825,14 +15954,14 @@ pub mod command_block_minecart {
     };
     pub const DATA_ID_COMMAND_NAME: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 14u8,
+            v1_21_2: 14u8,
+            v1_21_4: 14u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -16843,11 +15972,11 @@ pub mod command_block_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -16873,11 +16002,11 @@ pub mod command_block_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -16915,14 +16044,14 @@ pub mod command_block_minecart {
     };
     pub const DATA_ID_LAST_OUTPUT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 14u8,
+            v1_21_6: 14u8,
+            v1_21_7: 14u8,
+            v1_21_9: 14u8,
+            v1_21_11: 14u8,
             v26_1: 14u8,
             v26_2: 14u8,
         },
@@ -17002,21 +16131,6 @@ pub mod command_block_minecart {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const LAST_OUTPUT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 14u8,
-            v1_21_6: 14u8,
-            v1_21_7: 14u8,
-            v1_21_9: 14u8,
-            v1_21_11: 14u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::COMPONENT,
     };
     pub const CUSTOM_BLOCK: TrackedData = CUSTOM_BLOCK_ID;
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -17643,11 +16757,11 @@ pub mod cow {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -17667,21 +16781,6 @@ pub mod cow {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::COW_VARIANT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -17723,52 +16822,23 @@ pub mod cow {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod creaking {
     use super::*;
-    pub const ACTIVE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const CAN_MOVE: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CRUMBLING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -18016,12 +17086,12 @@ pub mod creaking {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -18031,12 +17101,12 @@ pub mod creaking {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -18056,21 +17126,6 @@ pub mod creaking {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const UNROOTED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -18108,21 +17163,6 @@ pub mod creaking {
 }
 pub mod creeper {
     use super::*;
-    pub const CHARGED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -18230,14 +17270,14 @@ pub mod creeper {
     };
     pub const DATA_IS_IGNITED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -18245,14 +17285,14 @@ pub mod creeper {
     };
     pub const DATA_IS_POWERED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -18365,14 +17405,14 @@ pub mod creeper {
     };
     pub const DATA_SWELL_DIR: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -18392,36 +17432,6 @@ pub mod creeper {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const FUSE_SPEED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const IGNITED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -18456,6 +17466,7 @@ pub mod creeper {
     pub const HEALTH: TrackedData = DATA_HEALTH_ID;
     pub const IS_IGNITED: TrackedData = DATA_IS_IGNITED;
     pub const IS_POWERED: TrackedData = DATA_IS_POWERED;
+    pub const CHARGED: TrackedData = DATA_IS_POWERED;
     pub const LIVING_ENTITY_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const LIVING_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const MOB_FLAGS_ID: TrackedData = DATA_MOB_FLAGS_ID;
@@ -18950,36 +17961,6 @@ pub mod dark_oak_chest_boat {
 }
 pub mod display {
     use super::*;
-    pub const BILLBOARD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 15u8,
-            v1_21_6: 15u8,
-            v1_21_7: 15u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const BRIGHTNESS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -18997,14 +17978,14 @@ pub mod display {
     };
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 15u8,
+            v1_21_6: 15u8,
+            v1_21_7: 15u8,
+            v1_21_9: 15u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -19012,14 +17993,14 @@ pub mod display {
     };
     pub const DATA_BRIGHTNESS_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -19057,14 +18038,14 @@ pub mod display {
     };
     pub const DATA_GLOW_COLOR_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -19072,14 +18053,14 @@ pub mod display {
     };
     pub const DATA_HEIGHT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -19087,14 +18068,14 @@ pub mod display {
     };
     pub const DATA_LEFT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 13u8,
+            v1_21_2: 13u8,
+            v1_21_4: 13u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -19132,14 +18113,14 @@ pub mod display {
     };
     pub const DATA_POS_ROT_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -19147,14 +18128,14 @@ pub mod display {
     };
     pub const DATA_RIGHT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 14u8,
+            v1_21_2: 14u8,
+            v1_21_4: 14u8,
+            v1_21_5: 14u8,
+            v1_21_6: 14u8,
+            v1_21_7: 14u8,
+            v1_21_9: 14u8,
+            v1_21_11: 14u8,
             v26_1: 14u8,
             v26_2: 14u8,
         },
@@ -19162,14 +18143,14 @@ pub mod display {
     };
     pub const DATA_SCALE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 12u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -19177,14 +18158,14 @@ pub mod display {
     };
     pub const DATA_SHADOW_RADIUS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -19192,14 +18173,14 @@ pub mod display {
     };
     pub const DATA_SHADOW_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -19252,111 +18233,6 @@ pub mod display {
     };
     pub const DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 9u8,
-            v26_2: 9u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 11u8,
-            v26_2: 11u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 17u8,
-            v26_2: 17u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 20u8,
-            v26_2: 20u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const GLOW_COLOR_OVERRIDE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const HEIGHT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const INTERPOLATION_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 9u8,
             v1_21_2: 9u8,
             v1_21_4: 9u8,
@@ -19365,87 +18241,12 @@ pub mod display {
             v1_21_7: 9u8,
             v1_21_9: 9u8,
             v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 9u8,
+            v26_2: 9u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const LEFT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 13u8,
-            v1_21_2: 13u8,
-            v1_21_4: 13u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const RIGHT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 14u8,
-            v1_21_2: 14u8,
-            v1_21_4: 14u8,
-            v1_21_5: 14u8,
-            v1_21_6: 14u8,
-            v1_21_7: 14u8,
-            v1_21_9: 14u8,
-            v1_21_11: 14u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const SCALE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 12u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const SHADOW_RADIUS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const SHADOW_STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const START_INTERPOLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -19455,27 +18256,12 @@ pub mod display {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const TELEPORT_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TRANSLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
             v1_21_2: 11u8,
@@ -19485,12 +18271,12 @@ pub mod display {
             v1_21_7: 11u8,
             v1_21_9: 11u8,
             v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 11u8,
+            v26_2: 11u8,
         },
         r#type: MetaDataType::VECTOR3,
     };
-    pub const VIEW_RANGE: TrackedData = TrackedData {
+    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
@@ -19500,12 +18286,12 @@ pub mod display {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 17u8,
+            v26_2: 17u8,
         },
         r#type: MetaDataType::FLOAT,
     };
-    pub const WIDTH: TrackedData = TrackedData {
+    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -19515,8 +18301,8 @@ pub mod display {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 20u8,
+            v26_2: 20u8,
         },
         r#type: MetaDataType::FLOAT,
     };
@@ -19527,17 +18313,22 @@ pub mod display {
     pub const BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
+    pub const BILLBOARD: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BRIGHTNESS_OVERRIDE_ID: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const DATA_BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
+    pub const BRIGHTNESS: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const GLOW_COLOR_OVERRIDE_ID: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const DATA_GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
+    pub const GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const HEIGHT_ID: TrackedData = DATA_HEIGHT_ID;
     pub const DATA_HEIGHT: TrackedData = DATA_HEIGHT_ID;
+    pub const HEIGHT: TrackedData = DATA_HEIGHT_ID;
     pub const LEFT_ROTATION_ID: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const DATA_LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
+    pub const LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const POS_ROT_INTERPOLATION_DURATION_ID: TrackedData =
@@ -19545,14 +18336,19 @@ pub mod display {
     pub const DATA_POS_ROT_INTERPOLATION_DURATION: TrackedData =
         DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const POS_ROT_INTERPOLATION_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
+    pub const TELEPORT_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const RIGHT_ROTATION_ID: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const DATA_RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
+    pub const RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const SCALE_ID: TrackedData = DATA_SCALE_ID;
     pub const DATA_SCALE: TrackedData = DATA_SCALE_ID;
+    pub const SCALE: TrackedData = DATA_SCALE_ID;
     pub const SHADOW_RADIUS_ID: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const DATA_SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
+    pub const SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const SHADOW_STRENGTH_ID: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const DATA_SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
+    pub const SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -19565,18 +18361,24 @@ pub mod display {
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_DURATION: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
+    pub const INTERPOLATION_DURATION: TrackedData = DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
+    pub const START_INTERPOLATION: TrackedData =
+        DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSLATION_ID: TrackedData = DATA_TRANSLATION_ID;
     pub const DATA_TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
+    pub const TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
     pub const VIEW_RANGE_ID: TrackedData = DATA_VIEW_RANGE_ID;
     pub const DATA_VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
+    pub const VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
     pub const WIDTH_ID: TrackedData = DATA_WIDTH_ID;
     pub const DATA_WIDTH: TrackedData = DATA_WIDTH_ID;
+    pub const WIDTH: TrackedData = DATA_WIDTH_ID;
 }
 pub mod dolphin {
     use super::*;
@@ -19865,7 +18667,7 @@ pub mod dolphin {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const MOISTNESS: TrackedData = TrackedData {
+    pub const MOISTNESS_LEVEL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 18u8,
             v1_21_2: 19u8,
@@ -19875,21 +18677,6 @@ pub mod dolphin {
             v1_21_7: 18u8,
             v1_21_9: 18u8,
             v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const MOISTNESS_LEVEL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -19976,21 +18763,6 @@ pub mod donkey {
             v1_21_11: 255u8,
             v26_1: 17u8,
             v26_2: 17u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CHEST: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -20116,14 +18888,14 @@ pub mod donkey {
     };
     pub const DATA_ID_CHEST: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -20457,21 +19229,6 @@ pub mod dragon_fireball {
 }
 pub mod drowned {
     use super::*;
-    pub const CONVERTING_IN_WATER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -20549,14 +19306,14 @@ pub mod drowned {
     };
     pub const DATA_DROWNED_CONVERSION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -20699,14 +19456,14 @@ pub mod drowned {
     };
     pub const DATA_SPECIAL_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -20756,21 +19513,6 @@ pub mod drowned {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const ZOMBIE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -20862,7 +19604,7 @@ pub mod egg {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -20872,21 +19614,6 @@ pub mod egg {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -20973,8 +19700,6 @@ pub mod egg {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -20987,21 +19712,6 @@ pub mod egg {
 }
 pub mod elder_guardian {
     use super::*;
-    pub const BEAM_TARGET_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -21109,14 +19819,14 @@ pub mod elder_guardian {
     };
     pub const DATA_ID_ATTACK_TARGET: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -21124,14 +19834,14 @@ pub mod elder_guardian {
     };
     pub const DATA_ID_MOVING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -21272,22 +19982,6 @@ pub mod elder_guardian {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const SPIKES_RETRACTED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const BEAM_TARGET: TrackedData = BEAM_TARGET_ID;
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -21326,21 +20020,6 @@ pub mod elder_guardian {
 }
 pub mod end_crystal {
     use super::*;
-    pub const BEAM_TARGET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -21358,14 +20037,14 @@ pub mod end_crystal {
     };
     pub const DATA_BEAM_TARGET: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -21448,14 +20127,14 @@ pub mod end_crystal {
     };
     pub const DATA_SHOW_BOTTOM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -21491,25 +20170,11 @@ pub mod end_crystal {
         },
         r#type: MetaDataType::INT,
     };
-    pub const SHOW_BOTTOM: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
+    pub const BEAM_TARGET: TrackedData = DATA_BEAM_TARGET;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
@@ -21517,6 +20182,7 @@ pub mod end_crystal {
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
+    pub const SHOW_BOTTOM: TrackedData = DATA_SHOW_BOTTOM;
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
@@ -21675,14 +20341,14 @@ pub mod ender_dragon {
     };
     pub const DATA_PHASE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -21763,21 +20429,6 @@ pub mod ender_dragon {
         },
         r#type: MetaDataType::INT,
     };
-    pub const PHASE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -21830,36 +20481,6 @@ pub mod ender_dragon {
 }
 pub mod ender_man {
     use super::*;
-    pub const ANGRY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CARRIED_BLOCK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -21892,14 +20513,14 @@ pub mod ender_man {
     };
     pub const DATA_CARRY_STATE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -21907,14 +20528,14 @@ pub mod ender_man {
     };
     pub const DATA_CREEPY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -22087,14 +20708,14 @@ pub mod ender_man {
     };
     pub const DATA_STARED_AT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -22129,21 +20750,6 @@ pub mod ender_man {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const PROVOKED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -22244,7 +20850,7 @@ pub mod ender_pearl {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -22254,21 +20860,6 @@ pub mod ender_pearl {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -22355,8 +20946,6 @@ pub mod ender_pearl {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -22369,36 +20958,6 @@ pub mod ender_pearl {
 }
 pub mod enderman {
     use super::*;
-    pub const ANGRY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CARRIED_BLOCK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -22431,14 +20990,14 @@ pub mod enderman {
     };
     pub const DATA_CARRY_STATE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -22446,14 +21005,14 @@ pub mod enderman {
     };
     pub const DATA_CREEPY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -22626,14 +21185,14 @@ pub mod enderman {
     };
     pub const DATA_STARED_AT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -22668,21 +21227,6 @@ pub mod enderman {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const PROVOKED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -23151,21 +21695,6 @@ pub mod entity {
 }
 pub mod evoker {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -23363,14 +21892,14 @@ pub mod evoker {
     };
     pub const DATA_SPELL_CASTING_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -23408,14 +21937,14 @@ pub mod evoker {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -23435,21 +21964,6 @@ pub mod evoker {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SPELL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -23672,7 +22186,7 @@ pub mod experience_bottle {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -23682,21 +22196,6 @@ pub mod experience_bottle {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -23783,8 +22282,6 @@ pub mod experience_bottle {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -23922,28 +22419,13 @@ pub mod experience_orb {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const VALUE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
             v1_21_5: 8u8,
             v1_21_6: 8u8,
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::INT,
     };
@@ -23961,6 +22443,7 @@ pub mod experience_orb {
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const VALUE: TrackedData = DATA_VALUE;
 }
 pub mod eye_of_ender {
     use super::*;
@@ -24009,7 +22492,7 @@ pub mod eye_of_ender {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -24019,21 +22502,6 @@ pub mod eye_of_ender {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -24120,8 +22588,6 @@ pub mod eye_of_ender {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -24134,21 +22600,6 @@ pub mod eye_of_ender {
 }
 pub mod falling_block {
     use super::*;
-    pub const BLOCK_POS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BLOCK_POS,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -24256,14 +22707,14 @@ pub mod falling_block {
     };
     pub const DATA_START_POS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -24302,21 +22753,6 @@ pub mod falling_block {
 }
 pub mod falling_block_entity {
     use super::*;
-    pub const BLOCK_POS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BLOCK_POS,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -24424,14 +22860,14 @@ pub mod falling_block_entity {
     };
     pub const DATA_START_POS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -24515,7 +22951,7 @@ pub mod fireball {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -24525,21 +22961,6 @@ pub mod fireball {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -24626,8 +23047,6 @@ pub mod fireball {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -24657,14 +23076,14 @@ pub mod firework_rocket {
     };
     pub const DATA_ATTACHED_TO_TARGET: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -24702,21 +23121,6 @@ pub mod firework_rocket {
     };
     pub const DATA_ID_FIREWORKS_ITEM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
             v1_21_4: 8u8,
@@ -24725,8 +23129,8 @@ pub mod firework_rocket {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::ITEM_STACK,
     };
@@ -24777,14 +23181,14 @@ pub mod firework_rocket {
     };
     pub const DATA_SHOT_AT_ANGLE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -24820,36 +23224,6 @@ pub mod firework_rocket {
         },
         r#type: MetaDataType::INT,
     };
-    pub const SHOOTER_ENTITY_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_UNSIGNED_INT,
-    };
-    pub const SHOT_AT_ANGLE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -24858,17 +23232,15 @@ pub mod firework_rocket {
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const ID_FIREWORKS_ITEM: TrackedData = DATA_ID_FIREWORKS_ITEM;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
+    pub const SHOT_AT_ANGLE: TrackedData = DATA_SHOT_AT_ANGLE;
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const SHOOTER_ENTITY: TrackedData = SHOOTER_ENTITY_ID;
 }
 pub mod firework_rocket_entity {
     use super::*;
@@ -24889,14 +23261,14 @@ pub mod firework_rocket_entity {
     };
     pub const DATA_ATTACHED_TO_TARGET: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -24934,21 +23306,6 @@ pub mod firework_rocket_entity {
     };
     pub const DATA_ID_FIREWORKS_ITEM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
             v1_21_4: 8u8,
@@ -24957,8 +23314,8 @@ pub mod firework_rocket_entity {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::ITEM_STACK,
     };
@@ -25009,14 +23366,14 @@ pub mod firework_rocket_entity {
     };
     pub const DATA_SHOT_AT_ANGLE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -25052,36 +23409,6 @@ pub mod firework_rocket_entity {
         },
         r#type: MetaDataType::INT,
     };
-    pub const SHOOTER_ENTITY_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_UNSIGNED_INT,
-    };
-    pub const SHOT_AT_ANGLE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -25090,35 +23417,18 @@ pub mod firework_rocket_entity {
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const ID_FIREWORKS_ITEM: TrackedData = DATA_ID_FIREWORKS_ITEM;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
+    pub const SHOT_AT_ANGLE: TrackedData = DATA_SHOT_AT_ANGLE;
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const SHOOTER_ENTITY: TrackedData = SHOOTER_ENTITY_ID;
 }
 pub mod fishing_bobber {
     use super::*;
-    pub const CAUGHT_FISH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -25136,14 +23446,14 @@ pub mod fishing_bobber {
     };
     pub const DATA_BITING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -25181,14 +23491,14 @@ pub mod fishing_bobber {
     };
     pub const DATA_HOOKED_ENTITY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -25269,21 +23579,6 @@ pub mod fishing_bobber {
         },
         r#type: MetaDataType::INT,
     };
-    pub const HOOK_ENTITY_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -25300,25 +23595,9 @@ pub mod fishing_bobber {
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const HOOK_ENTITY: TrackedData = HOOK_ENTITY_ID;
 }
 pub mod fishing_hook {
     use super::*;
-    pub const CAUGHT_FISH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -25336,14 +23615,14 @@ pub mod fishing_hook {
     };
     pub const DATA_BITING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -25381,14 +23660,14 @@ pub mod fishing_hook {
     };
     pub const DATA_HOOKED_ENTITY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -25469,21 +23748,6 @@ pub mod fishing_hook {
         },
         r#type: MetaDataType::INT,
     };
-    pub const HOOK_ENTITY_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -25500,7 +23764,6 @@ pub mod fishing_hook {
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const HOOK_ENTITY: TrackedData = HOOK_ENTITY_ID;
 }
 pub mod flying_entity {
     use super::*;
@@ -25902,14 +24165,14 @@ pub mod fox {
     };
     pub const DATA_FLAGS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -26055,11 +24318,11 @@ pub mod fox {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -26070,11 +24333,11 @@ pub mod fox {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 20u8,
+            v1_21_6: 20u8,
+            v1_21_7: 20u8,
+            v1_21_9: 20u8,
+            v1_21_11: 20u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -26082,63 +24345,48 @@ pub mod fox {
     };
     pub const DATA_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const FOX_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const OTHER_TRUSTED: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
             v1_21_4: 20u8,
-            v1_21_5: 20u8,
-            v1_21_6: 20u8,
-            v1_21_7: 20u8,
-            v1_21_9: 20u8,
-            v1_21_11: 20u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
-        r#type: MetaDataType::OPTIONAL_LIVING_ENTITY_REFERENCE,
+        r#type: MetaDataType::OPTIONAL_UUID,
     };
     pub const OWNER: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 19u8,
             v1_21_2: 19u8,
             v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
-        r#type: MetaDataType::OPTIONAL_LIVING_ENTITY_REFERENCE,
+        r#type: MetaDataType::OPTIONAL_UUID,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -26154,36 +24402,6 @@ pub mod fox {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -26228,6 +24446,7 @@ pub mod fox {
     pub const TRUSTED_ID_1: TrackedData = DATA_TRUSTED_ID_1;
     pub const TYPE_ID: TrackedData = DATA_TYPE_ID;
     pub const DATA_TYPE: TrackedData = DATA_TYPE_ID;
+    pub const TYPE: TrackedData = DATA_TYPE_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod frog {
@@ -26489,14 +24708,14 @@ pub mod frog {
     };
     pub const DATA_TONGUE_TARGET_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -26504,14 +24723,14 @@ pub mod frog {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -26531,36 +24750,6 @@ pub mod frog {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TARGET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_UNSIGNED_INT,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FROG_VARIANT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -26602,25 +24791,11 @@ pub mod frog {
     pub const TONGUE_TARGET: TrackedData = DATA_TONGUE_TARGET_ID;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod furnace_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -26665,21 +24840,6 @@ pub mod furnace_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -26731,11 +24891,11 @@ pub mod furnace_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -26761,11 +24921,11 @@ pub mod furnace_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -26776,11 +24936,11 @@ pub mod furnace_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -26896,11 +25056,11 @@ pub mod furnace_minecart {
             v1_21: 14u8,
             v1_21_2: 14u8,
             v1_21_4: 14u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
@@ -27040,14 +25200,14 @@ pub mod ghast {
     };
     pub const DATA_IS_CHARGING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -27172,21 +25332,6 @@ pub mod ghast {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const SHOOTING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -27567,10 +25712,10 @@ pub mod glow_item_frame {
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -27578,14 +25723,14 @@ pub mod glow_item_frame {
     };
     pub const DATA_ITEM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -27623,14 +25768,14 @@ pub mod glow_item_frame {
     };
     pub const DATA_ROTATION: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -27681,51 +25826,6 @@ pub mod glow_item_frame {
         },
         r#type: MetaDataType::INT,
     };
-    pub const FACING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::DIRECTION,
-    };
-    pub const ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -27737,6 +25837,7 @@ pub mod glow_item_frame {
     pub const STACK: TrackedData = DATA_ITEM;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
+    pub const ROTATION: TrackedData = DATA_ROTATION;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -27760,21 +25861,6 @@ pub mod glow_squid {
             v26_2: 17u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DARK_TICKS_REMAINING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -27853,14 +25939,14 @@ pub mod glow_squid {
     };
     pub const DATA_DARK_TICKS_REMAINING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -28058,6 +26144,7 @@ pub mod glow_squid {
     pub const BABY: TrackedData = DATA_BABY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
+    pub const DARK_TICKS_REMAINING: TrackedData = DATA_DARK_TICKS_REMAINING;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const DATA_EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -28207,14 +26294,14 @@ pub mod goat {
     };
     pub const DATA_HAS_LEFT_HORN: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -28222,14 +26309,14 @@ pub mod goat {
     };
     pub const DATA_HAS_RIGHT_HORN: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -28385,36 +26472,6 @@ pub mod goat {
         },
         r#type: MetaDataType::INT,
     };
-    pub const LEFT_HORN: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const RIGHT_HORN: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SCREAMING: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
@@ -28487,21 +26544,6 @@ pub mod goat {
 }
 pub mod guardian {
     use super::*;
-    pub const BEAM_TARGET_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -28609,14 +26651,14 @@ pub mod guardian {
     };
     pub const DATA_ID_ATTACK_TARGET: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -28624,14 +26666,14 @@ pub mod guardian {
     };
     pub const DATA_ID_MOVING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -28772,22 +26814,6 @@ pub mod guardian {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const SPIKES_RETRACTED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const BEAM_TARGET: TrackedData = BEAM_TARGET_ID;
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -28877,10 +26903,10 @@ pub mod hanging_entity {
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -28960,21 +26986,6 @@ pub mod hanging_entity {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const FACING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::DIRECTION,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -29410,14 +27421,14 @@ pub mod hoglin {
     };
     pub const DATA_BABY_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -29688,21 +27699,6 @@ pub mod hoglin {
 }
 pub mod hopper_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -29747,21 +27743,6 @@ pub mod hopper_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -29813,11 +27794,11 @@ pub mod hopper_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -29843,11 +27824,11 @@ pub mod hopper_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -30136,14 +28117,14 @@ pub mod horse {
     };
     pub const DATA_ID_TYPE_VARIANT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -30284,21 +28265,6 @@ pub mod horse {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -30340,21 +28306,6 @@ pub mod horse {
 }
 pub mod husk {
     use super::*;
-    pub const CONVERTING_IN_WATER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -30432,14 +28383,14 @@ pub mod husk {
     };
     pub const DATA_DROWNED_CONVERSION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -30582,14 +28533,14 @@ pub mod husk {
     };
     pub const DATA_SPECIAL_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -30640,21 +28591,6 @@ pub mod husk {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const ZOMBIE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -30700,21 +28636,6 @@ pub mod husk {
 }
 pub mod illusioner {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -30912,14 +28833,14 @@ pub mod illusioner {
     };
     pub const DATA_SPELL_CASTING_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -30957,14 +28878,14 @@ pub mod illusioner {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -30984,21 +28905,6 @@ pub mod illusioner {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SPELL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -31086,14 +28992,14 @@ pub mod interaction {
     };
     pub const DATA_HEIGHT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -31131,14 +29037,14 @@ pub mod interaction {
     };
     pub const DATA_RESPONSE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -31191,51 +29097,6 @@ pub mod interaction {
     };
     pub const DATA_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const HEIGHT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const RESPONSE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const WIDTH: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
             v1_21_4: 8u8,
@@ -31244,8 +29105,8 @@ pub mod interaction {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::FLOAT,
     };
@@ -31257,10 +29118,12 @@ pub mod interaction {
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const HEIGHT_ID: TrackedData = DATA_HEIGHT_ID;
     pub const DATA_HEIGHT: TrackedData = DATA_HEIGHT_ID;
+    pub const HEIGHT: TrackedData = DATA_HEIGHT_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const RESPONSE_ID: TrackedData = DATA_RESPONSE_ID;
     pub const DATA_RESPONSE: TrackedData = DATA_RESPONSE_ID;
+    pub const RESPONSE: TrackedData = DATA_RESPONSE_ID;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -31269,6 +29132,7 @@ pub mod interaction {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const WIDTH_ID: TrackedData = DATA_WIDTH_ID;
     pub const DATA_WIDTH: TrackedData = DATA_WIDTH_ID;
+    pub const WIDTH: TrackedData = DATA_WIDTH_ID;
 }
 pub mod iron_golem {
     use super::*;
@@ -31364,14 +29228,14 @@ pub mod iron_golem {
     };
     pub const DATA_FLAGS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -31511,21 +29375,6 @@ pub mod iron_golem {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const IRON_GOLEM_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -31736,36 +29585,6 @@ pub mod item {
 }
 pub mod item_display {
     use super::*;
-    pub const BILLBOARD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 15u8,
-            v1_21_6: 15u8,
-            v1_21_7: 15u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const BRIGHTNESS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -31783,14 +29602,14 @@ pub mod item_display {
     };
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 15u8,
+            v1_21_6: 15u8,
+            v1_21_7: 15u8,
+            v1_21_9: 15u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -31798,14 +29617,14 @@ pub mod item_display {
     };
     pub const DATA_BRIGHTNESS_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -31843,14 +29662,14 @@ pub mod item_display {
     };
     pub const DATA_GLOW_COLOR_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -31858,20 +29677,35 @@ pub mod item_display {
     };
     pub const DATA_HEIGHT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
         r#type: MetaDataType::FLOAT,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_DISPLAY_ID: TrackedData = TrackedData {
+        id: TrackedId {
+            v1_21: 24u8,
+            v1_21_2: 24u8,
+            v1_21_4: 24u8,
+            v1_21_5: 24u8,
+            v1_21_6: 24u8,
+            v1_21_7: 24u8,
+            v1_21_9: 24u8,
+            v1_21_11: 24u8,
+            v26_1: 24u8,
+            v26_2: 24u8,
+        },
+        r#type: MetaDataType::BYTE,
+    };
+    pub const DATA_ITEM_STACK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 23u8,
             v1_21_2: 23u8,
@@ -31881,36 +29715,6 @@ pub mod item_display {
             v1_21_7: 23u8,
             v1_21_9: 23u8,
             v1_21_11: 23u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_DISPLAY_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 24u8,
-            v26_2: 24u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const DATA_ITEM_STACK_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -31918,14 +29722,14 @@ pub mod item_display {
     };
     pub const DATA_LEFT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 13u8,
+            v1_21_2: 13u8,
+            v1_21_4: 13u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -31963,14 +29767,14 @@ pub mod item_display {
     };
     pub const DATA_POS_ROT_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -31978,14 +29782,14 @@ pub mod item_display {
     };
     pub const DATA_RIGHT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 14u8,
+            v1_21_2: 14u8,
+            v1_21_4: 14u8,
+            v1_21_5: 14u8,
+            v1_21_6: 14u8,
+            v1_21_7: 14u8,
+            v1_21_9: 14u8,
+            v1_21_11: 14u8,
             v26_1: 14u8,
             v26_2: 14u8,
         },
@@ -31993,14 +29797,14 @@ pub mod item_display {
     };
     pub const DATA_SCALE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 12u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -32008,14 +29812,14 @@ pub mod item_display {
     };
     pub const DATA_SHADOW_RADIUS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -32023,14 +29827,14 @@ pub mod item_display {
     };
     pub const DATA_SHADOW_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -32083,111 +29887,6 @@ pub mod item_display {
     };
     pub const DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 9u8,
-            v26_2: 9u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 11u8,
-            v26_2: 11u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 17u8,
-            v26_2: 17u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 20u8,
-            v26_2: 20u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const GLOW_COLOR_OVERRIDE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const HEIGHT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const INTERPOLATION_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 9u8,
             v1_21_2: 9u8,
             v1_21_4: 9u8,
@@ -32196,102 +29895,12 @@ pub mod item_display {
             v1_21_7: 9u8,
             v1_21_9: 9u8,
             v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 9u8,
+            v26_2: 9u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const ITEM_DISPLAY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 24u8,
-            v1_21_2: 24u8,
-            v1_21_4: 24u8,
-            v1_21_5: 24u8,
-            v1_21_6: 24u8,
-            v1_21_7: 24u8,
-            v1_21_9: 24u8,
-            v1_21_11: 24u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const LEFT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 13u8,
-            v1_21_2: 13u8,
-            v1_21_4: 13u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const RIGHT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 14u8,
-            v1_21_2: 14u8,
-            v1_21_4: 14u8,
-            v1_21_5: 14u8,
-            v1_21_6: 14u8,
-            v1_21_7: 14u8,
-            v1_21_9: 14u8,
-            v1_21_11: 14u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const SCALE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 12u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const SHADOW_RADIUS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const SHADOW_STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const START_INTERPOLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -32301,27 +29910,12 @@ pub mod item_display {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const TELEPORT_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TRANSLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
             v1_21_2: 11u8,
@@ -32331,12 +29925,12 @@ pub mod item_display {
             v1_21_7: 11u8,
             v1_21_9: 11u8,
             v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 11u8,
+            v26_2: 11u8,
         },
         r#type: MetaDataType::VECTOR3,
     };
-    pub const VIEW_RANGE: TrackedData = TrackedData {
+    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
@@ -32346,12 +29940,12 @@ pub mod item_display {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 17u8,
+            v26_2: 17u8,
         },
         r#type: MetaDataType::FLOAT,
     };
-    pub const WIDTH: TrackedData = TrackedData {
+    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -32361,8 +29955,8 @@ pub mod item_display {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 20u8,
+            v26_2: 20u8,
         },
         r#type: MetaDataType::FLOAT,
     };
@@ -32373,24 +29967,29 @@ pub mod item_display {
     pub const BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
+    pub const BILLBOARD: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BRIGHTNESS_OVERRIDE_ID: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const DATA_BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
+    pub const BRIGHTNESS: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const GLOW_COLOR_OVERRIDE_ID: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const DATA_GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
+    pub const GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const HEIGHT_ID: TrackedData = DATA_HEIGHT_ID;
     pub const DATA_HEIGHT: TrackedData = DATA_HEIGHT_ID;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
+    pub const HEIGHT: TrackedData = DATA_HEIGHT_ID;
     pub const ITEM_DISPLAY_ID: TrackedData = DATA_ITEM_DISPLAY_ID;
     pub const DATA_ITEM_DISPLAY: TrackedData = DATA_ITEM_DISPLAY_ID;
+    pub const ITEM_DISPLAY: TrackedData = DATA_ITEM_DISPLAY_ID;
     pub const ITEM_STACK_ID: TrackedData = DATA_ITEM_STACK_ID;
     pub const DATA_ITEM_STACK: TrackedData = DATA_ITEM_STACK_ID;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK_ID;
+    pub const ITEM: TrackedData = DATA_ITEM_STACK_ID;
     pub const LEFT_ROTATION_ID: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const DATA_LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
+    pub const LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const POS_ROT_INTERPOLATION_DURATION_ID: TrackedData =
@@ -32398,14 +29997,19 @@ pub mod item_display {
     pub const DATA_POS_ROT_INTERPOLATION_DURATION: TrackedData =
         DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const POS_ROT_INTERPOLATION_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
+    pub const TELEPORT_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const RIGHT_ROTATION_ID: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const DATA_RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
+    pub const RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const SCALE_ID: TrackedData = DATA_SCALE_ID;
     pub const DATA_SCALE: TrackedData = DATA_SCALE_ID;
+    pub const SCALE: TrackedData = DATA_SCALE_ID;
     pub const SHADOW_RADIUS_ID: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const DATA_SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
+    pub const SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const SHADOW_STRENGTH_ID: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const DATA_SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
+    pub const SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -32418,18 +30022,24 @@ pub mod item_display {
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_DURATION: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
+    pub const INTERPOLATION_DURATION: TrackedData = DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
+    pub const START_INTERPOLATION: TrackedData =
+        DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSLATION_ID: TrackedData = DATA_TRANSLATION_ID;
     pub const DATA_TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
+    pub const TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
     pub const VIEW_RANGE_ID: TrackedData = DATA_VIEW_RANGE_ID;
     pub const DATA_VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
+    pub const VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
     pub const WIDTH_ID: TrackedData = DATA_WIDTH_ID;
     pub const DATA_WIDTH: TrackedData = DATA_WIDTH_ID;
+    pub const WIDTH: TrackedData = DATA_WIDTH_ID;
 }
 pub mod item_entity {
     use super::*;
@@ -32638,10 +30248,10 @@ pub mod item_frame {
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -32649,14 +30259,14 @@ pub mod item_frame {
     };
     pub const DATA_ITEM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -32694,14 +30304,14 @@ pub mod item_frame {
     };
     pub const DATA_ROTATION: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -32752,51 +30362,6 @@ pub mod item_frame {
         },
         r#type: MetaDataType::INT,
     };
-    pub const FACING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::DIRECTION,
-    };
-    pub const ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -32808,6 +30373,7 @@ pub mod item_frame {
     pub const STACK: TrackedData = DATA_ITEM;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
+    pub const ROTATION: TrackedData = DATA_ROTATION;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -33898,7 +31464,7 @@ pub mod lingering_potion {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -33908,21 +31474,6 @@ pub mod lingering_potion {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -34009,8 +31560,6 @@ pub mod lingering_potion {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -34296,21 +31845,6 @@ pub mod llama {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const CHEST: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -34433,14 +31967,14 @@ pub mod llama {
     };
     pub const DATA_ID_CHEST: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -34568,14 +32102,14 @@ pub mod llama {
     };
     pub const DATA_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -34598,14 +32132,14 @@ pub mod llama {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 20u8,
+            v1_21_2: 20u8,
+            v1_21_4: 20u8,
+            v1_21_5: 20u8,
+            v1_21_6: 20u8,
+            v1_21_7: 20u8,
+            v1_21_9: 20u8,
+            v1_21_11: 20u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -34625,36 +32159,6 @@ pub mod llama {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 20u8,
-            v1_21_2: 20u8,
-            v1_21_4: 20u8,
-            v1_21_5: 20u8,
-            v1_21_6: 20u8,
-            v1_21_7: 20u8,
-            v1_21_9: 20u8,
-            v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -34693,10 +32197,12 @@ pub mod llama {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const STRENGTH_ID: TrackedData = DATA_STRENGTH_ID;
     pub const DATA_STRENGTH: TrackedData = DATA_STRENGTH_ID;
+    pub const STRENGTH: TrackedData = DATA_STRENGTH_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod llama_spit {
@@ -35095,14 +32601,14 @@ pub mod magma_cube {
     };
     pub const ID_SIZE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 18u8,
         },
@@ -35122,21 +32628,6 @@ pub mod magma_cube {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SLIME_SIZE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -35717,8 +33208,8 @@ pub mod mannequin {
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -35777,8 +33268,8 @@ pub mod mannequin {
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -35823,7 +33314,7 @@ pub mod mannequin {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -35837,8 +33328,8 @@ pub mod mannequin {
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -35867,8 +33358,8 @@ pub mod mannequin {
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -35934,81 +33425,6 @@ pub mod mannequin {
         },
         r#type: MetaDataType::INT,
     };
-    pub const DESCRIPTION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_COMPONENT,
-    };
-    pub const IMMOVABLE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const MAIN_ARM_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ARM,
-    };
-    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PROFILE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::PROFILE,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
@@ -36033,6 +33449,7 @@ pub mod mannequin {
     pub const ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
+    pub const DESCRIPTION: TrackedData = DATA_DESCRIPTION;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const DATA_EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
     pub const EFFECT_AMBIENCE: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -36040,12 +33457,16 @@ pub mod mannequin {
     pub const HEALTH_ID: TrackedData = DATA_HEALTH_ID;
     pub const DATA_HEALTH: TrackedData = DATA_HEALTH_ID;
     pub const HEALTH: TrackedData = DATA_HEALTH_ID;
+    pub const IMMOVABLE: TrackedData = DATA_IMMOVABLE;
     pub const LIVING_ENTITY_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const LIVING_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const PLAYER_MAIN_HAND: TrackedData = DATA_PLAYER_MAIN_HAND;
+    pub const MAIN_ARM_ID: TrackedData = DATA_PLAYER_MAIN_HAND;
     pub const PLAYER_MODE_CUSTOMISATION: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
+    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
     pub const POSE: TrackedData = DATA_POSE;
+    pub const PROFILE: TrackedData = DATA_PROFILE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -36055,8 +33476,6 @@ pub mod mannequin {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const MAIN_ARM: TrackedData = MAIN_ARM_ID;
-    pub const PLAYER_MODE_CUSTOMIZATION: TrackedData = PLAYER_MODE_CUSTOMIZATION_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod marker {
@@ -36198,21 +33617,6 @@ pub mod marker {
 }
 pub mod minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -36257,21 +33661,6 @@ pub mod minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -36323,11 +33712,11 @@ pub mod minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -36353,11 +33742,11 @@ pub mod minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -38674,11 +36063,11 @@ pub mod mooshroom {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -38698,36 +36087,6 @@ pub mod mooshroom {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::STRING,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -38764,6 +36123,7 @@ pub mod mooshroom {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const TYPE: TrackedData = DATA_TYPE;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod mule {
@@ -38780,21 +36140,6 @@ pub mod mule {
             v1_21_11: 255u8,
             v26_1: 17u8,
             v26_2: 17u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CHEST: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
@@ -38920,14 +36265,14 @@ pub mod mule {
     };
     pub const DATA_ID_CHEST: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -39384,11 +36729,11 @@ pub mod mushroom_cow {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -39408,36 +36753,6 @@ pub mod mushroom_cow {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::STRING,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -39474,6 +36789,7 @@ pub mod mushroom_cow {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const TYPE: TrackedData = DATA_TYPE;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod nautilus {
@@ -40584,14 +37900,14 @@ pub mod ocelot {
     };
     pub const DATA_TRUSTING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -40611,21 +37927,6 @@ pub mod ocelot {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TRUSTING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -40662,6 +37963,7 @@ pub mod ocelot {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
+    pub const TRUSTING: TrackedData = DATA_TRUSTING;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod ominous_item_spawner {
@@ -40871,10 +38173,10 @@ pub mod painting {
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -40897,14 +38199,14 @@ pub mod painting {
     };
     pub const DATA_PAINTING_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -40969,36 +38271,6 @@ pub mod painting {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const FACING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::DIRECTION,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::PAINTING_VARIANT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -41508,21 +38780,6 @@ pub mod panda {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const ASK_FOR_BAMBOO_TICKS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -41645,14 +38902,14 @@ pub mod panda {
     };
     pub const DATA_ID_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -41780,20 +39037,20 @@ pub mod panda {
     };
     pub const DATA_UNHAPPY_COUNTER: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const EATING_TICKS: TrackedData = TrackedData {
+    pub const EAT_COUNTER: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 19u8,
             v1_21_2: 19u8,
@@ -41803,27 +39060,12 @@ pub mod panda {
             v1_21_7: 19u8,
             v1_21_9: 19u8,
             v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const EAT_COUNTER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const HIDDEN_GENE: TrackedData = TrackedData {
+    pub const HIDDEN_GENE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 21u8,
             v1_21_2: 21u8,
@@ -41833,27 +39075,12 @@ pub mod panda {
             v1_21_7: 21u8,
             v1_21_9: 21u8,
             v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const HIDDEN_GENE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
         r#type: MetaDataType::BYTE,
     };
-    pub const MAIN_GENE: TrackedData = TrackedData {
+    pub const MAIN_GENE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -41863,38 +39090,8 @@ pub mod panda {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const MAIN_GENE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 21u8,
             v26_2: 21u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PANDA_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BYTE,
     };
@@ -41915,21 +39112,6 @@ pub mod panda {
     };
     pub const SNEEZE_COUNTER: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 19u8,
-            v26_2: 19u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const SNEEZE_PROGRESS: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 18u8,
             v1_21_2: 18u8,
             v1_21_4: 18u8,
@@ -41938,8 +39120,8 @@ pub mod panda {
             v1_21_7: 18u8,
             v1_21_9: 18u8,
             v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 19u8,
+            v26_2: 19u8,
         },
         r#type: MetaDataType::INT,
     };
@@ -41981,6 +39163,8 @@ pub mod panda {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const UNHAPPY_COUNTER: TrackedData = DATA_UNHAPPY_COUNTER;
     pub const HEAD_ROLLING_TIME_LEFT: TrackedData = DATA_UNHAPPY_COUNTER;
+    pub const HIDDEN_GENE: TrackedData = HIDDEN_GENE_ID;
+    pub const MAIN_GENE: TrackedData = MAIN_GENE_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod parched {
@@ -42548,14 +39732,14 @@ pub mod parrot {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -42575,21 +39759,6 @@ pub mod parrot {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -42636,6 +39805,7 @@ pub mod parrot {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod pathfinder_mob {
@@ -43419,21 +40589,6 @@ pub mod phantom {
     };
     pub const ID_SIZE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 16u8,
-            v26_2: 16u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const SIZE: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 16u8,
             v1_21_2: 16u8,
             v1_21_4: 16u8,
@@ -43442,8 +40597,8 @@ pub mod phantom {
             v1_21_7: 16u8,
             v1_21_9: 16u8,
             v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 16u8,
+            v26_2: 16u8,
         },
         r#type: MetaDataType::INT,
     };
@@ -43500,9 +40655,9 @@ pub mod pig {
     use super::*;
     pub const AGE_LOCKED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
@@ -43512,21 +40667,6 @@ pub mod pig {
             v26_2: 17u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const BOOST_TIME: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -43575,14 +40715,14 @@ pub mod pig {
     };
     pub const DATA_BOOST_TIME: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -43803,30 +40943,15 @@ pub mod pig {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
         r#type: MetaDataType::PIG_VARIANT,
-    };
-    pub const SADDLED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -43843,21 +40968,6 @@ pub mod pig {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::PIG_VARIANT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -43868,6 +40978,7 @@ pub mod pig {
     pub const BABY_ID: TrackedData = DATA_BABY_ID;
     pub const DATA_BABY: TrackedData = DATA_BABY_ID;
     pub const BABY: TrackedData = DATA_BABY_ID;
+    pub const BOOST_TIME: TrackedData = DATA_BOOST_TIME;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -43898,40 +41009,11 @@ pub mod pig {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod piglin {
     use super::*;
-    pub const CHARGING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DANCING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -44054,14 +41136,14 @@ pub mod piglin {
     };
     pub const DATA_IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -44069,14 +41151,14 @@ pub mod piglin {
     };
     pub const DATA_IS_CHARGING_CROSSBOW: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -44084,14 +41166,14 @@ pub mod piglin {
     };
     pub const DATA_IS_DANCING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -44217,21 +41299,6 @@ pub mod piglin {
         },
         r#type: MetaDataType::INT,
     };
-    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -44266,6 +41333,7 @@ pub mod piglin {
     pub const HEALTH_ID: TrackedData = DATA_HEALTH_ID;
     pub const DATA_HEALTH: TrackedData = DATA_HEALTH_ID;
     pub const HEALTH: TrackedData = DATA_HEALTH_ID;
+    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = DATA_IMMUNE_TO_ZOMBIFICATION;
     pub const IS_CHARGING_CROSSBOW: TrackedData = DATA_IS_CHARGING_CROSSBOW;
     pub const IS_DANCING: TrackedData = DATA_IS_DANCING;
     pub const LIVING_ENTITY_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
@@ -44395,14 +41463,14 @@ pub mod piglin_brute {
     };
     pub const DATA_IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -44528,21 +41596,6 @@ pub mod piglin_brute {
         },
         r#type: MetaDataType::INT,
     };
-    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -44574,6 +41627,7 @@ pub mod piglin_brute {
     pub const HEALTH_ID: TrackedData = DATA_HEALTH_ID;
     pub const DATA_HEALTH: TrackedData = DATA_HEALTH_ID;
     pub const HEALTH: TrackedData = DATA_HEALTH_ID;
+    pub const IMMUNE_TO_ZOMBIFICATION: TrackedData = DATA_IMMUNE_TO_ZOMBIFICATION;
     pub const LIVING_ENTITY_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const LIVING_FLAGS: TrackedData = DATA_LIVING_ENTITY_FLAGS;
     pub const MOB_FLAGS_ID: TrackedData = DATA_MOB_FLAGS_ID;
@@ -44594,36 +41648,6 @@ pub mod piglin_brute {
 }
 pub mod pillager {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CHARGING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -44851,14 +41875,14 @@ pub mod pillager {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -44866,14 +41890,14 @@ pub mod pillager {
     };
     pub const IS_CHARGING_CROSSBOW: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -45089,7 +42113,7 @@ pub mod player {
             v1_21_6: 18u8,
             v1_21_7: 18u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -45103,8 +42127,8 @@ pub mod player {
             v1_21_5: 17u8,
             v1_21_6: 17u8,
             v1_21_7: 17u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -45230,36 +42254,6 @@ pub mod player {
         },
         r#type: MetaDataType::INT,
     };
-    pub const MAIN_ARM_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ARM,
-    };
-    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -45299,7 +42293,9 @@ pub mod player {
     pub const PLAYER_ABSORPTION: TrackedData = DATA_PLAYER_ABSORPTION_ID;
     pub const ABSORPTION_AMOUNT: TrackedData = DATA_PLAYER_ABSORPTION_ID;
     pub const PLAYER_MAIN_HAND: TrackedData = DATA_PLAYER_MAIN_HAND;
+    pub const MAIN_ARM_ID: TrackedData = DATA_PLAYER_MAIN_HAND;
     pub const PLAYER_MODE_CUSTOMISATION: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
+    pub const PLAYER_MODE_CUSTOMIZATION_ID: TrackedData = DATA_PLAYER_MODE_CUSTOMISATION;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SCORE_ID: TrackedData = DATA_SCORE_ID;
     pub const DATA_SCORE: TrackedData = DATA_SCORE_ID;
@@ -45315,8 +42311,6 @@ pub mod player {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
-    pub const MAIN_ARM: TrackedData = MAIN_ARM_ID;
-    pub const PLAYER_MODE_CUSTOMIZATION: TrackedData = PLAYER_MODE_CUSTOMIZATION_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod polar_bear {
@@ -46690,31 +43684,16 @@ pub mod rabbit {
     };
     pub const DATA_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 18u8,
-            v26_2: 18u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const RABBIT_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
             v1_21_4: 17u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
+            v26_1: 18u8,
+            v26_2: 18u8,
         },
         r#type: MetaDataType::INT,
     };
@@ -46732,21 +43711,6 @@ pub mod rabbit {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -47026,21 +43990,6 @@ pub mod raft {
 }
 pub mod raider {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -47268,14 +44217,14 @@ pub mod raider {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -47332,21 +44281,6 @@ pub mod raider {
 }
 pub mod ravager {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -47574,14 +44508,14 @@ pub mod ravager {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -47867,12 +44801,12 @@ pub mod salmon {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -47912,16 +44846,16 @@ pub mod salmon {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
+            v1_21_4: 255u8,
+            v1_21_5: 255u8,
+            v1_21_6: 255u8,
+            v1_21_7: 255u8,
+            v1_21_9: 255u8,
+            v1_21_11: 255u8,
             v26_1: 255u8,
             v26_2: 255u8,
         },
-        r#type: MetaDataType::INT,
+        r#type: MetaDataType::STRING,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -47974,21 +44908,6 @@ pub mod sheep {
             v26_2: 17u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const COLOR: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -48232,14 +45151,14 @@ pub mod sheep {
     };
     pub const DATA_WOOL_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -48649,36 +45568,6 @@ pub mod shoulder_riding_entity {
 }
 pub mod shulker {
     use super::*;
-    pub const ATTACHED_FACE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::DIRECTION,
-    };
-    pub const COLOR: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -48711,14 +45600,14 @@ pub mod shulker {
     };
     pub const DATA_ATTACH_FACE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -48726,14 +45615,14 @@ pub mod shulker {
     };
     pub const DATA_COLOR_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -48861,14 +45750,14 @@ pub mod shulker {
     };
     pub const DATA_PEEK_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -48949,21 +45838,6 @@ pub mod shulker {
         },
         r#type: MetaDataType::INT,
     };
-    pub const PEEK_AMOUNT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -48991,6 +45865,7 @@ pub mod shulker {
     pub const ATTACH_FACE: TrackedData = DATA_ATTACH_FACE_ID;
     pub const COLOR_ID: TrackedData = DATA_COLOR_ID;
     pub const DATA_COLOR: TrackedData = DATA_COLOR_ID;
+    pub const COLOR: TrackedData = DATA_COLOR_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -49436,21 +46311,6 @@ pub mod silverfish {
 }
 pub mod skeleton {
     use super::*;
-    pub const CONVERTING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -49663,14 +46523,14 @@ pub mod skeleton {
     };
     pub const DATA_STRAY_CONVERSION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -50327,14 +47187,14 @@ pub mod slime {
     };
     pub const ID_SIZE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 18u8,
         },
@@ -50354,21 +47214,6 @@ pub mod slime {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SLIME_SIZE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -50454,7 +47299,7 @@ pub mod small_fireball {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -50464,21 +47309,6 @@ pub mod small_fireball {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -50565,8 +47395,6 @@ pub mod small_fireball {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -50671,14 +47499,14 @@ pub mod sniffer {
     };
     pub const DATA_DROP_SEED_AT_TICK: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -50821,14 +47649,14 @@ pub mod sniffer {
     };
     pub const DATA_STATE: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -50864,21 +47692,6 @@ pub mod sniffer {
         },
         r#type: MetaDataType::INT,
     };
-    pub const FINISH_DIG_TIME: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -50893,21 +47706,6 @@ pub mod sniffer {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::SNIFFER_STATE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -50940,6 +47738,7 @@ pub mod sniffer {
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SILENT: TrackedData = DATA_SILENT;
+    pub const STATE: TrackedData = DATA_STATE;
     pub const STINGER_COUNT_ID: TrackedData = DATA_STINGER_COUNT_ID;
     pub const DATA_STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
@@ -51116,14 +47915,14 @@ pub mod snow_golem {
     };
     pub const DATA_PUMPKIN_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -51203,21 +48002,6 @@ pub mod snow_golem {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SNOW_GOLEM_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -51303,7 +48087,7 @@ pub mod snowball {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -51313,21 +48097,6 @@ pub mod snowball {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -51414,8 +48183,6 @@ pub mod snowball {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -51428,21 +48195,6 @@ pub mod snowball {
 }
 pub mod spawner_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -51487,21 +48239,6 @@ pub mod spawner_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -51553,11 +48290,11 @@ pub mod spawner_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -51583,11 +48320,11 @@ pub mod spawner_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -51846,14 +48583,14 @@ pub mod spectral_arrow {
     };
     pub const ID_FLAGS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -51889,21 +48626,6 @@ pub mod spectral_arrow {
         },
         r#type: MetaDataType::BYTE,
     };
-    pub const PROJECTILE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -51921,21 +48643,6 @@ pub mod spectral_arrow {
 }
 pub mod spellcaster_illager {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -52133,14 +48840,14 @@ pub mod spellcaster_illager {
     };
     pub const DATA_SPELL_CASTING_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -52178,14 +48885,14 @@ pub mod spellcaster_illager {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -52205,21 +48912,6 @@ pub mod spellcaster_illager {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const SPELL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -52600,7 +49292,7 @@ pub mod splash_potion {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -52610,21 +49302,6 @@ pub mod splash_potion {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -52711,8 +49388,6 @@ pub mod splash_potion {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -53784,9 +50459,9 @@ pub mod strider {
     use super::*;
     pub const AGE_LOCKED: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
@@ -53797,26 +50472,11 @@ pub mod strider {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const BOOST_TIME: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const COLD: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
+            v1_21: 255u8,
+            v1_21_2: 255u8,
+            v1_21_4: 255u8,
             v1_21_5: 18u8,
             v1_21_6: 18u8,
             v1_21_7: 18u8,
@@ -53874,14 +50534,14 @@ pub mod strider {
     };
     pub const DATA_BOOST_TIME: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -54069,9 +50729,9 @@ pub mod strider {
     };
     pub const DATA_SUFFOCATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
             v1_21_5: 255u8,
             v1_21_6: 255u8,
             v1_21_7: 255u8,
@@ -54096,21 +50756,6 @@ pub mod strider {
             v26_2: 7u8,
         },
         r#type: MetaDataType::INT,
-    };
-    pub const SADDLED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
     };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -54137,6 +50782,7 @@ pub mod strider {
     pub const BABY_ID: TrackedData = DATA_BABY_ID;
     pub const DATA_BABY: TrackedData = DATA_BABY_ID;
     pub const BABY: TrackedData = DATA_BABY_ID;
+    pub const BOOST_TIME: TrackedData = DATA_BOOST_TIME;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const EFFECT_AMBIENCE_ID: TrackedData = DATA_EFFECT_AMBIENCE_ID;
@@ -55174,51 +51820,6 @@ pub mod tamable_animal {
 }
 pub mod text_display {
     use super::*;
-    pub const BACKGROUND: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 25u8,
-            v1_21_2: 25u8,
-            v1_21_4: 25u8,
-            v1_21_5: 25u8,
-            v1_21_6: 25u8,
-            v1_21_7: 25u8,
-            v1_21_9: 25u8,
-            v1_21_11: 25u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const BILLBOARD: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 15u8,
-            v1_21_2: 15u8,
-            v1_21_4: 15u8,
-            v1_21_5: 15u8,
-            v1_21_6: 15u8,
-            v1_21_7: 15u8,
-            v1_21_9: 15u8,
-            v1_21_11: 15u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const BRIGHTNESS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -55236,14 +51837,14 @@ pub mod text_display {
     };
     pub const DATA_BACKGROUND_COLOR_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 25u8,
+            v1_21_2: 25u8,
+            v1_21_4: 25u8,
+            v1_21_5: 25u8,
+            v1_21_6: 25u8,
+            v1_21_7: 25u8,
+            v1_21_9: 25u8,
+            v1_21_11: 25u8,
             v26_1: 25u8,
             v26_2: 25u8,
         },
@@ -55251,14 +51852,14 @@ pub mod text_display {
     };
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 15u8,
+            v1_21_2: 15u8,
+            v1_21_4: 15u8,
+            v1_21_5: 15u8,
+            v1_21_6: 15u8,
+            v1_21_7: 15u8,
+            v1_21_9: 15u8,
+            v1_21_11: 15u8,
             v26_1: 15u8,
             v26_2: 15u8,
         },
@@ -55266,14 +51867,14 @@ pub mod text_display {
     };
     pub const DATA_BRIGHTNESS_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -55311,14 +51912,14 @@ pub mod text_display {
     };
     pub const DATA_GLOW_COLOR_OVERRIDE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -55326,14 +51927,14 @@ pub mod text_display {
     };
     pub const DATA_HEIGHT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 21u8,
+            v1_21_2: 21u8,
+            v1_21_4: 21u8,
+            v1_21_5: 21u8,
+            v1_21_6: 21u8,
+            v1_21_7: 21u8,
+            v1_21_9: 21u8,
+            v1_21_11: 21u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -55341,14 +51942,14 @@ pub mod text_display {
     };
     pub const DATA_LEFT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 13u8,
+            v1_21_2: 13u8,
+            v1_21_4: 13u8,
+            v1_21_5: 13u8,
+            v1_21_6: 13u8,
+            v1_21_7: 13u8,
+            v1_21_9: 13u8,
+            v1_21_11: 13u8,
             v26_1: 13u8,
             v26_2: 13u8,
         },
@@ -55356,14 +51957,14 @@ pub mod text_display {
     };
     pub const DATA_LINE_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 24u8,
+            v1_21_2: 24u8,
+            v1_21_4: 24u8,
+            v1_21_5: 24u8,
+            v1_21_6: 24u8,
+            v1_21_7: 24u8,
+            v1_21_9: 24u8,
+            v1_21_11: 24u8,
             v26_1: 24u8,
             v26_2: 24u8,
         },
@@ -55401,14 +52002,14 @@ pub mod text_display {
     };
     pub const DATA_POS_ROT_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 10u8,
+            v1_21_4: 10u8,
+            v1_21_5: 10u8,
+            v1_21_6: 10u8,
+            v1_21_7: 10u8,
+            v1_21_9: 10u8,
+            v1_21_11: 10u8,
             v26_1: 10u8,
             v26_2: 10u8,
         },
@@ -55416,14 +52017,14 @@ pub mod text_display {
     };
     pub const DATA_RIGHT_ROTATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 14u8,
+            v1_21_2: 14u8,
+            v1_21_4: 14u8,
+            v1_21_5: 14u8,
+            v1_21_6: 14u8,
+            v1_21_7: 14u8,
+            v1_21_9: 14u8,
+            v1_21_11: 14u8,
             v26_1: 14u8,
             v26_2: 14u8,
         },
@@ -55431,14 +52032,14 @@ pub mod text_display {
     };
     pub const DATA_SCALE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 12u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -55446,14 +52047,14 @@ pub mod text_display {
     };
     pub const DATA_SHADOW_RADIUS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -55461,14 +52062,14 @@ pub mod text_display {
     };
     pub const DATA_SHADOW_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -55506,14 +52107,14 @@ pub mod text_display {
     };
     pub const DATA_STYLE_FLAGS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 27u8,
+            v1_21_2: 27u8,
+            v1_21_4: 27u8,
+            v1_21_5: 27u8,
+            v1_21_6: 27u8,
+            v1_21_7: 27u8,
+            v1_21_9: 27u8,
+            v1_21_11: 27u8,
             v26_1: 27u8,
             v26_2: 27u8,
         },
@@ -55521,14 +52122,14 @@ pub mod text_display {
     };
     pub const DATA_TEXT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 23u8,
+            v1_21_2: 23u8,
+            v1_21_4: 23u8,
+            v1_21_5: 23u8,
+            v1_21_6: 23u8,
+            v1_21_7: 23u8,
+            v1_21_9: 23u8,
+            v1_21_11: 23u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -55536,14 +52137,14 @@ pub mod text_display {
     };
     pub const DATA_TEXT_OPACITY_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 26u8,
+            v1_21_2: 26u8,
+            v1_21_4: 26u8,
+            v1_21_5: 26u8,
+            v1_21_6: 26u8,
+            v1_21_7: 26u8,
+            v1_21_9: 26u8,
+            v1_21_11: 26u8,
             v26_1: 26u8,
             v26_2: 26u8,
         },
@@ -55566,111 +52167,6 @@ pub mod text_display {
     };
     pub const DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 9u8,
-            v26_2: 9u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 8u8,
-            v26_2: 8u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 11u8,
-            v26_2: 11u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 17u8,
-            v26_2: 17u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 20u8,
-            v26_2: 20u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const GLOW_COLOR_OVERRIDE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const HEIGHT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 21u8,
-            v1_21_2: 21u8,
-            v1_21_4: 21u8,
-            v1_21_5: 21u8,
-            v1_21_6: 21u8,
-            v1_21_7: 21u8,
-            v1_21_9: 21u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const INTERPOLATION_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 9u8,
             v1_21_2: 9u8,
             v1_21_4: 9u8,
@@ -55679,102 +52175,12 @@ pub mod text_display {
             v1_21_7: 9u8,
             v1_21_9: 9u8,
             v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 9u8,
+            v26_2: 9u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const LEFT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 13u8,
-            v1_21_2: 13u8,
-            v1_21_4: 13u8,
-            v1_21_5: 13u8,
-            v1_21_6: 13u8,
-            v1_21_7: 13u8,
-            v1_21_9: 13u8,
-            v1_21_11: 13u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const LINE_WIDTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 24u8,
-            v1_21_2: 24u8,
-            v1_21_4: 24u8,
-            v1_21_5: 24u8,
-            v1_21_6: 24u8,
-            v1_21_7: 24u8,
-            v1_21_9: 24u8,
-            v1_21_11: 24u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const RIGHT_ROTATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 14u8,
-            v1_21_2: 14u8,
-            v1_21_4: 14u8,
-            v1_21_5: 14u8,
-            v1_21_6: 14u8,
-            v1_21_7: 14u8,
-            v1_21_9: 14u8,
-            v1_21_11: 14u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::QUATERNION,
-    };
-    pub const SCALE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 12u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::VECTOR3,
-    };
-    pub const SHADOW_RADIUS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const SHADOW_STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::FLOAT,
-    };
-    pub const START_INTERPOLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -55784,72 +52190,12 @@ pub mod text_display {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 8u8,
+            v26_2: 8u8,
         },
         r#type: MetaDataType::INT,
     };
-    pub const TELEPORT_DURATION: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 10u8,
-            v1_21_4: 10u8,
-            v1_21_5: 10u8,
-            v1_21_6: 10u8,
-            v1_21_7: 10u8,
-            v1_21_9: 10u8,
-            v1_21_11: 10u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TEXT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 23u8,
-            v1_21_2: 23u8,
-            v1_21_4: 23u8,
-            v1_21_5: 23u8,
-            v1_21_6: 23u8,
-            v1_21_7: 23u8,
-            v1_21_9: 23u8,
-            v1_21_11: 23u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::COMPONENT,
-    };
-    pub const TEXT_DISPLAY_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 27u8,
-            v1_21_2: 27u8,
-            v1_21_4: 27u8,
-            v1_21_5: 27u8,
-            v1_21_6: 27u8,
-            v1_21_7: 27u8,
-            v1_21_9: 27u8,
-            v1_21_11: 27u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const TEXT_OPACITY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 26u8,
-            v1_21_2: 26u8,
-            v1_21_4: 26u8,
-            v1_21_5: 26u8,
-            v1_21_6: 26u8,
-            v1_21_7: 26u8,
-            v1_21_9: 26u8,
-            v1_21_11: 26u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const TRANSLATION: TrackedData = TrackedData {
+    pub const DATA_TRANSLATION_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
             v1_21_2: 11u8,
@@ -55859,12 +52205,12 @@ pub mod text_display {
             v1_21_7: 11u8,
             v1_21_9: 11u8,
             v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 11u8,
+            v26_2: 11u8,
         },
         r#type: MetaDataType::VECTOR3,
     };
-    pub const VIEW_RANGE: TrackedData = TrackedData {
+    pub const DATA_VIEW_RANGE_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
@@ -55874,12 +52220,12 @@ pub mod text_display {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 17u8,
+            v26_2: 17u8,
         },
         r#type: MetaDataType::FLOAT,
     };
-    pub const WIDTH: TrackedData = TrackedData {
+    pub const DATA_WIDTH_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 20u8,
             v1_21_2: 20u8,
@@ -55889,8 +52235,8 @@ pub mod text_display {
             v1_21_7: 20u8,
             v1_21_9: 20u8,
             v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 20u8,
+            v26_2: 20u8,
         },
         r#type: MetaDataType::FLOAT,
     };
@@ -55901,22 +52247,29 @@ pub mod text_display {
     pub const BACKGROUND_COLOR_ID: TrackedData = DATA_BACKGROUND_COLOR_ID;
     pub const DATA_BACKGROUND_COLOR: TrackedData = DATA_BACKGROUND_COLOR_ID;
     pub const BACKGROUND_COLOR: TrackedData = DATA_BACKGROUND_COLOR_ID;
+    pub const BACKGROUND: TrackedData = DATA_BACKGROUND_COLOR_ID;
     pub const BILLBOARD_RENDER_CONSTRAINTS_ID: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const DATA_BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BILLBOARD_RENDER_CONSTRAINTS: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
+    pub const BILLBOARD: TrackedData = DATA_BILLBOARD_RENDER_CONSTRAINTS_ID;
     pub const BRIGHTNESS_OVERRIDE_ID: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const DATA_BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const BRIGHTNESS_OVERRIDE: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
+    pub const BRIGHTNESS: TrackedData = DATA_BRIGHTNESS_OVERRIDE_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const GLOW_COLOR_OVERRIDE_ID: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const DATA_GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
+    pub const GLOW_COLOR_OVERRIDE: TrackedData = DATA_GLOW_COLOR_OVERRIDE_ID;
     pub const HEIGHT_ID: TrackedData = DATA_HEIGHT_ID;
     pub const DATA_HEIGHT: TrackedData = DATA_HEIGHT_ID;
+    pub const HEIGHT: TrackedData = DATA_HEIGHT_ID;
     pub const LEFT_ROTATION_ID: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const DATA_LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
+    pub const LEFT_ROTATION: TrackedData = DATA_LEFT_ROTATION_ID;
     pub const LINE_WIDTH_ID: TrackedData = DATA_LINE_WIDTH_ID;
     pub const DATA_LINE_WIDTH: TrackedData = DATA_LINE_WIDTH_ID;
+    pub const LINE_WIDTH: TrackedData = DATA_LINE_WIDTH_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const POS_ROT_INTERPOLATION_DURATION_ID: TrackedData =
@@ -55924,14 +52277,19 @@ pub mod text_display {
     pub const DATA_POS_ROT_INTERPOLATION_DURATION: TrackedData =
         DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const POS_ROT_INTERPOLATION_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
+    pub const TELEPORT_DURATION: TrackedData = DATA_POS_ROT_INTERPOLATION_DURATION_ID;
     pub const RIGHT_ROTATION_ID: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const DATA_RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
+    pub const RIGHT_ROTATION: TrackedData = DATA_RIGHT_ROTATION_ID;
     pub const SCALE_ID: TrackedData = DATA_SCALE_ID;
     pub const DATA_SCALE: TrackedData = DATA_SCALE_ID;
+    pub const SCALE: TrackedData = DATA_SCALE_ID;
     pub const SHADOW_RADIUS_ID: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const DATA_SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
+    pub const SHADOW_RADIUS: TrackedData = DATA_SHADOW_RADIUS_ID;
     pub const SHADOW_STRENGTH_ID: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const DATA_SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
+    pub const SHADOW_STRENGTH: TrackedData = DATA_SHADOW_STRENGTH_ID;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const DATA_SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
     pub const SHARED_FLAGS: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -55939,10 +52297,13 @@ pub mod text_display {
     pub const STYLE_FLAGS_ID: TrackedData = DATA_STYLE_FLAGS_ID;
     pub const DATA_STYLE_FLAGS: TrackedData = DATA_STYLE_FLAGS_ID;
     pub const STYLE_FLAGS: TrackedData = DATA_STYLE_FLAGS_ID;
+    pub const TEXT_DISPLAY_FLAGS: TrackedData = DATA_STYLE_FLAGS_ID;
     pub const TEXT_ID: TrackedData = DATA_TEXT_ID;
     pub const DATA_TEXT: TrackedData = DATA_TEXT_ID;
+    pub const TEXT: TrackedData = DATA_TEXT_ID;
     pub const TEXT_OPACITY_ID: TrackedData = DATA_TEXT_OPACITY_ID;
     pub const DATA_TEXT_OPACITY: TrackedData = DATA_TEXT_OPACITY_ID;
+    pub const TEXT_OPACITY: TrackedData = DATA_TEXT_OPACITY_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const TRANSFORMATION_INTERPOLATION_DURATION_ID: TrackedData =
@@ -55951,18 +52312,24 @@ pub mod text_display {
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_DURATION: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
+    pub const INTERPOLATION_DURATION: TrackedData = DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS: TrackedData =
         DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
+    pub const START_INTERPOLATION: TrackedData =
+        DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID;
     pub const TRANSLATION_ID: TrackedData = DATA_TRANSLATION_ID;
     pub const DATA_TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
+    pub const TRANSLATION: TrackedData = DATA_TRANSLATION_ID;
     pub const VIEW_RANGE_ID: TrackedData = DATA_VIEW_RANGE_ID;
     pub const DATA_VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
+    pub const VIEW_RANGE: TrackedData = DATA_VIEW_RANGE_ID;
     pub const WIDTH_ID: TrackedData = DATA_WIDTH_ID;
     pub const DATA_WIDTH: TrackedData = DATA_WIDTH_ID;
+    pub const WIDTH: TrackedData = DATA_WIDTH_ID;
 }
 pub mod throwable_item_projectile {
     use super::*;
@@ -56011,7 +52378,7 @@ pub mod throwable_item_projectile {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -56021,21 +52388,6 @@ pub mod throwable_item_projectile {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -56122,8 +52474,6 @@ pub mod throwable_item_projectile {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -56318,7 +52668,7 @@ pub mod thrown_egg {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -56328,21 +52678,6 @@ pub mod thrown_egg {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -56429,8 +52764,6 @@ pub mod thrown_egg {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -56488,7 +52821,7 @@ pub mod thrown_enderpearl {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -56498,21 +52831,6 @@ pub mod thrown_enderpearl {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -56599,8 +52917,6 @@ pub mod thrown_enderpearl {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -56658,7 +52974,7 @@ pub mod thrown_experience_bottle {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 8u8,
             v1_21_2: 8u8,
@@ -56668,21 +52984,6 @@ pub mod thrown_experience_bottle {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -56769,8 +53070,6 @@ pub mod thrown_experience_bottle {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -56828,7 +53127,7 @@ pub mod thrown_lingering_potion {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -56838,21 +53137,6 @@ pub mod thrown_lingering_potion {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -56939,8 +53223,6 @@ pub mod thrown_lingering_potion {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -56998,7 +53280,7 @@ pub mod thrown_splash_potion {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const DATA_ITEM: TrackedData = TrackedData {
+    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
             v1_21_2: 255u8,
@@ -57008,21 +53290,6 @@ pub mod thrown_splash_potion {
             v1_21_7: 8u8,
             v1_21_9: 8u8,
             v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ITEM_STACK,
-    };
-    pub const DATA_ITEM_STACK: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -57109,8 +53376,6 @@ pub mod thrown_splash_potion {
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
-    pub const ITEM: TrackedData = DATA_ITEM;
-    pub const STACK: TrackedData = DATA_ITEM;
     pub const ITEM_STACK: TrackedData = DATA_ITEM_STACK;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
@@ -57246,21 +53511,6 @@ pub mod thrown_trident {
     pub const ENCHANTED: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const ID_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
@@ -57268,6 +53518,21 @@ pub mod thrown_trident {
             v1_21_7: 255u8,
             v1_21_9: 255u8,
             v1_21_11: 255u8,
+            v26_1: 255u8,
+            v26_2: 255u8,
+        },
+        r#type: MetaDataType::BOOLEAN,
+    };
+    pub const ID_FLAGS: TrackedData = TrackedData {
+        id: TrackedId {
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -57276,13 +53541,13 @@ pub mod thrown_trident {
     pub const ID_FOIL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -57290,14 +53555,14 @@ pub mod thrown_trident {
     };
     pub const ID_LOYALTY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 11u8,
+            v1_21_4: 11u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -57318,21 +53583,6 @@ pub mod thrown_trident {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const LOYALTY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 11u8,
-            v1_21_4: 11u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const PIERCE_LEVEL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 9u8,
@@ -57345,21 +53595,6 @@ pub mod thrown_trident {
             v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PROJECTILE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BYTE,
     };
@@ -57380,21 +53615,6 @@ pub mod thrown_trident {
 }
 pub mod tnt {
     use super::*;
-    pub const BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 9u8,
-            v1_21_2: 9u8,
-            v1_21_4: 9u8,
-            v1_21_5: 9u8,
-            v1_21_6: 9u8,
-            v1_21_7: 9u8,
-            v1_21_9: 9u8,
-            v1_21_11: 9u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BLOCK_STATE,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -57412,14 +53632,14 @@ pub mod tnt {
     };
     pub const DATA_BLOCK_STATE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 9u8,
+            v1_21_2: 9u8,
+            v1_21_4: 9u8,
+            v1_21_5: 9u8,
+            v1_21_6: 9u8,
+            v1_21_7: 9u8,
+            v1_21_9: 9u8,
+            v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
         },
@@ -57457,14 +53677,14 @@ pub mod tnt {
     };
     pub const DATA_FUSE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -57545,31 +53765,18 @@ pub mod tnt {
         },
         r#type: MetaDataType::INT,
     };
-    pub const FUSE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const BLOCK_STATE_ID: TrackedData = DATA_BLOCK_STATE_ID;
     pub const DATA_BLOCK_STATE: TrackedData = DATA_BLOCK_STATE_ID;
+    pub const BLOCK_STATE: TrackedData = DATA_BLOCK_STATE_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const FUSE_ID: TrackedData = DATA_FUSE_ID;
     pub const DATA_FUSE: TrackedData = DATA_FUSE_ID;
+    pub const FUSE: TrackedData = DATA_FUSE_ID;
     pub const NO_GRAVITY: TrackedData = DATA_NO_GRAVITY;
     pub const POSE: TrackedData = DATA_POSE;
     pub const SHARED_FLAGS_ID: TrackedData = DATA_SHARED_FLAGS_ID;
@@ -57581,21 +53788,6 @@ pub mod tnt {
 }
 pub mod tnt_minecart {
     use super::*;
-    pub const BLOCK_OFFSET: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const CUSTOM_BLOCK_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
@@ -57640,21 +53832,6 @@ pub mod tnt_minecart {
             v26_2: 255u8,
         },
         r#type: MetaDataType::BOOLEAN,
-    };
-    pub const CUSTOM_BLOCK_STATE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::OPTIONAL_BLOCK_STATE,
     };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
@@ -57706,11 +53883,11 @@ pub mod tnt_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -57736,11 +53913,11 @@ pub mod tnt_minecart {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -57892,21 +54069,6 @@ pub mod trader_llama {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const CHEST: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -58029,14 +54191,14 @@ pub mod trader_llama {
     };
     pub const DATA_ID_CHEST: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -58164,14 +54326,14 @@ pub mod trader_llama {
     };
     pub const DATA_STRENGTH_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 20u8,
             v26_2: 20u8,
         },
@@ -58194,14 +54356,14 @@ pub mod trader_llama {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 20u8,
+            v1_21_2: 20u8,
+            v1_21_4: 20u8,
+            v1_21_5: 20u8,
+            v1_21_6: 20u8,
+            v1_21_7: 20u8,
+            v1_21_9: 20u8,
+            v1_21_11: 20u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -58221,36 +54383,6 @@ pub mod trader_llama {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const STRENGTH: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 20u8,
-            v1_21_2: 20u8,
-            v1_21_4: 20u8,
-            v1_21_5: 20u8,
-            v1_21_6: 20u8,
-            v1_21_7: 20u8,
-            v1_21_9: 20u8,
-            v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -58289,10 +54421,12 @@ pub mod trader_llama {
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const STRENGTH_ID: TrackedData = DATA_STRENGTH_ID;
     pub const DATA_STRENGTH: TrackedData = DATA_STRENGTH_ID;
+    pub const STRENGTH: TrackedData = DATA_STRENGTH_ID;
     pub const TICKS_FROZEN: TrackedData = DATA_TICKS_FROZEN;
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod trident {
@@ -58420,21 +54554,6 @@ pub mod trident {
     pub const ENCHANTED: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 11u8,
-            v1_21_2: 12u8,
-            v1_21_4: 12u8,
-            v1_21_5: 12u8,
-            v1_21_6: 12u8,
-            v1_21_7: 12u8,
-            v1_21_9: 12u8,
-            v1_21_11: 12u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const ID_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
             v1_21_5: 255u8,
@@ -58442,6 +54561,21 @@ pub mod trident {
             v1_21_7: 255u8,
             v1_21_9: 255u8,
             v1_21_11: 255u8,
+            v26_1: 255u8,
+            v26_2: 255u8,
+        },
+        r#type: MetaDataType::BOOLEAN,
+    };
+    pub const ID_FLAGS: TrackedData = TrackedData {
+        id: TrackedId {
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -58450,13 +54584,13 @@ pub mod trident {
     pub const ID_FOIL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_2: 12u8,
+            v1_21_4: 12u8,
+            v1_21_5: 12u8,
+            v1_21_6: 12u8,
+            v1_21_7: 12u8,
+            v1_21_9: 12u8,
+            v1_21_11: 12u8,
             v26_1: 12u8,
             v26_2: 12u8,
         },
@@ -58464,14 +54598,14 @@ pub mod trident {
     };
     pub const ID_LOYALTY: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 10u8,
+            v1_21_2: 11u8,
+            v1_21_4: 11u8,
+            v1_21_5: 11u8,
+            v1_21_6: 11u8,
+            v1_21_7: 11u8,
+            v1_21_9: 11u8,
+            v1_21_11: 11u8,
             v26_1: 11u8,
             v26_2: 11u8,
         },
@@ -58492,21 +54626,6 @@ pub mod trident {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const LOYALTY: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 10u8,
-            v1_21_2: 11u8,
-            v1_21_4: 11u8,
-            v1_21_5: 11u8,
-            v1_21_6: 11u8,
-            v1_21_7: 11u8,
-            v1_21_9: 11u8,
-            v1_21_11: 11u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
     pub const PIERCE_LEVEL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 9u8,
@@ -58519,21 +54638,6 @@ pub mod trident {
             v1_21_11: 9u8,
             v26_1: 9u8,
             v26_2: 9u8,
-        },
-        r#type: MetaDataType::BYTE,
-    };
-    pub const PROJECTILE_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
         },
         r#type: MetaDataType::BYTE,
     };
@@ -58661,14 +54765,14 @@ pub mod tropical_fish {
     };
     pub const DATA_ID_TYPE_VARIANT: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -58823,21 +54927,6 @@ pub mod tropical_fish {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -59570,14 +55659,14 @@ pub mod vex {
     };
     pub const DATA_FLAGS_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -59732,21 +55821,6 @@ pub mod vex {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VEX_FLAGS: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BYTE,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -60146,21 +56220,6 @@ pub mod villager {
 }
 pub mod vindicator {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -60388,14 +56447,14 @@ pub mod vindicator {
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -60778,7 +56837,7 @@ pub mod wandering_trader {
 }
 pub mod warden {
     use super::*;
-    pub const ANGER: TrackedData = TrackedData {
+    pub const CLIENT_ANGER_LEVEL: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 16u8,
             v1_21_2: 16u8,
@@ -60788,21 +56847,6 @@ pub mod warden {
             v1_21_7: 16u8,
             v1_21_9: 16u8,
             v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const CLIENT_ANGER_LEVEL: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -61515,21 +57559,6 @@ pub mod wind_charge {
 }
 pub mod witch {
     use super::*;
-    pub const CELEBRATING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -61757,21 +57786,6 @@ pub mod witch {
     };
     pub const DATA_USING_ITEM: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
-            v26_1: 17u8,
-            v26_2: 17u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
-    pub const DRINKING: TrackedData = TrackedData {
-        id: TrackedId {
             v1_21: 17u8,
             v1_21_2: 17u8,
             v1_21_4: 17u8,
@@ -61780,21 +57794,21 @@ pub mod witch {
             v1_21_7: 17u8,
             v1_21_9: 17u8,
             v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
+            v26_1: 17u8,
+            v26_2: 17u8,
         },
         r#type: MetaDataType::BOOLEAN,
     };
     pub const IS_CELEBRATING: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -61959,14 +57973,14 @@ pub mod wither {
     };
     pub const DATA_ID_INV: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -62079,14 +58093,14 @@ pub mod wither {
     };
     pub const DATA_TARGET_A: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 16u8,
+            v1_21_2: 16u8,
+            v1_21_4: 16u8,
+            v1_21_5: 16u8,
+            v1_21_6: 16u8,
+            v1_21_7: 16u8,
+            v1_21_9: 16u8,
+            v1_21_11: 16u8,
             v26_1: 16u8,
             v26_2: 16u8,
         },
@@ -62094,14 +58108,14 @@ pub mod wither {
     };
     pub const DATA_TARGET_B: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -62109,14 +58123,14 @@ pub mod wither {
     };
     pub const DATA_TARGET_C: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -62137,21 +58151,6 @@ pub mod wither {
         },
         r#type: MetaDataType::INT,
     };
-    pub const INVUL_TIMER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const SLEEPING_POS_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 14u8,
@@ -62166,51 +58165,6 @@ pub mod wither {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const TRACKED_ENTITY_ID_1: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 16u8,
-            v1_21_2: 16u8,
-            v1_21_4: 16u8,
-            v1_21_5: 16u8,
-            v1_21_6: 16u8,
-            v1_21_7: 16u8,
-            v1_21_9: 16u8,
-            v1_21_11: 16u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TRACKED_ENTITY_ID_2: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
-    pub const TRACKED_ENTITY_ID_3: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -62868,21 +58822,6 @@ pub mod wither_skeleton {
 }
 pub mod wither_skull {
     use super::*;
-    pub const CHARGED: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 8u8,
-            v1_21_2: 8u8,
-            v1_21_4: 8u8,
-            v1_21_5: 8u8,
-            v1_21_6: 8u8,
-            v1_21_7: 8u8,
-            v1_21_9: 8u8,
-            v1_21_11: 8u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -62930,14 +58869,14 @@ pub mod wither_skull {
     };
     pub const DATA_DANGEROUS: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 8u8,
+            v1_21_2: 8u8,
+            v1_21_4: 8u8,
+            v1_21_5: 8u8,
+            v1_21_6: 8u8,
+            v1_21_7: 8u8,
+            v1_21_9: 8u8,
+            v1_21_11: 8u8,
             v26_1: 8u8,
             v26_2: 8u8,
         },
@@ -63051,21 +58990,6 @@ pub mod wolf {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const ANGER_END_TIME: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 21u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::LONG,
-    };
     pub const ANGER_TIME: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 21u8,
@@ -63096,21 +59020,6 @@ pub mod wolf {
         },
         r#type: MetaDataType::BOOLEAN,
     };
-    pub const COLLAR_COLOR: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 20u8,
-            v1_21_2: 20u8,
-            v1_21_4: 20u8,
-            v1_21_5: 20u8,
-            v1_21_6: 20u8,
-            v1_21_7: 20u8,
-            v1_21_9: 20u8,
-            v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -63135,7 +59044,7 @@ pub mod wolf {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 21u8,
             v26_1: 22u8,
             v26_2: 22u8,
         },
@@ -63173,14 +59082,14 @@ pub mod wolf {
     };
     pub const DATA_COLLAR_COLOR: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 20u8,
+            v1_21_2: 20u8,
+            v1_21_4: 20u8,
+            v1_21_5: 20u8,
+            v1_21_6: 20u8,
+            v1_21_7: 20u8,
+            v1_21_9: 20u8,
+            v1_21_11: 20u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -63401,11 +59310,11 @@ pub mod wolf {
             v1_21: 255u8,
             v1_21_2: 255u8,
             v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_5: 23u8,
+            v1_21_6: 23u8,
+            v1_21_7: 23u8,
+            v1_21_9: 23u8,
+            v1_21_11: 23u8,
             v26_1: 24u8,
             v26_2: 24u8,
         },
@@ -63443,14 +59352,14 @@ pub mod wolf {
     };
     pub const DATA_VARIANT_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 22u8,
+            v1_21_2: 22u8,
+            v1_21_4: 22u8,
+            v1_21_5: 22u8,
+            v1_21_6: 22u8,
+            v1_21_7: 22u8,
+            v1_21_9: 22u8,
+            v1_21_11: 22u8,
             v26_1: 23u8,
             v26_2: 23u8,
         },
@@ -63471,46 +59380,18 @@ pub mod wolf {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const SOUND_VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 23u8,
-            v1_21_6: 23u8,
-            v1_21_7: 23u8,
-            v1_21_9: 23u8,
-            v1_21_11: 23u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::WOLF_SOUND_VARIANT,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 22u8,
-            v1_21_2: 22u8,
-            v1_21_4: 22u8,
-            v1_21_5: 22u8,
-            v1_21_6: 22u8,
-            v1_21_7: 22u8,
-            v1_21_9: 22u8,
-            v1_21_11: 22u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::WOLF_VARIANT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR: TrackedData = DATA_AIR_SUPPLY_ID;
+    pub const ANGER_END_TIME: TrackedData = DATA_ANGER_END_TIME;
     pub const ARROW_COUNT_ID: TrackedData = DATA_ARROW_COUNT_ID;
     pub const DATA_ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
     pub const ARROW_COUNT: TrackedData = DATA_ARROW_COUNT_ID;
     pub const BABY_ID: TrackedData = DATA_BABY_ID;
     pub const DATA_BABY: TrackedData = DATA_BABY_ID;
     pub const BABY: TrackedData = DATA_BABY_ID;
+    pub const COLLAR_COLOR: TrackedData = DATA_COLLAR_COLOR;
     pub const WOLF_COLLAR_COLOR: TrackedData = DATA_COLLAR_COLOR;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
@@ -63545,6 +59426,7 @@ pub mod wolf {
     pub const SILENT: TrackedData = DATA_SILENT;
     pub const SOUND_VARIANT_ID: TrackedData = DATA_SOUND_VARIANT_ID;
     pub const DATA_SOUND_VARIANT: TrackedData = DATA_SOUND_VARIANT_ID;
+    pub const SOUND_VARIANT: TrackedData = DATA_SOUND_VARIANT_ID;
     pub const STINGER_COUNT_ID: TrackedData = DATA_STINGER_COUNT_ID;
     pub const DATA_STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
     pub const STINGER_COUNT: TrackedData = DATA_STINGER_COUNT_ID;
@@ -63552,6 +59434,7 @@ pub mod wolf {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const WOLF_VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
@@ -63851,21 +59734,6 @@ pub mod zoglin {
 }
 pub mod zombie {
     use super::*;
-    pub const CONVERTING_IN_WATER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -63943,14 +59811,14 @@ pub mod zombie {
     };
     pub const DATA_DROWNED_CONVERSION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -64093,14 +59961,14 @@ pub mod zombie {
     };
     pub const DATA_SPECIAL_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -64150,21 +60018,6 @@ pub mod zombie {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const ZOMBIE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -64860,7 +60713,7 @@ pub mod zombie_nautilus {
             v1_21_6: 255u8,
             v1_21_7: 255u8,
             v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21_11: 20u8,
             v26_1: 21u8,
             v26_2: 21u8,
         },
@@ -64880,21 +60733,6 @@ pub mod zombie_nautilus {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const VARIANT: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 20u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::ZOMBIE_NAUTILUS_VARIANT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -64941,25 +60779,11 @@ pub mod zombie_nautilus {
     pub const FROZEN_TICKS: TrackedData = DATA_TICKS_FROZEN;
     pub const VARIANT_ID: TrackedData = DATA_VARIANT_ID;
     pub const DATA_VARIANT: TrackedData = DATA_VARIANT_ID;
+    pub const VARIANT: TrackedData = DATA_VARIANT_ID;
     pub const SLEEPING_POS: TrackedData = SLEEPING_POS_ID;
 }
 pub mod zombie_villager {
     use super::*;
-    pub const CONVERTING: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 19u8,
-            v1_21_2: 19u8,
-            v1_21_4: 19u8,
-            v1_21_5: 19u8,
-            v1_21_6: 19u8,
-            v1_21_7: 19u8,
-            v1_21_9: 19u8,
-            v1_21_11: 19u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const CONVERTING_IN_WATER: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 18u8,
@@ -65022,14 +60846,14 @@ pub mod zombie_villager {
     };
     pub const DATA_CONVERTING_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 19u8,
+            v1_21_2: 19u8,
+            v1_21_4: 19u8,
+            v1_21_5: 19u8,
+            v1_21_6: 19u8,
+            v1_21_7: 19u8,
+            v1_21_9: 19u8,
+            v1_21_11: 19u8,
             v26_1: 19u8,
             v26_2: 19u8,
         },
@@ -65217,14 +61041,14 @@ pub mod zombie_villager {
     };
     pub const DATA_SPECIAL_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -65305,21 +61129,6 @@ pub mod zombie_villager {
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
     };
-    pub const ZOMBIE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
-    };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;
@@ -65332,6 +61141,7 @@ pub mod zombie_villager {
     pub const BABY: TrackedData = DATA_BABY_ID;
     pub const CONVERTING_ID: TrackedData = DATA_CONVERTING_ID;
     pub const DATA_CONVERTING: TrackedData = DATA_CONVERTING_ID;
+    pub const CONVERTING: TrackedData = DATA_CONVERTING_ID;
     pub const CUSTOM_NAME: TrackedData = DATA_CUSTOM_NAME;
     pub const CUSTOM_NAME_VISIBLE: TrackedData = DATA_CUSTOM_NAME_VISIBLE;
     pub const DROWNED_CONVERSION_ID: TrackedData = DATA_DROWNED_CONVERSION_ID;
@@ -65369,21 +61179,6 @@ pub mod zombie_villager {
 }
 pub mod zombified_piglin {
     use super::*;
-    pub const CONVERTING_IN_WATER: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 18u8,
-            v1_21_2: 18u8,
-            v1_21_4: 18u8,
-            v1_21_5: 18u8,
-            v1_21_6: 18u8,
-            v1_21_7: 18u8,
-            v1_21_9: 18u8,
-            v1_21_11: 18u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::BOOLEAN,
-    };
     pub const DATA_AIR_SUPPLY_ID: TrackedData = TrackedData {
         id: TrackedId {
             v1_21: 1u8,
@@ -65461,14 +61256,14 @@ pub mod zombified_piglin {
     };
     pub const DATA_DROWNED_CONVERSION_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 18u8,
+            v1_21_2: 18u8,
+            v1_21_4: 18u8,
+            v1_21_5: 18u8,
+            v1_21_6: 18u8,
+            v1_21_7: 18u8,
+            v1_21_9: 18u8,
+            v1_21_11: 18u8,
             v26_1: 18u8,
             v26_2: 18u8,
         },
@@ -65611,14 +61406,14 @@ pub mod zombified_piglin {
     };
     pub const DATA_SPECIAL_TYPE_ID: TrackedData = TrackedData {
         id: TrackedId {
-            v1_21: 255u8,
-            v1_21_2: 255u8,
-            v1_21_4: 255u8,
-            v1_21_5: 255u8,
-            v1_21_6: 255u8,
-            v1_21_7: 255u8,
-            v1_21_9: 255u8,
-            v1_21_11: 255u8,
+            v1_21: 17u8,
+            v1_21_2: 17u8,
+            v1_21_4: 17u8,
+            v1_21_5: 17u8,
+            v1_21_6: 17u8,
+            v1_21_7: 17u8,
+            v1_21_9: 17u8,
+            v1_21_11: 17u8,
             v26_1: 17u8,
             v26_2: 17u8,
         },
@@ -65668,21 +61463,6 @@ pub mod zombified_piglin {
             v26_2: 14u8,
         },
         r#type: MetaDataType::OPTIONAL_BLOCK_POS,
-    };
-    pub const ZOMBIE_TYPE: TrackedData = TrackedData {
-        id: TrackedId {
-            v1_21: 17u8,
-            v1_21_2: 17u8,
-            v1_21_4: 17u8,
-            v1_21_5: 17u8,
-            v1_21_6: 17u8,
-            v1_21_7: 17u8,
-            v1_21_9: 17u8,
-            v1_21_11: 17u8,
-            v26_1: 255u8,
-            v26_2: 255u8,
-        },
-        r#type: MetaDataType::INT,
     };
     pub const AIR_SUPPLY_ID: TrackedData = DATA_AIR_SUPPLY_ID;
     pub const DATA_AIR_SUPPLY: TrackedData = DATA_AIR_SUPPLY_ID;

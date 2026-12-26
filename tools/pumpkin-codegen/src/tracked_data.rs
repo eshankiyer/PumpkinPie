@@ -12,7 +12,7 @@ use crate::version::JavaMinecraftVersion;
 /// The newest protocol version used as the fallback for unknown versions in `TrackedId::get`.
 const LATEST_VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_2;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct RawTrackedField {
     id: u8,
     r#type: String,
@@ -81,6 +81,7 @@ pub(crate) fn build() -> TokenStream {
     if versions.is_empty() {
         panic!("No tracked data asset files found in assets/tracked_data");
     }
+    unify_field_names(&mut versions);
 
     let tracked_id_struct = generate_tracked_id_struct(&versions);
     let tracked_data_struct = generate_tracked_data_struct();
@@ -291,6 +292,118 @@ fn generate_entity_modules(
     modules
 }
 
+/// The part of a field name both naming schemes share, e.g. `TRUSTING` for `DATA_TRUSTING` or
+/// `LEFT_HORN` for `HAS_LEFT_HORN`.
+fn field_stem(name: &str) -> &str {
+    let name = name.strip_prefix("DATA_").unwrap_or(name);
+    let name = ["IS_", "HAS_", "ID_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .unwrap_or(name);
+    name.strip_suffix("_ID").unwrap_or(name)
+}
+
+/// Renames the fields of older versions to the name the latest version uses for them.
+///
+/// Without this a Yarn name from an older asset becomes a constant of its own that has no id in
+/// the latest version, and hides the alias of the same name.
+fn unify_field_names(
+    versions: &mut BTreeMap<
+        JavaMinecraftVersion,
+        BTreeMap<String, BTreeMap<String, RawTrackedField>>,
+    >,
+) {
+    let Some(latest) = versions.get(&LATEST_VERSION) else {
+        return;
+    };
+    // entity -> fields of the latest version as (canonical name, id, type), in id order
+    let latest: BTreeMap<String, Vec<(String, u8, String)>> = latest
+        .iter()
+        .map(|(entity, fields)| {
+            let mut fields: Vec<_> = fields
+                .iter()
+                .map(|(name, info)| {
+                    (
+                        canonicalize_tracked_field_name(name),
+                        info.id,
+                        canonicalize_field_type(&info.r#type),
+                    )
+                })
+                .collect();
+            fields.sort_by_key(|(_, id, _)| *id);
+            (entity.clone(), fields)
+        })
+        .collect();
+
+    for (version, entities) in versions.iter_mut() {
+        if *version == LATEST_VERSION {
+            continue;
+        }
+        for (entity, fields) in entities {
+            let Some(latest_fields) = latest.get(entity) else {
+                continue;
+            };
+            let mut renamed: BTreeMap<String, RawTrackedField> = BTreeMap::new();
+            let mut unmatched = Vec::new();
+            for (name, info) in std::mem::take(fields) {
+                let canonical = canonicalize_tracked_field_name(&name);
+                if latest_fields
+                    .iter()
+                    .any(|(latest, ..)| *latest == canonical)
+                {
+                    renamed.insert(canonical, info);
+                } else {
+                    unmatched.push((canonical, info));
+                }
+            }
+
+            // The names that are already known to mean the same field. One whose type has changed
+            // since is left out: that client could not read the value the server has now.
+            unmatched.retain(|(name, info)| {
+                let target = latest_fields.iter().find(|(latest, ..)| {
+                    let mut aliases = Vec::new();
+                    add_semantic_aliases(entity, latest, &mut aliases);
+                    !renamed.contains_key(latest)
+                        && (aliases.contains(name) || field_stem(latest) == field_stem(name))
+                });
+                let Some((latest, _, ty)) = target else {
+                    return true;
+                };
+                if *ty == canonicalize_field_type(&info.r#type) {
+                    renamed.insert(latest.clone(), info.clone());
+                }
+                false
+            });
+
+            // Ids follow the declaration order. When as many fields of one type are left on both
+            // sides, none of that type was added or removed and only the names differ.
+            unmatched.sort_by_key(|(_, info)| info.id);
+            let mut open: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+            for (latest, _, ty) in latest_fields {
+                if !renamed.contains_key(latest) {
+                    open.entry(ty).or_default().push(latest);
+                }
+            }
+            let mut left: BTreeMap<String, Vec<(String, RawTrackedField)>> = BTreeMap::new();
+            for (name, info) in unmatched {
+                left.entry(canonicalize_field_type(&info.r#type))
+                    .or_default()
+                    .push((name, info));
+            }
+            for (ty, old_fields) in left {
+                let names = open
+                    .get(ty.as_str())
+                    .filter(|n| n.len() == old_fields.len());
+                for (index, (name, info)) in old_fields.into_iter().enumerate() {
+                    let name = names.map_or(name, |names| names[index].to_string());
+                    renamed.insert(name, info);
+                }
+            }
+            *fields = renamed;
+        }
+    }
+}
+
 fn canonicalize_entity_name(name: &str, mojang_names: &BTreeSet<String>) -> String {
     if mojang_names.contains(name) {
         return name.to_string();
@@ -350,8 +463,10 @@ fn canonicalize_field_type(ty: &str) -> String {
         "text_component" | "component" => "component".to_string(),
         "optional_text_component" | "optional_component" => "optional_component".to_string(),
         "optional_int" | "optional_unsigned_int" => "optional_unsigned_int".to_string(),
-        "vector_3f" | "vector3" => "vector3".to_string(),
-        "quaternion_f" | "quaternion" => "quaternion".to_string(),
+        "vector_3f" | "vector3f" | "vector3" => "vector3".to_string(),
+        "quaternion_f" | "quaternionf" | "quaternion" => "quaternion".to_string(),
+        "arm" | "humanoid_arm" => "humanoid_arm".to_string(),
+        "profile" | "resolvable_profile" => "resolvable_profile".to_string(),
         "rotation" | "rotations" => "rotations".to_string(),
         "particle_list" | "particles" => "particles".to_string(),
         "lazy_entity_reference" | "optional_living_entity_reference" => {
@@ -673,6 +788,39 @@ mod tests {
         assert!(flags.contains("v1_21 : 8u8"));
         assert!(flags.contains("v1_21_11 : 8u8"));
         assert!(flags.contains("v26_1 : 8u8"));
+    }
+
+    /// A name from an older asset must not become a constant without an id on 26.2.
+    #[test]
+    fn older_names_resolve_to_the_latest_field() {
+        let generated = build().to_string();
+        for (module, field, old_id) in [
+            (
+                "display",
+                "DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID",
+                8,
+            ),
+            ("wolf", "DATA_COLLAR_COLOR", 20),
+            ("slime", "ID_SIZE", 16),
+            ("creeper", "DATA_IS_POWERED", 17),
+            ("ocelot", "DATA_TRUSTING", 17),
+        ] {
+            let body = field_body(&generated, module, field);
+            assert!(
+                body.contains(&format!("v1_21 : {old_id}u8")),
+                "{field}: {body}"
+            );
+            assert!(!body.contains("v26_2 : 255u8"), "{field}: {body}");
+        }
+        let display = generated.split("pub mod display {").nth(1).unwrap();
+        let alias = display
+            .split("pub const START_INTERPOLATION")
+            .nth(1)
+            .unwrap();
+        assert!(
+            alias.starts_with(" : TrackedData = DATA_TRANSFORMATION_INTERPOLATION_START"),
+            "START_INTERPOLATION is an alias"
+        );
     }
 
     fn field_body(generated: &str, module: &str, field: &str) -> String {

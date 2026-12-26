@@ -55,8 +55,17 @@ pub struct DataItem {
     pub is_default: bool,
 }
 
+/// The slot of a field: its 26.2 id, as in vanilla. A field that only older versions have shares
+/// the id 255 with every other such field, so it is told apart by its whole definition.
+type FieldKey = (u8, Option<TrackedData>);
+
+fn field_key(tracked: TrackedData) -> FieldKey {
+    let id = tracked.id.v26_2;
+    (id, (id == u8::MAX).then_some(tracked))
+}
+
 pub struct SynchedEntityData {
-    items: Mutex<HashMap<TrackedData, DataItem>>,
+    items: Mutex<HashMap<FieldKey, DataItem>>,
     is_dirty: AtomicBool,
 }
 
@@ -87,7 +96,7 @@ impl SynchedEntityData {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         items.insert(
-            tracked,
+            field_key(tracked),
             DataItem {
                 tracked,
                 serializer: Box::new(holder),
@@ -110,7 +119,7 @@ impl SynchedEntityData {
             .items
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(item) = items.get_mut(&tracked) {
+        if let Some(item) = items.get_mut(&field_key(tracked)) {
             if item.canonical_bytes == new_canonical {
                 return false;
             }
@@ -120,7 +129,7 @@ impl SynchedEntityData {
             item.is_default = false;
         } else {
             items.insert(
-                tracked,
+                field_key(tracked),
                 DataItem {
                     tracked,
                     serializer: Box::new(holder),
@@ -228,7 +237,7 @@ impl SynchedEntityData {
                 .items
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(item) = items.get_mut(&tracked) {
+            if let Some(item) = items.get_mut(&field_key(tracked)) {
                 item.dirty = true;
             }
             drop(items);
