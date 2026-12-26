@@ -348,7 +348,7 @@ impl PluginHostState {
     /// Resolves a biome for the plugin ABI, or fails.
     ///
     /// The WIT signature is `get-biome: func(pos: block-pos) -> biome` and lives in the
-    /// `pumpkin-plugin-wit` submodule (a separate repository), so there is no `option<biome>`
+    /// published `pumpkin-plugin-wit` interface, so there is no `option<biome>`
     /// to return without an ABI break for every already-compiled plugin. Failing is therefore
     /// the only way to avoid handing a plugin a biome the server does not actually have, and
     /// it is already the established contract on this boundary: `get_wit_biome` traps on

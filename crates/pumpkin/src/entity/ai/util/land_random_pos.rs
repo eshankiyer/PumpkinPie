@@ -19,9 +19,10 @@ pub fn get_pos(mob: &dyn Mob, horizontal_dist: i32, vertical_dist: i32) -> Optio
     })
 }
 
-/// The candidate positions of `LandRandomPos.getPos(mob, horizontal, vertical, weight)`
-/// (`LandRandomPos.java:15-22`), before `RandomPos.generateRandomPos` (`RandomPos.java:96-112`)
-/// keeps the one with the highest weight.
+/// The candidate positions of `LandRandomPos.getPos(mob, horizontal, vertical, weight)`.
+///
+/// This is `LandRandomPos.java:15-22` before `RandomPos.generateRandomPos`
+/// (`RandomPos.java:96-112`) keeps the one with the highest weight.
 ///
 /// [`get_pos`] scores candidates with `getWalkTargetValue`. A goal with its own weight, such as
 /// `MoveThroughVillageGoal`'s village-distance one, takes the candidates and scores them itself.

@@ -420,7 +420,18 @@ impl DispenserBlock {
             // `ShearsDispenseItemBehavior`: never falls back to dropping the item, a failure
             // just plays the fail sound and leaves the shears in the dispenser.
             Self::dispense_shears(ctx, item);
-        } else if item.item.id == Item::GLASS_BOTTLE.id {
+        } else {
+            Self::dispense_rest(ctx, dispenser, item);
+        }
+    }
+
+    /// The registered behaviors for bottles, glowstone and shulker boxes, then the default one.
+    fn dispense_rest(
+        ctx: &DispenseContext<'_>,
+        dispenser: &DispenserBlockEntity,
+        item: &mut ItemStack,
+    ) {
+        if item.item.id == Item::GLASS_BOTTLE.id {
             // Glass bottles fill from water and full beehives
             if !Self::dispense_glass_bottle(ctx, dispenser, item) {
                 Self::drop_item_with_sound(ctx, item, WorldEvent::SoundDispenserFail);

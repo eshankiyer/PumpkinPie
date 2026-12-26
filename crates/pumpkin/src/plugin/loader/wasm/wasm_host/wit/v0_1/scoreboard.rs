@@ -51,11 +51,11 @@ impl PluginHostState {
 impl scoreboard::Host for PluginHostState {}
 
 impl scoreboard::HostScoreboard for PluginHostState {
-    // NOTE: the `pumpkin-plugin-wit` submodule pinned in this worktree does not yet
+    // NOTE: the `pumpkin-plugin-wit` interface files do not yet
     // carry a `criteria` parameter for `add-objective` (see upstream
     // Pumpkin-MC/pumpkin-plugin-wit PR #25, unmerged as of this port). Objectives
     // created through the plugin API therefore always use the vanilla "dummy"
-    // criterion until that submodule PR lands and this binding is regenerated.
+    // criterion until that interface change lands and this binding is regenerated.
     async fn add_objective(
         &mut self,
         res: Resource<scoreboard::Scoreboard>,

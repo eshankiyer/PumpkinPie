@@ -3905,19 +3905,17 @@ impl Player {
                             let Some(player) = world.get_player_by_uuid(uuid) else {
                                 return;
                             };
-                            {
-                                // The epoch is read under the sender lock, so a world change
-                                // cannot reset the sender between the check and the mark.
-                                let mut sender = player
-                                    .chunk_sender
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                if player.chunk_send_epoch.load(Ordering::Relaxed) != current_epoch
-                                {
-                                    return;
-                                }
-                                sender.mark_delivered(&positions);
+                            // The epoch is read under the sender lock, so a world change
+                            // cannot reset the sender between the check and the mark.
+                            let mut sender = player
+                                .chunk_sender
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if player.chunk_send_epoch.load(Ordering::Relaxed) != current_epoch {
+                                return;
                             }
+                            sender.mark_delivered(&positions);
+                            drop(sender);
                             player.pair_entities_in_chunks(&world, &positions);
                         });
                     }

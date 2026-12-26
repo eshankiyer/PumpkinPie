@@ -1275,7 +1275,7 @@ impl Mob for PiglinEntity {
     }
 
     /// `Piglin.customServerAiStep` (`Piglin.java:268-276`): expire memories, run the sensors and
-    /// the CORE and ADMIRE_ITEM item behaviors, update the activity, then
+    /// the CORE and `ADMIRE_ITEM` item behaviors, update the activity, then
     /// `AbstractPiglin.customServerAiStep`.
     fn mob_tick(&self, _caller: &dyn EntityBase) {
         let entity = &self.mob_entity.living_entity.entity;

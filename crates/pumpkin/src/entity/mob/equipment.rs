@@ -1282,8 +1282,9 @@ pub fn can_replace_equal_item(new_item: &ItemStack, current_item: &ItemStack) ->
             .is_none()
 }
 
-/// Vanilla `Mob.equipItemIfPossible` (`Mob.java:534-561`): equips `stack` if it beats what is
-/// worn, returning exactly the amount that got equipped so callers can shrink the live
+/// Vanilla `Mob.equipItemIfPossible` (`Mob.java:534-561`): equips `stack` if it beats what is worn.
+///
+/// Returns exactly the amount that got equipped so callers can shrink the live
 /// `ItemEntity` without inventing or losing items.
 #[must_use]
 pub fn equip_item_if_possible<M: Mob + ?Sized>(mob: &M, stack: ItemStack) -> ItemStack {

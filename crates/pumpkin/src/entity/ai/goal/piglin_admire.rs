@@ -1,4 +1,4 @@
-//! Vanilla `PiglinAi`'s ADMIRE_ITEM activity: the barter loot table and the goal that keeps an
+//! Vanilla `PiglinAi`'s `ADMIRE_ITEM` activity: the barter loot table and the goal that keeps an
 //! admiring piglin still.
 //!
 //! The admire countdown, the ground pickup and `PiglinAi.stopHoldingOffHandItem` live on
@@ -236,7 +236,7 @@ pub fn roll_barter_loot() -> ItemStack {
 
 /// Holds MOVE and LOOK while a piglin admires the item in its off hand.
 ///
-/// ADMIRE_ITEM is the first activity `PiglinAi.updateActivity` considers
+/// `ADMIRE_ITEM` is the first activity `PiglinAi.updateActivity` considers
 /// (`PiglinAi.java:307-309`) and registers no stroll, look or attack behavior, so an admiring
 /// piglin stands still. `is_admiring` answers for the owning `PiglinEntity`.
 pub struct PiglinAdmireGoal {
