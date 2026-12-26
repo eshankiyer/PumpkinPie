@@ -630,6 +630,9 @@ pub struct Player {
     pub client_loaded_timeout: AtomicU32,
     /// Counter for tracking chat and command spam. Decays each server tick.
     pub chat_spam_tick_count: AtomicU32,
+    /// Commands are throttled on their own, as by `ServerGamePacketListenerImpl`'s
+    /// `commandSpamThrottler`.
+    pub command_spam_tick_count: AtomicU32,
     /// Vanilla's `dropSpamThrottler`, a `TickThrottler(20, 1480)`
     /// (`ServerGamePacketListenerImpl.java:243`), which rate-limits creative-mode item
     /// drops. Drained by one per tick, charged 20 per drop.
@@ -1109,6 +1112,7 @@ impl Player {
             bedrock_spawned: AtomicBool::new(false),
             client_loaded_timeout: AtomicU32::new(if initially_loaded { 0 } else { 60 }),
             chat_spam_tick_count: AtomicU32::new(0),
+            command_spam_tick_count: AtomicU32::new(0),
             drop_spam_tick_count: AtomicU32::new(0),
             // Item usage tracking
             using_item: AtomicBool::new(false),
@@ -4033,11 +4037,11 @@ impl Player {
         // Anti-spam counter decay
         let anti_spam = &server.advanced_config.chat.anti_spam;
         if anti_spam.enabled && anti_spam.decay_per_tick > 0 {
-            let _ = self.chat_spam_tick_count.fetch_update(
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-                |count| Some(count.saturating_sub(anti_spam.decay_per_tick)),
-            );
+            for counter in [&self.chat_spam_tick_count, &self.command_spam_tick_count] {
+                let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                    Some(count.saturating_sub(anti_spam.decay_per_tick))
+                });
+            }
         }
 
         // Timeout/keep alive handling
@@ -5807,15 +5811,16 @@ impl Player {
             return false;
         }
 
-        let threshold = match spam_type {
-            SpamType::Chat => anti_spam.chat_threshold_ticks(),
-            SpamType::Command => anti_spam.command_threshold_ticks(),
+        let (counter, threshold) = match spam_type {
+            SpamType::Chat => (&self.chat_spam_tick_count, anti_spam.chat_threshold_ticks()),
+            SpamType::Command => (
+                &self.command_spam_tick_count,
+                anti_spam.command_threshold_ticks(),
+            ),
         };
 
-        let new_count = self
-            .chat_spam_tick_count
-            .fetch_add(anti_spam.message_cost, Ordering::SeqCst)
-            + anti_spam.message_cost;
+        let new_count =
+            counter.fetch_add(anti_spam.message_cost, Ordering::SeqCst) + anti_spam.message_cost;
 
         if new_count > threshold {
             warn!(
