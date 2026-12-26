@@ -79,6 +79,7 @@ pub mod leap_at_target;
 pub mod llama_follow_caravan;
 pub mod llama_hurt_by_target;
 pub mod long_jump_to_random_pos;
+pub mod look_and_follow_trading_player;
 pub mod look_around;
 pub mod look_at_entity;
 pub mod look_at_trading_player;

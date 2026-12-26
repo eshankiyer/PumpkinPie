@@ -44,6 +44,7 @@ use crate::entity::{
         goal::{
             avoid_entity::AvoidEntityGoal,
             interact_with_door::InteractWithDoorGoal,
+            look_and_follow_trading_player::LookAndFollowTradingPlayerGoal,
             look_around::RandomLookAroundGoal,
             look_at_entity::LookAtEntityGoal,
             ring_bell::RingBellGoal,
@@ -51,7 +52,6 @@ use crate::entity::{
             socialize_at_bell::SocializeAtBellGoal,
             stroll_around_poi::{StrollAroundPoiGoal, StrollPoi},
             swim::SwimGoal,
-            trade_with_player::TradeWithPlayerGoal,
             villager_panic::VillagerPanicGoal,
             villager_schedule::{self, VillagerScheduleGoal},
             wander_around::WanderAroundGoal,
@@ -551,7 +551,7 @@ impl VillagerEntity {
             // hours and yields MOVE back to wandering during meet/idle hours.
             goal_selector.add_goal(1, Box::new(VillagerScheduleGoal::new(0.5)));
 
-            goal_selector.add_goal(2, Box::new(TradeWithPlayerGoal::new()));
+            goal_selector.add_goal(2, Box::new(LookAndFollowTradingPlayerGoal::new(0.5)));
             // `VillagerGoalPackages.getWorkPackage`/`getMeetPackage`/`getIdlePackage`
             // register `ShowTradesToPlayer(400, 1600)` in all three
             // (`VillagerGoalPackages.java:94,155,195`); see `show_trades_to_player.rs`
@@ -2753,13 +2753,6 @@ impl Mob for VillagerEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.job_site_pending.store(false, Ordering::Relaxed);
         }
-    }
-
-    fn clear_trading_player(&self) {
-        *self
-            .trading_player
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     fn get_trading_player(&self) -> Option<Arc<Player>> {

@@ -22,7 +22,7 @@ impl Goal for TradeWithPlayerGoal {
         if !entity.is_alive()
             || entity.touching_water.load(Ordering::Relaxed)
             || !entity.on_ground.load(Ordering::Relaxed)
-            || entity.velocity_dirty.load(Ordering::Relaxed)
+            || entity.hurt_marked.load(Ordering::Relaxed)
         {
             return false;
         }
