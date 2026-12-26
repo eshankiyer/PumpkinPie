@@ -4537,7 +4537,7 @@ impl World {
 
         player.send_client_information();
 
-        chunker::update_position(player);
+        chunker::start_watching(player);
         // Update commands
 
         player.set_health(20.0);

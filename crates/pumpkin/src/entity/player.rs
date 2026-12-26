@@ -585,6 +585,9 @@ pub struct Player {
     pub awaiting_teleport: Mutex<Option<(VarInt, Vector3<f64>)>>,
     /// The coordinates of the chunk section the player is currently watching.
     pub watched_section: AtomicCell<Cylindrical>,
+    /// Whether `watched_section` may move. Only written, and only decisive, under the
+    /// `chunk_sender` lock.
+    pub chunk_view_state: AtomicCell<ChunkViewState>,
     /// The last time the player performed an action (for idle timeout).
     pub last_action_time: AtomicCell<Instant>,
     /// The ping in millis.
@@ -1091,6 +1094,7 @@ impl Player {
                 // Since 1 is not possible in vanilla it is used as uninit
                 NonZero::new(1).unwrap_or(NonZero::<u8>::MIN),
             )),
+            chunk_view_state: AtomicCell::new(ChunkViewState::Open),
             last_action_time: AtomicCell::new(std::time::Instant::now()),
             ping: AtomicU32::new(0),
             last_attacked_ticks: AtomicU32::new(0),
@@ -1611,7 +1615,7 @@ impl Player {
         let world = self.world();
         world.remove_player(self, true).await;
 
-        let cylindrical = self.stop_watching_chunks(&world.level);
+        let cylindrical = self.stop_watching_chunks(&world.level, ChunkViewState::Closed);
         if let Ok(mut sender) = self.chunk_sender.lock() {
             sender.reset();
         }
@@ -1669,13 +1673,22 @@ impl Player {
     /// Empties the watched section and drops the tickets as one step, and returns the section the
     /// caller has to unwatch.
     ///
-    /// `chunker::refresh_outdated_view` runs on the world tick. The sender lock keeps it from
-    /// moving the view, and from adding tickets nobody would remove, once this has read it.
-    fn stop_watching_chunks(&self, level: &Arc<pumpkin_world::level::Level>) -> Cylindrical {
+    /// The world tick and the player's connection update the view beside this. The sender lock
+    /// and `state` keep them from filling it again, with chunks nobody would unwatch and tickets
+    /// nobody would remove, once this has read it.
+    fn stop_watching_chunks(
+        &self,
+        level: &Arc<pumpkin_world::level::Level>,
+        state: ChunkViewState,
+    ) -> Cylindrical {
         let sender = self
             .chunk_sender
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A player that disconnects during a world change stays closed.
+        if self.chunk_view_state.load() != ChunkViewState::Closed {
+            self.chunk_view_state.store(state);
+        }
         let watched = self.watched_section.swap(Cylindrical::new(
             Vector2::new(0, 0),
             NonZero::new(1).unwrap_or(NonZero::<u8>::MIN),
@@ -5284,9 +5297,13 @@ impl Player {
         res.map(|(pos, _)| pos)
     }
 
+    /// Empties the chunk view for a change of world. It stays empty until the player has entered
+    /// the next one and `World::send_world_info` calls `chunker::start_watching`.
     pub async fn unload_watched_chunks(&self, world: &World) {
         let level = &world.level;
-        let radial_chunks = self.stop_watching_chunks(level).all_chunks_within();
+        let radial_chunks = self
+            .stop_watching_chunks(level, ChunkViewState::Suspended)
+            .all_chunks_within();
         let chunks_to_clean = level.mark_chunks_as_not_watched(radial_chunks).await;
         if !chunks_to_clean.is_empty() {
             world.remove_entities_in_chunks(&chunks_to_clean).await;
@@ -9556,6 +9573,18 @@ impl TryFrom<i32> for ChatMode {
             _ => Err(InvalidChatMode),
         }
     }
+}
+
+/// Whether a player's chunk view follows its position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkViewState {
+    /// The view follows the player.
+    Open,
+    /// The player left its world and has not entered the next one. The view stays empty until
+    /// `chunker::start_watching`, whatever the connection or the world tick reports meanwhile.
+    Suspended,
+    /// The player left the server. The view never opens again.
+    Closed,
 }
 
 /// A player's chunk tickets: the centre they were added at, then the view and simulation

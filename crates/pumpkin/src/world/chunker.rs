@@ -11,7 +11,10 @@ use pumpkin_protocol::{
 use pumpkin_world::cylindrical_chunk_iterator::Cylindrical;
 
 use crate::{
-    entity::{EntityBase, player::Player},
+    entity::{
+        EntityBase,
+        player::{ChunkViewState, Player},
+    },
     net::{ChunkSender, ClientPlatform},
     world::World,
 };
@@ -144,8 +147,7 @@ pub fn refresh_outdated_view(player: &Arc<Player>, world: &World) {
         .chunk_sender
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // A player that is joining, leaving or changing worlds holds no tickets. Its view is set up
-    // by that code, not here. `Player::stop_watching_chunks` takes them under the sender lock.
+    // A joining player holds no tickets yet. Its view is set up by the join, not here.
     let is_watching = player
         .held_chunk_tickets
         .lock()
@@ -156,6 +158,11 @@ pub fn refresh_outdated_view(player: &Arc<Player>, world: &World) {
     }
 }
 
+/// Moves the player's chunk view to its position.
+///
+/// Does nothing while the player is between two worlds: its connection keeps handling packets
+/// there, and a view of the world it is leaving would hide the same chunks of the next one from
+/// [`start_watching`].
 pub fn update_position(player: &Arc<Player>) {
     let sender = player
         .chunk_sender
@@ -164,11 +171,29 @@ pub fn update_position(player: &Arc<Player>) {
     update_position_with_sender(player, sender);
 }
 
+/// Starts the view of a player that entered a world.
+///
+/// `Player::unload_watched_chunks` emptied it on the way out. The player's world and position must be the new ones, and its client must know
+/// about the change, or it drops the chunks with its old world.
+pub fn start_watching(player: &Arc<Player>) {
+    let sender = player
+        .chunk_sender
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if player.chunk_view_state.load() == ChunkViewState::Suspended {
+        player.chunk_view_state.store(ChunkViewState::Open);
+    }
+    update_position_with_sender(player, sender);
+}
+
 /// The sender lock is held until the watched section is stored: the world tick and the player's
 /// connection both get here, and two updates that start from the same old section would count
 /// its chunks twice.
 #[allow(clippy::too_many_lines)]
 fn update_position_with_sender(player: &Arc<Player>, mut sender: MutexGuard<'_, ChunkSender>) {
+    if player.chunk_view_state.load() != ChunkViewState::Open {
+        return;
+    }
     let entity = &player.get_entity();
     let new_chunk_center = entity.chunk_pos.load();
     let old_cylindrical = player.watched_section.load();
@@ -270,5 +295,128 @@ mod tests {
         assert!(!is_view_outdated(watched, center, distance));
         assert!(is_view_outdated(watched, Vector2::new(4, -4), distance));
         assert!(is_view_outdated(watched, center, NonZero::new(9).unwrap()));
+    }
+
+    use pumpkin_config::world::LevelConfig;
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_world::dimension::into_level;
+
+    use crate::world::test_support::{test_player, test_server};
+
+    const ORIGIN: Vector2<i32> = Vector2::new(0, 0);
+
+    /// A second world of the same server.
+    fn nether_beside(world: &World, directory: &std::path::Path) -> Arc<World> {
+        let level = into_level(
+            Dimension::THE_NETHER,
+            &LevelConfig::default(),
+            directory.to_path_buf(),
+            0,
+        );
+        Arc::new(World::load(
+            level,
+            world.level_info.clone(),
+            world.scoreboard.clone(),
+            Dimension::THE_NETHER,
+            crate::block::registry::default_registry(),
+            world.server.clone(),
+        ))
+    }
+
+    /// A player whose view is the smallest one around the origin. It is a spectator that
+    /// generates no chunks, so its tickets are held but start no world generation.
+    async fn watching_player(world: &Arc<World>) -> Arc<Player> {
+        world.level_info.rcu(|info| {
+            let mut info = (**info).clone();
+            info.game_rules.spectators_generate_chunks = false;
+            info
+        });
+        let player = test_player(world, "traveller").await;
+        player.gamemode.store(GameMode::Spectator);
+        let mut config = (**player.config.load()).clone();
+        config.view_distance = NonZero::new(2).unwrap();
+        player.config.store(Arc::new(config));
+        player.get_entity().set_pos(Vector3::new(8.0, 64.0, 8.0));
+        update_position(&player);
+        wait_until_watched(world).await;
+        player
+    }
+
+    async fn wait_until_watched(world: &World) {
+        for _ in 0..500 {
+            if world.level.is_chunk_watched(&ORIGIN) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the origin chunk is not watched");
+    }
+
+    fn assert_no_view(player: &Player) {
+        assert_eq!(
+            player.watched_section.load().all_chunks_within().len(),
+            0,
+            "the view is not empty"
+        );
+        assert!(player.held_chunk_tickets.lock().unwrap().is_none());
+    }
+
+    /// The connection handles movement while `teleport_world` and `respawn_player` wait. The
+    /// view must not come back before the next world, or its chunks at the same coordinates
+    /// count as watched already.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn movement_during_a_world_change_does_not_hide_the_next_world() {
+        let (directory, _server, old_world) = test_server().await;
+        let new_world = nether_beside(&old_world, &directory.path().join("next"));
+        let player = watching_player(&old_world).await;
+
+        player.unload_watched_chunks(&old_world).await;
+        update_position(&player);
+        refresh_outdated_view(&player, &old_world);
+        assert_no_view(&player);
+
+        player.change_world_chunks(&old_world.level, &new_world);
+        update_position(&player);
+        assert_no_view(&player);
+
+        player.get_entity().set_world(new_world.clone());
+        // The client has not been told about the new world yet.
+        update_position(&player);
+        assert_no_view(&player);
+
+        new_world.send_world_info(&player, player.position(), 0.0, 0.0);
+        let view = Cylindrical::new(ORIGIN, NonZero::new(2).unwrap());
+        assert!(player.watched_section.load() == view);
+        {
+            let sender = player.chunk_sender.lock().unwrap();
+            for chunk in view.all_chunks_within() {
+                assert!(sender.pending_chunks.contains(&chunk), "{chunk:?} not sent");
+            }
+        }
+        wait_until_watched(&new_world).await;
+        assert!(!old_world.level.is_chunk_watched(&ORIGIN));
+
+        // The view follows the player again.
+        player.get_entity().set_pos(Vector3::new(40.0, 64.0, 8.0));
+        update_position(&player);
+        assert_eq!(player.watched_section.load().center, Vector2::new(2, 0));
+    }
+
+    /// A world change that is still running when the player disconnects must not watch chunks
+    /// for a player nobody will remove again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_removed_player_watches_nothing_again() {
+        let (_directory, _server, world) = test_server().await;
+        let player = watching_player(&world).await;
+
+        player.remove().await;
+        update_position(&player);
+        assert_no_view(&player);
+
+        player.unload_watched_chunks(&world).await;
+        start_watching(&player);
+        assert_no_view(&player);
+        assert!(!world.level.is_chunk_watched(&ORIGIN));
     }
 }
