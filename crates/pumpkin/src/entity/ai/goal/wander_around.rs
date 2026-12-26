@@ -1,7 +1,7 @@
 use super::{Controls, Goal, to_goal_ticks};
 use crate::block::pathfindable::{PathComputationType, is_pathfindable};
+use crate::entity::ai::util::{default_random_pos, land_random_pos};
 use crate::entity::{ai::pathfinder::NavigatorGoal, mob::Mob};
-use pumpkin_data::tag::Taggable;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
@@ -114,136 +114,43 @@ impl WanderAroundGoal {
         self.force_trigger = true;
     }
 
-    fn is_within_home(mob: &dyn Mob, pos: &BlockPos) -> bool {
-        let mob_entity = mob.get_mob_entity();
-        let radius = mob_entity.position_target_range.load(Ordering::Relaxed);
-        if radius == -1 {
-            return true;
-        }
-        let home = mob_entity.position_target.load();
-        let dx = f64::from(home.0.x - pos.0.x);
-        let dy = f64::from(home.0.y - pos.0.y);
-        let dz = f64::from(home.0.z - pos.0.z);
-        let radius_squared = radius.wrapping_mul(radius);
-        dx.mul_add(dx, dy.mul_add(dy, dz * dz)) < f64::from(radius_squared)
+    /// `DefaultRandomPos.getPos(mob, 10, 7)` (`RandomStrollGoal.java`).
+    fn default_position(mob: &dyn Mob) -> Option<Vector3<f64>> {
+        default_random_pos::get_pos(mob, 10, 7)
     }
 
-    fn is_swimmable(world: &crate::world::World, pos: &BlockPos) -> bool {
-        is_pathfindable(world.get_block_state(pos), PathComputationType::Water)
-    }
-
-    /// Mirrors vanilla `DefaultRandomPos` and `LandRandomPos` for the two random-stroll goals.
-    /// The client-visible result is the selected bottom-center block, not an unchecked offset.
-    fn find_random_target(
-        mob: &dyn Mob,
-        horizontal_range: i32,
-        vertical_range: i32,
-        land_only: bool,
-        swim_only: bool,
-    ) -> Option<Vector3<f64>> {
-        let entity = &mob.get_mob_entity().living_entity.entity;
-        let origin = entity.pos.load();
-        let world = entity.world.load();
-        let mob_entity = mob.get_mob_entity();
-        let home = mob_entity.position_target.load();
-        let home_radius = mob_entity.position_target_range.load(Ordering::Relaxed);
-        let has_home = home_radius != -1;
-        let restrict = has_home && {
-            let dx = f64::from(home.0.x) + 0.5 - origin.x;
-            let dy = f64::from(home.0.y) + 0.5 - origin.y;
-            let dz = f64::from(home.0.z) + 0.5 - origin.z;
-            let radius = f64::from(home_radius) + f64::from(horizontal_range) + 1.0;
-            dx.mul_add(dx, dy.mul_add(dy, dz * dz)) < radius * radius
-        };
-        let mut random = mob.get_random();
-        let mut best = None;
-        let mut best_weight = f64::NEG_INFINITY;
-
+    /// `BehaviorUtils.getRandomSwimmablePos(mob, 10, 7)` (`BehaviorUtils.java:159-168`).
+    fn swimmable_position(mob: &dyn Mob) -> Option<Vector3<f64>> {
+        let world = mob.get_entity().world.load();
+        let mut position = Self::default_position(mob);
         for _ in 0..10 {
-            let dx = random.random_range(-horizontal_range..=horizontal_range);
-            let dy = random.random_range(-vertical_range..=vertical_range);
-            let dz = random.random_range(-horizontal_range..=horizontal_range);
-            let (dx, dz) = if has_home && horizontal_range > 1 {
-                let x_bias = random.random_range(0.0..(f64::from(horizontal_range) / 2.0));
-                let z_bias = random.random_range(0.0..(f64::from(horizontal_range) / 2.0));
-                (
-                    f64::from(dx)
-                        + if origin.x > f64::from(home.0.x) {
-                            -x_bias
-                        } else {
-                            x_bias
-                        },
-                    f64::from(dz)
-                        + if origin.z > f64::from(home.0.z) {
-                            -z_bias
-                        } else {
-                            z_bias
-                        },
-                )
-            } else {
-                (f64::from(dx), f64::from(dz))
-            };
-            let candidate = BlockPos::new(
-                (origin.x + dx).floor() as i32,
-                (origin.y + f64::from(dy)).floor() as i32,
-                (origin.z + dz).floor() as i32,
-            );
-
-            if !(world.get_bottom_y()..=world.get_top_y()).contains(&candidate.0.y)
-                || (restrict && !Self::is_within_home(mob, &candidate))
-            {
-                continue;
+            let candidate = position?;
+            let state = world.get_block_state(&BlockPos::floored_v(candidate));
+            if is_pathfindable(state, PathComputationType::Water) {
+                break;
             }
-
-            if swim_only && !Self::is_swimmable(&world, &candidate) {
-                continue;
-            }
-
-            let navigator = mob_entity
-                .navigator
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !navigator.is_stable_destination(&world, &candidate) {
-                continue;
-            }
-            let candidate_has_malus = navigator.has_pathfinding_malus(&world, &candidate);
-            drop(navigator);
-
-            let mut landing = candidate;
-            if land_only {
-                while landing.0.y <= world.get_top_y() && world.get_block_state(&landing).is_solid()
-                {
-                    landing = landing.up();
-                }
-                if world
-                    .get_fluid(&landing)
-                    .has_tag(&pumpkin_data::tag::Fluid::MINECRAFT_WATER)
-                {
-                    continue;
-                }
-                let navigator = mob_entity
-                    .navigator
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if navigator.has_pathfinding_malus(&world, &landing) {
-                    continue;
-                }
-            } else if candidate_has_malus {
-                continue;
-            }
-
-            let weight = mob.get_walk_target_value(&landing);
-            if weight > best_weight {
-                best_weight = weight;
-                best = Some(Vector3::new(
-                    f64::from(landing.0.x) + 0.5,
-                    f64::from(landing.0.y),
-                    f64::from(landing.0.z) + 0.5,
-                ));
-            }
+            position = Self::default_position(mob);
         }
+        position
+    }
 
-        best
+    /// `RandomStrollGoal.getPosition` and its `WaterAvoidingRandomStrollGoal` and
+    /// `RandomSwimmingGoal` overrides.
+    fn get_position(&self, mob: &dyn Mob) -> Option<Vector3<f64>> {
+        if self.swim_only {
+            return Self::swimmable_position(mob);
+        }
+        if !self.avoid_water {
+            return Self::default_position(mob);
+        }
+        if mob.get_entity().was_touching_water.load(Ordering::Relaxed) {
+            return land_random_pos::get_pos(mob, 15, 7).or_else(|| Self::default_position(mob));
+        }
+        if mob.get_random().random::<f32>() >= self.probability {
+            land_random_pos::get_pos(mob, 10, 7)
+        } else {
+            Self::default_position(mob)
+        }
     }
 }
 
@@ -267,19 +174,7 @@ impl Goal for WanderAroundGoal {
             }
         }
 
-        if self.avoid_water {
-            let in_water = mob.get_entity().was_touching_water.load(Ordering::Relaxed);
-            self.target = if in_water {
-                Self::find_random_target(mob, 15, 7, true, false)
-                    .or_else(|| Self::find_random_target(mob, 10, 7, false, false))
-            } else if mob.get_random().random::<f32>() >= self.probability {
-                Self::find_random_target(mob, 10, 7, true, false)
-            } else {
-                Self::find_random_target(mob, 10, 7, false, false)
-            };
-        } else {
-            self.target = Self::find_random_target(mob, 10, 7, false, self.swim_only);
-        }
+        self.target = self.get_position(mob);
         if self.target.is_some() {
             self.force_trigger = false;
             true
@@ -289,24 +184,17 @@ impl Goal for WanderAroundGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let navigator_idle = mob
-            .get_mob_entity()
-            .navigator
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_idle();
-        !navigator_idle && !mob.has_controlling_passenger()
+        !mob.is_navigator_idle() && !mob.has_controlling_passenger()
     }
 
     fn start(&mut self, mob: &dyn Mob) {
         if let Some(target) = self.target {
             let pos = mob.get_mob_entity().living_entity.entity.pos.load();
-            let mut navigator = mob
-                .get_mob_entity()
+            mob.get_mob_entity()
                 .navigator
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            navigator.set_progress(NavigatorGoal::new(pos, target, self.speed));
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .set_progress(NavigatorGoal::new(pos, target, self.speed));
         }
     }
 

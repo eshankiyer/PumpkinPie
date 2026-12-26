@@ -3,9 +3,9 @@ use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 use std::sync::atomic::Ordering;
 
-use super::random_pos::default_get_pos_towards;
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::default_random_pos;
 use crate::entity::mob::Mob;
 use crate::world::World;
 use crate::world::village_poi::{
@@ -183,7 +183,7 @@ impl MoveBackToVillageGoal {
             return None;
         }
 
-        default_get_pos_towards(
+        default_random_pos::get_pos_towards(
             mob,
             Self::MAX_XZ_DIST,
             Self::MAX_Y_DIST,

@@ -87,6 +87,12 @@ pub struct PumpkinConfig {
 }
 
 impl LoadConfiguration for PumpkinConfig {
+    const KEY_ALIASES: &'static [(&'static str, &'static str)] = &[
+        ("spawn_protection", "spawn_protection_radius"),
+        ("spawn-protection", "spawn_protection_radius"),
+        ("accepts-transfers", "accepts_transfers"),
+    ];
+
     fn get_path() -> &'static Path {
         Path::new("pumpkin.toml")
     }
@@ -263,8 +269,13 @@ pub struct BasicConfiguration {
     pub white_list: bool,
     /// Whether to enforce the whitelist.
     pub enforce_whitelist: bool,
-    /// Radius around the overworld spawn where non-operators cannot modify blocks.
+    /// Radius around the overworld spawn where non-operators cannot modify blocks. Set to 0 to
+    /// disable spawn protection.
+    #[serde(alias = "spawn_protection", alias = "spawn-protection")]
     pub spawn_protection_radius: i32,
+    /// Whether this server accepts incoming transfers from other servers.
+    #[serde(alias = "accepts-transfers")]
+    pub accepts_transfers: bool,
 }
 
 impl Default for BasicConfiguration {
@@ -287,6 +298,7 @@ impl Default for BasicConfiguration {
             white_list: false,
             enforce_whitelist: false,
             spawn_protection_radius: 16,
+            accepts_transfers: true,
         }
     }
 }
@@ -314,6 +326,12 @@ impl AdvancedConfiguration {
 /// Provides default implementations for loading, merging with defaults,
 /// and writing missing values back to disk. Also requires validation logic.
 pub trait LoadConfiguration {
+    /// Other names accepted for top-level keys, as `(alias, key)`.
+    ///
+    /// The file is merged over the serialized defaults, which hold every key under its own name.
+    /// An alias left as it is would be a second value for the same field, and serde refuses that.
+    const KEY_ALIASES: &'static [(&'static str, &'static str)] = &[];
+
     /// Load configuration from the given directory.
     ///
     /// Creates the directory if it doesn't exist, reads the TOML file,
@@ -329,6 +347,7 @@ pub trait LoadConfiguration {
             debug!("creating new config root folder");
             let _ = fs::create_dir(config_dir);
         }
+
         let path = config_dir.join(Self::get_path());
 
         let mut config = if path.exists() {
@@ -417,7 +436,7 @@ pub trait LoadConfiguration {
     ///
     /// Returns the merged configuration and a flag indicating if any values were filled.
     #[must_use]
-    fn merge_with_default_toml(parsed_toml: toml::Value) -> (Self, bool)
+    fn merge_with_default_toml(mut parsed_toml: toml::Value) -> (Self, bool)
     where
         Self: Sized + Default + Serialize + DeserializeOwned,
     {
@@ -427,11 +446,28 @@ pub trait LoadConfiguration {
             return (default_config, false);
         };
 
+        let renamed = Self::rename_aliased_keys(&mut parsed_toml);
         let (merged_value, changed) = Self::merge_toml_values(default_toml_value, parsed_toml);
 
         let config = merged_value.try_into().unwrap_or_else(|_| Self::default());
 
-        (config, changed)
+        (config, changed || renamed)
+    }
+
+    /// Moves values stored under one of [`Self::KEY_ALIASES`] to the key itself. A value already
+    /// stored under the key wins. Returns whether anything was renamed.
+    fn rename_aliased_keys(parsed_toml: &mut toml::Value) -> bool {
+        let Some(table) = parsed_toml.as_table_mut() else {
+            return false;
+        };
+        let mut renamed = false;
+        for (alias, key) in Self::KEY_ALIASES {
+            if let Some(value) = table.remove(*alias) {
+                table.entry(*key).or_insert(value);
+                renamed = true;
+            }
+        }
+        renamed
     }
 
     /// Merge two TOML values recursively.
@@ -477,4 +513,52 @@ pub trait LoadConfiguration {
     /// values in place (see `PumpkinConfig::validate`'s `simulation_distance`
     /// clamp) rather than panicking.
     fn validate(&mut self);
+}
+
+#[cfg(test)]
+mod tests {
+    use toml::from_str;
+
+    use super::{BasicConfiguration, LoadConfiguration, PumpkinConfig};
+
+    #[test]
+    fn accepts_transfers_defaults_to_true() {
+        let config: BasicConfiguration = BasicConfiguration::default();
+        assert!(config.accepts_transfers);
+    }
+
+    #[test]
+    fn accepts_transfers_reads_vanilla_aliases() {
+        let config: BasicConfiguration = from_str("accepts-transfers = false").unwrap();
+        assert!(!config.accepts_transfers);
+
+        let config: BasicConfiguration = from_str("accepts_transfers = false").unwrap();
+        assert!(!config.accepts_transfers);
+    }
+
+    #[test]
+    fn aliased_keys_survive_the_merge_with_the_defaults() {
+        for key in [
+            "spawn_protection_radius",
+            "spawn_protection",
+            "spawn-protection",
+        ] {
+            let file = from_str(&format!(
+                "{key} = 3\naccepts-transfers = false\ndefault_level_name = \"kept\""
+            ))
+            .unwrap();
+            let (config, changed) = PumpkinConfig::merge_with_default_toml(file);
+            assert!(changed);
+            assert_eq!(config.basic.spawn_protection_radius, 3);
+            assert!(!config.basic.accepts_transfers);
+            assert_eq!(config.basic.default_level_name, "kept");
+        }
+    }
+
+    #[test]
+    fn a_key_wins_over_its_alias() {
+        let file = from_str("spawn_protection_radius = 5\nspawn_protection = 3").unwrap();
+        let (config, _) = PumpkinConfig::merge_with_default_toml(file);
+        assert_eq!(config.basic.spawn_protection_radius, 5);
+    }
 }

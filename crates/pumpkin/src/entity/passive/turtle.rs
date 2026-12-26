@@ -195,7 +195,7 @@ impl Mob for TurtleEntity {
     }
 
     /// Vanilla `Turtle.getWalkTargetValue` (`Turtle.java:238-244`).
-    fn get_walk_target_value(&self, pos: &BlockPos) -> f64 {
+    fn get_walk_target_value(&self, pos: &BlockPos) -> f32 {
         let world = self.get_entity().world.load();
         if (!self.is_going_home() && world.get_fluid(pos).has_tag(&tag::Fluid::MINECRAFT_WATER))
             || Block::from_state_id(world.get_block_state(&pos.down()).id)
@@ -203,11 +203,7 @@ impl Mob for TurtleEntity {
         {
             10.0
         } else {
-            let brightness = f64::from(world.get_max_local_raw_brightness(pos)) / 15.0;
-            let curved_brightness = brightness / (4.0 - 3.0 * brightness);
-            let light_value = curved_brightness
-                + f64::from(world.dimension.ambient_light) * (1.0 - curved_brightness);
-            light_value - 0.5
+            super::animal::pathfinding_cost_from_light_levels(&world, pos)
         }
     }
 

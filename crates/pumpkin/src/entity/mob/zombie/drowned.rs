@@ -237,6 +237,29 @@ impl NBTStorage for DrownedEntity {
 }
 
 impl Mob for DrownedEntity {
+    /// Vanilla `getPreferredWeaponType` (`Drowned.java:298-300`).
+    fn get_preferred_weapon_type(&self) -> Option<&'static pumpkin_data::tag::Tag> {
+        Some(&pumpkin_data::tag::Item::MINECRAFT_DROWNED_PREFERRED_WEAPONS)
+    }
+
+    /// Vanilla `Drowned.canReplaceCurrentItem` (`Drowned.java:209-211`): a nautilus shell is
+    /// never given up.
+    fn can_replace_current_item(
+        &self,
+        new_item: &ItemStack,
+        current_item: &ItemStack,
+        slot: &pumpkin_data::data_component_impl::EquipmentSlot,
+    ) -> bool {
+        current_item.item.id != pumpkin_data::item::Item::NAUTILUS_SHELL.id
+            && crate::entity::mob::equipment::can_replace_current_item(
+                self.get_mob_entity(),
+                self.get_preferred_weapon_type(),
+                new_item,
+                current_item,
+                slot,
+            )
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.entity.mob_entity
     }

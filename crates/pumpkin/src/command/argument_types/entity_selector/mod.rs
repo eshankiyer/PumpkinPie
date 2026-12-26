@@ -10,7 +10,6 @@ use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::entity::player::advancement::AdvancementProgress;
 use crate::world::World;
-use crate::world::scoreboard::entity_scoreboard_name;
 use pumpkin_data::Advancement;
 use pumpkin_data::advancement_data::AdvancementRequirement;
 use pumpkin_data::entity::EntityType;
@@ -591,7 +590,7 @@ impl EntitySelectorPredicate {
                 }
             }
             Self::Team(expected_team, invert) => {
-                let holder = entity_scoreboard_name(entity);
+                let holder = entity.get_scoreboard_name();
                 let world = entity.get_entity().world.load();
                 let scoreboard = world
                     .scoreboard
@@ -603,7 +602,7 @@ impl EntitySelectorPredicate {
                 (actual_team == expected_team) ^ invert
             }
             Self::Scores(scores_map) => {
-                let holder = entity_scoreboard_name(entity);
+                let holder = entity.get_scoreboard_name();
                 let world = entity.get_entity().world.load();
                 let scoreboard = world
                     .scoreboard

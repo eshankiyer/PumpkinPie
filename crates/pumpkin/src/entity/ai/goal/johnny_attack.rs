@@ -39,7 +39,8 @@ impl JohnnyAttackGoal {
         }
     }
 
-    fn find_closest_living_entity(&mut self, mob_entity: &MobEntity) {
+    fn find_closest_living_entity(&mut self, mob: &dyn Mob) {
+        let mob_entity = mob.get_mob_entity();
         let follow_range = mob_entity
             .living_entity
             .get_attribute_value(&Attributes::FOLLOW_RANGE);
@@ -81,10 +82,9 @@ impl JohnnyAttackGoal {
 
         self.target = None;
         for entity in candidates {
-            if let Some(living) = entity.get_living_entity()
-                && self
-                    .target_predicate
-                    .test(&world, Some(&mob_entity.living_entity), living)
+            if self
+                .target_predicate
+                .test(&world, Some(mob), entity.as_ref())
             {
                 self.target = Some(entity);
                 break;
@@ -102,7 +102,7 @@ impl Goal for JohnnyAttackGoal {
         {
             return false;
         }
-        self.find_closest_living_entity(mob.get_mob_entity());
+        self.find_closest_living_entity(mob);
         self.target.is_some()
     }
 

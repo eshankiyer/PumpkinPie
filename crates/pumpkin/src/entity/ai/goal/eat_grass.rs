@@ -1,11 +1,16 @@
 use super::{Controls, Goal};
 use crate::entity::mob::Mob;
 use pumpkin_data::Block;
+use pumpkin_data::entity::EntityStatus;
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::world::WorldEvent;
 use pumpkin_world::world::BlockFlags;
 use rand::RngExt;
+use std::sync::atomic::Ordering::Relaxed;
 
 const MAX_TIMER: i32 = 40;
+const MAX_INTERVAL: i32 = 1000;
+const BABY_INTERVAL: i32 = 50;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Destroy {
@@ -80,12 +85,12 @@ impl EatGrassGoal {
 impl Goal for EatGrassGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
         let entity = &mob.get_mob_entity().living_entity.entity;
-        let bound = if entity.age.load(std::sync::atomic::Ordering::Relaxed) < 0 {
-            50
+        let interval = self.get_tick_count(if entity.age.load(Relaxed) < 0 {
+            BABY_INTERVAL
         } else {
-            1000
-        };
-        if mob.get_random().random_range(0..bound) != 0 {
+            MAX_INTERVAL
+        });
+        if mob.get_random().random_range(0..interval) != 0 {
             return false;
         }
 
@@ -106,12 +111,12 @@ impl Goal for EatGrassGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        self.timer = MAX_TIMER;
-        // Vanilla EatBlockGoal.start(): broadcasts entity-event byte 10, which drives the
-        // client-side head-eating animation (Sheep.handleEntityEvent / getHeadEatAngleScale).
+        self.timer = self.get_tick_count(MAX_TIMER);
         let entity = &mob.get_mob_entity().living_entity.entity;
-        let world = entity.world.load();
-        world.send_entity_status(entity, pumpkin_data::entity::EntityStatus::EatGrass, None);
+        entity
+            .world
+            .load()
+            .send_entity_status(entity, EntityStatus::EatGrass, None);
         let mut navigator = mob
             .get_mob_entity()
             .navigator
@@ -121,9 +126,9 @@ impl Goal for EatGrassGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        self.timer -= 1;
+        self.timer = (self.timer - 1).max(0);
 
-        if self.timer == 4 {
+        if self.timer == self.get_tick_count(4) {
             let entity = &mob.get_mob_entity().living_entity.entity;
             let block_pos = entity.block_pos.load();
             let world = entity.world.load_full();
@@ -139,17 +144,20 @@ impl Goal for EatGrassGoal {
 
             match outcome.destroy {
                 Some(Destroy::EdibleBlock) => {
-                    world.set_block_state(
-                        &block_pos,
-                        Block::AIR.default_state.id,
-                        BlockFlags::NOTIFY_ALL,
-                    );
+                    // `Level.destroyBlock(pos, false)`: break effects, no drops.
+                    world.break_block(&block_pos, None, BlockFlags::SKIP_DROPS);
                 }
                 Some(Destroy::GrassBlockBelow) => {
+                    // `Level.levelEvent(2001, ...)`, then `setBlock(..., 2)`.
+                    world.sync_world_event(
+                        WorldEvent::ParticlesDestroyBlock,
+                        below_pos,
+                        i32::from(Block::GRASS_BLOCK.default_state.id.as_u16()),
+                    );
                     world.set_block_state(
                         &below_pos,
                         Block::DIRT.default_state.id,
-                        BlockFlags::NOTIFY_ALL,
+                        BlockFlags::NOTIFY_LISTENERS,
                     );
                 }
                 None => {}
@@ -166,10 +174,6 @@ impl Goal for EatGrassGoal {
 
     fn stop(&mut self, _mob: &dyn Mob) {
         self.timer = 0;
-    }
-
-    fn should_run_every_tick(&self) -> bool {
-        true
     }
 
     fn controls(&self) -> Controls {

@@ -210,6 +210,10 @@ impl Mob for ZombieHorseEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// Vanilla `ZombieHorse.chargeSpeedModifier` (`ZombieHorse.java:200-203`).
     fn charge_speed_modifier(&self) -> f32 {
         1.4

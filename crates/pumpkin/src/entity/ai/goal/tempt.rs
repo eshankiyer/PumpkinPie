@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use super::{Controls, Goal};
+use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::EntityBase;
 use crate::entity::passive::cat::CatEntity;
 use crate::entity::passive::ocelot::OcelotEntity;
@@ -18,7 +18,7 @@ use uuid::Uuid;
 /// `TemptGoal.java`: `DEFAULT_STOP_DISTANCE`.
 const DEFAULT_STOP_DISTANCE: f64 = 2.5;
 const SCARE_RANGE_SQUARED: f64 = 36.0;
-const SCARE_MOVE_THRESHOLD_SQUARED: f64 = 0.01;
+const SCARE_MOVE_THRESHOLD_SQUARED: f64 = 0.010_000_000_000_000_002;
 const SCARE_ROT_THRESHOLD: f32 = 5.0;
 
 /// The vanilla `TemptGoal` subclasses that override `canScare`/`canUse`/`tick`.
@@ -268,7 +268,8 @@ impl TemptGoal {
         // not an arbitrary one in range.
         let mut nearest: Option<(Arc<Player>, f64)> = None;
         for player in world.get_nearby_players(pos, range) {
-            if !self.is_holding_tempt_item(&player) {
+            // `TargetingConditions.test` rejects spectators and dead players first.
+            if !player.living_entity.is_part_of_game() || !self.is_holding_tempt_item(&player) {
                 continue;
             }
             let dist = pos.squared_distance_to_vec(&player.get_entity().pos.load());
@@ -290,13 +291,7 @@ impl Goal for TemptGoal {
         if !self.allowed_to_tempt(mob) {
             return false;
         }
-        if let Some(player) = &self.target_player {
-            self.prev_pos = player.get_entity().pos.load();
-            self.is_running = true;
-            true
-        } else {
-            false
-        }
+        self.target_player.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
@@ -334,8 +329,7 @@ impl Goal for TemptGoal {
             }
         }
 
-        self.target_player = self.find_tempting_player(mob);
-        self.target_player.is_some() && self.allowed_to_tempt(mob)
+        self.can_start(mob)
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
@@ -349,11 +343,12 @@ impl Goal for TemptGoal {
             .look_control
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .look_at(
-                mob,
+            .look_at_with_range(
                 player_pos.x,
                 player.get_entity().get_eye_y(),
                 player_pos.z,
+                mob.get_max_head_rotation() + 20.0,
+                mob.get_max_look_pitch_change(),
             );
 
         let mob_pos = mob_entity.living_entity.entity.pos.load();
@@ -403,6 +398,10 @@ impl Goal for TemptGoal {
     }
 
     fn start(&mut self, _mob: &dyn Mob) {
+        if let Some(player) = &self.target_player {
+            self.prev_pos = player.get_entity().pos.load();
+        }
+        self.is_running = true;
         if let Some(flag) = &self.running_flag {
             flag.store(true, Ordering::Relaxed);
         }
@@ -414,12 +413,8 @@ impl Goal for TemptGoal {
         }
         self.target_player = None;
         self.stop_navigation(mob);
-        self.cooldown = 100;
+        self.cooldown = to_goal_ticks(100);
         self.is_running = false;
-    }
-
-    fn should_run_every_tick(&self) -> bool {
-        true
     }
 
     fn controls(&self) -> Controls {

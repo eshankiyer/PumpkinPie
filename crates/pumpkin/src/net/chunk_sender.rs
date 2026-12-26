@@ -58,6 +58,8 @@ impl EncodedChunk {
 pub struct ChunkSender {
     pub pending_chunks: FxHashSet<Vector2<i32>>,
     sent_chunks: FxHashSet<Vector2<i32>>,
+    /// Committed Bedrock chunks whose packets are still being encoded.
+    awaiting_delivery: FxHashSet<Vector2<i32>>,
     pub in_flight_batches: u16,
     pub desired_rate: f32,
     pub send_quota: f32,
@@ -70,6 +72,7 @@ impl ChunkSender {
         Self {
             pending_chunks: FxHashSet::default(),
             sent_chunks: FxHashSet::default(),
+            awaiting_delivery: FxHashSet::default(),
             in_flight_batches: 0,
             desired_rate: INITIAL_CHUNKS_PER_TICK,
             send_quota: 0.0,
@@ -80,6 +83,7 @@ impl ChunkSender {
     pub fn reset(&mut self) {
         self.pending_chunks.clear();
         self.sent_chunks.clear();
+        self.awaiting_delivery.clear();
         self.in_flight_batches = 0;
         self.send_quota = 0.0;
     }
@@ -87,6 +91,22 @@ impl ChunkSender {
     #[must_use]
     pub fn is_chunk_sent(&self, pos: &Vector2<i32>) -> bool {
         self.sent_chunks.contains(pos)
+    }
+
+    /// Whether the player is not waiting for the chunk any more, vanilla
+    /// `!PlayerChunkSender.isPending` (`PlayerChunkSender.java:128`). Every chunk that enters the
+    /// view is enqueued with it, so the chunk packet of a watched chunk that is ready is already
+    /// queued, unless a plugin cancelled it.
+    #[must_use]
+    pub fn is_chunk_ready(&self, pos: &Vector2<i32>) -> bool {
+        !self.pending_chunks.contains(pos) && !self.awaiting_delivery.contains(pos)
+    }
+
+    /// Bedrock chunks become ready once `send_chunks` has queued them.
+    pub fn mark_delivered(&mut self, positions: &[Vector2<i32>]) {
+        for pos in positions {
+            self.awaiting_delivery.remove(pos);
+        }
     }
 
     #[must_use]
@@ -116,11 +136,13 @@ impl ChunkSender {
 
     pub fn enqueue_chunk(&mut self, pos: Vector2<i32>) {
         self.sent_chunks.remove(&pos);
+        self.awaiting_delivery.remove(&pos);
         self.pending_chunks.insert(pos);
     }
 
     pub fn unload_chunk(&mut self, client: &ClientPlatform, pos: Vector2<i32>) {
         self.pending_chunks.remove(&pos);
+        self.awaiting_delivery.remove(&pos);
         if self.sent_chunks.remove(&pos)
             && let ClientPlatform::Java(java_client) = client
             && !java_client.is_closed()
@@ -371,23 +393,29 @@ impl ChunkSender {
     /// Bedrock chunks use a different encoder from Java chunks, but they must still move from
     /// `pending_chunks` to `sent_chunks`. Otherwise the same batch is selected every tick and the
     /// Bedrock login flow never reaches its minimum-chunk spawn threshold.
+    /// They stay not ready until [`Self::mark_delivered`].
     pub fn commit_bedrock_batch(
         &mut self,
         batch: &PreparedBatch,
         current_epoch: u32,
-    ) -> Vec<SyncChunk> {
+    ) -> Vec<PreparedChunk> {
         if current_epoch != batch.epoch_snapshot {
             return Vec::new();
         }
 
-        let (positions, chunks): (Vec<_>, Vec<_>) = batch
+        let dispatched: Vec<_> = batch
             .chunks
             .iter()
             .filter(|candidate| self.pending_chunks.contains(&candidate.position))
-            .map(|candidate| (candidate.position, candidate.chunk.clone()))
-            .unzip();
-        self.mark_sent(positions);
-        chunks
+            .map(|candidate| PreparedChunk {
+                position: candidate.position,
+                chunk: candidate.chunk.clone(),
+            })
+            .collect();
+        self.mark_sent(dispatched.iter().map(|chunk| chunk.position));
+        self.awaiting_delivery
+            .extend(dispatched.iter().map(|chunk| chunk.position));
+        dispatched
     }
 
     /// Drops a pending chunk without sending it, e.g. when a plugin cancelled its
@@ -450,6 +478,8 @@ mod tests {
         sender.skip_pending(&a);
         assert!(sender.pending_chunks.is_empty());
         assert!(!sender.is_chunk_sent(&a));
+        // A plugin may have sent its own version of the chunk: its entities still show.
+        assert!(sender.is_chunk_ready(&a));
     }
 
     #[test]
@@ -471,7 +501,7 @@ mod tests {
         let dispatched = sender.commit_bedrock_batch(&batch, 7);
 
         assert_eq!(dispatched.len(), 1);
-        assert!(Arc::ptr_eq(&dispatched[0], &chunk));
+        assert!(Arc::ptr_eq(&dispatched[0].chunk, &chunk));
         assert!(!sender.pending_chunks.contains(&position));
         assert!(sender.is_chunk_sent(&position));
         assert_eq!(sender.sent_chunks_count(), 1);
@@ -503,5 +533,94 @@ mod tests {
         assert!(dispatched.is_empty());
         assert!(sender.pending_chunks.contains(&position));
         assert_eq!(sender.sent_chunks_count(), 0);
+    }
+
+    #[test]
+    fn watchers_become_ready_on_their_own_delivery() {
+        let position = Vector2::new(1, 4);
+        let batch = PreparedBatch {
+            chunks: vec![PreparedChunk {
+                position,
+                chunk: ChunkData::empty_sync(position.x, position.y),
+            }],
+            epoch_snapshot: 0,
+            target_version: JavaMinecraftVersion::V_1_20_2,
+        };
+        let mut first = ChunkSender::new();
+        let mut second = ChunkSender::new();
+        first.enqueue_chunk(position);
+        second.enqueue_chunk(position);
+        assert!(!first.is_chunk_ready(&position));
+        assert!(!second.is_chunk_ready(&position));
+
+        first.commit_bedrock_batch(&batch, 0);
+        assert!(!first.is_chunk_ready(&position));
+        first.mark_delivered(&[position]);
+        assert!(first.is_chunk_ready(&position));
+        assert!(!second.is_chunk_ready(&position));
+
+        second.commit_bedrock_batch(&batch, 0);
+        assert!(!second.is_chunk_ready(&position));
+        second.mark_delivered(&[position]);
+        assert!(second.is_chunk_ready(&position));
+
+        first.enqueue_chunk(position);
+        assert!(!first.is_chunk_ready(&position));
+        assert!(second.is_chunk_ready(&position));
+    }
+
+    #[test]
+    fn stale_bedrock_delivery_cannot_clear_a_newer_batchs_marker() {
+        // Player's Bedrock chunk-send task used to check
+        // chunk_send_epoch, then separately lock chunk_sender to call
+        // mark_delivered.
+        let position = Vector2::new(5, -1);
+        let sender = std::sync::Mutex::new(ChunkSender::new());
+        let epoch = std::sync::atomic::AtomicU32::new(0);
+
+        {
+            let mut sender = sender.lock().unwrap();
+            sender.enqueue_chunk(position);
+            let batch = PreparedBatch {
+                chunks: vec![PreparedChunk {
+                    position,
+                    chunk: ChunkData::empty_sync(position.x, position.y),
+                }],
+                epoch_snapshot: 0,
+                target_version: JavaMinecraftVersion::V_1_20_2,
+            };
+            sender.commit_bedrock_batch(&batch, 0)
+        };
+        let stale_epoch_snapshot = 0;
+
+        // bump the epoch, then reset and re-send for the new
+        // world, reusing the same relative chunk position.
+        epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        {
+            let mut sender = sender.lock().unwrap();
+            sender.reset();
+            sender.enqueue_chunk(position);
+            let batch = PreparedBatch {
+                chunks: vec![PreparedChunk {
+                    position,
+                    chunk: ChunkData::empty_sync(position.x, position.y),
+                }],
+                epoch_snapshot: 1,
+                target_version: JavaMinecraftVersion::V_1_20_2,
+            };
+            sender.commit_bedrock_batch(&batch, 1)
+        };
+        assert!(!sender.lock().unwrap().is_chunk_ready(&position));
+
+        // Fixed ordering: lock first, then check the epoch under the same lock, before mark_delivered.
+        {
+            let mut sender = sender.lock().unwrap();
+            if epoch.load(std::sync::atomic::Ordering::Relaxed) == stale_epoch_snapshot {
+                sender.mark_delivered(&[position]);
+            }
+        }
+
+        // The newer batch's marker must survive: the chunk is still not ready.
+        assert!(!sender.lock().unwrap().is_chunk_ready(&position));
     }
 }

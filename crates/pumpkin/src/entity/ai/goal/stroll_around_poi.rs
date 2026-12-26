@@ -1,8 +1,8 @@
 use pumpkin_util::math::vector3::Vector3;
 
-use super::random_pos::land_get_pos;
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::land_random_pos;
 use crate::entity::mob::Mob;
 
 /// Which claimed POI drives the stroll.
@@ -113,7 +113,7 @@ impl Goal for StrollAroundPoiGoal {
 
         // `LandRandomPos.getPos(body, STROLL_MAX_XZ_DIST=8, STROLL_MAX_Y_DIST=6)`
         // (`StrollAroundPoi.java:15-16,31`).
-        self.wanted = land_get_pos(mob, 8, 6);
+        self.wanted = land_random_pos::get_pos(mob, 8, 6);
         self.wanted.is_some()
     }
 

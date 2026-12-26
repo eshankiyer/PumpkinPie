@@ -1,43 +1,25 @@
-//! Simplified port of vanilla `PiglinAi`'s gold-admiring/bartering core behaviors.
+//! Vanilla `PiglinAi`'s ADMIRE_ITEM activity: the barter loot table and the goal that keeps an
+//! admiring piglin still.
 //!
-//! Ports `StartAdmiringItemIfSeen`, `StopHoldingItemIfNoLongerAdmiring` and
-//! `PiglinAi.stopHoldingOffHandItem`. Pumpkin has no Brain/Memory/Activity system,
-//! so this is a standalone `Goal` rather than a Core-activity behavior.
-//!
-//! Scope reduction vs. vanilla: admiring only ever starts via a player directly
-//! handing the piglin a gold ingot (`PiglinEntity::mob_interact`), never via a
-//! ground-item pickup (`isLovedItem`/`GoToWantedItem`), since Pumpkin has no generic
-//! mob item-pickup subsystem. Consequently the offhand item is always exactly the
-//! bartering item and the "equip if armor" branch of `stopHoldingOffHandItem` is
-//! unreachable here.
-
-use std::sync::{Arc, atomic::Ordering};
+//! The admire countdown, the ground pickup and `PiglinAi.stopHoldingOffHandItem` live on
+//! `PiglinEntity`, which ticks them the way `StartAdmiringItemIfSeen` and
+//! `StopHoldingItemIfNoLongerAdmiring` do in the CORE activity.
 
 use pumpkin_data::{
-    data_component::DataComponent,
-    data_component_impl::{EquipmentSlot, PotionContentsImpl},
-    entity::EntityType,
-    item::Item,
-    item_stack::ItemStack,
-    potion::Potion,
+    data_component::DataComponent, data_component_impl::PotionContentsImpl, item::Item,
+    item_stack::ItemStack, potion::Potion,
 };
-use pumpkin_util::math::vector3::Vector3;
+use pumpkin_util::random::{get_seed, xoroshiro128::Xoroshiro};
 use rand::RngExt;
 
 use super::{Controls, Goal};
-use crate::entity::{Entity, EntityBase, item::ItemEntity, mob::Mob};
-
-/// `PiglinAi.ADMIRE_DURATION` (PiglinAi.java:85), used both for the direct-gift path
-/// (`mobInteract` -> `admireGoldItem`, line 544) and the ground-pickup path we don't
-/// implement.
-pub const ADMIRE_DURATION_TICKS: i32 = 119;
+use crate::entity::mob::Mob;
+use crate::world::loot::apply_enchant_randomly;
 
 /// A weighted entry mirroring one `minecraft:item` pool entry from
 /// `data/minecraft/loot_table/gameplay/piglin_bartering.json`. The table is a single
 /// roll against these 19 weighted entries (weights sum to 469, see `total_weight`
-/// test). `enchant_randomly` (book, iron boots) is not applied -- it needs an
-/// enchantment-level-rolling helper this codebase doesn't have; those two entries are
-/// bartered as plain, unenchanted items.
+/// test). The book and the iron boots carry `enchant_randomly` with soul speed.
 struct BarterEntry {
     item: &'static Item,
     weight: u32,
@@ -45,6 +27,8 @@ struct BarterEntry {
     max_count: u8,
     /// Registry name for `minecraft:set_potion`, applied via `PotionContentsImpl`.
     potion: Option<&'static str>,
+    /// `minecraft:enchant_randomly`'s `options`, empty for entries without the function.
+    enchant_options: &'static [&'static str],
 }
 
 const BARTER_TABLE: &[BarterEntry] = &[
@@ -54,6 +38,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: None,
+        enchant_options: &["minecraft:soul_speed"],
     },
     BarterEntry {
         item: &Item::IRON_BOOTS,
@@ -61,6 +46,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: None,
+        enchant_options: &["minecraft:soul_speed"],
     },
     BarterEntry {
         item: &Item::POTION,
@@ -68,6 +54,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: Some("fire_resistance"),
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::SPLASH_POTION,
@@ -75,6 +62,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: Some("fire_resistance"),
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::POTION,
@@ -82,6 +70,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: Some("water"),
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::IRON_NUGGET,
@@ -89,6 +78,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 10,
         max_count: 36,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::ENDER_PEARL,
@@ -96,6 +86,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 2,
         max_count: 4,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::DRIED_GHAST,
@@ -103,6 +94,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::STRING,
@@ -110,6 +102,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 3,
         max_count: 9,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::QUARTZ,
@@ -117,6 +110,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 5,
         max_count: 12,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::OBSIDIAN,
@@ -124,6 +118,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::CRYING_OBSIDIAN,
@@ -131,6 +126,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 3,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::FIRE_CHARGE,
@@ -138,6 +134,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 1,
         max_count: 1,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::LEATHER,
@@ -145,6 +142,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 2,
         max_count: 4,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::SOUL_SAND,
@@ -152,6 +150,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 2,
         max_count: 8,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::NETHER_BRICK,
@@ -159,6 +158,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 2,
         max_count: 8,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::SPECTRAL_ARROW,
@@ -166,6 +166,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 6,
         max_count: 12,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::GRAVEL,
@@ -173,6 +174,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 8,
         max_count: 16,
         potion: None,
+        enchant_options: &[],
     },
     BarterEntry {
         item: &Item::BLACKSTONE,
@@ -180,6 +182,7 @@ const BARTER_TABLE: &[BarterEntry] = &[
         min_count: 8,
         max_count: 16,
         potion: None,
+        enchant_options: &[],
     },
 ];
 
@@ -198,7 +201,10 @@ fn pick_entry(mut roll: u32) -> &'static BarterEntry {
     &BARTER_TABLE[BARTER_TABLE.len() - 1]
 }
 
-fn roll_barter_loot() -> ItemStack {
+/// `PiglinAi.getBarterResponseItems` (`PiglinAi.java:449-454`): one roll of the
+/// `gameplay/piglin_bartering` table.
+#[must_use]
+pub fn roll_barter_loot() -> ItemStack {
     let roll = rand::rng().random_range(0..total_weight());
     let entry = pick_entry(roll);
     let count = if entry.max_count > entry.min_count {
@@ -221,95 +227,34 @@ fn roll_barter_loot() -> ItemStack {
             })),
         ));
     }
+    if !entry.enchant_options.is_empty() {
+        let mut rng = Xoroshiro::from_seed(get_seed());
+        apply_enchant_randomly(&mut stack, entry.enchant_options, &mut rng);
+    }
     stack
 }
 
-/// `BehaviorUtils.throwItem` (BehaviorUtils.java:89-105): spawns the item at the
-/// thrower's eye height minus 0.3, with velocity `normalize(targetPos - throwerPos) *
-/// (0.3, 0.3, 0.3)`. `stopHoldingOffHandItem`/`throwItems` (PiglinAi.java:413-437)
-/// throw toward the nearest visible player if any, else a nearby position; we throw
-/// toward the piglin's own position (i.e. just up) when no player is around, which is
-/// a simplification of vanilla's `getRandomNearbyPos`.
-fn throw_barter_item(mob: &dyn Mob, stack: ItemStack) {
-    let entity = &mob.get_mob_entity().living_entity.entity;
-    let world = entity.world.load_full();
-    let pos = entity.pos.load();
-
-    let target_pos = world.get_closest_player(pos, 16.0).map_or(pos, |player| {
-        player.get_entity().pos.load() + Vector3::new(0.0, 1.0, 0.0)
-    });
-
-    let throw_vector = target_pos - pos;
-    let velocity = if throw_vector.length_squared() > 1.0e-6 {
-        throw_vector.normalize() * 0.3
-    } else {
-        Vector3::new(0.0, 0.3, 0.0)
-    };
-
-    let spawn_pos = Vector3::new(pos.x, entity.get_eye_y() - 0.3, pos.z);
-    let item_entity = Entity::new(world.clone(), spawn_pos, &EntityType::ITEM);
-    let item_entity = ItemEntity::new_with_velocity(item_entity, stack, velocity, 10);
-    world.spawn_entity(Arc::new(item_entity));
-
-    mob.get_mob_entity().living_entity.swing_hand();
-}
-
-/// Runs while a piglin is staring at a gold ingot in its offhand.
+/// Holds MOVE and LOOK while a piglin admires the item in its off hand.
 ///
-/// Started externally by `PiglinEntity::mob_interact` (which sets `admiring_ticks`
-/// and equips the offhand item); this goal only owns the countdown and the barter
-/// payout. Shares `admiring_ticks` with the owning `PiglinEntity` so both sides can
-/// read/write it without downcasting `&dyn Mob` back to the concrete entity type.
+/// ADMIRE_ITEM is the first activity `PiglinAi.updateActivity` considers
+/// (`PiglinAi.java:307-309`) and registers no stroll, look or attack behavior, so an admiring
+/// piglin stands still. `is_admiring` answers for the owning `PiglinEntity`.
 pub struct PiglinAdmireGoal {
-    admiring_ticks: Arc<std::sync::atomic::AtomicI32>,
+    is_admiring: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl PiglinAdmireGoal {
     #[must_use]
-    pub fn new(admiring_ticks: Arc<std::sync::atomic::AtomicI32>) -> Box<Self> {
-        Box::new(Self { admiring_ticks })
+    pub fn new(is_admiring: impl Fn() -> bool + Send + Sync + 'static) -> Box<Self> {
+        Box::new(Self {
+            is_admiring: Box::new(is_admiring),
+        })
     }
 }
 
 impl Goal for PiglinAdmireGoal {
     fn can_start(&mut self, _mob: &dyn Mob) -> bool {
-        self.admiring_ticks.load(Ordering::Relaxed) > 0
-    }
-
-    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
-        self.admiring_ticks.load(Ordering::Relaxed) > 0
-    }
-
-    fn tick(&mut self, mob: &dyn Mob) {
-        let ticks = &self.admiring_ticks;
-        let remaining = ticks.fetch_sub(1, Ordering::Relaxed) - 1;
-        if remaining > 0 {
-            return;
-        }
-        ticks.store(0, Ordering::Relaxed);
-
-        // `PiglinAi.stopHoldingOffHandItem` (PiglinAi.java:373-399), adult branch.
-        let mut equipment = mob
-            .get_mob_entity()
-            .living_entity
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let taken = equipment.put(&EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone());
-        drop(equipment);
-        mob.get_mob_entity()
-            .living_entity
-            .send_equipment_changes(&[(EquipmentSlot::OFF_HAND, ItemStack::EMPTY.clone())]);
-
-        if taken.is_empty() {
-            return;
-        }
-        if taken.item.id == Item::GOLD_INGOT.id {
-            throw_barter_item(mob, roll_barter_loot());
-        }
-        // Non-gold-ingot branch (equip-if-armor / put-in-inventory) intentionally
-        // omitted: see module doc, this branch is unreachable in our
-        // interact-only trigger.
+        (self.is_admiring)()
     }
 
     fn controls(&self) -> Controls {
@@ -343,5 +288,29 @@ mod tests {
         let last = &BARTER_TABLE[BARTER_TABLE.len() - 1];
         assert_eq!(pick_entry(468).item.id, last.item.id);
         assert_eq!(pick_entry(468).weight, last.weight);
+    }
+
+    #[test]
+    fn enchanted_entries_carry_soul_speed_and_books_become_enchanted_books() {
+        for (item, expected) in [
+            (&Item::BOOK, &Item::ENCHANTED_BOOK),
+            (&Item::IRON_BOOTS, &Item::IRON_BOOTS),
+        ] {
+            let entry = BARTER_TABLE
+                .iter()
+                .find(|entry| entry.item.id == item.id)
+                .unwrap();
+            let mut stack = ItemStack::new(1, entry.item);
+            let mut rng = Xoroshiro::from_seed(1);
+            apply_enchant_randomly(&mut stack, entry.enchant_options, &mut rng);
+            assert_eq!(stack.item.id, expected.id);
+        }
+        let mut boots = ItemStack::new(1, &Item::IRON_BOOTS);
+        apply_enchant_randomly(
+            &mut boots,
+            &["minecraft:soul_speed"],
+            &mut Xoroshiro::from_seed(1),
+        );
+        assert!(boots.get_enchantment_level(&pumpkin_data::Enchantment::SOUL_SPEED) > 0);
     }
 }

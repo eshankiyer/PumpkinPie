@@ -122,7 +122,6 @@ pub mod polar_bear_melee_attack;
 pub mod rabbit_avoid_entity;
 pub mod raid_garden;
 pub mod raider_celebration;
-pub mod random_pos;
 pub mod ranged_attack;
 pub mod ranged_bow_attack;
 pub mod ranged_crossbow_attack;
@@ -354,6 +353,10 @@ impl Goal for PrioritizedGoal {
 
     fn is_panic_goal(&self) -> bool {
         self.goal.is_panic_goal()
+    }
+
+    fn can_stop(&self) -> bool {
+        self.goal.can_stop()
     }
 
     fn get_tick_count(&self, ticks: i32) -> i32 {

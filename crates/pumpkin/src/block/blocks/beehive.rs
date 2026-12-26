@@ -22,6 +22,7 @@ use crate::block::{
     PlayerWillDestroyArgs, UseWithItemArgs,
 };
 use crate::entity::passive::bee::as_bee;
+use crate::entity::player::Player;
 use crate::entity::{Entity, EntityBase, item::ItemEntity};
 use crate::world::World;
 use pumpkin_data::block_properties::BeeNestLikeProperties;
@@ -215,8 +216,25 @@ fn reset_honey_level(
     world.set_block_state(position, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
 }
 
+/// `BeehiveBlock.releaseBeesAndResetHoneyLevel` (`BeehiveBlock.java:209-216`).
+pub(crate) fn release_bees_and_reset_honey_level(
+    world: &Arc<World>,
+    block: &Block,
+    position: &BlockPos,
+    state_id: BlockStateId,
+    player: Option<&Arc<Player>>,
+    release_status: BeeReleaseStatus,
+) {
+    reset_honey_level(world, block, position, state_id);
+    if let Some(handle) = world.get_block_entity(position)
+        && let Some(hive) = handle.as_any().downcast_ref::<BeehiveBlockEntity>()
+    {
+        hive.empty_all_living_from_hive(world, player, release_status);
+    }
+}
+
 /// `BeehiveBlock.dropHoneycomb`.
-fn drop_honeycomb(world: &Arc<World>, position: &BlockPos) {
+pub(crate) fn drop_honeycomb(world: &Arc<World>, position: &BlockPos) {
     let drop_pos = Vector3::new(
         f64::from(position.0.x) + 0.5,
         f64::from(position.0.y) + 0.5,

@@ -479,11 +479,13 @@ impl BlockBehaviour for ShelfBlock {
     /// `ShelfBlock.getAnalogOutputSignal` (`ShelfBlock.java:314-327`): one bit per occupied slot,
     /// so a full shelf reads 7.
     ///
-    /// Vanilla additionally returns 0 unless the querying comparator sits on
-    /// `FACING.getOpposite()` (`ShelfBlock.java:322-323`). `GetComparatorOutputArgs` carries no
-    /// direction, and the only callers live in `blocks/redstone/comparator.rs`, so that filter is
-    /// not reproducible without widening the trait; the signal is emitted on every side here.
+    /// A shelf reads 0 unless the querying comparator sits on `FACING.getOpposite()`
+    /// (`ShelfBlock.java:322-323`).
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
+        let props = AcaciaShelfLikeProperties::from_state_id(args.state.id);
+        if args.direction != props.facing.to_block_direction().opposite() {
+            return Some(0);
+        }
         let Some(block_entity) = args.world.get_block_entity(args.position) else {
             return Some(0);
         };

@@ -230,6 +230,28 @@ impl Mob for StriderEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `Strider.getWalkTargetValue` (`Strider.java:386-392`): lava is the ground a
+    /// strider wants, and while in it nothing else will do.
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        let entity = self.get_entity();
+        if entity
+            .world
+            .load()
+            .get_fluid(pos)
+            .has_tag(&pumpkin_data::tag::Fluid::MINECRAFT_LAVA)
+        {
+            10.0
+        } else if entity.touching_lava.load(Ordering::SeqCst) {
+            f32::NEG_INFINITY
+        } else {
+            0.0
+        }
+    }
+
     /// `Strider.isSensitiveToWater` (`Strider.java:371-373`).
     fn mob_is_sensitive_to_water(&self) -> bool {
         true

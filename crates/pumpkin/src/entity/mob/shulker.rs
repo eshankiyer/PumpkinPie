@@ -26,10 +26,10 @@ use crate::entity::ai::goal::revenge::RevengeGoal;
 use crate::entity::ai::goal::track_target::TrackTargetGoal;
 use crate::entity::ai::goal::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::target_predicate::TargetPredicate;
+use crate::entity::custom_sound::CustomSound;
 use crate::entity::mob::{Mob, MobEntity};
 use crate::entity::projectile::shulker_bullet::ShulkerBulletEntity;
 use crate::entity::{Entity, EntityBase, NBTStorage};
-use crate::world::scoreboard::entity_scoreboard_name;
 
 const DEFAULT_ATTACH_FACE: BlockDirection = BlockDirection::Down;
 const NO_COLOR: u8 = 16;
@@ -112,7 +112,14 @@ impl ShulkerEntity {
             goal_selector.add_goal(7, Box::new(ShulkerPeekGoal::new(mob_arc.clone())));
             goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
 
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
+            target_selector.add_goal(
+                1,
+                Box::new(
+                    RevengeGoal::new(true)
+                        .ignoring(|entity_type| entity_type == &EntityType::SHULKER)
+                        .alert_others(),
+                ),
+            );
             target_selector.add_goal(
                 2,
                 ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true),
@@ -355,7 +362,26 @@ impl NBTStorage for ShulkerEntity {
     }
 }
 
+/// `Shulker.getDeathSound` / `getHurtSound` (`Shulker.java:127-135`).
+impl CustomSound for ShulkerEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(if self.is_closed() {
+            Sound::EntityShulkerHurtClosed
+        } else {
+            Sound::EntityShulkerHurt
+        })
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(Sound::EntityShulkerDeath)
+    }
+}
+
 impl Mob for ShulkerEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -381,15 +407,6 @@ impl Mob for ShulkerEntity {
         } else {
             Some(Sound::EntityShulkerAmbient)
         }
-    }
-
-    /// `Shulker.getHurtSound` (`Shulker.java:132-135`).
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(if self.is_closed() {
-            Sound::EntityShulkerHurtClosed
-        } else {
-            Sound::EntityShulkerHurt
-        })
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
@@ -635,7 +652,7 @@ impl Goal for ShulkerDefenseAttackGoal {
         if scoreboard.get_teams().is_empty() {
             return false;
         }
-        let scoreboard_name = entity_scoreboard_name(mob.get_entity());
+        let scoreboard_name = mob.get_entity().get_scoreboard_name();
         if scoreboard
             .get_team_for_scoreboard_name(&scoreboard_name)
             .is_none()
@@ -671,10 +688,9 @@ impl Goal for ShulkerDefenseAttackGoal {
 
         self.target = None;
         for candidate in candidates {
-            if let Some(living) = candidate.get_living_entity()
-                && self
-                    .target_predicate
-                    .test(&world, Some(&mob_entity.living_entity), living)
+            if self
+                .target_predicate
+                .test(&world, Some(mob), candidate.as_ref())
             {
                 self.target = Some(candidate);
                 break;

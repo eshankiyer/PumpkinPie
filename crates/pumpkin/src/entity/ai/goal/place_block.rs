@@ -56,9 +56,9 @@ impl Goal for PlaceBlockGoal {
         let (bx, by, bz) = {
             let mut rng = mob.get_random();
             (
-                pos.x.floor() as i32 + rng.random_range(-1..=1),
-                pos.y.floor() as i32 + rng.random_range(0..=2),
-                pos.z.floor() as i32 + rng.random_range(-1..=1),
+                (pos.x - 1.0 + rng.random::<f64>() * 2.0).floor() as i32,
+                (pos.y + rng.random::<f64>() * 2.0).floor() as i32,
+                (pos.z - 1.0 + rng.random::<f64>() * 2.0).floor() as i32,
             )
         };
 
@@ -176,9 +176,5 @@ impl Goal for PlaceBlockGoal {
             ),
         );
         self.enderman.set_carried_block(None);
-    }
-
-    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
-        false
     }
 }

@@ -8,8 +8,12 @@ use crate::block::{
     {BlockBehaviour, NormalUseArgs},
 };
 
-use crate::block::entities::{BlockEntity, shulker_box::ShulkerBoxBlockEntity};
+use crate::block::entities::{BlockEntity, collect_components, shulker_box::ShulkerBoxBlockEntity};
+use crate::entity::{Entity, item::ItemEntity};
 use pumpkin_data::BlockStateId;
+use pumpkin_data::entity::EntityType;
+use pumpkin_data::item::Item;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::translation;
 use pumpkin_data::{BlockDirection, FacingExt};
 use pumpkin_inventory::Inventory;
@@ -174,10 +178,34 @@ impl BlockBehaviour for ShulkerBoxBlock {
     }
 
     fn player_will_destroy(&self, args: crate::block::PlayerWillDestroyArgs<'_>) {
-        if let Some(block_entity) = args.world.get_block_entity(args.position) {
-            // `ShulkerBoxBlock.playerWillDestroy` (`ShulkerBoxBlock.java:110-124`) unpacks
-            // deferred loot before the block is removed and its contents are copied to drops.
-            unpack_shulker_loot(&block_entity);
+        let Some(block_entity) = args.world.get_block_entity(args.position) else {
+            return;
+        };
+        // `ShulkerBoxBlock.playerWillDestroy` (`ShulkerBoxBlock.java:110-124`): `isEmpty` unpacks
+        // deferred loot (`RandomizableContainerBlockEntity.java:48-51`), as does the other branch,
+        // before the block is removed and its contents are copied to drops.
+        unpack_shulker_loot(&block_entity);
+        let is_empty = block_entity
+            .clone()
+            .get_inventory()
+            .is_none_or(|inventory| inventory.is_empty());
+        if args.player.is_creative() && !is_empty {
+            // Creative players get no block drops, so a filled box drops here itself.
+            let Some(item) = Item::from_id(args.block.item_id) else {
+                return;
+            };
+            let stack = ItemStack::new_with_component(
+                1,
+                item,
+                collect_components(args.world, block_entity.as_ref()),
+            );
+            let entity = Entity::new(
+                args.world.clone(),
+                args.position.to_centered_f64(),
+                &EntityType::ITEM,
+            );
+            args.world
+                .spawn_entity(Arc::new(ItemEntity::new(entity, stack)));
         }
     }
 
@@ -188,15 +216,7 @@ impl BlockBehaviour for ShulkerBoxBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
-            Some(crate::block::calculate_comparator_output(
-                inventory.as_ref(),
-            ))
-        } else {
-            None
-        }
+        crate::block::container_comparator_output(&args)
     }
 }
 

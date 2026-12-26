@@ -1,7 +1,9 @@
 // Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{Controls, Goal};
+use crate::entity::EntityBase;
 use crate::entity::mob::Mob;
+use std::sync::Arc;
 
 const CHASE_DISTANCE_SQ: f64 = 16.0; // 4 * 4
 const LEASH_DISTANCE_SQ: f64 = 225.0; // 15 * 15
@@ -21,6 +23,7 @@ const fn get_speed_modifier(melee_range_sq: f64, distance_sq: f64) -> f64 {
 
 pub struct OcelotAttackGoal {
     goal_control: Controls,
+    target: Option<Arc<dyn EntityBase>>,
     attack_time: i32,
 }
 
@@ -29,6 +32,7 @@ impl OcelotAttackGoal {
     pub fn new() -> Self {
         Self {
             goal_control: Controls::MOVE | Controls::LOOK,
+            target: None,
             attack_time: 0,
         }
     }
@@ -42,22 +46,15 @@ impl Default for OcelotAttackGoal {
 
 impl Goal for OcelotAttackGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
-        let target = mob
-            .get_mob_entity()
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        target.is_some()
+        let Some(target) = mob.get_mob_entity().get_target() else {
+            return false;
+        };
+        self.target = Some(target);
+        true
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let target = mob
-            .get_mob_entity()
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        let Some(target) = target.as_ref() else {
+        let Some(target) = &self.target else {
             return false;
         };
 
@@ -70,35 +67,20 @@ impl Goal for OcelotAttackGoal {
             .pos
             .load()
             .squared_distance_to_vec(&target.get_entity().pos.load());
-
-        // Check if target is too far away
         if distance_sq > LEASH_DISTANCE_SQ {
             return false;
         }
 
-        // Continue if navigation isn't done (still moving towards target)
-        let nav_idle = mob
-            .get_mob_entity()
-            .navigator
-            .try_lock()
-            .is_ok_and(|nav| nav.is_idle());
-
-        !nav_idle
+        !mob.is_navigator_idle() || self.can_start(mob)
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
+        self.target = None;
         mob.get_mob_entity().navigator.lock().unwrap().stop();
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let target = mob
-            .get_mob_entity()
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-
-        let Some(target) = target else {
+        let Some(target) = self.target.clone() else {
             return;
         };
 

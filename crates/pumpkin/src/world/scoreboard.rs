@@ -1514,18 +1514,6 @@ impl CollisionRule {
     }
 }
 
-/// A scoreholder's scoreboard entry name: the player name for players, or the UUID string for
-/// any other entity (`net.minecraft.world.entity.Entity#getScoreboardName`).
-#[must_use]
-pub fn entity_scoreboard_name(entity: &dyn crate::entity::EntityBase) -> String {
-    // Vanilla uses the entity's `getScoreboardName` for non-player scoreholders
-    // (`Entity.java:3259-3262`).
-    entity.get_player().map_or_else(
-        || entity.get_entity().get_scoreboard_name(),
-        |player| player.gameprofile.name.clone(),
-    )
-}
-
 /// vanilla `EntitySelector.pushableBy(Entity)`.
 ///
 /// Whether `pusher` and `other` should push each other given their resolved collision rules

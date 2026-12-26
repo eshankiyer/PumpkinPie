@@ -260,8 +260,11 @@ impl DecoratedPotBlockEntity {
                 if item.item_count == 0 {
                     0
                 } else {
-                    let max_count = 64f32;
-                    1 + ((item.item_count as f32 / max_count) * 14.0).floor() as u8
+                    // Vanilla scales by the item's own stack size, not a fixed 64.
+                    // `try_insert_item` may hold more than one stack, so cap the ratio if full.
+                    let max_count = f32::from(item.get_max_stack_size());
+                    let filled = (f32::from(item.item_count) / max_count).min(1.0);
+                    1 + (filled * 14.0).floor() as u8
                 }
             })
     }

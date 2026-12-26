@@ -276,12 +276,12 @@ impl Mob for IronGolemEntity {
     /// Vanilla `IronGolem.canAttack` (`IronGolem.java:135-142`): a player-created golem never
     /// attacks players, and no golem ever attacks a creeper (which is why one that gets caught
     /// in a creeper blast does not retaliate).
-    fn can_attack(&self, target: &Entity) -> bool {
-        let target_type = target.entity_type;
+    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
+        let target_type = target.entity.entity_type;
         if self.player_created.load(Ordering::Relaxed) && target_type == &EntityType::PLAYER {
             return false;
         }
-        target_type != &EntityType::CREEPER
+        target_type != &EntityType::CREEPER && crate::entity::mob::mob_can_attack(self, target)
     }
 
     fn persistent_anger(&self) -> Option<&PersistentAnger> {

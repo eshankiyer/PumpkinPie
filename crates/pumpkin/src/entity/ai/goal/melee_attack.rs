@@ -61,7 +61,7 @@ impl MeleeAttackGoal {
     pub fn new(speed: f64, pause_when_mob_idle: bool) -> Self {
         Self {
             goal_control: Controls::MOVE | Controls::LOOK,
-            speed: speed.max(0.23), // Ensure minimum visible speed
+            speed,
             pause_when_mob_idle,
             path: None,
             path_target: None,
@@ -162,11 +162,7 @@ impl Goal for MeleeAttackGoal {
         let is_valid_target = !target
             .get_player()
             .is_some_and(|p| p.is_spectator() || p.is_creative());
-        let navigation_idle = mob
-            .get_mob_entity()
-            .navigator
-            .try_lock()
-            .is_ok_and(|navigator| navigator.is_idle());
+        let navigation_idle = mob.is_navigator_idle();
         should_continue_melee_goal(
             self.pause_when_mob_idle,
             navigation_idle,
@@ -176,8 +172,6 @@ impl Goal for MeleeAttackGoal {
     }
 
     fn start(&mut self, mob: &dyn Mob) {
-        // TODO: add missing fields like mob attacking to true and correct Navigation methods
-
         let target = mob.get_mob_entity().get_target();
         if let Some(target) = target {
             let pathless_in_attack_range =
@@ -343,6 +337,7 @@ impl MeleeAttackGoal {
                     // Vanilla adds `FAILED_PATH_FINDING_PENALTY` (15 ticks) when moveTo fails.
                     self.update_countdown_ticks += 15;
                 }
+                self.update_countdown_ticks = self.get_tick_count(self.update_countdown_ticks);
             }
 
             self.cooldown = (self.cooldown - 1).max(0);

@@ -291,7 +291,7 @@ use pumpkin_util::resource_location::ResourceLocation;
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::text::click::ClickEvent;
 use pumpkin_util::text::hover::HoverEvent;
-use pumpkin_util::{GameMode, Hand};
+use pumpkin_util::{Difficulty, GameMode, Hand};
 use pumpkin_world::biome;
 use pumpkin_world::cylindrical_chunk_iterator::Cylindrical;
 
@@ -497,6 +497,12 @@ pub struct ItemCooldown {
 pub enum PlayerWeather {
     Clear,
     Downfall,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpamType {
+    Chat,
+    Command,
 }
 
 pub struct Player {
@@ -1537,6 +1543,20 @@ impl Player {
         self.client.spawn_task(task)
     }
 
+    /// Pairs tracked entities in chunks that were just queued for a player.
+    fn pair_entities_in_chunks(
+        &self,
+        world: &crate::world::World,
+        chunks: &[pumpkin_util::math::vector2::Vector2<i32>],
+    ) {
+        if chunks.is_empty() {
+            return;
+        }
+        if let Some(player) = world.get_player_by_uuid(self.gameprofile.id) {
+            world.entity_tracker.update_player_chunks(&player, chunks);
+        }
+    }
+
     pub const fn inventory(&self) -> &Arc<PlayerInventory> {
         &self.inventory
     }
@@ -1661,11 +1681,13 @@ impl Player {
     }
 
     pub(crate) fn try_restore_vehicle(self: &Arc<Self>, vehicle: &Arc<dyn EntityBase>) {
-        let Some(expected_uuid) = self.root_vehicle_uuid.swap(None) else {
-            return;
-        };
-        if vehicle.get_entity().entity_uuid != expected_uuid {
-            self.root_vehicle_uuid.store(Some(expected_uuid));
+        // Claim the UUID atomically, otherwise blank it
+        // between a non-matching swap and restore.
+        if self
+            .root_vehicle_uuid
+            .compare_exchange(Some(vehicle.get_entity().entity_uuid), None)
+            .is_err()
+        {
             return;
         }
 
@@ -2198,6 +2220,33 @@ impl Player {
             .map_or(0, |w| w.item_damage_per_attack as i32)
     }
 
+    /// Pushes current inventory contents to the client via `CONTAINER_SET_SLOT`.
+    ///
+    /// `minecraft:set_player_inventory` is missing on 1.21.0/1.21.1 and is not
+    /// applied to the local hotbar on later 1.21.x clients. Screen-handler slot
+    /// updates are the vanilla path and (should) work on every supported version.
+    pub fn sync_inventory_to_client(&self) {
+        if let Ok(mut handler) = self.player_screen_handler.try_lock() {
+            handler.send_content_updates();
+        }
+
+        let Ok(current_guard) = self.current_screen_handler.try_lock() else {
+            return;
+        };
+        let current = current_guard.clone();
+        drop(current_guard);
+
+        let player_screen_ptr = Arc::as_ptr(&self.player_screen_handler).cast::<()>();
+        let current_ptr = Arc::as_ptr(&current).cast::<()>();
+        if player_screen_ptr == current_ptr {
+            return;
+        }
+
+        if let Ok(mut handler) = current.try_lock() {
+            handler.send_content_updates();
+        }
+    }
+
     pub fn try_send_slot_set_packet(&self, packet: &CSetPlayerInventory) {
         match self.client.as_ref() {
             ClientPlatform::Java(java) => {
@@ -2254,6 +2303,7 @@ impl Player {
             (slot_index as i32).into(),
             &ItemStackSerializer::from(stack.clone()),
         ));
+        self.sync_inventory_to_client();
 
         if slot_index == self.inventory.get_selected_slot() as usize {
             self.living_entity
@@ -2359,6 +2409,7 @@ impl Player {
                 (slot_index as i32).into(),
                 &ItemStackSerializer::from(updated_stack.clone()),
             ));
+            self.sync_inventory_to_client();
 
             self.living_entity
                 .send_equipment_changes(&[(slot.clone(), updated_stack)]);
@@ -2501,7 +2552,7 @@ impl Player {
             let runtime_id = pumpkin_data::BlockState::to_be_network_id(state.id);
             self.client.try_enqueue_packet_editioned(
                 &CBlockUpdate::new(position, VarInt(i32::from(state.id.as_u16()))),
-                &CUpdateBlock::new(position, runtime_id as u32),
+                &CUpdateBlock::new(position, runtime_id),
             );
             return false;
         }
@@ -2527,7 +2578,7 @@ impl Player {
             let runtime_id = pumpkin_data::BlockState::to_be_network_id(current_state.id);
             self.client.try_enqueue_packet_editioned(
                 &CBlockUpdate::new(position, VarInt(i32::from(current_state.id.as_u16()))),
-                &CUpdateBlock::new(position, runtime_id as u32),
+                &CUpdateBlock::new(position, runtime_id),
             );
             return false;
         }
@@ -3382,7 +3433,7 @@ impl Player {
         position: &Vector3<f64>,
         volume: f32,
         pitch: f32,
-        seed: f64,
+        seed: i64,
     ) {
         let packet = CSoundEffect::new(IdOr::Id(sound_id), category, position, volume, pitch, seed);
         self.try_send_client_packet(&packet);
@@ -3395,7 +3446,7 @@ impl Player {
         position: &Vector3<f64>,
         volume: f32,
         pitch: f32,
-        seed: f64,
+        seed: i64,
     ) {
         let packet = CSoundEffect::new(IdOr::Value(sound), category, position, volume, pitch, seed);
         self.try_send_client_packet(&packet);
@@ -3430,7 +3481,7 @@ impl Player {
             position,
             volume,
             pitch,
-            rand::random::<f64>(),
+            rand::random::<i64>(),
         );
     }
 
@@ -3799,6 +3850,9 @@ impl Player {
                 for pos in &cancelled {
                     sender.skip_pending(pos);
                 }
+                drop(sender);
+                // Nothing more will arrive for these chunks, so their entities pair now.
+                self.pair_entities_in_chunks(&world, &cancelled);
             }
             (!batch.chunks.is_empty()).then_some(batch)
         });
@@ -3809,38 +3863,65 @@ impl Player {
                     .try_lock()
                     .map_or(0, |s| s.sent_chunks_count())
             },
-            |batch| {
-                match self.client.as_ref() {
-                    ClientPlatform::Java(_) => {
-                        let mut per_player_cache = rustc_hash::FxHashMap::default();
-                        let encoded =
-                            crate::net::ChunkSender::encode_batch(&batch, &mut per_player_cache);
-                        let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
-                        self.chunk_sender.try_lock().map_or(0, |mut sender| {
-                            sender.commit_batch(&batch, &encoded, &self.client, current_epoch);
-                            sender.sent_chunks_count()
-                        })
-                    }
-                    ClientPlatform::Bedrock(_) => {
-                        // Bedrock has no batch acknowledgement, so the handed-over chunks are
-                        // recorded as sent here; otherwise the same chunks would be re-sent
-                        // every tick and the spawn gate below could never pass.
-                        // Like the Java commit, nothing is sent unless the bookkeeping lock is
-                        // free, so a chunk is never sent without being recorded.
-                        let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
-                        self.chunk_sender.try_lock().map_or(0, |mut sender| {
+            |batch| match self.client.as_ref() {
+                ClientPlatform::Java(_) => {
+                    let mut per_player_cache = rustc_hash::FxHashMap::default();
+                    let encoded =
+                        crate::net::ChunkSender::encode_batch(&batch, &mut per_player_cache);
+                    let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
+                    let (sent, total_sent_chunks) = self.chunk_sender.try_lock().map_or_else(
+                        |_| (Vec::new(), 0),
+                        |mut sender| {
+                            let sent =
+                                sender.commit_batch(&batch, &encoded, &self.client, current_epoch);
+                            (sent, sender.sent_chunks_count())
+                        },
+                    );
+                    self.pair_entities_in_chunks(&world, &sent);
+                    total_sent_chunks
+                }
+                ClientPlatform::Bedrock(_) => {
+                    // Bedrock has no batch acknowledgement, so the handed-over chunks are
+                    // recorded as sent here; otherwise the same chunks would be re-sent
+                    // every tick and the spawn gate below could never pass.
+                    // Like the Java commit, nothing is sent unless the bookkeeping lock is
+                    // free, so a chunk is never sent without being recorded.
+                    let current_epoch = self.chunk_send_epoch.load(Ordering::Relaxed);
+                    let (chunks, total_sent_chunks) = self.chunk_sender.try_lock().map_or_else(
+                        |_| (Vec::new(), 0),
+                        |mut sender| {
                             let chunks = sender.commit_bedrock_batch(&batch, current_epoch);
-                            let total = sender.sent_chunks_count();
-                            drop(sender);
-                            if !chunks.is_empty() {
-                                let client = self.client.clone();
-                                self.spawn_task(async move {
-                                    client.send_chunks(&chunks).await;
-                                });
+                            (chunks, sender.sent_chunks_count())
+                        },
+                    );
+                    if !chunks.is_empty() {
+                        let client = self.client.clone();
+                        let world = world.clone();
+                        let uuid = self.gameprofile.id;
+                        self.spawn_task(async move {
+                            let (positions, chunks): (Vec<_>, Vec<_>) =
+                                chunks.into_iter().map(|c| (c.position, c.chunk)).unzip();
+                            client.send_chunks(&chunks).await;
+                            let Some(player) = world.get_player_by_uuid(uuid) else {
+                                return;
+                            };
+                            {
+                                // The epoch is read under the sender lock, so a world change
+                                // cannot reset the sender between the check and the mark.
+                                let mut sender = player
+                                    .chunk_sender
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if player.chunk_send_epoch.load(Ordering::Relaxed) != current_epoch
+                                {
+                                    return;
+                                }
+                                sender.mark_delivered(&positions);
                             }
-                            total
-                        })
+                            player.pair_entities_in_chunks(&world, &positions);
+                        });
                     }
+                    total_sent_chunks
                 }
             },
         );
@@ -3916,6 +3997,8 @@ impl Player {
             self.living_entity.fall_distance.store(0.0);
         }
 
+        // `Player.aiStep` regenerates before the rest of the living tick (`Player.java:447`).
+        self.tick_regeneration();
         self.living_entity.tick(self, server);
         // Vanilla updates pose in PlayerEntity#tick after super.tick().
         self.update_player_pose();
@@ -4150,6 +4233,12 @@ impl Player {
             if delta > 0.0 {
                 self.add_exhaustion(0.01 * delta * 0.01);
             }
+            return;
+        }
+
+        // `ServerPlayer.checkMovementStatistics` asks for `onClimbable` before `onGround`
+        // (`ServerPlayer.java:1455-1459`), so a climbing player spends nothing.
+        if self.on_climbable() {
             return;
         }
 
@@ -5144,6 +5233,25 @@ impl Player {
         )
     }
 
+    pub fn get_team_name(&self) -> Option<String> {
+        let guard = self
+            .custom_scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(CustomScoreboard::Java(sb)) = guard.as_ref()
+            && let Some(team) = sb.get_entity_team(&self.gameprofile.name)
+        {
+            return Some(team.name.clone());
+        }
+        let world = self.world();
+        let sb = world
+            .scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sb.get_entity_team(&self.gameprofile.name)
+            .map(|team| team.name.clone())
+    }
+
     pub fn set_compass_target(&self, pos: pumpkin_util::math::position::BlockPos) {
         use pumpkin_protocol::java::client::play::CPlayerSpawnPosition;
         self.compass_target.store(Some(pos));
@@ -5688,10 +5796,10 @@ impl Player {
 
     /// Checks whether sending a chat message or command constitutes spam.
     ///
-    /// Increments the player's spam counter by `message_cost`. If the counter
-    /// exceeds `spam_threshold`, the player is kicked with the vanilla
-    /// `disconnect.spam` message and this method returns `true`.
-    pub fn check_chat_spam(&self, server: &Server) -> bool {
+    /// Increments the player's spam counter by `message_cost`. If the counter exceeds the
+    /// threshold of `spam_type`, the player is kicked with the vanilla `disconnect.spam`
+    /// message and this method returns `true`.
+    pub fn check_chat_spam(&self, server: &Server, spam_type: SpamType) -> bool {
         let anti_spam = &server.advanced_config.chat.anti_spam;
         if !anti_spam.enabled {
             return false;
@@ -5701,15 +5809,20 @@ impl Player {
             return false;
         }
 
+        let threshold = match spam_type {
+            SpamType::Chat => anti_spam.chat_threshold_ticks(),
+            SpamType::Command => anti_spam.command_threshold_ticks(),
+        };
+
         let new_count = self
             .chat_spam_tick_count
             .fetch_add(anti_spam.message_cost, Ordering::SeqCst)
             + anti_spam.message_cost;
 
-        if new_count > anti_spam.spam_threshold {
+        if new_count > threshold {
             warn!(
                 "Player {} kicked for spamming (spam score: {}/{})",
-                self.gameprofile.name, new_count, anti_spam.spam_threshold
+                self.gameprofile.name, new_count, threshold
             );
             self.kick(
                 DisconnectReason::Kicked,
@@ -5723,6 +5836,16 @@ impl Player {
         }
 
         false
+    }
+
+    #[must_use]
+    pub fn can_eat(&self, can_always_eat: bool) -> bool {
+        self.abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .invulnerable
+            || can_always_eat
+            || self.hunger_manager.level.load() < 20
     }
 
     pub fn can_food_heal(&self) -> bool {
@@ -5755,6 +5878,40 @@ impl Player {
         }
         self.hunger_manager
             .add_exhaustion(exhaustion_event.exhaustion);
+    }
+
+    /// Vanilla `ServerPlayer.tickRegeneration` (`ServerPlayer.java:746-763`): on peaceful, health
+    /// and saturation come back every second and food every half second.
+    fn tick_regeneration(&self) {
+        let level_info = self.world().level_info.load_full();
+        if level_info.difficulty != Difficulty::Peaceful
+            || !level_info.game_rules.natural_health_regeneration
+        {
+            return;
+        }
+
+        let tick_count = self.tick_counter.load(Ordering::Relaxed);
+        let mut food_changed = false;
+        if tick_count % 20 == 0 {
+            if self.can_food_heal() {
+                self.heal(1.0);
+            }
+
+            let saturation = self.hunger_manager.saturation.load();
+            if saturation < 20.0 {
+                self.hunger_manager.set_saturation(saturation + 1.0);
+                food_changed = true;
+            }
+        }
+
+        if tick_count % 10 == 0 && self.hunger_manager.level.load() < 20 {
+            self.hunger_manager.add_hunger(1);
+            food_changed = true;
+        }
+
+        if food_changed {
+            self.send_health();
+        }
     }
 
     pub fn heal(&self, additional_health: f32) {
@@ -6905,11 +7062,27 @@ impl Player {
 
             self.last_sent_xp.store(level, Ordering::Relaxed);
 
-            self.try_send_client_packet(&CSetExperience::new(
-                progress.clamp(0.0, 1.0),
-                level.into(),
-                points.into(),
-            ));
+            let attribute = |name: &str, current_value, max_value| BedrockAttribute {
+                min_value: 0.0,
+                max_value,
+                current_value,
+                default_min_value: 0.0,
+                default_max_value: max_value,
+                default_value: 0.0,
+                name: name.to_string(),
+                modifiers: Vec::new(),
+            };
+            self.try_enqueue_packet_editioned(
+                &CSetExperience::new(progress.clamp(0.0, 1.0), level.into(), points.into()),
+                &CBedrockAttributes {
+                    target_runtime_id: VarULong(self.entity_id() as u64),
+                    attribute_list: vec![
+                        attribute("minecraft:player.experience", progress.clamp(0.0, 1.0), 1.0),
+                        attribute("minecraft:player.level", level.max(0) as f32, 24_791.0),
+                    ],
+                    tick: VarULong(0),
+                },
+            );
         }
     }
 
@@ -7336,6 +7509,7 @@ impl Player {
             (slot_index as i32).into(),
             &ItemStackSerializer::from(updated_stack.clone()),
         ));
+        self.sync_inventory_to_client();
 
         self.living_entity
             .send_equipment_changes(&[(equipment_slot, updated_stack)]);
@@ -10155,41 +10329,8 @@ impl InventoryPlayer for Player {
     }
 
     fn enqueue_slot_set_packet(&self, packet: &CSetPlayerInventory) {
-        match self.client.as_ref() {
-            ClientPlatform::Java(java) => {
-                if let Ok(data) = java.serialize_packet(packet) {
-                    java.try_enqueue_packet(data);
-                }
-            }
-            ClientPlatform::Bedrock(bedrock) => {
-                use pumpkin_protocol::bedrock::{
-                    client::inventory_slot::CInventorySlot,
-                    network_item::{ContainerName, FullContainerName, NetworkItemStackDescriptor},
-                };
-                use pumpkin_protocol::codec::var_uint::VarUInt;
-
-                tracing::info!(
-                    "enqueue_slot_set_packet: slot={}, sending CInventorySlot to Bedrock client",
-                    packet.slot.0
-                );
-
-                let item_stack = &*packet.item.0;
-                let item_desc = NetworkItemStackDescriptor::from(item_stack);
-                let bedrock_packet = CInventorySlot {
-                    container_id: VarUInt(0),
-                    slot: VarUInt(packet.slot.0 as u32),
-                    full_container_name: Some(FullContainerName {
-                        container_name: ContainerName::Inventory,
-                        dynamic_id: None,
-                    }),
-                    storage_item: None,
-                    item: item_desc,
-                };
-                if let Ok(data) = bedrock.serialize_packet(&bedrock_packet) {
-                    bedrock.try_enqueue_packet(data);
-                }
-            }
-        }
+        self.try_send_slot_set_packet(packet);
+        self.sync_inventory_to_client();
     }
 
     fn enqueue_set_held_item_packet(&self, packet: &CSetSelectedSlot) {

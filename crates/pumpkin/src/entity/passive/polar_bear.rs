@@ -233,6 +233,11 @@ impl Mob for PolarBearEntity {
         &self.mob_entity
     }
 
+    /// `Animal.getWalkTargetValue` (`Animal.java:92-94`).
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        super::animal::animal_walk_target_value(&self.get_entity().world.load(), pos)
+    }
+
     /// `PolarBear.getAmbientSound` (`PolarBear.java:157-159`). Ambient sounds are
     /// emitted by the shared server-side `Mob::tick_ambient_sound` cadence.
     fn get_ambient_sound(&self) -> Option<Sound> {

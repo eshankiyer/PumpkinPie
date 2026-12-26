@@ -51,11 +51,9 @@ impl FollowParentGoal {
             }
         }
 
-        let (dist_sq, closest_entity) = closest?;
-        if dist_sq < MIN_DISTANCE_SQ {
-            return None;
-        }
-        Some(closest_entity)
+        // The minimum distance applies to the closest parent only: a nearby parent means "do not
+        // follow", not "follow a farther one".
+        closest.and_then(|(dist_sq, parent)| (dist_sq >= MIN_DISTANCE_SQ).then_some(parent))
     }
 }
 

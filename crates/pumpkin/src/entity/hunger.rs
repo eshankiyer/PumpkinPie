@@ -60,8 +60,8 @@ impl HungerManager {
                 // branch above turns into saturation loss at four exhaustion per point.
                 // Subtracting it here as well spent it about five times too fast.
                 let cost = saturation.min(6.0);
-                exhaustion += cost;
                 heal_amount = cost / 6.0;
+                exhaustion = (exhaustion + cost).min(MAX_EXHAUSTION);
                 timer = 0;
                 needs_sync = true;
             }
@@ -69,7 +69,7 @@ impl HungerManager {
             timer += 1;
             if timer >= 80 {
                 heal_amount = 1.0;
-                exhaustion += 6.0;
+                exhaustion = (exhaustion + 6.0).min(MAX_EXHAUSTION);
                 timer = 0;
                 needs_sync = true;
             }
@@ -77,11 +77,9 @@ impl HungerManager {
             timer += 1;
             if timer >= 80 {
                 timer = 0;
-                let should_starve = match difficulty {
-                    Difficulty::Peaceful | Difficulty::Easy => health > 10.0,
-                    Difficulty::Normal => health > 1.0,
-                    Difficulty::Hard => true,
-                };
+                let should_starve = health > 10.0
+                    || difficulty == Difficulty::Hard
+                    || (health > 1.0 && difficulty == Difficulty::Normal);
 
                 if should_starve {
                     damage_amount = 1.0;
@@ -135,7 +133,8 @@ impl HungerManager {
     /// Add hunger manually
     pub fn add_hunger(&self, hunger: u8) {
         let current = self.level.load();
-        self.level.store((current + hunger).min(MAX_FOOD));
+        self.level
+            .store(current.saturating_add(hunger).min(MAX_FOOD));
     }
 
     /// Add saturation manually
@@ -146,12 +145,11 @@ impl HungerManager {
     }
 
     pub fn set_level(&self, level: u8) {
-        self.level.store(level.min(MAX_FOOD));
+        self.level.store(level);
     }
 
     pub fn set_saturation(&self, saturation: f32) {
-        self.saturation
-            .store(saturation.min(f32::from(self.level.load())));
+        self.saturation.store(saturation);
     }
 
     pub fn get_exhaustion(&self) -> f32 {

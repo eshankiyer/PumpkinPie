@@ -233,6 +233,10 @@ impl Mob for FrogEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// `Frog.calculateFallDamage` (`Frog.java:304-306`): frogs take 5 less fall damage.
     fn mob_calculate_fall_damage(&self, fall_distance: f64, damage_modifier: f32) -> i32 {
         self.mob_entity

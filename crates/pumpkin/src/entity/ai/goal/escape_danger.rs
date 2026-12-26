@@ -1,12 +1,11 @@
 use std::sync::atomic::Ordering::Relaxed;
 
 use super::{Controls, Goal, follow_owner::FollowOwnerGoal};
+use crate::entity::ai::util::default_random_pos;
 use crate::entity::{ai::pathfinder::NavigatorGoal, mob::Mob};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-
-use super::random_pos::default_get_pos;
 
 const RANGE: i32 = 5;
 const RECENT_DAMAGE_TICKS: i64 = 40;
@@ -124,7 +123,7 @@ impl EscapeDangerGoal {
             return Some(water.to_f64());
         }
 
-        default_get_pos(mob, RANGE, 4)
+        default_random_pos::get_pos(mob, RANGE, 4)
     }
 }
 
@@ -142,12 +141,7 @@ impl Goal for EscapeDangerGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let navigator = mob
-            .get_mob_entity()
-            .navigator
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        !navigator.is_idle()
+        !mob.is_navigator_idle()
     }
 
     fn start(&mut self, mob: &dyn Mob) {

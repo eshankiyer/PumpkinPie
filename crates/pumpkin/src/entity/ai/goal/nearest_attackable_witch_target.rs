@@ -73,13 +73,9 @@ impl NearestAttackableWitchTargetGoal {
 
         self.target = None;
         for player in candidates {
-            if !TrackTargetGoal::is_allied(mob, player.as_ref())
-                && mob.can_attack(player.get_entity())
-                && self.target_predicate.test(
-                    &world,
-                    Some(&mob_entity.living_entity),
-                    &player.living_entity,
-                )
+            if self
+                .target_predicate
+                .test(&world, Some(mob), player.as_ref())
             {
                 self.target = Some(player as Arc<dyn EntityBase>);
                 break;

@@ -1,7 +1,7 @@
 use pumpkin_data::item::Item;
 use pumpkin_data::translation;
 use pumpkin_data::{
-    Block, BlockDirection,
+    Block, BlockDirection, BlockStateId,
     block_properties::RespawnAnchorLikeProperties,
     fluid::Fluid,
     game_event::GameEvent,
@@ -76,7 +76,8 @@ impl ExplosionDamageCalculator for RespawnAnchorExplosionCalculator {
 pub struct RespawnAnchorBlock;
 
 impl RespawnAnchorBlock {
-    const MAX_CHARGES: u8 = 4;
+    /// Vanilla `RespawnAnchorBlock.MAX_CHARGES`.
+    pub(crate) const MAX_CHARGES: u8 = 4;
 
     /// Mirrors `RespawnAnchorBlock.canSetSpawn`, which vanilla implements by reading the
     /// `minecraft:gameplay/respawn_anchor_works` dimension attribute (true only in the Nether by
@@ -89,12 +90,40 @@ impl RespawnAnchorBlock {
     const fn charges_to_comparator_output(charges: u8) -> u8 {
         charges * 15 / Self::MAX_CHARGES
     }
+
+    /// `RespawnAnchorBlock.charge` (`RespawnAnchorBlock.java:181-186`), shared by the player and
+    /// the dispenser.
+    pub(crate) fn charge(
+        world: &Arc<World>,
+        position: &BlockPos,
+        state_id: BlockStateId,
+        source_entity: Option<Arc<dyn EntityBase>>,
+    ) {
+        let mut props = RespawnAnchorLikeProperties::from_state_id(state_id);
+        props.charges += 1;
+        let new_state_id = props.to_state_id(&Block::RESPAWN_ANCHOR);
+        world.set_block_state(position, new_state_id, BlockFlags::NOTIFY_ALL);
+        emit_game_event(
+            world,
+            &GameEvent::BlockChange,
+            position.to_centered_f64(),
+            &GameEventContext {
+                source_entity,
+                affected_block_state: Some(new_state_id),
+            },
+        );
+        world.play_sound(
+            Sound::BlockRespawnAnchorCharge,
+            SoundCategory::Blocks,
+            &position.to_centered_f64(),
+        );
+    }
 }
 
 impl BlockBehaviour for RespawnAnchorBlock {
     fn use_with_item(&self, args: UseWithItemArgs<'_>) -> BlockActionResult {
         let state_id = args.world.get_block_state_id(args.position);
-        let mut props = RespawnAnchorLikeProperties::from_state_id(state_id);
+        let props = RespawnAnchorLikeProperties::from_state_id(state_id);
 
         if args.item_stack.item.id != Item::GLOWSTONE.id || props.charges >= Self::MAX_CHARGES {
             // Vanilla additionally checks the off-hand item here (`useItemOn`,
@@ -113,22 +142,11 @@ impl BlockBehaviour for RespawnAnchorBlock {
             args.item_stack.decrement(1);
         }
 
-        props.charges += 1;
-        args.world.set_block_state(
-            args.position,
-            props.to_state_id(args.block),
-            BlockFlags::NOTIFY_ALL,
-        );
-        args.world.play_sound(
-            Sound::BlockRespawnAnchorCharge,
-            SoundCategory::Blocks,
-            &args.position.to_centered_f64(),
-        );
-        emit_game_event(
+        Self::charge(
             args.world,
-            &GameEvent::BlockChange,
-            args.position.to_centered_f64(),
-            &GameEventContext::of_entity(args.player.clone() as Arc<dyn EntityBase>),
+            args.position,
+            state_id,
+            Some(args.player.clone() as Arc<dyn EntityBase>),
         );
 
         BlockActionResult::Success

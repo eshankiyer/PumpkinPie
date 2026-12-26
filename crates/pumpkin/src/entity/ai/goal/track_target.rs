@@ -5,95 +5,25 @@ use crate::entity::EntityBase;
 use crate::entity::ai::target_predicate::TargetPredicate;
 use crate::entity::living::LivingEntity;
 use crate::entity::mob::Mob;
-use crate::world::World;
-use crate::world::scoreboard::entity_scoreboard_name;
 use pumpkin_data::attributes::Attributes;
-use pumpkin_data::tag::Taggable;
 use rand::RngExt;
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicI32, Ordering};
-use uuid::Uuid;
+use std::sync::Arc;
 
 const UNSET: i32 = 0;
 const CAN_TRACK: i32 = 1;
 const CANNOT_TRACK: i32 = 2;
 
-fn team_name(
-    world: &World,
-    scoreboard: &crate::world::scoreboard::Scoreboard,
-    entity: &dyn EntityBase,
-    visited: &mut HashSet<Uuid>,
-) -> Option<String> {
-    if !visited.insert(entity.get_entity().entity_uuid) {
-        return None;
-    }
-
-    if let Some(team) = scoreboard.get_team_for_scoreboard_name(&entity_scoreboard_name(entity)) {
-        return Some(team.name.clone());
-    }
-
-    let owner_uuid = entity.get_mob().and_then(Mob::get_owner_uuid)?;
-    let owner = world.get_entity_by_uuid(owner_uuid)?;
-    team_name(world, scoreboard, owner.as_ref(), visited)
-}
-
-/// `AbstractIllager.considersEntityAsAlly` (`AbstractIllager.java:32-38`): the base scoreboard
-/// team rule, or another `#illager_friends` entity while neither side is on a team.
-pub fn illager_considers_entity_as_ally(
-    this: &dyn EntityBase,
-    other: &dyn EntityBase,
-    scoreboard: &crate::world::scoreboard::Scoreboard,
-) -> bool {
-    let team_of = |entity: &dyn EntityBase| {
-        scoreboard
-            .get_team_for_scoreboard_name(&entity_scoreboard_name(entity))
-            .map(|team| team.name.clone())
-    };
-    let this_team = team_of(this);
-    let other_team = team_of(other);
-    if this_team.is_some() && this_team == other_team {
-        return true;
-    }
-    other
-        .get_entity()
-        .entity_type
-        .has_tag(&pumpkin_data::tag::EntityType::MINECRAFT_ILLAGER_FRIENDS)
-        && this_team.is_none()
-        && other_team.is_none()
-}
-
-fn owner_chain_contains(
-    world: &World,
-    entity: &dyn EntityBase,
-    wanted_uuid: Uuid,
-    visited: &mut HashSet<Uuid>,
-) -> bool {
-    if !visited.insert(entity.get_entity().entity_uuid) {
-        return false;
-    }
-
-    let Some(owner_uuid) = entity.get_mob().and_then(Mob::get_owner_uuid) else {
-        return false;
-    };
-    if owner_uuid == wanted_uuid {
-        return true;
-    }
-
-    world
-        .get_entity_by_uuid(owner_uuid)
-        .is_some_and(|owner| owner_chain_contains(world, owner.as_ref(), wanted_uuid, visited))
-}
-
 pub struct TrackTargetGoal {
     goal_control: Controls,
     check_visibility: bool,
     check_can_navigate: bool,
-    can_navigate_flag: AtomicI32,
-    check_can_navigate_cooldown: AtomicI32,
-    time_without_visibility: AtomicI32,
+    can_navigate_flag: i32,
+    check_can_navigate_cooldown: i32,
+    time_without_visibility: i32,
     pub max_time_without_visibility: i32,
-    target_predicate: TargetPredicate,
     follow_distance_multiplier: f64,
+    /// Fallback target, used while the mob's own target is cleared.
+    target_mob: Option<Arc<dyn EntityBase>>,
 }
 
 impl TrackTargetGoal {
@@ -103,58 +33,17 @@ impl TrackTargetGoal {
             goal_control: Controls::TARGET,
             check_visibility,
             check_can_navigate,
-            can_navigate_flag: AtomicI32::new(UNSET),
-            check_can_navigate_cooldown: AtomicI32::new(0),
-            time_without_visibility: AtomicI32::new(0),
+            can_navigate_flag: UNSET,
+            check_can_navigate_cooldown: 0,
+            time_without_visibility: 0,
             max_time_without_visibility: 60,
-            target_predicate: TargetPredicate::create_attackable().ignore_visibility(),
             follow_distance_multiplier: 1.0,
+            target_mob: None,
         }
     }
 
     pub fn with_default(check_visibility: bool) -> Self {
         Self::new(check_visibility, false)
-    }
-
-    /// Vanilla `Entity.isAlliedTo`: scoreboard teams plus the owner alliance supplied by
-    /// `TamableAnimal.considersEntityAsAlly` and the per-species `considersEntityAsAlly`
-    /// overrides (`Mob::considers_entity_as_ally`).
-    pub fn is_allied(mob: &dyn Mob, target: &dyn EntityBase) -> bool {
-        Self::entities_allied(mob, target)
-    }
-
-    /// `Entity.isAlliedTo(other)` for any two entities.
-    pub fn entities_allied(first: &dyn EntityBase, second: &dyn EntityBase) -> bool {
-        let world = first.get_entity().world.load();
-        let scoreboard = world
-            .scoreboard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let first_team = team_name(&world, &scoreboard, first, &mut HashSet::new());
-        let second_team = team_name(&world, &scoreboard, second, &mut HashSet::new());
-        let same_team = first_team.is_some() && first_team == second_team;
-        let considered_ally = first
-            .get_mob()
-            .is_some_and(|mob| mob.considers_entity_as_ally(second, &world, &scoreboard))
-            || second
-                .get_mob()
-                .is_some_and(|mob| mob.considers_entity_as_ally(first, &world, &scoreboard));
-        drop(scoreboard);
-
-        same_team
-            || considered_ally
-            || owner_chain_contains(
-                &world,
-                first,
-                second.get_entity().entity_uuid,
-                &mut HashSet::new(),
-            )
-            || owner_chain_contains(
-                &world,
-                second,
-                first.get_entity().entity_uuid,
-                &mut HashSet::new(),
-            )
     }
 
     pub const fn set_unseen_memory_ticks(mut self, ticks: i32) -> Self {
@@ -169,10 +58,13 @@ impl TrackTargetGoal {
         self
     }
 
-    fn can_navigate_to_entity(&self, mob: &dyn Mob, target: &LivingEntity) -> bool {
-        let cooldown = to_goal_ticks(10 + mob.get_random().random_range(0..5));
-        self.check_can_navigate_cooldown
-            .store(cooldown, Ordering::Relaxed);
+    /// Set by goals that already know their target.
+    pub fn set_target_mob(&mut self, target: Option<Arc<dyn EntityBase>>) {
+        self.target_mob = target;
+    }
+
+    fn can_navigate_to_entity(&mut self, mob: &dyn Mob, target: &LivingEntity) -> bool {
+        self.check_can_navigate_cooldown = to_goal_ticks(10 + mob.get_random().random_range(0..5));
 
         let mob_entity = mob.get_mob_entity();
         let mut navigator = {
@@ -184,18 +76,24 @@ impl TrackTargetGoal {
         navigator.can_reach_entity_for_mob(mob, target)
     }
 
-    fn remembers_visible_target(&self, has_line_of_sight: bool) -> bool {
+    const fn remembers_visible_target(&mut self, has_line_of_sight: bool) -> bool {
         if has_line_of_sight {
-            self.time_without_visibility.store(0, Ordering::Relaxed);
+            self.time_without_visibility = 0;
             true
         } else {
-            let unseen_ticks = self.time_without_visibility.fetch_add(1, Ordering::Relaxed) + 1;
-            unseen_ticks <= to_goal_ticks(self.max_time_without_visibility)
+            self.time_without_visibility += 1;
+            self.time_without_visibility <= to_goal_ticks(self.max_time_without_visibility)
         }
     }
 
-    /// Equivalent to Vanilla's `canAttack` check inside `TargetGoal`
-    pub fn can_track(&mut self, mob: &dyn Mob, target: Option<&LivingEntity>) -> bool {
+    /// `TargetGoal.canAttack(target, conditions)` (`TargetGoal.java:93-127`): the targeting check
+    /// goals run inside `can_start`.
+    pub fn can_track(
+        &mut self,
+        mob: &dyn Mob,
+        target: Option<&dyn EntityBase>,
+        target_predicate: &TargetPredicate,
+    ) -> bool {
         let Some(target) = target else {
             return false;
         };
@@ -203,50 +101,31 @@ impl TrackTargetGoal {
         let mob_entity = mob.get_mob_entity();
         let world = mob_entity.living_entity.entity.world.load();
 
-        let follow_distance = mob_entity
-            .living_entity
-            .get_attribute_value(&Attributes::FOLLOW_RANGE)
-            * self.follow_distance_multiplier;
-        self.target_predicate.base_max_distance = follow_distance;
-
-        // Vanilla `TargetingConditions.test`'s combat branch (`TargetingConditions.java:78`)
-        // consults `targeter.canAttack(target)`.
-        if !mob.can_attack(&target.entity) {
-            return false;
-        }
-
-        if !self
-            .target_predicate
-            .test(&world, Some(&mob_entity.living_entity), target)
-        {
+        if !target_predicate.test(&world, Some(mob), target) {
             return false;
         }
 
         // Vanilla TargetGoal.isWithinHome(target.blockPosition()). Pumpkin's position target
         // and range are the existing home/restriction representation; a range of -1 is
         // unrestricted, matching vanilla's homeRadius sentinel.
-        if !mob_entity.is_in_position_target_range_pos(&target.entity.block_pos.load()) {
+        if !mob_entity.is_in_position_target_range_pos(&target.get_entity().block_pos.load()) {
             return false;
         }
 
         if self.check_can_navigate {
-            let cooldown = self
-                .check_can_navigate_cooldown
-                .fetch_sub(1, Ordering::Relaxed)
-                - 1;
-            if cooldown <= 0 {
-                self.can_navigate_flag.store(UNSET, Ordering::Relaxed);
+            self.check_can_navigate_cooldown -= 1;
+            if self.check_can_navigate_cooldown <= 0 {
+                self.can_navigate_flag = UNSET;
             }
 
-            if self.can_navigate_flag.load(Ordering::Relaxed) == UNSET {
-                let can_reach = self.can_navigate_to_entity(mob, target);
-                self.can_navigate_flag.store(
-                    if can_reach { CAN_TRACK } else { CANNOT_TRACK },
-                    Ordering::Relaxed,
-                );
+            if self.can_navigate_flag == UNSET {
+                let can_reach = target
+                    .get_living_entity()
+                    .is_some_and(|target| self.can_navigate_to_entity(mob, target));
+                self.can_navigate_flag = if can_reach { CAN_TRACK } else { CANNOT_TRACK };
             }
 
-            if self.can_navigate_flag.load(Ordering::Relaxed) == CANNOT_TRACK {
+            if self.can_navigate_flag == CANNOT_TRACK {
                 return false;
             }
         }
@@ -258,9 +137,7 @@ impl TrackTargetGoal {
 impl Goal for TrackTargetGoal {
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         let mob_entity = mob.get_mob_entity();
-        let target_arc = mob_entity.get_target();
-
-        let Some(target_base) = target_arc else {
+        let Some(target_base) = mob_entity.get_target().or_else(|| self.target_mob.clone()) else {
             return false;
         };
 
@@ -268,15 +145,13 @@ impl Goal for TrackTargetGoal {
             return false;
         };
 
-        if !target.entity.is_alive() {
+        if !mob.can_attack(target) {
             return false;
         }
 
-        if !self.can_track(mob, Some(target)) {
-            return false;
-        }
-
-        if Self::is_allied(mob, target_base.as_ref()) {
+        // `TargetGoal.canContinueToUse` (`TargetGoal.java:58-62`) only compares the teams here.
+        let mob_team = mob.get_team_name();
+        if mob_team.is_some() && mob_team == target_base.get_team_name() {
             return false;
         }
 
@@ -314,13 +189,14 @@ impl Goal for TrackTargetGoal {
     }
 
     fn start(&mut self, _mob: &dyn Mob) {
-        self.can_navigate_flag.store(UNSET, Ordering::Relaxed);
-        self.check_can_navigate_cooldown.store(0, Ordering::Relaxed);
-        self.time_without_visibility.store(0, Ordering::Relaxed);
+        self.can_navigate_flag = UNSET;
+        self.check_can_navigate_cooldown = 0;
+        self.time_without_visibility = 0;
     }
 
     fn stop(&mut self, mob: &dyn Mob) {
         mob.set_mob_target(None);
+        self.target_mob = None;
     }
 
     fn controls(&self) -> Controls {
@@ -331,11 +207,10 @@ impl Goal for TrackTargetGoal {
 #[cfg(test)]
 mod tests {
     use super::{TrackTargetGoal, to_goal_ticks};
-    use std::sync::atomic::Ordering;
 
     #[test]
     fn forgets_unseen_target_after_vanilla_memory_window() {
-        let goal = TrackTargetGoal::with_default(true);
+        let mut goal = TrackTargetGoal::with_default(true);
         let memory_ticks = to_goal_ticks(goal.max_time_without_visibility);
 
         for _ in 0..memory_ticks {
@@ -346,9 +221,9 @@ mod tests {
 
     #[test]
     fn seeing_target_resets_unseen_memory() {
-        let goal = TrackTargetGoal::with_default(true);
+        let mut goal = TrackTargetGoal::with_default(true);
         assert!(goal.remembers_visible_target(false));
         assert!(goal.remembers_visible_target(true));
-        assert_eq!(goal.time_without_visibility.load(Ordering::Relaxed), 0);
+        assert_eq!(goal.time_without_visibility, 0);
     }
 }

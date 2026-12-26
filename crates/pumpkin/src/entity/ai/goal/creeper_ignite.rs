@@ -37,19 +37,16 @@ impl CreeperIgniteGoal {
             return true;
         }
 
-        if let Some(target) = mob.get_mob_entity().get_target() {
-            if !target.get_entity().is_alive() {
-                return false;
-            }
-            let dist_sq = mob
+        let Some(target) = mob.get_mob_entity().get_target() else {
+            return false;
+        };
+        target.get_entity().is_alive()
+            && mob
                 .get_entity()
                 .pos
                 .load()
-                .squared_distance_to_vec(&target.get_entity().pos.load());
-            return dist_sq < 9.0;
-        }
-
-        false
+                .squared_distance_to_vec(&target.get_entity().pos.load())
+                < 9.0
     }
 }
 

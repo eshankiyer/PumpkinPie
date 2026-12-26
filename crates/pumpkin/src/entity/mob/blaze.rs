@@ -175,7 +175,9 @@ impl Mob for BlazeEntity {
             .clone();
         if let Some(target) = target
             && target.get_entity().get_eye_y() > entity.get_eye_y() + self.allowed_height_offset()
-            && self.can_attack(target.get_entity())
+            && target
+                .get_living_entity()
+                .is_some_and(|target| self.can_attack(target))
         {
             let velocity = entity.velocity.load();
             entity.add_velocity(Vector3::new(0.0, (0.3 - velocity.y) * 0.3, 0.0));

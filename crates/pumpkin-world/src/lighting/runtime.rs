@@ -61,6 +61,8 @@ struct PendingBorderUpdate {
 }
 
 pub struct DynamicLightEngine {
+    min_y: i32,
+    max_y: i32,
     block_decrease: SegQueue<(BlockPos, u8, Option<BlockDirection>)>,
     block_increase: SegQueue<(BlockPos, u8, LightIncreaseMode)>,
     sky_decrease: SegQueue<(BlockPos, u8, Option<BlockDirection>)>,
@@ -73,8 +75,10 @@ pub struct DynamicLightEngine {
 
 impl DynamicLightEngine {
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(min_y: i32, max_y: i32) -> Self {
         Self {
+            min_y,
+            max_y,
             block_decrease: SegQueue::new(),
             block_increase: SegQueue::new(),
             sky_decrease: SegQueue::new(),
@@ -84,11 +88,6 @@ impl DynamicLightEngine {
             pending_border_updates: Mutex::new(Vec::new()),
             processing: Mutex::new(()),
         }
-    }
-}
-impl Default for DynamicLightEngine {
-    fn default() -> Self {
-        Self::new()
     }
 }
 /// Sky light attenuation for one BFS step, matching vanilla
@@ -199,6 +198,11 @@ impl DynamicLightEngine {
 
     fn has_skylight(level: &Level) -> bool {
         level.world_gen.load().dimension().has_skylight
+    }
+
+    /// Whether light can be stored at this position. `max_y` is exclusive.
+    const fn is_in_build_height(&self, pos: &BlockPos) -> bool {
+        pos.0.y >= self.min_y && pos.0.y < self.max_y
     }
 
     /// Vanilla's `LightEngine.getState` uses bedrock when the lighting source
@@ -596,6 +600,10 @@ impl DynamicLightEngine {
             }
             let neighbor_pos = pos.offset(dir.to_offset());
 
+            if !self.is_in_build_height(&neighbor_pos) {
+                continue;
+            }
+
             if !level.is_chunk_loaded(&neighbor_pos.chunk_position()) {
                 self.defer_border_update(
                     *pos,
@@ -656,6 +664,10 @@ impl DynamicLightEngine {
                     continue;
                 }
                 let neighbor_pos = pos.offset(dir.to_offset());
+
+                if !self.is_in_build_height(&neighbor_pos) {
+                    continue;
+                }
 
                 if !level.is_chunk_loaded(&neighbor_pos.chunk_position()) {
                     self.defer_border_update(
@@ -841,6 +853,10 @@ impl DynamicLightEngine {
             }
             let neighbor_pos = pos.offset(dir.to_offset());
 
+            if !self.is_in_build_height(&neighbor_pos) {
+                continue;
+            }
+
             // Never propagate into an unloaded chunk. Writes to an unloaded
             // chunk are dropped silently, so the "brighter than neighbor" check
             // below would stay true forever and keep re-queuing the same
@@ -906,6 +922,9 @@ impl DynamicLightEngine {
                 continue;
             }
             let neighbor_pos = pos.offset(dir.to_offset());
+
+            // A position above the build height is not skipped: it always has the full sky light,
+            // which has to come back down to a block that was darkened from the side.
 
             // See `propagate_sky_light_increase`: skip unloaded chunks so sky
             // light updates never spin at loaded/unloaded chunk borders.
@@ -1253,7 +1272,7 @@ mod tests {
     use super::has_different_light_properties;
     use super::sky_attenuation;
     use pumpkin_data::Block;
-    use pumpkin_util::math::vector2::Vector2;
+    use pumpkin_util::math::{position::BlockPos, vector2::Vector2};
 
     // vanilla: fromLevel - max(1, dampening) (LightEngine.getOpacity,
     // LightEngine.java:77-79; used at SkyLightEngine.java:152 and :188).
@@ -1310,8 +1329,20 @@ mod tests {
     }
 
     #[test]
+    fn light_is_stored_only_inside_the_build_height() {
+        let engine = DynamicLightEngine::new(0, 256);
+        for (y, inside) in [(-1, false), (0, true), (255, true), (256, false)] {
+            assert_eq!(
+                engine.is_in_build_height(&BlockPos::new(3, y, 5)),
+                inside,
+                "{y}"
+            );
+        }
+    }
+
+    #[test]
     fn dirty_chunks_are_deduplicated_when_drained() {
-        let engine = DynamicLightEngine::new();
+        let engine = DynamicLightEngine::new(-64, 320);
         engine.dirty_chunks.push(Vector2::new(2, -3));
         engine.dirty_chunks.push(Vector2::new(2, -3));
         engine.dirty_chunks.push(Vector2::new(-1, 4));

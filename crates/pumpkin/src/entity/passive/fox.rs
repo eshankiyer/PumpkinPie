@@ -611,6 +611,10 @@ impl Mob for FoxEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// `Fox.canHoldItem` reached through `Mob.wantsToPickUp` (`Mob.java`'s
     /// `wantsToPickUp` -> `canHoldItem`).
     fn wants_to_pick_up_item(&self, _world: &World, _stack: &ItemStack) -> bool {

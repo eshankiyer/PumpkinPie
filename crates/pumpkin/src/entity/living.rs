@@ -13,6 +13,7 @@ use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_protocol::bedrock::client::take_item_actor::CTakeItemActor;
 use pumpkin_protocol::bedrock::server::actor_event::{ActorEventID, SActorEvent};
 use pumpkin_protocol::codec::var_ulong::VarULong;
+use pumpkin_util::Difficulty;
 use pumpkin_util::GameMode;
 use pumpkin_util::Hand;
 use pumpkin_util::math::position::BlockPos;
@@ -679,6 +680,14 @@ impl LivingEntity {
             || (effect_type.id == StatusEffect::INSTANT_DAMAGE.id && !inverted)
     }
 
+    fn death_sound_for_entity(entity_type: &'static EntityType) -> Sound {
+        // `Player.getDeathSound` (`Player.java:575-577`) has no entry in the generated table.
+        if entity_type == &EntityType::PLAYER {
+            return Sound::EntityPlayerDeath;
+        }
+        entity_type.death_sound.unwrap_or(Sound::EntityGenericDeath)
+    }
+
     pub fn new(entity: Entity) -> Self {
         let water_movement_speed_multiplier = if entity.entity_type == &EntityType::POLAR_BEAR {
             0.98
@@ -1309,7 +1318,7 @@ impl LivingEntity {
     }
 
     /// Picks up an Item entity or XP Orb
-    pub fn pickup(&self, item: &Entity, stack_amount: u32) {
+    pub fn pickup(&self, item: &Entity, stack_amount: u32) -> bool {
         let mut pickup_event =
             crate::plugin::api::events::entity::entity_pickup_item::EntityPickupItemEvent::new(
                 self.entity.entity_id,
@@ -1321,7 +1330,7 @@ impl LivingEntity {
                 .plugin_manager
                 .fire_blocking(&server, &mut pickup_event);
             if pickup_event.cancelled {
-                return;
+                return false;
             }
         }
 
@@ -1338,6 +1347,7 @@ impl LivingEntity {
                 actor_runtime_id: VarULong(self.entity.entity_id as u64),
             },
         );
+        true
     }
 
     /// Sends the Hand animation to all others, used when Eating for example
@@ -2557,6 +2567,24 @@ impl LivingEntity {
         self.entity.body_yaw.store(body_yaw);
     }
 
+    pub fn swing_off_hand(&self) {
+        let world = self.entity.world.load();
+        let entity_id = self.entity_id();
+
+        let je_packet = pumpkin_protocol::java::client::play::CEntityAnimation::new(
+            entity_id.into(),
+            pumpkin_protocol::java::client::play::Animation::SwingOffhand,
+        );
+        let be_packet = pumpkin_protocol::bedrock::server::animate::SAnimate {
+            action: pumpkin_protocol::bedrock::server::animate::AnimateAction::SwingArm,
+            target_actor_runtime_id: pumpkin_protocol::codec::var_ulong::VarULong(entity_id as u64),
+            data: 0.0,
+            swing_source: None,
+        };
+
+        world.broadcast_editioned(&je_packet, &be_packet);
+    }
+
     #[allow(clippy::too_many_lines)]
     fn tick_movement(&self, caller: &dyn EntityBase) {
         // `LivingEntity.aiStep` does not call travel when `Mob.isEffectiveAi()` is false.
@@ -3756,7 +3784,6 @@ impl LivingEntity {
                 }
             }
 
-            // Plays the death sound
             world.send_entity_status(&self.entity, EntityStatus::Death, Some(ActorEventID::Death));
             let looting_level;
             let tool = if let Some(cause_ent) = cause {
@@ -3939,7 +3966,7 @@ impl LivingEntity {
             // adds lootingLevel * 0.01 to the per-slot equipment drop chance.
             chance += looting_level as f32 * 0.01;
             chance = chance.min(1.0);
-            if rand::random::<f32>() >= chance {
+            if !preserve && rand::random::<f32>() >= chance {
                 continue;
             }
             let mut item = self
@@ -3995,6 +4022,7 @@ impl LivingEntity {
         if show_death_messages
             && let Some(owner_uuid) = dyn_self
                 .get_mob()
+                .filter(|mob| mob.is_tamed())
                 .and_then(crate::entity::mob::Mob::get_owner_uuid)
             && let Some(owner) = world.get_player_by_uuid(owner_uuid)
         {
@@ -4112,7 +4140,7 @@ impl LivingEntity {
                     .scoreboard
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let victim_name = crate::world::scoreboard::entity_scoreboard_name(dyn_self);
+                let victim_name = dyn_self.get_scoreboard_name();
                 let killer_team_color = scoreboard
                     .get_team_for_scoreboard_name(&killer_name)
                     .map(|team| crate::world::scoreboard::named_color_to_str(team.color));
@@ -4970,6 +4998,16 @@ impl LivingEntity {
         )
     }
 
+    /// Vanilla `LivingEntity.canAttack` (`LivingEntity.java:948-950`).
+    pub fn can_attack(&self, target: &Self) -> bool {
+        if target.entity.entity_type == &EntityType::PLAYER
+            && self.entity.world.load().level_info.load().difficulty == Difficulty::Peaceful
+        {
+            return false;
+        }
+        target.can_be_seen_as_enemy()
+    }
+
     pub fn reset_state(&self) {
         self.entity.reset_state();
 
@@ -5494,25 +5532,63 @@ impl LivingEntity {
         )
     }
 
-    fn hurt_sound(&self) -> Sound {
-        if self.entity.entity_type == &EntityType::SLIME {
-            SlimeEntity::hurt_sound_for_size(self.entity.data.load(Relaxed))
-        } else if self.entity.entity_type == &EntityType::MAGMA_CUBE {
-            SlimeEntity::magma_cube_hurt_sound_for_size(self.entity.data.load(Relaxed))
-        } else if self.entity.entity_type == &EntityType::SULFUR_CUBE {
-            SulfurCubeEntity::hurt_sound_for_size(self.entity.data.load(Relaxed))
-        } else if self.entity.entity_type == &EntityType::ZOMBIE_NAUTILUS {
-            // `ZombieNautilus.getHurtSound` (ZombieNautilus.java:91-94) picks by
-            // `isUnderWater` (Entity.java:1608-1610). The generated
-            // `ZOMBIE_NAUTILUS.hurt_sound` is None, so without this branch the mob falls
-            // through to the generic hurt sound.
-            crate::entity::passive::zombie_nautilus::hurt_sound_for(
-                self.entity.was_eye_in_water.load(Relaxed)
-                    && self.entity.touching_water.load(Relaxed),
-            )
-        } else {
-            Self::hurt_sound_for_entity(self.entity.entity_type)
+    /// Vanilla `LivingEntity.playHurtSound` (`LivingEntity.java:1427-1429`). `Mob.playHurtSound`
+    /// (`Mob.java:295-299`) also resets the idle-sound timer, so a mob that was just hit does not
+    /// chirp immediately afterwards.
+    fn play_hurt_sound(&self, caller: &dyn EntityBase) {
+        if let Some(mob) = caller.get_mob() {
+            mob.get_mob_entity()
+                .ambient_sound_time
+                .store(-mob.get_ambient_sound_interval(), Relaxed);
         }
+        self.make_sound(caller, self.hurt_sound(caller));
+    }
+
+    /// Vanilla `LivingEntity.makeSound` (`LivingEntity.java:1431-1435`): the entity's own sound
+    /// source at its voice pitch, unless it is silent (`Entity.java:1486-1490`). A player's own
+    /// client plays the sound itself, so the packet leaves them out (`Player.java:398-400`).
+    fn make_sound(&self, caller: &dyn EntityBase, sound: Sound) {
+        if self.entity.is_silent() {
+            return;
+        }
+        let category = hurt_sound_category(
+            caller.get_player().is_some(),
+            caller.get_mob().map(Mob::get_sound_source),
+        );
+        let pitch = caller.get_mob().map_or_else(
+            || (rand::random::<f32>() - rand::random::<f32>()).mul_add(0.2, 1.0),
+            Mob::get_sound_pitch,
+        );
+        let world = self.entity.world.load();
+        let position = self.entity.pos.load();
+        if let Some(player) = caller.get_player() {
+            world.play_sound_raw_expect(player, sound as u16, category, &position, 1.0, pitch);
+        } else {
+            world.play_sound_fine(sound, category, &position, 1.0, pitch);
+        }
+    }
+
+    /// The mob's own `getDeathSound` where it depends on its state, else the entity type's.
+    fn death_sound(&self, entity: &dyn EntityBase) -> Sound {
+        if let Some(sound_source) = entity.get_mob().and_then(|x| x.as_custom_sound())
+            && let Some(audio) = sound_source.death_sound()
+        {
+            return audio;
+        }
+
+        Self::death_sound_for_entity(self.entity.entity_type)
+    }
+
+    /// The mob's own `getHurtSound` where it depends on its state (the copper golem's oxidation
+    /// stage, `CopperGolem.java:389-391`), else the entity type's.
+    fn hurt_sound(&self, entity: &dyn EntityBase) -> Sound {
+        if let Some(sound_source) = entity.get_mob().and_then(|x| x.as_custom_sound())
+            && let Some(audio) = sound_source.hurt_sound()
+        {
+            return audio;
+        }
+
+        Self::hurt_sound_for_entity(self.entity.entity_type)
     }
 }
 
@@ -6855,40 +6931,6 @@ impl LivingEntity {
                 self.entity.mark_hurt();
             }
 
-            // `Mob.playHurtSound` (Mob.java:295-299) resets the idle-sound timer, so a mob
-            // that was just hit does not chirp immediately afterwards.
-            if let Some(mob) = caller.get_mob() {
-                mob.get_mob_entity()
-                    .ambient_sound_time
-                    .store(-mob.get_ambient_sound_interval(), Relaxed);
-            }
-            // `LivingEntity.playHurtSound` resolves `getHurtSound` on the concrete mob
-            // first so instance-dependent sounds win (e.g. the copper golem's oxidation
-            // stage, `CopperGolem.java:389-391`), then falls back to the static
-            // per-entity-type table.
-            let hurt_sound = caller
-                .get_mob()
-                .and_then(Mob::get_hurt_sound)
-                .unwrap_or_else(|| self.hurt_sound());
-            let pitch = caller.get_mob().map_or(1.0, Mob::get_sound_pitch);
-            // `LivingEntity.makeSound` passes `getVoicePitch` to the sound packet
-            // (`LivingEntity.java:1427-1434`).
-            // `Mob.playHurtSound` delegates to `LivingEntity.playHurtSound`, whose
-            // `makeSound` ultimately uses the entity's sound source (`Mob.java:295-299`;
-            // `LivingEntity.java:1427-1434`). Players retain their player category; mobs
-            // use the existing `Mob::get_sound_source` override.
-            let sound_category = hurt_sound_category(
-                caller.get_player().is_some(),
-                caller.get_mob().map(Mob::get_sound_source),
-            );
-            world.play_sound_fine(
-                hurt_sound,
-                sound_category,
-                &self.entity.pos.load(),
-                1.0,
-                pitch,
-            );
-
             // `LivingEntity.hurtServer` gates the default 0.4 knockback on the
             // `no_knockback` damage-type tag (LivingEntity.java:1247-1249) before calling
             // `dealDefaultKnockback` (LivingEntity.java:1290-1305). Without that gate a
@@ -7096,50 +7138,58 @@ impl LivingEntity {
             }
         }
 
-        // Check if the entity died and isn't protected by a death protection mechanic (ex. totem of undying)
-        if clamped_health <= 0.0
-            && (bypasses_cooldown_protection || !self.try_use_death_protector(caller))
-        {
-            *self
-                .death_message
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            if let Some(server) = world.server.upgrade() {
-                if let Some(player) = caller.get_player()
-                    && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
-                {
-                    let mut player_death_event =
-                        crate::plugin::api::events::entity::entity_death::PlayerDeathEvent::new(
-                            player_arc,
-                            self.get_death_message(caller),
+        // Check if the entity died and isn't protected by a death protection mechanic (ex. totem
+        // of undying).
+        // The death sound replaces the hurt sound, and a totem plays neither
+        // (`LivingEntity.java:1252-1264`).
+        if clamped_health <= 0.0 {
+            if bypasses_cooldown_protection || !self.try_use_death_protector(caller) {
+                *self
+                    .death_message
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                if let Some(server) = world.server.upgrade() {
+                    if let Some(player) = caller.get_player()
+                        && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
+                    {
+                        let mut player_death_event =
+                            crate::plugin::api::events::entity::entity_death::PlayerDeathEvent::new(
+                                player_arc,
+                                self.get_death_message(caller),
+                                0,
+                            );
+                        server
+                            .plugin_manager
+                            .fire_blocking(&server, &mut player_death_event);
+                        if player_death_event.cancelled {
+                            // The death does not happen, so the player must not be left at zero
+                            // health.
+                            self.set_health(max_h);
+                            return true;
+                        }
+                        *self
+                            .death_message
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            Some(player_death_event.death_message);
+                    }
+                    let mut death_event =
+                        crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
+                            self.entity.entity_id,
                             0,
                         );
                     server
                         .plugin_manager
-                        .fire_blocking(&server, &mut player_death_event);
-                    if player_death_event.cancelled {
-                        // The death does not happen, so the player must not be left at zero
-                        // health.
-                        self.set_health(max_h);
-                        return true;
-                    }
-                    *self
-                        .death_message
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        Some(player_death_event.death_message);
+                        .fire_blocking(&server, &mut death_event);
                 }
-                let mut death_event =
-                    crate::plugin::api::events::entity::entity_death::EntityDeathEvent::new(
-                        self.entity.entity_id,
-                        0,
-                    );
-                server
-                    .plugin_manager
-                    .fire_blocking(&server, &mut death_event);
-            }
 
-            self.on_death(damage_type, source, cause);
+                if play_sound {
+                    self.make_sound(caller, self.death_sound(caller));
+                }
+                self.on_death(damage_type, source, cause);
+            }
+        } else if play_sound {
+            self.play_hurt_sound(caller);
         }
 
         // Armor durability wear uses the pre-armor-absorb increment, matching vanilla's
@@ -7219,6 +7269,10 @@ impl EntityBase for LivingEntity {
         self.get_attribute_value(&Attributes::GRAVITY)
     }
 
+    /// Advances the living entity by one tick: base entity tick, movement and
+    /// physics while alive (still applied during the 20-tick death animation so
+    /// knockback lands), velocity coalescing, status effects, void damage, and
+    /// death-animation completion.
     #[allow(clippy::too_many_lines)]
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         self.entity.tick(caller, server);
@@ -7650,13 +7704,14 @@ impl EntityBase for LivingEntity {
                     // respawn. Removing one here breaks reconnecting while dead.
                     return;
                 }
-                // Only send death particles once (on the exact tick death_time reaches 20)
-                // and then remove the entity, preventing entity_event spam.
-                if time == 20 && !self.entity.removed.swap(true, Ordering::Relaxed) {
+                // `LivingEntity.tickDeath` (`LivingEntity.java:572-578`) sends the POOF event once
+                // the animation is over. The death event itself went out in `on_death`; sending
+                // it again would restart the animation on the client.
+                if time >= 20 && !self.entity.removed.swap(true, Ordering::Relaxed) {
                     self.entity.world.load().send_entity_status(
                         &self.entity,
-                        EntityStatus::Death,
-                        Some(ActorEventID::Death),
+                        EntityStatus::Poof,
+                        None,
                     );
                     self.entity.remove();
                 }
@@ -9529,7 +9584,7 @@ mod tests {
     #[test]
     fn hurt_sound_for_entity_defaults_to_generic_hurt() {
         assert_eq!(
-            LivingEntity::hurt_sound_for_entity(&EntityType::CREEPER),
+            LivingEntity::hurt_sound_for_entity(&EntityType::ITEM),
             Sound::EntityGenericHurt
         );
     }

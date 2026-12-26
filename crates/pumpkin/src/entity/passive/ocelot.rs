@@ -192,6 +192,10 @@ impl Mob for OcelotEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// Vanilla `Ocelot.customServerAiStep` (`Ocelot.java:116-133`) is byte-identical to
     /// `Cat.customServerAiStep`, so both share one implementation.
     fn mob_tick(&self, _caller: &dyn EntityBase) {

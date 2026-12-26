@@ -613,4 +613,52 @@ mod tests {
         assert_eq!(restored.old_diameter, 512.0);
         assert_eq!(restored.new_diameter, 512.0);
     }
+
+    fn centered_border(diameter: f64) -> Worldborder {
+        Worldborder::new(0.0, 0.0, diameter, 0, 5, 300)
+    }
+
+    /// `find_safe_location` only falls through to the `clamp_block` fallback
+    /// because a zero-width border rejects every candidate it scans: `contains`
+    /// reduces to `x >= center && x < center`, which no coordinate satisfies.
+    #[test]
+    fn a_zero_width_border_contains_no_block() {
+        let border = centered_border(0.0);
+
+        assert!(!border.contains_block(0, 0));
+        assert!(
+            (-32..=32).all(|x| (-32..=32).all(|z| !border.contains_block(x, z))),
+            "a zero-width border should contain no block in the portal search area"
+        );
+    }
+
+    /// `/worldborder set 0` is accepted, because the command's consumer is
+    /// `BoundedNumArgumentConsumer::new().min(0.0)` and that bound is inclusive.
+    #[test]
+    fn clamp_block_handles_a_zero_width_border() {
+        let border = centered_border(0.0);
+
+        // `Mth.clamp(x, 0, 0 - 1.0E-5)` (`WorldBorder.clampVec3ToBound`): below the lower bound
+        // it returns that bound, anywhere else the upper one, which lies in block -1.
+        assert_eq!(border.clamp_block(0, 0), (-1, -1));
+        assert_eq!(border.clamp_block(100, -100), (-1, 0));
+    }
+
+    /// A centre off the block grid puts both edges inside the same block, so the
+    /// border spans no block boundary even though its diameter is not zero.
+    #[test]
+    fn clamp_block_handles_a_border_narrower_than_one_block() {
+        let border = Worldborder::new(0.5, 0.5, 0.5, 0, 5, 300);
+
+        assert_eq!(border.clamp_block(100, -100), (0, 0));
+    }
+
+    #[test]
+    fn clamp_block_still_clamps_a_normal_border() {
+        let border = centered_border(10.0);
+
+        assert_eq!(border.clamp_block(100, 100), (4, 4));
+        assert_eq!(border.clamp_block(-100, -100), (-5, -5));
+        assert_eq!(border.clamp_block(2, -3), (2, -3));
+    }
 }

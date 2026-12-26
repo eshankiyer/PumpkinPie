@@ -90,6 +90,7 @@ pub mod area_effect_cloud;
 pub mod attributes;
 pub mod boss;
 pub mod breath;
+pub mod custom_sound;
 pub mod decoration;
 pub mod effect;
 pub mod experience_orb;
@@ -140,6 +141,17 @@ pub const fn equipment_break_status(slot: &EquipmentSlot) -> EntityStatus {
         EquipmentSlot::Feet(_) => EntityStatus::FeetBreak,
         EquipmentSlot::Body(_) => EntityStatus::BodyBreak,
         EquipmentSlot::Saddle(_) => EntityStatus::SaddleBreak,
+    }
+}
+
+impl dyn EntityBase + '_ {
+    /// Vanilla `Entity.isAlliedTo` (`Entity.java:2762-2764`). Inherent on the trait object so both
+    /// sides can be `&dyn EntityBase`.
+    #[must_use]
+    pub fn is_allied_to(&self, other: &dyn EntityBase) -> bool {
+        self.get_entity().entity_id == other.get_entity().entity_id
+            || self.considers_entity_as_ally(other)
+            || other.considers_entity_as_ally(self)
     }
 }
 
@@ -222,15 +234,13 @@ fn team_allows_push(
     pusher_team_name: Option<&str>,
     other: &dyn EntityBase,
 ) -> bool {
-    use crate::world::scoreboard::{
-        CollisionRule, collision_rule_permits_push, entity_scoreboard_name,
-    };
+    use crate::world::scoreboard::{CollisionRule, collision_rule_permits_push};
 
     if matches!(pusher_rule, CollisionRule::Never) {
         return false;
     }
 
-    let other_name = entity_scoreboard_name(other);
+    let other_name = other.get_scoreboard_name();
     let scoreboard = world
         .scoreboard
         .lock()
@@ -258,7 +268,7 @@ fn pusher_team_state(
     Option<String>,
     bool,
 ) {
-    use crate::world::scoreboard::{CollisionRule, entity_scoreboard_name};
+    use crate::world::scoreboard::CollisionRule;
 
     let scoreboard = world
         .scoreboard
@@ -267,7 +277,7 @@ fn pusher_team_state(
     if scoreboard.get_teams().is_empty() {
         return (CollisionRule::Always, None, false);
     }
-    let pusher_name = entity_scoreboard_name(pusher);
+    let pusher_name = pusher.get_scoreboard_name();
     let team = scoreboard.get_team_for_scoreboard_name(&pusher_name);
     (
         team.map_or(CollisionRule::Always, |t| t.collision_rule),
@@ -570,6 +580,83 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
 
     fn get_mob(&self) -> Option<&dyn mob::Mob> {
         None
+    }
+
+    /// The name scores and teams are stored under: a player's name, otherwise the UUID
+    /// (vanilla `Entity.getScoreboardName`, `Entity.java:3259-3262`).
+    fn get_scoreboard_name(&self) -> String {
+        self.get_player().map_or_else(
+            || self.get_entity().get_scoreboard_name(),
+            |player| player.gameprofile.name.clone(),
+        )
+    }
+
+    fn get_team(&self) -> Option<crate::world::scoreboard::Team> {
+        if let Some(player) = self.get_player() {
+            return player.get_team();
+        }
+        let world = self.get_entity().world.load();
+        let scoreboard = world
+            .scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if scoreboard.get_teams().is_empty() {
+            return None;
+        }
+        let own_team = scoreboard
+            .get_entity_team(&self.get_scoreboard_name())
+            .cloned();
+        drop(scoreboard);
+        own_team.or_else(|| self.get_team_owner()?.get_team())
+    }
+
+    /// The owner whose team a tame `TamableAnimal` without a team of its own counts for
+    /// (`TamableAnimal.getTeam`, `TamableAnimal.java:190-204`).
+    fn get_team_owner(&self) -> Option<Arc<dyn EntityBase>> {
+        let mob = self.get_mob().filter(|mob| mob.is_tamed())?;
+        let owner_uuid = mob.get_owner_uuid()?;
+        let world = self.get_entity().world.load();
+        let owner: Arc<dyn EntityBase> = match world.get_player_by_uuid(owner_uuid) {
+            Some(player) => player,
+            None => world.get_entity_by_uuid(owner_uuid)?,
+        };
+        (owner.get_entity().entity_id != self.get_entity().entity_id).then_some(owner)
+    }
+
+    /// The team name alone, which is all the ally checks need. Worth having because
+    /// they run once per candidate of every target search, and a `Team` is expensive
+    /// to clone.
+    fn get_team_name(&self) -> Option<String> {
+        if let Some(player) = self.get_player() {
+            return player.get_team_name();
+        }
+        let world = self.get_entity().world.load();
+        let scoreboard = world
+            .scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if scoreboard.get_teams().is_empty() {
+            return None;
+        }
+        let own_team = scoreboard
+            .get_entity_team(&self.get_scoreboard_name())
+            .map(|team| team.name.clone());
+        drop(scoreboard);
+        own_team.or_else(|| self.get_team_owner()?.get_team_name())
+    }
+
+    fn considers_entity_as_ally(&self, other: &dyn EntityBase) -> bool {
+        // `TamableAnimal.considersEntityAsAlly` (`TamableAnimal.java:207-220`): the owner, or
+        // whoever the owner considers an ally.
+        if let Some(owner) = self.get_team_owner() {
+            return owner.get_entity().entity_id == other.get_entity().entity_id
+                || owner.considers_entity_as_ally(other);
+        }
+        let team = self.get_team_name();
+        (team.is_some() && team == other.get_team_name())
+            || self
+                .get_mob()
+                .is_some_and(|mob| mob.mob_considers_entity_as_ally(other))
     }
 
     fn tick_in_void(&self, _dyn_self: &dyn EntityBase) {
@@ -5688,6 +5775,25 @@ impl Entity {
             pos.y + f64::from(self.entity_dimension.load().eye_height),
             pos.z,
         )
+    }
+
+    /// Vanilla `LivingEntity.hasLineOfSight` (`LivingEntity.java:3327-3343`): both entities are in
+    /// the same world, at most 128 blocks apart, and no collision shape (`ClipContext.Block.COLLIDER`)
+    /// lies between the two eye positions. Uncached; mobs ask through their `Sensing`.
+    #[must_use]
+    pub fn has_line_of_sight(&self, other: &Self) -> bool {
+        let from = self.get_eye_pos();
+        let to = other.get_eye_pos();
+        if from.squared_distance_to_vec(&to) > 128.0 * 128.0 {
+            return false;
+        }
+        let world = self.world.load_full();
+        Arc::ptr_eq(&world, &other.world.load_full())
+            && world
+                .raycast_collision(from, to, |block_pos, world| {
+                    !world.get_block_state(block_pos).collision_shapes.is_empty()
+                })
+                .is_none()
     }
 
     pub fn get_eye_y(&self) -> f64 {

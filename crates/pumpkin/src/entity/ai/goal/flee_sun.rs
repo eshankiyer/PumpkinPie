@@ -141,8 +141,8 @@ impl Goal for FleeSunGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let navigator = mob.get_mob_entity().navigator.lock().unwrap();
-        !navigator.is_idle()
+        let is_idle = mob.is_navigator_idle();
+        !is_idle
     }
 
     fn start(&mut self, mob: &dyn Mob) {

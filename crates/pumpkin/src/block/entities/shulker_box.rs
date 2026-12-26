@@ -23,6 +23,7 @@ pub struct ShulkerBoxBlockEntity {
     pub position: BlockPos,
     pub items: RwLock<[ItemStack; Self::INVENTORY_SIZE]>,
     pub dirty: AtomicBool,
+    pub comparator_dirty: AtomicBool,
 
     /// `ShulkerBoxBlockEntity.updateAnimation` (`ShulkerBoxBlockEntity.java:66-100`) advances
     /// the animation status over ten ticks after each viewer-count block event.
@@ -70,6 +71,7 @@ impl BlockEntity for ShulkerBoxBlockEntity {
             dirty: AtomicBool::new(false),
             animation_status: AtomicU8::new(AnimationStatus::Closed as u8),
             animation_ticks: AtomicU8::new(0),
+            comparator_dirty: AtomicBool::new(false),
             viewers: ViewerCountTracker::new(),
             loot_table: StdMutex::new(loot_table),
             loot_table_seed: nbt.get_long("LootTableSeed").unwrap_or(0),
@@ -120,6 +122,14 @@ impl BlockEntity for ShulkerBoxBlockEntity {
 
     fn get_inventory(self: Arc<Self>) -> Option<Arc<dyn Inventory>> {
         Some(self)
+    }
+
+    fn is_comparator_dirty(&self) -> bool {
+        self.comparator_dirty.load(Ordering::Relaxed)
+    }
+
+    fn clear_comparator_dirty(&self) {
+        self.comparator_dirty.store(false, Ordering::Relaxed);
     }
 
     fn is_dirty(&self) -> bool {
@@ -195,6 +205,7 @@ impl ShulkerBoxBlockEntity {
             dirty: AtomicBool::new(false),
             animation_status: AtomicU8::new(AnimationStatus::Closed as u8),
             animation_ticks: AtomicU8::new(0),
+            comparator_dirty: AtomicBool::new(false),
             viewers: ViewerCountTracker::new(),
             loot_table: StdMutex::new(None),
             loot_table_seed: 0,
@@ -362,6 +373,7 @@ impl Inventory for ShulkerBoxBlockEntity {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.comparator_dirty.store(true, Ordering::Relaxed);
     }
 
     fn as_any(&self) -> &dyn Any {

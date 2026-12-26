@@ -205,6 +205,10 @@ impl Mob for ChickenEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+        Some(self)
+    }
+
     fn is_chicken_jockey(&self) -> bool {
         self.chicken_jockey.load(Ordering::Relaxed)
     }

@@ -43,7 +43,7 @@ impl TurtleTravelGoal {
         let angle_center = direction.z.atan2(direction.x) - std::f64::consts::FRAC_PI_2;
         let mut random = mob.get_random();
         let mut best = None;
-        let mut best_weight = f64::NEG_INFINITY;
+        let mut best_weight = f32::NEG_INFINITY;
 
         for _ in 0..10 {
             let angle = angle_center + (2.0 * random.random::<f64>() - 1.0) * max_angle;

@@ -7,14 +7,14 @@ use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
 use super::{Controls, Goal, to_goal_ticks};
-use crate::entity::{ai::pathfinder::NavigatorGoal, mob::Mob, passive::equine::AbstractHorse};
+use crate::entity::{
+    ai::pathfinder::NavigatorGoal, ai::util::default_random_pos, mob::Mob,
+    passive::equine::AbstractHorse,
+};
 
-/// `RunAroundLikeCrazyGoal`'s `DefaultRandomPos.getPos(horse, 5, 4)` horizontal/vertical search
-/// radii. Simplified the same way `EscapeDangerGoal`/`SilverfishMergeWithStoneGoal` simplify
-/// `DefaultRandomPos` elsewhere in this codebase: a direct random offset rather than a
-/// pathfinder-validated candidate search.
-const HORIZONTAL_RANGE: f64 = 5.0;
-const VERTICAL_RANGE: f64 = 4.0;
+/// `RunAroundLikeCrazyGoal`'s `DefaultRandomPos.getPos(horse, 5, 4)` search radii.
+const HORIZONTAL_RANGE: i32 = 5;
+const VERTICAL_RANGE: i32 = 4;
 
 /// `RunAroundLikeCrazyGoal.java`'s `nextInt(adjustedTickDelay(50)) == 0` buck-check roll.
 const BUCK_CHECK_INTERVAL: i32 = 50;
@@ -46,16 +46,6 @@ impl<T: AbstractHorse + Mob + ?Sized> RunAroundLikeCrazyGoal<T> {
             target: None,
         })
     }
-
-    /// `DefaultRandomPos.getPos(horse, 5, 4)`, simplified per the module doc comment.
-    fn find_target(mob: &dyn Mob) -> Vector3<f64> {
-        let pos = mob.get_entity().pos.load();
-        let mut rng = mob.get_random();
-        let dx = rng.random_range(-HORIZONTAL_RANGE..=HORIZONTAL_RANGE);
-        let dy = rng.random_range(-VERTICAL_RANGE..=VERTICAL_RANGE);
-        let dz = rng.random_range(-HORIZONTAL_RANGE..=HORIZONTAL_RANGE);
-        Vector3::new(pos.x + dx, pos.y + dy, pos.z + dz)
-    }
 }
 
 impl<T: AbstractHorse + Mob + ?Sized + Send + Sync + 'static> Goal for RunAroundLikeCrazyGoal<T> {
@@ -71,8 +61,8 @@ impl<T: AbstractHorse + Mob + ?Sized + Send + Sync + 'static> Goal for RunAround
             return false;
         }
 
-        self.target = Some(Self::find_target(mob));
-        true
+        self.target = default_random_pos::get_pos(mob, HORIZONTAL_RANGE, VERTICAL_RANGE);
+        self.target.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
@@ -82,7 +72,7 @@ impl<T: AbstractHorse + Mob + ?Sized + Send + Sync + 'static> Goal for RunAround
         if AbstractHorse::is_tamed(&*horse) {
             return false;
         }
-        if mob.get_mob_entity().navigator.lock().unwrap().is_idle() {
+        if mob.is_navigator_idle() {
             return false;
         }
         mob.get_entity().has_passengers()

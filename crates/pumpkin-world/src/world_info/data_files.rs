@@ -500,7 +500,7 @@ fn json_to_nbt(value: &Value) -> Option<NbtTag> {
     }
 }
 
-fn nbt_to_json(tag: &NbtTag) -> Option<Value> {
+pub(super) fn nbt_to_json(tag: &NbtTag) -> Option<Value> {
     match tag {
         NbtTag::End => None,
         NbtTag::Byte(value) => Some(Value::Number(Number::from(*value))),

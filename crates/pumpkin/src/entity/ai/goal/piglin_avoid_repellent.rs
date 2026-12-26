@@ -12,10 +12,6 @@
 //! - `SetWalkTargetAwayFrom` re-picks a walk target every tick while the memory is present; here
 //!   the scan is throttled to `SCAN_INTERVAL_TICKS`, the same throttle `hoglin.rs` already
 //!   applies to its own identical repellent scan (17x17x9 block reads is not a per-tick cost).
-//! - The flee position comes from `AvoidEntityGoal::find_flee_position`
-//!   (`NoPenaltyTargeting.findFrom`), while vanilla's `SetWalkTargetAwayFrom` uses
-//!   `DefaultRandomPos.getPosAway` with a radius of 8. Both pick a random reachable point in a
-//!   cone facing away; the search radius differs.
 
 use pumpkin_data::Block;
 use pumpkin_data::block_properties::CampfireLikeProperties;
@@ -23,9 +19,9 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
-use super::avoid_entity::AvoidEntityGoal;
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::land_random_pos;
 use crate::entity::mob::Mob;
 use crate::world::World;
 
@@ -68,7 +64,7 @@ impl PiglinAvoidRepellentGoal {
 
     /// `BlockPos.findClosestMatch`: the nearest match, so the box is scanned in full and the
     /// closest hit wins rather than the first.
-    fn find_nearest_repellent(mob: &dyn Mob) -> Option<BlockPos> {
+    pub fn find_nearest_repellent(mob: &dyn Mob) -> Option<BlockPos> {
         let entity = mob.get_entity();
         let world = entity.world.load();
         let center = entity.block_pos.load();
@@ -90,6 +86,14 @@ impl PiglinAvoidRepellentGoal {
         }
         best.map(|(_, pos)| pos)
     }
+
+    /// `SetWalkTargetAwayFrom` tries `LandRandomPos.getPosAway(body, 16, 7, avoidPosition)` up to
+    /// ten times.
+    fn find_flee_position(mob: &dyn Mob, repellent: &BlockPos) -> Option<Vector3<f64>> {
+        (0..10).find_map(|_| {
+            land_random_pos::get_pos_away(mob, 0.0, 16.0, 7, repellent.to_centered_f64())
+        })
+    }
 }
 
 impl Default for PiglinAvoidRepellentGoal {
@@ -109,8 +113,7 @@ impl Goal for PiglinAvoidRepellentGoal {
         let Some(repellent) = Self::find_nearest_repellent(mob) else {
             return false;
         };
-        let Some(flee_pos) = AvoidEntityGoal::find_flee_position(mob, &repellent.to_centered_f64())
-        else {
+        let Some(flee_pos) = Self::find_flee_position(mob, &repellent) else {
             return false;
         };
         self.flee_pos = Some(flee_pos);

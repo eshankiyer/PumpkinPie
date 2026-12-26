@@ -158,7 +158,7 @@ impl RangedCrossbowAttackGoal {
             &shooter.pos.load(),
             1.0,
             1.0,
-            0.0,
+            0,
         );
         world.broadcast_to_chunk(shooter.chunk_pos.load(), &sound);
     }

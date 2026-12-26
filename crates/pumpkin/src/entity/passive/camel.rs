@@ -329,6 +329,11 @@ impl Mob for CamelEntity {
         &self.mob_entity
     }
 
+    /// `Animal.getWalkTargetValue` (`Animal.java:92-94`).
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        super::animal::animal_walk_target_value(&self.get_entity().world.load(), pos)
+    }
+
     /// `AbstractHorse.getControllingPassenger` (`AbstractHorse.java:961-962`), which Camel
     /// inherits unchanged: a saddled camel is controlled by its first player passenger.
     fn has_controlling_passenger(&self) -> bool {

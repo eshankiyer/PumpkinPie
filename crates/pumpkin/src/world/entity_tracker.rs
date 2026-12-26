@@ -15,9 +15,11 @@ use pumpkin_protocol::java::client::play::{
 };
 use pumpkin_protocol::{BClientPacket, ClientPacket};
 use pumpkin_util::math::get_section_cord;
+use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::version::JavaMinecraftVersion;
 use pumpkin_world::cylindrical_chunk_iterator::Cylindrical;
+use rustc_hash::FxHashSet;
 use uuid::Uuid;
 
 use crate::entity::EntityBase;
@@ -171,15 +173,36 @@ impl TrackedEntity {
         }
         let is_visible = self.is_in_view_distance(viewer)
             && self.is_in_tracking_range(player)
-            && self.broadcast_to_player(player);
+            && self.broadcast_to_player(player)
+            && self.is_chunk_ready(player);
+        let mut newly_paired = false;
         if is_visible {
             if self.seen_by.insert(*player_id) {
                 self.add_pairing(player);
+                newly_paired = true;
             }
         } else if self.seen_by.remove(player_id).is_some() {
             self.remove_pairing(player);
         }
         drop(removed);
+
+        // The client knows the entity now, so a passenger link to it is valid. Mounting sends
+        // packets to the viewers and calls plugins, so it runs without the lock.
+        if newly_paired {
+            player.try_restore_vehicle(&self.entity);
+        }
+    }
+
+    /// The sender half of `ChunkMap.isChunkTracked` (`ChunkMap.java:227-229`): an entity is not
+    /// spawned before the chunk it stands in. [`EntityTracker::update_player_chunks`] pairs it
+    /// once the chunk is on its way.
+    fn is_chunk_ready(&self, player: &Player) -> bool {
+        let chunk = self.entity.get_entity().chunk_pos.load();
+        player
+            .chunk_sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_chunk_ready(&chunk)
     }
 
     fn horizontal_distance_squared(&self, player: &Player) -> f64 {
@@ -190,7 +213,7 @@ impl TrackedEntity {
         dx.mul_add(dx, dz * dz)
     }
 
-    /// The view-distance half of `visibleRange` and `ChunkMap.isChunkTracked`
+    /// The view-distance half of `visibleRange` and the view half of `ChunkMap.isChunkTracked`
     /// (`ChunkMap.java:227-229,1390-1397`).
     fn is_in_view_distance(&self, viewer: &Viewer<'_>) -> bool {
         let chunk = self.entity.get_entity().chunk_pos.load();
@@ -619,6 +642,19 @@ impl EntityTracker {
         {
             for other in self.snapshot().iter() {
                 other.update_viewer(&viewer);
+            }
+        }
+    }
+
+    /// Pairs entities in chunks whose packet was just queued for `player`.
+    pub fn update_player_chunks(&self, player: &Arc<Player>, chunks: &[Vector2<i32>]) {
+        let Some(viewer) = Viewer::new(player) else {
+            return;
+        };
+        let chunks: FxHashSet<_> = chunks.iter().copied().collect();
+        for tracked in self.snapshot().iter() {
+            if chunks.contains(&tracked.entity.get_entity().chunk_pos.load()) {
+                tracked.update_viewer(&viewer);
             }
         }
     }

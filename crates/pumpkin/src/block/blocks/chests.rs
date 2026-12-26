@@ -246,7 +246,7 @@ fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8>
     // a blocked chest (solid block above / sitting cat) combines to `acceptNone`, so its
     // comparator reads 0 rather than the fill level.
     if is_chest_blocked(args.world, args.position) {
-        return None;
+        return Some(0);
     }
 
     let state = args.world.get_block_state_id(args.position);
@@ -260,8 +260,14 @@ fn get_chest_comparator_output(args: &GetComparatorOutputArgs<'_>) -> Option<u8>
         ChestType::Right => Some(chest_props.facing.rotate_counter_clockwise()),
     };
 
+    // The same goes for the other half of a double chest.
     if let Some(direction) = connected_towards
-        && !is_chest_blocked(args.world, &args.position.offset(direction.to_offset()))
+        && is_chest_blocked(args.world, &args.position.offset(direction.to_offset()))
+    {
+        return Some(0);
+    }
+
+    if let Some(direction) = connected_towards
         && let Some(second_inventory) = args
             .world
             .get_block_entity(&args.position.offset(direction.to_offset()))

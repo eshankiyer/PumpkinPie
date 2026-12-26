@@ -99,13 +99,9 @@ impl GhastNearestPlayerTargetGoal {
         let mut result = None;
         for player in candidates {
             if within_vertical_range(player.get_entity().pos.load().y, ghast_y)
-                && !TrackTargetGoal::is_allied(mob, player.as_ref())
-                && mob.can_attack(player.get_entity())
-                && self.target_predicate.test(
-                    &world,
-                    Some(&mob_entity.living_entity),
-                    &player.living_entity,
-                )
+                && self
+                    .target_predicate
+                    .test(&world, Some(mob), player.as_ref())
             {
                 result = Some(player as Arc<dyn EntityBase>);
                 break;

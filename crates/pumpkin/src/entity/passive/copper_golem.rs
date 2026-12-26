@@ -30,6 +30,7 @@ use crate::entity::{
         interact_with_door::InteractWithDoorGoal, look_at_entity::LookAtEntityGoal,
         transport_items::TransportItemsGoal, wander_around::WanderAroundGoal,
     },
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity},
 };
 use crate::world::World;
@@ -116,7 +117,7 @@ impl CopperWeatherState {
     /// sounds (`CopperGolemOxidationLevels.java:9-24`); weathered and oxidized swap in
     /// their own sets (`CopperGolemOxidationLevels.java:25-40`). Consumed server-side by
     /// `CopperGolem.getHurtSound` (`CopperGolem.java:389-391`), which Pumpkin reaches via
-    /// the [`Mob::get_hurt_sound`] override below.
+    /// the [`CustomSound`] implementation below.
     #[must_use]
     pub(crate) const fn oxidation_level_hurt_sound(self) -> Sound {
         match self {
@@ -124,6 +125,17 @@ impl CopperWeatherState {
             Self::Oxidized => Sound::EntityCopperGolemOxidizedHurt,
             // Unaffected and Exposed both use the base set.
             Self::Unaffected | Self::Exposed => Sound::EntityCopperGolemHurt,
+        }
+    }
+
+    /// The death-sound column of the same table, consumed by `CopperGolem.getDeathSound`
+    /// through the [`CustomSound`] implementation below.
+    #[must_use]
+    pub(crate) const fn oxidation_level_death_sound(self) -> Sound {
+        match self {
+            Self::Weathered => Sound::EntityCopperGolemWeatheredDeath,
+            Self::Oxidized => Sound::EntityCopperGolemOxidizedDeath,
+            Self::Unaffected | Self::Exposed => Sound::EntityCopperGolemDeath,
         }
     }
 
@@ -443,7 +455,24 @@ impl NBTStorage for CopperGolemEntity {
     }
 }
 
+/// `CopperGolem.getHurtSound` / `getDeathSound` (`CopperGolem.java:389-396`): both follow the
+/// oxidation stage through `CopperGolemOxidationLevels.getOxidationLevel`. The generated table has
+/// neither for the copper golem.
+impl CustomSound for CopperGolemEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(self.weather_state().oxidation_level_hurt_sound())
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(self.weather_state().oxidation_level_death_sound())
+    }
+}
+
 impl Mob for CopperGolemEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -452,14 +481,6 @@ impl Mob for CopperGolemEntity {
     /// the statue-created spawn and ordinary mob finalization paths.
     fn get_spawn_sound(&self) -> Option<Sound> {
         Some(Sound::EntityCopperGolemSpawn)
-    }
-
-    /// `CopperGolem.getHurtSound` (`CopperGolem.java:389-391`): the hurt sound follows the
-    /// oxidation stage through `CopperGolemOxidationLevels.getOxidationLevel`. The generated
-    /// `COPPER_GOLEM.hurt_sound` is `None`, so without this override the mob plays the
-    /// generic hurt sound.
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(self.weather_state().oxidation_level_hurt_sound())
     }
 
     /// `CopperGolem.playStepSound` (`CopperGolem.java:399-401`): the step sound also

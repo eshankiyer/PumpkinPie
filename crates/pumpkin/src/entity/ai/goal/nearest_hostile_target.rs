@@ -144,14 +144,9 @@ impl NearestHostileTargetGoal {
 
         let mut result = None;
         for entity in candidates {
-            // Vanilla `TargetingConditions.test` (combat branch, `TargetingConditions.java:78`)
-            // consults `targeter.canAttack(target)` before the rest of the predicate.
-            if let Some(living) = entity.get_living_entity()
-                && !TrackTargetGoal::is_allied(mob, entity.as_ref())
-                && mob.can_attack(entity.get_entity())
-                && self
-                    .target_predicate
-                    .test(&world, Some(&mob_entity.living_entity), living)
+            if self
+                .target_predicate
+                .test(&world, Some(mob), entity.as_ref())
             {
                 result = Some(entity);
                 break;

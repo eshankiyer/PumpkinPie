@@ -33,6 +33,7 @@ pub struct ChiseledBookshelfBlockEntity {
     /// `updateState` has not run yet; `-1` when none. Consumed by `update_state`.
     pub pending_slot: AtomicI8,
     pub dirty: AtomicBool,
+    pub comparator_dirty: AtomicBool,
 }
 
 const LAST_INTERACTED_SLOT: &str = "last_interacted_slot";
@@ -56,6 +57,7 @@ impl BlockEntity for ChiseledBookshelfBlockEntity {
             last_interacted_slot: AtomicI8::new(-1),
             pending_slot: AtomicI8::new(-1),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         };
         pumpkin_inventory::sync_read_items_from_nbt(
             nbt,
@@ -89,6 +91,14 @@ impl BlockEntity for ChiseledBookshelfBlockEntity {
         Some(self as Arc<dyn Inventory>)
     }
 
+    fn is_comparator_dirty(&self) -> bool {
+        self.comparator_dirty.load(Ordering::Relaxed)
+    }
+
+    fn clear_comparator_dirty(&self) {
+        self.comparator_dirty.store(false, Ordering::Relaxed);
+    }
+
     fn is_dirty(&self) -> bool {
         self.dirty.load(Ordering::Relaxed)
     }
@@ -114,6 +124,7 @@ impl ChiseledBookshelfBlockEntity {
             last_interacted_slot: AtomicI8::new(-1),
             pending_slot: AtomicI8::new(-1),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         }
     }
 
@@ -263,6 +274,7 @@ impl Inventory for ChiseledBookshelfBlockEntity {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.comparator_dirty.store(true, Ordering::Relaxed);
     }
 
     fn as_any(&self) -> &dyn Any {

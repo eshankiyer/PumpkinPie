@@ -538,7 +538,7 @@ pub enum BlockPlacingError {
     BlockOutOfWorld,
 }
 
-fn block_item_place_sound(block: &Block) -> (Sound, f32, f32) {
+pub(crate) fn block_item_place_sound(block: &Block) -> (Sound, f32, f32) {
     // BlockItem gets the sound and its volume/pitch from the placed state's SoundType
     // (`BlockItem.java:86-87,93-94`). The generated block data does not retain SoundType, so the
     // exact generated `block.<name>.place` event is tried first (it is the block's own SoundType),
@@ -553,6 +553,12 @@ fn block_item_place_sound(block: &Block) -> (Sound, f32, f32) {
         _ => (family_volume, family_pitch),
     };
     (sound, f32::midpoint(volume, 1.0), pitch * 0.8)
+}
+
+pub(crate) fn can_replace_with_other_block(block: &Block, state: &BlockState) -> bool {
+    // `MultifaceBlock.canBeReplaced` (`MultifaceBlock.java:175-177`) accepts every item but the
+    // block's own; of those blocks only the sculk vein lacks the replaceable state flag.
+    block == &Block::SCULK_VEIN || state.replaceable()
 }
 
 impl BlockRegistry {
@@ -619,7 +625,7 @@ impl BlockRegistry {
             || resource_name.ends_with("_raft")
     }
 
-    fn has_blocking_entity_in_box(world: &World, placed_box: &BoundingBox) -> bool {
+    pub(crate) fn has_blocking_entity_in_box(world: &World, placed_box: &BoundingBox) -> bool {
         let players = world.players.load();
         if players.iter().any(|player| {
             Self::entity_blocks_block_placement(player.as_ref())
@@ -761,7 +767,7 @@ impl BlockRegistry {
                 player,
             )
             .then_some(BlockIsReplacing::Itself(clicked_block_state.id))
-        } else if clicked_block_state.replaceable() {
+        } else if can_replace_with_other_block(clicked_block, clicked_block_state) {
             if clicked_block == &Block::WATER {
                 use pumpkin_data::block_properties::WaterLikeProperties;
                 let water_props = WaterLikeProperties::from_state_id(clicked_block_state.id);
@@ -792,7 +798,7 @@ impl BlockRegistry {
                     )
                     .then_some(BlockIsReplacing::Itself(previous_block_state.id))
                 } else {
-                    previous_block_state.replaceable().then(|| {
+                    can_replace_with_other_block(previous_block, previous_block_state).then(|| {
                         if previous_block == &Block::WATER {
                             use pumpkin_data::block_properties::WaterLikeProperties;
                             let water_props =
@@ -930,7 +936,7 @@ impl BlockRegistry {
         world.play_bedrock_level_sound(
             "place",
             &final_block_pos.to_centered_f64(),
-            i32::from(BlockState::to_be_network_id(new_state)),
+            BlockState::to_be_network_id(new_state) as i32,
         );
 
         self.player_placed(
@@ -1812,5 +1818,42 @@ mod test {
         assert!(placement_gamemode_allowed(GameMode::Adventure, true));
         assert!(!placement_gamemode_allowed(GameMode::Spectator, true));
         assert!(!placement_gamemode_allowed(GameMode::Spectator, false));
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::can_replace_with_other_block;
+    use pumpkin_data::{Block, BlockState, block_properties::GlowLichenLikeProperties};
+
+    #[test]
+    fn sculk_vein_can_be_replaced_when_dry_or_waterlogged() {
+        let block = &Block::SCULK_VEIN;
+        for waterlogged in [false, true] {
+            let mut properties = GlowLichenLikeProperties::default(block);
+            properties.down = true;
+            properties.waterlogged = waterlogged;
+            let state = BlockState::from_id(properties.to_state_id(block));
+            assert!(!state.replaceable());
+            assert!(can_replace_with_other_block(block, state));
+        }
+    }
+
+    #[test]
+    fn other_blocks_keep_their_replacement_flags() {
+        for (block, expected) in [
+            (&Block::AIR, true),
+            (&Block::WATER, true),
+            (&Block::SHORT_GRASS, true),
+            (&Block::GLOW_LICHEN, true),
+            (&Block::RESIN_CLUMP, true),
+            (&Block::STONE, false),
+            (&Block::OAK_SLAB, false),
+        ] {
+            assert_eq!(
+                can_replace_with_other_block(block, block.default_state),
+                expected
+            );
+        }
     }
 }

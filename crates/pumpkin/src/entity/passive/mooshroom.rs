@@ -188,8 +188,19 @@ impl Mob for MooshroomEntity {
         &self.mob_entity
     }
 
-    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f64 {
-        Animal::get_walk_target_value(self, pos)
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `MushroomCow.getWalkTargetValue` (`MushroomCow.java:73-75`): mycelium takes
+    /// the place of grass.
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        let world = self.mob_entity.living_entity.entity.world.load();
+        if world.get_block(&pos.down()).id == pumpkin_data::Block::MYCELIUM.id {
+            10.0
+        } else {
+            super::animal::pathfinding_cost_from_light_levels(&world, pos)
+        }
     }
 
     fn mob_init_data_tracker(&self) {

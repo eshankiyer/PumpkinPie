@@ -7,9 +7,7 @@
 
 use std::sync::atomic::Ordering::Relaxed;
 
-use pumpkin_data::Block;
 use pumpkin_data::entity::{EntityPose, EntityType, MobCategory};
-use pumpkin_util::math::position::BlockPos;
 
 use crate::entity::EntityBase;
 use crate::entity::mob::Mob;
@@ -26,21 +24,6 @@ const ALERT_SEARCH_RADIUS: f64 = 24.0;
 pub fn is_bright_outside(world: &World) -> bool {
     world.dimension.fixed_time.is_none()
         && world.sky_darken.load(Relaxed) < BRIGHT_OUTSIDE_THRESHOLD
-}
-
-/// `Animal.getWalkTargetValue` (`Animal.java:91-94`).
-///
-/// Grass below scores 10; everything else falls back to `LevelReader.getPathfindingCostFromLightLevels`
-/// (`LevelReader.java:108-116`), which is negative in the dark.
-#[must_use]
-pub fn animal_walk_target_value(world: &World, pos: &BlockPos) -> f32 {
-    if world.get_block(&pos.down()) == &Block::GRASS_BLOCK {
-        return 10.0;
-    }
-    let brightness = f32::from(world.get_max_local_raw_brightness(pos)) / 15.0;
-    let curved = brightness / (4.0 - 3.0 * brightness);
-    let magic = curved + world.dimension.ambient_light * (1.0 - curved);
-    magic - 0.5
 }
 
 /// `Fox.FoxStrollThroughVillageGoal.canFoxMove` (`Fox.java:1298-1300`).

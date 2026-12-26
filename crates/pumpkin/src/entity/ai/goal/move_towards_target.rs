@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use pumpkin_util::math::vector3::Vector3;
 
-use super::random_pos::default_get_pos_towards;
 use super::{Controls, Goal};
 use crate::entity::EntityBase;
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::default_random_pos;
 use crate::entity::mob::Mob;
 
 /// Vanilla `MoveTowardsTargetGoal` (`MoveTowardsTargetGoal.java`).
@@ -68,7 +68,13 @@ impl Goal for MoveTowardsTargetGoal {
         }
 
         let target_pos = target.get_entity().pos.load();
-        self.wanted = default_get_pos_towards(mob, 16, 7, target_pos, std::f64::consts::FRAC_PI_2);
+        self.wanted = default_random_pos::get_pos_towards(
+            mob,
+            16,
+            7,
+            target_pos,
+            std::f64::consts::FRAC_PI_2,
+        );
         if self.wanted.is_none() {
             self.target = None;
             return false;
@@ -80,13 +86,7 @@ impl Goal for MoveTowardsTargetGoal {
         let Some(target) = self.target.clone() else {
             return false;
         };
-        let navigator_idle = mob
-            .get_mob_entity()
-            .navigator
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_idle();
-        !navigator_idle
+        !mob.is_navigator_idle()
             && target.get_entity().is_alive()
             && Self::distance_to_sqr(mob, &target) < self.within_sq()
     }

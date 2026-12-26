@@ -420,6 +420,10 @@ impl Mob for WolfEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// Vanilla `Wolf.canMate` (Wolf.java:620-633): both wolves must be tamed, the partner must
     /// not be sitting, and both must be in love.
     fn can_breed_with(&self, mate: &dyn EntityBase) -> bool {

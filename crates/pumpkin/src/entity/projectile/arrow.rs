@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
-use crate::entity::projectile::ProjectileHit;
+use crate::entity::projectile::{ProjectileHit, calculate_ray_intersection};
 use crate::{
     entity::{Entity, EntityBase, NBTStorage, living::LivingEntity, player::Player},
     server::Server,
@@ -1183,36 +1183,6 @@ impl ArrowEntity {
 
         false
     }
-}
-
-/// Ray intersection algorithm for AABBs
-fn calculate_ray_intersection(
-    start: &Vector3<f64>,
-    dir: &Vector3<f64>,
-    bb: &pumpkin_util::math::boundingbox::BoundingBox,
-) -> Option<f64> {
-    let mut t_min = 0.0f64;
-    let mut t_max = 1.0f64;
-
-    let b_min = [bb.min.x, bb.min.y, bb.min.z];
-    let b_max = [bb.max.x, bb.max.y, bb.max.z];
-    let s = [start.x, start.y, start.z];
-    let d = [dir.x, dir.y, dir.z];
-
-    for i in 0..3 {
-        if d[i].abs() < 1e-9 {
-            if s[i] < b_min[i] || s[i] > b_max[i] {
-                return None;
-            }
-        } else {
-            let t1 = (b_min[i] - s[i]) / d[i];
-            let t2 = (b_max[i] - s[i]) / d[i];
-            t_min = t_min.max(t1.min(t2));
-            t_max = t_max.min(t1.max(t2));
-        }
-    }
-
-    (0.0..=1.0).contains(&t_min).then_some(t_min)
 }
 
 /// Get the face of the block that was hit

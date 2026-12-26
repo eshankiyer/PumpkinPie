@@ -389,6 +389,10 @@ impl Mob for SnifferEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+        Some(self)
+    }
+
     fn on_mob_death(&self, _cause: Option<&dyn EntityBase>) {
         // `Sniffer.die` leaves the digging pose before `super.die` (`Sniffer.java:355-359`).
         self.transition_to(SnifferState::Idling);
@@ -432,10 +436,6 @@ impl Mob for SnifferEntity {
             SnifferState::Digging | SnifferState::Searching => None,
             _ => Some(Sound::EntitySnifferIdle),
         }
-    }
-
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(Sound::EntitySnifferHurt)
     }
 
     fn on_pathfinding_start(&self, navigator: &mut Navigator) {

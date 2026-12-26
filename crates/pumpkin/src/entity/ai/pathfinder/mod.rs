@@ -1217,6 +1217,15 @@ impl Navigator {
         self.current_path.as_ref()
     }
 
+    /// Vanilla `PathNavigation.isInProgress` (`!isDone()`): a path exists and is not finished.
+    /// Unlike [`Self::is_idle`], a goal whose path is still to be computed does not count.
+    #[must_use]
+    pub fn is_in_progress(&self) -> bool {
+        self.current_path
+            .as_ref()
+            .is_some_and(|path| !path.is_done())
+    }
+
     pub fn is_idle(&self) -> bool {
         self.is_idle.load(Ordering::Relaxed)
     }

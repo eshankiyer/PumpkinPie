@@ -736,6 +736,72 @@ mod tests {
     }
 
     #[test]
+    fn flat_settings_accept_byte_booleans() {
+        let settings: FlatPresetSettings = serde_json::from_value(serde_json::json!({
+            "biome": "minecraft:the_void",
+            "features": 0,
+            "lakes": 1,
+            "layers": [{"block": "minecraft:air", "height": 1}]
+        }))
+        .unwrap();
+        assert!(!settings.features);
+        assert!(settings.lakes);
+        assert_eq!(settings.to_flat_layers().len(), 1);
+    }
+
+    #[test]
+    fn flat_settings_treat_nonzero_numbers_as_true() {
+        let settings: FlatPresetSettings = serde_json::from_value(serde_json::json!({
+            "biome": "minecraft:plains",
+            "features": 2,
+            "lakes": -1,
+            "layers": []
+        }))
+        .unwrap();
+        assert!(settings.features);
+        assert!(settings.lakes);
+    }
+
+    #[test]
+    fn flat_settings_from_nbt_bytes() {
+        use crate::world_info::data_files::nbt_to_json;
+        use pumpkin_nbt::compound::NbtCompound;
+        use pumpkin_nbt::tag::NbtTag;
+
+        // What the game writes for a superflat preset: booleans as NBT bytes.
+        let mut settings = NbtCompound::new();
+        settings.put_string("biome", "minecraft:the_void".to_string());
+        settings.put_byte("features", 0);
+        settings.put_byte("lakes", 1);
+        let mut layer = NbtCompound::new();
+        layer.put_string("block", "minecraft:air".to_string());
+        layer.put_int("height", 1);
+        settings.put_list("layers", vec![NbtTag::Compound(layer)]);
+
+        let value = nbt_to_json(&NbtTag::Compound(settings)).unwrap();
+        assert_eq!(value["features"], serde_json::json!(0));
+
+        let parsed: FlatPresetSettings = serde_json::from_value(value).unwrap();
+        assert!(!parsed.features);
+        assert!(parsed.lakes);
+        assert_eq!(parsed.biome, "minecraft:the_void");
+        assert_eq!(parsed.to_flat_layers().len(), 1);
+    }
+
+    #[test]
+    fn flat_settings_accept_booleans() {
+        let settings: FlatPresetSettings = serde_json::from_value(serde_json::json!({
+            "biome": "minecraft:plains",
+            "features": true,
+            "lakes": false,
+            "layers": []
+        }))
+        .unwrap();
+        assert!(settings.features);
+        assert!(!settings.lakes);
+    }
+
+    #[test]
     fn flat_level_generator_presets_parse() {
         let preset_names = [
             "bottomless_pit",

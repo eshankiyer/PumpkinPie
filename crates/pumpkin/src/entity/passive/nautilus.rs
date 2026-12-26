@@ -32,6 +32,7 @@ use crate::entity::{
         breed::BreedGoal, escape_danger::EscapeDangerGoal, look_around::RandomLookAroundGoal,
         look_at_entity::LookAtEntityGoal, tempt::TemptGoal, wander_around::WanderAroundGoal,
     },
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity},
     passive::animal::Animal,
     player::Player,
@@ -297,60 +298,6 @@ impl NautilusEntity {
         }
     }
 
-    pub fn get_hurt_sound(&self) -> Sound {
-        let is_baby = self
-            .mob_entity
-            .living_entity
-            .entity
-            .age
-            .load(Ordering::Relaxed)
-            < 0;
-        let is_water = self
-            .mob_entity
-            .living_entity
-            .entity
-            .touching_water
-            .load(Ordering::Relaxed);
-        if is_baby {
-            if is_water {
-                Sound::EntityBabyNautilusHurt
-            } else {
-                Sound::EntityBabyNautilusHurtLand
-            }
-        } else if is_water {
-            Sound::EntityNautilusHurt
-        } else {
-            Sound::EntityNautilusHurtLand
-        }
-    }
-
-    pub fn get_death_sound(&self) -> Sound {
-        let is_baby = self
-            .mob_entity
-            .living_entity
-            .entity
-            .age
-            .load(Ordering::Relaxed)
-            < 0;
-        let is_water = self
-            .mob_entity
-            .living_entity
-            .entity
-            .touching_water
-            .load(Ordering::Relaxed);
-        if is_baby {
-            if is_water {
-                Sound::EntityBabyNautilusDeath
-            } else {
-                Sound::EntityBabyNautilusDeathLand
-            }
-        } else if is_water {
-            Sound::EntityNautilusDeath
-        } else {
-            Sound::EntityNautilusDeathLand
-        }
-    }
-
     pub fn get_dash_sound(&self) -> Sound {
         let is_water = self
             .mob_entity
@@ -459,9 +406,62 @@ impl Animal for NautilusEntity {
     }
 }
 
+/// `Nautilus.getHurtSound` / `getDeathSound` (`Nautilus.java`), picked by `isBaby()` and
+/// `isUnderWater()`.
+impl CustomSound for NautilusEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        let entity = self.get_entity();
+        let is_baby = entity.age.load(Ordering::Relaxed) < 0;
+        let is_water = entity.was_eye_in_water.load(Ordering::Relaxed)
+            && entity.touching_water.load(Ordering::Relaxed);
+        Some(if is_baby {
+            if is_water {
+                Sound::EntityBabyNautilusHurt
+            } else {
+                Sound::EntityBabyNautilusHurtLand
+            }
+        } else if is_water {
+            Sound::EntityNautilusHurt
+        } else {
+            Sound::EntityNautilusHurtLand
+        })
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        let entity = self.get_entity();
+        let is_baby = entity.age.load(Ordering::Relaxed) < 0;
+        let is_water = entity.was_eye_in_water.load(Ordering::Relaxed)
+            && entity.touching_water.load(Ordering::Relaxed);
+        Some(if is_baby {
+            if is_water {
+                Sound::EntityBabyNautilusDeath
+            } else {
+                Sound::EntityBabyNautilusDeathLand
+            }
+        } else if is_water {
+            Sound::EntityNautilusDeath
+        } else {
+            Sound::EntityNautilusDeathLand
+        })
+    }
+}
+
 impl Mob for NautilusEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `AbstractNautilus.getWalkTargetValue` (`AbstractNautilus.java:130-132`).
+    fn get_walk_target_value(&self, _pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        0.0
     }
 
     /// `AbstractNautilus.openCustomInventoryScreen` gates the ridden inventory on taming and

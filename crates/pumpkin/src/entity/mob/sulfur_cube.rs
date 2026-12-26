@@ -22,6 +22,7 @@ use crate::entity::{
     ageable::{AgeableData, AgeableMob},
     ai::control::{Control, MoveControlTrait},
     ai::goal::{Controls, Goal, to_goal_ticks},
+    custom_sound::CustomSound,
     item::ItemEntity,
     mob::{Mob, MobEntity},
     player::Player,
@@ -326,14 +327,21 @@ impl SulfurCubeEntity {
         world.play_sound(sound, SoundCategory::Neutral, &entity.pos.load());
     }
 
-    /// Mirrors `LivingEntity::hurt_sound`'s existing `EntityType::SLIME` special case
-    /// (`living.rs`), which picks a size-dependent hurt sound instead of the generic
-    /// `EntityType::hurt_sound` field.
+    /// `SulfurCube.getHurtSound`: picked by `isTiny()`.
     pub(crate) const fn hurt_sound_for_size(size: i32) -> Sound {
         if size <= 1 {
             Sound::EntitySmallSulfurCubeHurt
         } else {
             Sound::EntitySulfurCubeHurt
+        }
+    }
+
+    /// `SulfurCube.getDeathSound` (`SulfurCube.java:564`): picked by `isTiny()`.
+    pub(crate) const fn death_sound_for_size(size: i32) -> Sound {
+        if size <= 1 {
+            Sound::EntitySmallSulfurCubeDeath
+        } else {
+            Sound::EntitySulfurCubeDeath
         }
     }
 
@@ -571,7 +579,22 @@ impl NBTStorage for SulfurCubeEntity {
     }
 }
 
+/// `SulfurCube.getHurtSound` / `getDeathSound` (`SulfurCube.java:559-566`).
+impl CustomSound for SulfurCubeEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(Self::hurt_sound_for_size(self.get_size()))
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(Self::death_sound_for_size(self.get_size()))
+    }
+}
+
 impl Mob for SulfurCubeEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.entity
     }

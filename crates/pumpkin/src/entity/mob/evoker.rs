@@ -169,28 +169,25 @@ impl Mob for EvokerEntity {
 
     /// `Evoker.considersEntityAsAlly` (`Evoker.java:82-100`): itself, the illager rule, or a
     /// vex whose owner is this evoker or an ally under the illager rule.
-    fn considers_entity_as_ally(
-        &self,
-        other: &dyn EntityBase,
-        world: &crate::world::World,
-        scoreboard: &crate::world::scoreboard::Scoreboard,
-    ) -> bool {
-        use crate::entity::ai::goal::track_target::illager_considers_entity_as_ally;
+    fn mob_considers_entity_as_ally(&self, other: &dyn EntityBase) -> bool {
+        use super::illager_considers_entity_as_ally;
 
         let other_entity = other.get_entity();
         if other_entity.entity_id == self.mob_entity.living_entity.entity.entity_id {
             return true;
         }
-        if illager_considers_entity_as_ally(self, other, scoreboard) {
+        if illager_considers_entity_as_ally(self, other) {
             return true;
         }
         // A vex's root owner is its summoner, which is not itself ownable.
         if let Some(vex) = other.cast_any().downcast_ref::<super::vex::VexEntity>()
-            && let Some(root_owner) = vex.owner_id().and_then(|id| world.get_entity_by_id(id))
+            && let Some(root_owner) = vex
+                .owner_id()
+                .and_then(|id| other_entity.world.load().get_entity_by_id(id))
         {
             return root_owner.get_entity().entity_id
                 == self.mob_entity.living_entity.entity.entity_id
-                || illager_considers_entity_as_ally(self, root_owner.as_ref(), scoreboard);
+                || illager_considers_entity_as_ally(self, root_owner.as_ref());
         }
         false
     }

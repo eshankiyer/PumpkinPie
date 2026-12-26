@@ -6,7 +6,9 @@ use pumpkin_data::chunk::Biome;
 use pumpkin_data::item::{BedrockItem, BedrockItemVersion};
 use pumpkin_protocol::bedrock::client::item_registry::{CItemRegistry, ItemData};
 use pumpkin_protocol::bedrock::client::level_event::{CLevelEvent, LevelEvent};
-use pumpkin_protocol::bedrock::client::{CBiomeDefinitionList, block_actor_data::CBlockActorData};
+use pumpkin_protocol::bedrock::client::{
+    CBiomeDefinitionList, CJigsawStructureData, CVoxelShapes, block_actor_data::CBlockActorData,
+};
 use pumpkin_protocol::bedrock::network_item::NetworkItemDescriptor;
 use pumpkin_protocol::codec::data_component::data_to_proto_sound;
 use pumpkin_world::generation::proto_chunk::GenerationCache;
@@ -1498,7 +1500,7 @@ impl World {
         volume: f32,
         pitch: f32,
     ) {
-        let seed = rng().random::<f64>();
+        let seed = rng().random::<i64>();
         let packet = CSoundEffect::new(
             data_to_proto_sound(sound),
             category,
@@ -1519,7 +1521,7 @@ impl World {
         category: SoundCategory,
         position: &Vector3<f64>,
     ) {
-        let seed = rng().random::<f64>();
+        let seed = rng().random::<i64>();
         let packet = CSoundEffect::new(
             data_to_proto_sound(sound),
             category,
@@ -1551,7 +1553,7 @@ impl World {
         volume: f32,
         pitch: f32,
     ) {
-        let seed = rand::random::<f64>();
+        let seed = rand::random::<i64>();
         let packet = CSoundEffect::new(
             pumpkin_protocol::IdOr::Value(pumpkin_protocol::SoundEvent {
                 sound_name: sound_name.into(),
@@ -1635,7 +1637,7 @@ impl World {
         volume: f32,
         pitch: f32,
     ) {
-        let seed = rand::rng().random::<f64>();
+        let seed = rand::rng().random::<i64>();
         let packet = CSoundEffect::new(IdOr::Id(sound_id), category, position, volume, pitch, seed);
 
         // Calculate the number of chunks the sound can be heard from based on its volume.
@@ -1662,7 +1664,7 @@ impl World {
         volume: f32,
         pitch: f32,
     ) {
-        let seed = rand::rng().random::<f64>();
+        let seed = rand::rng().random::<i64>();
         let packet = CSoundEffect::new(IdOr::Id(sound_id), category, position, volume, pitch, seed);
 
         let audible_chunks = f64::from(volume.max(1.0)).ceil() as i32;
@@ -1887,13 +1889,14 @@ impl World {
                 // tag back would resurrect it.
                 if be.is_dirty() && self.is_block_entity_registered(be) {
                     self.update_block_entity(be);
-                    let position = be.get_position();
-                    let changed_block = self.get_block(&position);
-                    self.update_comparators(&position, changed_block);
                     be.clear_dirty();
                 }
             }
         });
+        // Drained after all ticks, so changes (hopper -> chest) land in the same tick.
+        let guard = be_handle.enter();
+        self.flush_comparator_updates(&block_entities);
+        drop(guard);
         let block_entity_elapsed = t_be.elapsed();
 
         self.level
@@ -1975,10 +1978,7 @@ impl World {
                 self.broadcast_to_chunk_editioned(
                     chunk_pos,
                     &CBlockUpdate::new(block_pos, i32::from(block_state_id.as_u16()).into()),
-                    &pumpkin_protocol::bedrock::client::CUpdateBlock::new(
-                        block_pos,
-                        be_block_id as u32,
-                    ),
+                    &pumpkin_protocol::bedrock::client::CUpdateBlock::new(block_pos, be_block_id),
                 );
                 if let Some(block_entity) = self.get_block_entity(&block_pos)
                     && let Some(nbt) = block_entity.chunk_data_nbt()
@@ -2014,7 +2014,7 @@ impl World {
                     let be_block_id = BlockState::to_be_network_id(*block_state_id);
                     let update_packet = pumpkin_protocol::bedrock::client::CUpdateBlock::new(
                         *block_pos,
-                        be_block_id as u32,
+                        be_block_id,
                     );
                     let actor_packet = self
                         .bedrock_block_entity_data(*block_state_id, *block_pos)
@@ -2074,7 +2074,7 @@ impl World {
                 let water_state = bedrock_water_state(*block_state_id);
                 let packet = pumpkin_protocol::bedrock::client::CUpdateBlock::with_layer(
                     *block_pos,
-                    u32::from(BlockState::to_be_network_id(water_state)),
+                    BlockState::to_be_network_id(water_state),
                     1,
                 );
                 bedrock_water_packets.push(packet);
@@ -3368,10 +3368,6 @@ impl World {
             Vec<CreativeItemEntryPayload>,
         )> = std::sync::OnceLock::new();
 
-        static BEDROCK_CRAFTING_DATA: std::sync::OnceLock<
-            Vec<pumpkin_protocol::bedrock::client::BedrockRecipe>,
-        > = std::sync::OnceLock::new();
-
         let level_info = server.level_info.load();
         let (rain_level, lightning_level) = {
             let weather = self
@@ -3525,7 +3521,7 @@ impl World {
             block_registry_checksum: 0,
             world_template_id: Uuid::nil(),
             enable_clientside_generation: false,
-            blocknetwork_ids_are_hashed: false,
+            blocknetwork_ids_are_hashed: true,
             server_auth_sounds: true,
             server_join_information: None,
             telemetry: ServerTelemetryData {
@@ -3535,6 +3531,8 @@ impl World {
                 owner_id: String::new(),
             },
         };
+        client.send_packet(&CJigsawStructureData).await;
+        client.send_packet(&CVoxelShapes).await;
         if let Ok(data) = client.serialize_packet(&start_game) {
             client.send_game_packet(data).await;
         }
@@ -3624,180 +3622,8 @@ impl World {
             client.send_game_packet(data).await;
         }
 
-        let bedrock_recipes = BEDROCK_CRAFTING_DATA.get_or_init(|| {
-            use pumpkin_data::item::{Item, JavaToBedrockItemMapping};
-            use pumpkin_data::recipes::{CraftingRecipeTypes, RecipeIngredientTypes};
-            use pumpkin_protocol::bedrock::client::{
-                BedrockRecipe, BedrockShapedRecipe, BedrockShapelessRecipe, ItemDescriptorCount,
-                RecipeUnlockRequirement,
-            };
-            use pumpkin_protocol::bedrock::network_item::NetworkItemDescriptor;
-            use pumpkin_protocol::codec::{var_int::VarInt, var_uint::VarUInt};
-
-            let mut mapped_recipes = Vec::new();
-            let mut network_id_counter = 1u32;
-
-            for recipe in pumpkin_data::recipes::RECIPES_CRAFTING {
-                let map_ingredient = |ing: &RecipeIngredientTypes| -> ItemDescriptorCount {
-                    let item_key = match ing {
-                        RecipeIngredientTypes::Simple(name) => Some(*name),
-                        RecipeIngredientTypes::Tagged(tag) => {
-                            let tag_name = tag.strip_prefix('#').unwrap_or(tag);
-                            pumpkin_data::tag::get_tag_ids(
-                                pumpkin_data::tag::RegistryKey::Item,
-                                tag_name,
-                            )
-                            .and_then(|ids| {
-                                ids.first().and_then(|&first_id| {
-                                    Item::from_id(first_id).map(|item| item.registry_key)
-                                })
-                            })
-                        }
-                        RecipeIngredientTypes::OneOf(names) => names.first().copied(),
-                    };
-
-                    if let Some(key) = item_key {
-                        let registry_key = key.strip_prefix("minecraft:").unwrap_or(key);
-                        if let Some(item) = Item::from_registry_key(registry_key)
-                            && let Some(mapping) =
-                                JavaToBedrockItemMapping::from_java_item_id(item.id)
-                        {
-                            return ItemDescriptorCount {
-                                item_identifier: mapping.bedrock_item.registry_key.to_string(),
-                                metadata_value: mapping.bedrock_data as i32,
-                                count: 1,
-                            };
-                        }
-                    }
-
-                    ItemDescriptorCount {
-                        item_identifier: String::new(),
-                        metadata_value: 0,
-                        count: 0,
-                    }
-                };
-
-                match recipe {
-                    CraftingRecipeTypes::CraftingShaped {
-                        category: _,
-                        group: _,
-                        show_notification: _,
-                        key,
-                        pattern,
-                        result,
-                    } => {
-                        let height = pattern.len() as i32;
-                        let width = pattern.iter().map(|s| s.len()).max().unwrap_or(0) as i32;
-
-                        let mut input = Vec::new();
-                        for r in 0..height {
-                            let pattern_row = pattern[r as usize];
-                            for c in 0..width {
-                                let ch = pattern_row.chars().nth(c as usize).unwrap_or(' ');
-                                if ch == ' ' {
-                                    input.push(ItemDescriptorCount {
-                                        item_identifier: String::new(),
-                                        metadata_value: 0,
-                                        count: 0,
-                                    });
-                                } else {
-                                    let mut ingredient = None;
-                                    for &(key_ch, ref ing) in *key {
-                                        if key_ch == ch {
-                                            ingredient = Some(ing);
-                                            break;
-                                        }
-                                    }
-                                    if let Some(ing) = ingredient {
-                                        input.push(map_ingredient(ing));
-                                    } else {
-                                        input.push(ItemDescriptorCount {
-                                            item_identifier: String::new(),
-                                            metadata_value: 0,
-                                            count: 0,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-
-                        let output_item = Item::from_registry_key(result.id);
-                        if let Some(item) = output_item
-                            && let Some(mapping) =
-                                JavaToBedrockItemMapping::from_java_item_id(item.id)
-                        {
-                            let output_descriptor = NetworkItemDescriptor {
-                                id: VarInt::from(mapping.bedrock_item.id),
-                                stack_size: result.count as u16,
-                                aux_value: VarUInt(mapping.bedrock_data),
-                                block_runtime_id: VarInt::from(mapping.bedrock_block_state),
-                                nbt_data: pumpkin_nbt::Nbt::default(),
-                                place_on_blocks: Vec::new(),
-                                destroy_blocks: Vec::new(),
-                                shield_blocking_tick: 0,
-                            };
-
-                            mapped_recipes.push(BedrockRecipe::Shaped(BedrockShapedRecipe {
-                                recipe_id: format!("pumpkin:recipe_{network_id_counter}"),
-                                width: VarInt(width),
-                                height: VarInt(height),
-                                input,
-                                output: vec![output_descriptor],
-                                uuid: Uuid::nil(),
-                                block: "crafting_table".to_string(),
-                                priority: VarInt(1),
-                                assume_symmetry: true,
-                                unlock_requirement: RecipeUnlockRequirement { context: 1 },
-                                recipe_network_id: VarUInt(network_id_counter),
-                            }));
-                            network_id_counter += 1;
-                        }
-                    }
-                    CraftingRecipeTypes::CraftingShapeless {
-                        category: _,
-                        group: _,
-                        ingredients,
-                        result,
-                    } => {
-                        let input = ingredients.iter().map(map_ingredient).collect::<Vec<_>>();
-
-                        let output_item = Item::from_registry_key(result.id);
-                        if let Some(item) = output_item
-                            && let Some(mapping) =
-                                JavaToBedrockItemMapping::from_java_item_id(item.id)
-                        {
-                            let output_descriptor = NetworkItemDescriptor {
-                                id: VarInt::from(mapping.bedrock_item.id),
-                                stack_size: result.count as u16,
-                                aux_value: VarUInt(mapping.bedrock_data),
-                                block_runtime_id: VarInt::from(mapping.bedrock_block_state),
-                                nbt_data: pumpkin_nbt::Nbt::default(),
-                                place_on_blocks: Vec::new(),
-                                destroy_blocks: Vec::new(),
-                                shield_blocking_tick: 0,
-                            };
-
-                            mapped_recipes.push(BedrockRecipe::Shapeless(BedrockShapelessRecipe {
-                                recipe_id: format!("pumpkin:recipe_{network_id_counter}"),
-                                input,
-                                output: vec![output_descriptor],
-                                uuid: Uuid::nil(),
-                                block: "crafting_table".to_string(),
-                                priority: VarInt(1),
-                                unlock_requirement: RecipeUnlockRequirement { context: 1 },
-                                recipe_network_id: VarUInt(network_id_counter),
-                            }));
-                            network_id_counter += 1;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            mapped_recipes
-        });
-
         let crafting_data = pumpkin_protocol::bedrock::client::CCraftingData {
-            recipes: bedrock_recipes.clone(),
+            recipes: crate::net::bedrock::recipe::crafting_data().to_vec(),
             clean_recipes: false,
         };
         if let Ok(data) = client.serialize_packet(&crafting_data) {
@@ -5173,22 +4999,13 @@ impl World {
 
                     // Vanilla `EntityCallbacks.onTrackingStart` -> `ChunkMap.addEntity`:
                     // loaded entities join the tracker like any other, which pairs them
-                    // with every player in range (spawn + `sendPairingData`) and lets
-                    // removal, entity events and effects reach those players later.
-                    for entity in world.add_loaded_entities(entities_to_add) {
-                        // The vehicle is paired by now, so the passenger link is valid.
-                        player.try_restore_vehicle(&entity);
-                    }
-                } else {
-                    // The chunk's entities are already live (another watcher loaded
-                    // them) and already tracked: `EntityTracker::update_player_position`
-                    // pairs this player with them. Only the logout vehicle is restored.
-                    for entity in world.entities.load().iter() {
-                        if entity.get_entity().chunk_pos.load() == position {
-                            player.try_restore_vehicle(entity);
-                        }
-                    }
+                    // with every player in range (spawn + `sendPairingData`), restores a
+                    // logout vehicle once its passenger can see it, and lets removal, entity
+                    // events and effects reach those players later.
+                    world.add_loaded_entities(entities_to_add);
                 }
+                // Otherwise another watcher made the chunk's entities live already: the tracker
+                // pairs this player with them once the chunk is sent.
             }
 
             #[cfg(debug_assertions)]
@@ -5488,8 +5305,7 @@ impl World {
                     .pos
                     .load()
                     .squared_distance_to_vec(&pos)
-                    .partial_cmp(&b.get_entity().pos.load().squared_distance_to_vec(&pos))
-                    .unwrap()
+                    .total_cmp(&b.get_entity().pos.load().squared_distance_to_vec(&pos))
             })
     }
 
@@ -5761,30 +5577,6 @@ impl World {
         // Spawn packet, tracked data and equipment reach watchers through the entity tracker
         // pairing (`ServerEntity.sendPairingData`) inside `add_entity_silent`.
         self.add_entity_silent(entity);
-    }
-
-    pub fn broadcast_entity_spawn(&self, entity: &Arc<dyn EntityBase>) {
-        let base_entity = entity.get_entity();
-        let chunk_pos = base_entity.chunk_pos.load();
-
-        let players = self.players.load();
-        for player in players.iter() {
-            // Vanilla `ServerPlayer.broadcastToPlayer` filters this pairing
-            // (`ServerPlayer.java:1175-1181`).
-            if player
-                .watched_section
-                .load()
-                .is_within_distance(chunk_pos.x, chunk_pos.y)
-                && entity.broadcast_to_player(player)
-            {
-                player.client.try_enqueue_spawn_packet(entity);
-                // Covers respawn/redimension and `spawn_entity_non_save`, which
-                // never runs `init_data_tracker`. On the plain `spawn_entity`
-                // path the snapshot is still empty here and this is a no-op;
-                // `init_data_tracker` broadcasts the values immediately after.
-                base_entity.send_tracked_data_to(&player.client);
-            }
-        }
     }
 
     /// Makes entities read from a loaded chunk live: vanilla
@@ -6590,7 +6382,7 @@ impl World {
                 let be_particles_packet = CLevelEvent {
                     event_id: VarInt(LevelEvent::ParticlesDestroyBlock as i32),
                     position: position.to_centered_f64().to_f32_lossy(),
-                    data: VarInt(BlockState::to_be_network_id(broken_block_state).into()),
+                    data: VarInt(BlockState::to_be_network_id(broken_block_state) as i32),
                 };
                 let chunk_pos = position.chunk_position();
                 match cause {
@@ -7478,6 +7270,22 @@ impl World {
         }
     }
 
+    /// Sends output-signal updates for block entities changed this tick, in list order.
+    fn flush_comparator_updates(self: &Arc<Self>, block_entities: &[Arc<dyn BlockEntity>]) {
+        for be in block_entities {
+            // Vanilla `BlockEntity.setChanged` -> `Level.updateNeighbourForOutputSignal`.
+            if !be.is_comparator_dirty() {
+                continue;
+            }
+            be.clear_comparator_dirty();
+            let pos = be.get_position();
+            // The list is a snapshot, so the chunk may be gone by now.
+            if let Some(state_id) = self.get_block_state_id_if_loaded(&pos) {
+                self.update_comparators(&pos, state_id.to_block());
+            }
+        }
+    }
+
     pub fn update_from_neighbor_shapes(
         self: &Arc<Self>,
         state_id: BlockStateId,
@@ -8178,25 +7986,17 @@ impl World {
         Some((t_hit, direction, hit_pos))
     }
 
-    pub fn ray_outline_check_detailed(
-        &self,
+    /// Clips the segment against the outline shapes of `state`. A shapeless block,
+    /// air above all, cannot be hit.
+    fn clip_outline_shapes(
+        state: &BlockState,
         block_pos: &BlockPos,
         from: Vector3<f64>,
         to: Vector3<f64>,
     ) -> Option<(BlockDirection, Vector3<f64>)> {
-        let state = self.get_block_state(block_pos);
-
-        if state.outline_shapes.is_empty() {
-            let block_min = block_pos.0.to_f64();
-            let block_max = block_min.add_raw(1.0, 1.0, 1.0);
-            return Self::intersects_aabb_with_hit(from, to, block_min, block_max)
-                .map(|(_, dir, hit_pos)| (dir, hit_pos));
-        }
-
-        let bounding_boxes = state.get_block_outline_shapes_at(block_pos);
         let mut closest_hit: Option<(f64, BlockDirection, Vector3<f64>)> = None;
 
-        for shape in bounding_boxes {
+        for shape in state.get_block_outline_shapes_at(block_pos) {
             let world_min = shape.min.add(&block_pos.0.to_f64());
             let world_max = shape.max.add(&block_pos.0.to_f64());
 
@@ -8211,6 +8011,15 @@ impl World {
         }
 
         closest_hit.map(|(_, dir, hit_pos)| (dir, hit_pos))
+    }
+
+    pub fn ray_outline_check_detailed(
+        &self,
+        block_pos: &BlockPos,
+        from: Vector3<f64>,
+        to: Vector3<f64>,
+    ) -> Option<(BlockDirection, Vector3<f64>)> {
+        Self::clip_outline_shapes(self.get_block_state(block_pos), block_pos, from, to)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -8390,6 +8199,8 @@ impl World {
             .collect()
     }
 
+    /// Returns the closest entity the segment from `start` to `end` hits, or
+    /// `None`. Convenience wrapper over [`Self::ray_trace_entities`].
     pub fn ray_trace_entity(
         &self,
         start: Vector3<f64>,
@@ -8398,6 +8209,14 @@ impl World {
         self.ray_trace_entities(start, end).into_iter().next()
     }
 
+    /// Traces the block grid from `start_pos` to `end_pos` (vanilla
+    /// `Block.clip` semantics) and returns the first block the ray actually
+    /// passes through whose outline collides and whose `hit_check` returns
+    /// true, together with the direction reported for that hit. The start
+    /// block is tested like any other; since the ray begins inside it, the
+    /// reported direction there is a fallback rather than a true entry face.
+    /// Returns `None` when nothing is hit or the ray starts and ends in the
+    /// same block.
     pub fn raycast(
         self: &Arc<Self>,
         start_pos: Vector3<f64>,
@@ -9399,6 +9218,22 @@ mod tests {
             vec![1, 2, 3, 4, 5]
         );
     }
+    #[test]
+    fn a_shapeless_block_never_stops_a_ray() {
+        // The ray always starts inside a block, usually air, and that block must not
+        // count as a hit or every raycast would stop where it began.
+        let pos = BlockPos::new(10, 64, 10);
+        let from = pumpkin_util::math::vector3::Vector3::new(10.5, 64.5, 10.5);
+        let to = pumpkin_util::math::vector3::Vector3::new(20.5, 64.5, 10.5);
+
+        assert!(
+            super::World::clip_outline_shapes(Block::AIR.default_state, &pos, from, to).is_none()
+        );
+        assert!(
+            super::World::clip_outline_shapes(Block::STONE.default_state, &pos, from, to).is_some()
+        );
+    }
+
     #[test]
     fn bedrock_block_breaking_rate_uses_progress_per_tick() {
         assert_eq!(bedrock_block_breaking_rate(0.0), 0);

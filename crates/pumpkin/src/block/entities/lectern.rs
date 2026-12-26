@@ -22,6 +22,7 @@ pub struct LecternBlockEntity {
     has_book: AtomicBool,
     pub page: AtomicUsize,
     pub dirty: AtomicBool,
+    pub comparator_dirty: AtomicBool,
 }
 
 impl BlockEntity for LecternBlockEntity {
@@ -58,6 +59,7 @@ impl BlockEntity for LecternBlockEntity {
             has_book: AtomicBool::new(has_book),
             page: AtomicUsize::new(page),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         }
     }
 
@@ -76,6 +78,14 @@ impl BlockEntity for LecternBlockEntity {
 
     fn get_inventory(self: Arc<Self>) -> Option<Arc<dyn Inventory>> {
         Some(self)
+    }
+
+    fn is_comparator_dirty(&self) -> bool {
+        self.comparator_dirty.load(Ordering::Relaxed)
+    }
+
+    fn clear_comparator_dirty(&self) {
+        self.comparator_dirty.store(false, Ordering::Relaxed);
     }
 
     fn is_dirty(&self) -> bool {
@@ -115,6 +125,7 @@ impl LecternBlockEntity {
             has_book: AtomicBool::new(false),
             page: AtomicUsize::new(0),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         }
     }
 
@@ -254,6 +265,7 @@ impl Inventory for LecternBlockEntity {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.comparator_dirty.store(true, Ordering::Relaxed);
     }
 
     /// `LecternBlockEntity.bookAccess.canPlaceItem` (`LecternBlockEntity.java:98-100`): the

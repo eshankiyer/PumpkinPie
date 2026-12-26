@@ -192,6 +192,11 @@ impl NBTStorage for PillagerEntity {
 }
 
 impl Mob for PillagerEntity {
+    /// Vanilla `getPreferredWeaponType` (`Pillager.java:118-120`).
+    fn get_preferred_weapon_type(&self) -> Option<&'static pumpkin_data::tag::Tag> {
+        Some(&pumpkin_data::tag::Item::MINECRAFT_PILLAGER_PREFERRED_WEAPONS)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -201,15 +206,8 @@ impl Mob for PillagerEntity {
     }
 
     /// `AbstractIllager.considersEntityAsAlly` (`AbstractIllager.java:32-38`).
-    fn considers_entity_as_ally(
-        &self,
-        other: &dyn crate::entity::EntityBase,
-        _world: &crate::world::World,
-        scoreboard: &crate::world::scoreboard::Scoreboard,
-    ) -> bool {
-        crate::entity::ai::goal::track_target::illager_considers_entity_as_ally(
-            self, other, scoreboard,
-        )
+    fn mob_considers_entity_as_ally(&self, other: &dyn crate::entity::EntityBase) -> bool {
+        super::illager_considers_entity_as_ally(self, other)
     }
 
     /// Vanilla `Pillager.canUseNonMeleeWeapon` (`Pillager.java:97-101`) permits its crossbow

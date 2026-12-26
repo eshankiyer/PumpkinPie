@@ -86,10 +86,7 @@ impl ShowTradesToPlayerGoal {
             {
                 continue;
             }
-            let Some(living) = candidate.get_living_entity() else {
-                continue;
-            };
-            if !predicate.test(&world, None, living) {
+            if !predicate.test(&world, None, candidate.as_ref()) {
                 continue;
             }
             let dist = self_pos.squared_distance_to_vec(&candidate.get_entity().pos.load());

@@ -13,7 +13,9 @@ use crate::{
         area_effect_cloud::AreaEffectCloudEntity,
         projectile::{
             ProjectileHit, ThrownItemEntity,
-            fireball::{AIR_INERTIA, DEFLECTION_SCALE, INITIAL_ACCELERATION_POWER, WATER_INERTIA},
+            fireball::{
+                DEFLECTION_SCALE, INITIAL_ACCELERATION_POWER, accelerate_and_apply_inertia,
+            },
         },
         projectile_deflection::ProjectileDeflectionType,
     },
@@ -162,32 +164,13 @@ impl EntityBase for DragonFireballEntity {
     }
 
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
-        // `AbstractHurtingProjectile.applyInertia` (AbstractHurtingProjectile.java:102-127).
-        let entity = self.get_entity();
-        let mut velocity = entity.velocity.load();
-
-        let inertia = if entity.touching_water.load(Ordering::Relaxed) {
-            WATER_INERTIA
-        } else {
-            AIR_INERTIA
-        };
-
-        let accel = self.get_acceleration_power();
-        let speed = velocity.length();
-        if speed > 1e-6 {
-            let norm = velocity.normalize();
-            velocity = norm
-                .multiply(accel, accel, accel)
-                .add(&velocity)
-                .multiply(inertia, inertia, inertia);
-            entity.velocity.store(velocity);
-        }
-
+        accelerate_and_apply_inertia(self.get_entity(), self.get_acceleration_power());
         self.thrown.process_tick(caller, server);
 
         // `AbstractHurtingProjectile.tick` creates the trail after hit handling
         // (`AbstractHurtingProjectile.java:92-96`), including on the server's particle path.
         let (particle, data) = get_trail_particle();
+        let entity = self.get_entity();
         let position = entity.pos.load();
         let world = entity.world.load();
         world.spawn_particle_with_data(

@@ -396,8 +396,7 @@ impl WitherEntity {
                 let current = world.get_entity_by_id(head_target).filter(|current| {
                     current
                         .get_living_entity()
-                        .is_some_and(LivingEntity::can_be_seen_as_enemy)
-                        && self.can_attack(current.get_entity())
+                        .is_some_and(|current| self.can_attack(current))
                         && entity
                             .pos
                             .load()
@@ -424,9 +423,7 @@ impl WitherEntity {
                     .filter(|candidate| {
                         candidate.get_entity().entity_id != entity.entity_id
                             && is_wither_target(candidate.as_ref())
-                            && candidate.get_living_entity().is_some_and(|living| {
-                                conditions.test(world, Some(&self.mob_entity.living_entity), living)
-                            })
+                            && conditions.test(world, Some(self), candidate.as_ref())
                     })
                     .collect();
                 if !candidates.is_empty() {
@@ -596,10 +593,12 @@ impl Mob for WitherEntity {
         }
     }
 
-    fn can_attack(&self, target: &Entity) -> bool {
+    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
         !target
+            .entity
             .entity_type
             .has_tag(&tag::EntityType::MINECRAFT_WITHER_FRIENDS)
+            && crate::entity::mob::mob_can_attack(self, target)
     }
 
     fn get_mob_gravity(&self) -> f64 {
@@ -904,16 +903,9 @@ impl WitherNearestTargetGoal {
 
         self.target = None;
         for candidate in candidates {
-            let Some(living) = candidate.get_living_entity() else {
-                continue;
-            };
-            if !TrackTargetGoal::is_allied(mob, candidate.as_ref())
-                && mob.can_attack(candidate.get_entity())
-                && self.target_predicate.test(
-                    &world,
-                    Some(&mob.get_mob_entity().living_entity),
-                    living,
-                )
+            if self
+                .target_predicate
+                .test(&world, Some(mob), candidate.as_ref())
             {
                 self.target = Some(candidate);
                 break;

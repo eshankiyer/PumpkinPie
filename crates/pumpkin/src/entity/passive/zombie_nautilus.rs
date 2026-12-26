@@ -18,10 +18,8 @@
 //   tests. Unlike the living nautilus these have no baby branch, because `canBeABaby` is
 //   false (ZombieNautilus.java:182-185). How much of that is REACHABLE differs per sound,
 //   because this codebase resolves sounds through several unrelated paths:
-//   - hurt: wired, via a new `ZOMBIE_NAUTILUS` arm in `LivingEntity::hurt_sound`
-//     (`entity/living.rs`), alongside the existing slime/magma-cube/sulfur-cube arms. The
-//     generated `ZOMBIE_NAUTILUS.hurt_sound` is `None`, so without it the mob would play
-//     `entity.generic.hurt`.
+//   - hurt and death: wired, through this mob's `CustomSound`, which `LivingEntity` asks
+//     before the per-type sounds (`LivingEntity.java:1252-1264`).
 //   - dash-ready: wired, played from `mob_tick` when the cooldown hits zero.
 //   - eat: wired, played by the taming branch of `mob_interact`.
 //   - ambient: wired, through the shared `Mob::tick_ambient_sound` cadence
@@ -29,13 +27,6 @@
 //     love-mode fallback.
 //   - swim: wired, through `LivingEntity::tick_swim_sound` (`entity/living.rs`, from
 //     `Entity.applyMovementEmissionAndPlaySound`).
-//   - death: not played by the server. Pumpkin broadcasts `EntityStatus::Death` from
-//     `LivingEntity::on_death`, and a vanilla client plays `getDeathSound` itself on that
-//     entity event (LivingEntity.java:1477 broadcast, LivingEntity.java:2063-2067 handler),
-//     so the sound does reach players. Vanilla additionally plays it server-side
-//     (LivingEntity.java:1255); that second play is not replicated, because the generated
-//     `EntityType` carries no `death_sound` field and doing it only for the mobs with a
-//     hand-written death sound would make those alone double-play.
 // - `sunProtectionSlot` = BODY (ZombieNautilus.java:59-62). This is live: `zombie_nautilus`
 //   is in the `minecraft:burn_in_daylight` entity-type tag, which is what
 //   `Mob::tick_sun_burn` gates on. Nothing overrode `Mob::sun_protection_slot` before this
@@ -126,6 +117,7 @@ use crate::entity::{
         melee_attack::MeleeAttackGoal, revenge::RevengeGoal, tempt::TemptGoal,
         wander_around::WanderAroundGoal,
     },
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity},
     passive::animal::Animal,
     player::Player,
@@ -399,16 +391,6 @@ impl ZombieNautilusEntity {
     }
 
     #[must_use]
-    pub fn get_hurt_sound(&self) -> Sound {
-        hurt_sound_for(self.is_underwater())
-    }
-
-    #[must_use]
-    pub fn get_death_sound(&self) -> Sound {
-        death_sound_for(self.is_underwater())
-    }
-
-    #[must_use]
     pub fn get_dash_sound(&self) -> Sound {
         dash_sound_for(self.is_underwater())
     }
@@ -484,9 +466,33 @@ impl Animal for ZombieNautilusEntity {
     }
 }
 
+/// `ZombieNautilus.getHurtSound` / `getDeathSound` (`ZombieNautilus.java:91-99`).
+impl CustomSound for ZombieNautilusEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(hurt_sound_for(self.is_underwater()))
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(death_sound_for(self.is_underwater()))
+    }
+}
+
 impl Mob for ZombieNautilusEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `AbstractNautilus.getWalkTargetValue` (`AbstractNautilus.java:130-132`).
+    fn get_walk_target_value(&self, _pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        0.0
     }
 
     /// `ZombieNautilus.getAmbientSound` (ZombieNautilus.java:87-89), reached through the shared

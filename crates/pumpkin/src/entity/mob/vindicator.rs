@@ -197,15 +197,8 @@ impl Mob for VindicatorEntity {
     }
 
     /// `AbstractIllager.considersEntityAsAlly` (`AbstractIllager.java:32-38`).
-    fn considers_entity_as_ally(
-        &self,
-        other: &dyn crate::entity::EntityBase,
-        _world: &crate::world::World,
-        scoreboard: &crate::world::scoreboard::Scoreboard,
-    ) -> bool {
-        crate::entity::ai::goal::track_target::illager_considers_entity_as_ally(
-            self, other, scoreboard,
-        )
+    fn mob_considers_entity_as_ally(&self, other: &dyn crate::entity::EntityBase) -> bool {
+        super::illager_considers_entity_as_ally(self, other)
     }
 
     /// Vanilla: `Vindicator.setCustomName`'s one-way "Johnny" latch. Pumpkin has no per-mob

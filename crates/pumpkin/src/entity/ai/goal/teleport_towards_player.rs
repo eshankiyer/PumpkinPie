@@ -64,11 +64,10 @@ impl TeleportTowardsPlayerGoal {
         });
 
         for player in candidates {
-            if !self.target_predicate.test(
-                &world,
-                Some(&self.enderman.mob_entity.living_entity),
-                &player.living_entity,
-            ) {
+            if !self
+                .target_predicate
+                .test(&world, Some(self.enderman.as_ref()), player.as_ref())
+            {
                 continue;
             }
 

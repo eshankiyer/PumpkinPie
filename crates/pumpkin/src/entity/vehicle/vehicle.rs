@@ -277,28 +277,26 @@ mod tests {
     use pumpkin_protocol::java::client::play::Metadata;
     use pumpkin_util::version::JavaMinecraftVersion;
 
-    fn wobble_integer_metadata(version: JavaMinecraftVersion) -> Vec<u8> {
+    fn wobble_metadata(version: JavaMinecraftVersion) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for metadata in [
-            Metadata::new(pumpkin_data::tracked_data::boat::ID_HURT, VarInt(10)),
-            Metadata::new(pumpkin_data::tracked_data::boat::ID_HURTDIR, VarInt(-1)),
-        ] {
-            metadata.write(&mut bytes, &version).unwrap();
-        }
+        Metadata::new(pumpkin_data::tracked_data::boat::ID_HURT, VarInt(10))
+            .write(&mut bytes, &version)
+            .unwrap();
+        Metadata::new(pumpkin_data::tracked_data::boat::ID_HURTDIR, VarInt(-1))
+            .write(&mut bytes, &version)
+            .unwrap();
+        Metadata::new(pumpkin_data::tracked_data::boat::ID_DAMAGE, 10.0f32)
+            .write(&mut bytes, &version)
+            .unwrap();
         bytes
     }
 
     #[test]
-    fn wobble_integers_serialize_for_legacy_and_current_clients() {
-        let expected = vec![8, 1, 10, 9, 1, 0xff, 0xff, 0xff, 0xff, 0x0f];
+    fn wobble_metadata_serializes_hurt_and_damage_together() {
+        let mut expected = vec![8, 1, 10, 9, 1, 0xff, 0xff, 0xff, 0xff, 0x0f, 10, 3];
+        expected.extend(10.0f32.to_be_bytes());
 
-        assert_eq!(
-            wobble_integer_metadata(JavaMinecraftVersion::V_1_21_11),
-            expected
-        );
-        assert_eq!(
-            wobble_integer_metadata(JavaMinecraftVersion::V_26_2),
-            expected
-        );
+        assert_eq!(wobble_metadata(JavaMinecraftVersion::V_1_21_11), expected);
+        assert_eq!(wobble_metadata(JavaMinecraftVersion::V_26_2), expected);
     }
 }

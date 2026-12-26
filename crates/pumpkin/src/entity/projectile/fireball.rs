@@ -167,6 +167,26 @@ impl FireballEntity {
     }
 }
 
+/// `AbstractHurtingProjectile.applyInertia` (`AbstractHurtingProjectile.java:102-127`).
+pub(super) fn accelerate_and_apply_inertia(entity: &Entity, acceleration_power: f64) {
+    let velocity = entity.velocity.load();
+    if velocity.length() <= 1e-6 {
+        return;
+    }
+    let inertia = if entity.touching_water.load(Ordering::Relaxed) {
+        WATER_INERTIA
+    } else {
+        AIR_INERTIA
+    };
+    let thrust =
+        velocity
+            .normalize()
+            .multiply(acceleration_power, acceleration_power, acceleration_power);
+    entity
+        .velocity
+        .store(velocity.add(&thrust).multiply(inertia, inertia, inertia));
+}
+
 impl NBTStorage for FireballEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_double("acceleration_power", self.get_acceleration_power());
@@ -209,26 +229,7 @@ impl EntityBase for FireballEntity {
     }
 
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
-        let entity = self.get_entity();
-        let mut velocity = entity.velocity.load();
-
-        let inertia = if entity.touching_water.load(Ordering::Relaxed) {
-            WATER_INERTIA
-        } else {
-            AIR_INERTIA
-        };
-
-        let accel = self.get_acceleration_power();
-        let speed = velocity.length();
-        if speed > 1e-6 {
-            let norm = velocity.normalize();
-            velocity = norm
-                .multiply(accel, accel, accel)
-                .add(&velocity)
-                .multiply(inertia, inertia, inertia);
-            entity.velocity.store(velocity);
-        }
-
+        accelerate_and_apply_inertia(self.get_entity(), self.get_acceleration_power());
         self.thrown.process_tick(caller, server);
     }
 

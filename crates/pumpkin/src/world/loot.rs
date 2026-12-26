@@ -1315,7 +1315,11 @@ impl LootFunctionNumberProviderExt for LootFunctionNumberProvider {
 /// `include_additional_cost_component` half of `enchantItem` (:97-99) only fires
 /// for villager-trade loot contexts that allow the additional-cost parameter and
 /// has no chest-loot analogue here.
-fn apply_enchant_randomly(stack: &mut ItemStack, options: &[&'static str], rng: &mut Xoroshiro) {
+pub(crate) fn apply_enchant_randomly(
+    stack: &mut ItemStack,
+    options: &[&'static str],
+    rng: &mut Xoroshiro,
+) {
     let mut candidates: Vec<&'static pumpkin_data::Enchantment> = options
         .iter()
         .flat_map(|option| {

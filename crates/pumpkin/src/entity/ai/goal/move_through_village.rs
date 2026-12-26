@@ -8,8 +8,8 @@
 //!
 //! Deviations, all from the missing infrastructure rather than from the vanilla logic:
 //! * `LandRandomPos.getPos(mob, 15, 7, weight)` scores each of its ten candidates with an
-//!   village lookup, which `random_pos::land_get_pos` cannot take, so the candidates
-//!   come from [`land_get_candidates`] and are scored here (the same split as
+//!   village lookup, which `land_random_pos::get_pos` cannot take, so the candidates
+//!   come from [`land_random_pos::get_candidates`] and are scored here (the same split as
 //!   `fox_stroll_through_village.rs`). Candidates with a `-inf` weight are never picked, as in
 //!   `RandomPos.generateRandomPos`.
 //! * `PoiManager.find(... radius 10, IS_OCCUPIED)` and `ServerLevel.isVillage` are answered from
@@ -31,10 +31,10 @@ use pumpkin_util::math::vector3::Vector3;
 use super::drowned_util::is_bright_outside;
 use super::interact_with_door::InteractWithDoorGoal;
 use super::move_back_to_village::{VillageSectionScan, at_bottom_center_of, section_of};
-use super::random_pos::{default_get_pos_towards, land_get_candidates};
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::path::Path;
 use crate::entity::ai::pathfinder::{NavigationKind, NavigatorGoal};
+use crate::entity::ai::util::{default_random_pos, land_random_pos};
 use crate::entity::mob::Mob;
 use crate::world::World;
 use crate::world::village_poi::{distance_sq, in_sphere};
@@ -165,7 +165,7 @@ impl MoveThroughVillageGoal {
             .set_can_open_doors(true);
 
         if path.is_none() {
-            let partial_step = default_get_pos_towards(
+            let partial_step = default_random_pos::get_pos_towards(
                 mob,
                 TOWARDS_HORIZONTAL_DIST,
                 TOWARDS_VERTICAL_DIST,
@@ -249,7 +249,9 @@ impl Goal for MoveThroughVillageGoal {
 
         // `RandomPos.generateRandomPos`: the highest weight wins, `-inf` never does.
         let mut best: Option<(f64, BlockPos)> = None;
-        for candidate in land_get_candidates(mob, LAND_HORIZONTAL_DIST, LAND_VERTICAL_DIST) {
+        for candidate in
+            land_random_pos::get_candidates(mob, LAND_HORIZONTAL_DIST, LAND_VERTICAL_DIST)
+        {
             let Some(weight) = self.village_weight(&scan, &snapshot, candidate, pos) else {
                 continue;
             };

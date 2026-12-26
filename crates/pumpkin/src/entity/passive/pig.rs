@@ -124,6 +124,10 @@ impl Mob for PigEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+        Some(self)
+    }
+
     fn get_item_steerable(&self) -> Option<&dyn ItemSteerable> {
         Some(self)
     }

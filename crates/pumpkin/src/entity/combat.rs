@@ -277,6 +277,7 @@ pub fn mace_smash_knockback(
         // vanilla's isOwnedBy check compares against `entity` (the smashed victim), not the
         // attacker wielding the mace, despite the local variable being named `livingAttacker`.
         if let Some(mob) = nearby.get_mob()
+            && mob.is_tamed()
             && mob.get_owner_uuid() == Some(victim_uuid)
         {
             continue;

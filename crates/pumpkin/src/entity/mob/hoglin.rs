@@ -71,8 +71,7 @@ pub struct HoglinEntity {
     repellent_scan_countdown: AtomicI32,
     /// Whether the hoglin currently has an attack target, sampled once per `mob_tick`.
     /// `get_ambient_sound` is synchronous while the target lives behind a mutex, so the
-    /// sample runs at most one tick stale -- the same shape `PiglinEntity` uses for its
-    /// `wants_to_pick_up_item` check.
+    /// sample runs at most one tick stale.
     has_attack_target: AtomicBool,
     /// `Hoglin.timeInOverworld`/`IsImmuneToZombification` (`Hoglin.java:69-71`).
     zombification: ZombificationTimer,
@@ -386,7 +385,10 @@ impl Mob for HoglinEntity {
         }
 
         // L199: `Sensor.isEntityAttackable` ≈ `Mob.can_attack`.
-        if !self.can_attack(source.get_entity()) {
+        if !source
+            .get_living_entity()
+            .is_some_and(|source| self.can_attack(source))
+        {
             return;
         }
 

@@ -326,14 +326,10 @@ impl Mob for ZombifiedPiglinEntity {
         })
     }
 
-    /// Vanilla `ZombifiedPiglin.getHurtSound` (`ZombifiedPiglin.java:229-232`).
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(Sound::EntityZombifiedPiglinHurt)
-    }
-
     /// Vanilla `ZombifiedPiglin.java:156-163`: a `null -> non-null` target transition arms the
     /// one-shot anger sound and the first pack-alert interval.
     fn set_mob_target(&self, target: Option<Arc<dyn EntityBase>>) {
+        let target = self.as_valid_target(target);
         let mut mob_target = self
             .mob_entity
             .target

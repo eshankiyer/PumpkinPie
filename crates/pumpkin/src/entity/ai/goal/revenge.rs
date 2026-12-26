@@ -7,9 +7,18 @@ use crate::entity::ai::goal::track_target::TrackTargetGoal;
 use crate::entity::ai::target_predicate::TargetPredicate;
 use crate::entity::mob::Mob;
 use crate::entity::passive::panda::PandaEntity;
+use crate::entity::predicate::EntityPredicate;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_util::math::boundingbox::BoundingBox;
+
+/// Stands in for vanilla's `Class` arguments; a function pointer also covers whole hierarchies,
+/// like every raider.
+pub type EntityTypeFilter = fn(&'static EntityType) -> bool;
+
+/// `HurtByTargetGoal.ALERT_RANGE_Y`.
+const ALERT_RANGE_Y: f64 = 10.0;
 
 /// Vanilla `Raider.class` membership check, approximated via the `#minecraft:raiders` tag
 /// (Witch, Pillager, Vindicator, Evoker, Illusioner, Ravager, Ravager rider Pillager, etc.).
@@ -23,10 +32,9 @@ pub struct RevengeGoal {
     target: Option<Arc<dyn EntityBase>>,
     last_attacked_time: i32,
     target_predicate: TargetPredicate,
-    /// Vanilla `HurtByTargetGoal(this, Raider.class)`'s `toIgnoreDamage`: an attacker of this
-    /// class is ignored entirely, so raid-mates don't retaliate against friendly fire from
-    /// other raiders. Used by Vex (`Vex.java:93`) and Witch (`Witch.java:72`).
-    exclude_raiders: bool,
+    /// Vanilla `HurtByTargetGoal`'s `toIgnoreDamage`: an attacker of these types is ignored
+    /// entirely.
+    ignore_damage_from: Option<EntityTypeFilter>,
     /// Vanilla `PolarBear.PolarBearHurtByTargetGoal::alertOther` override: only alert nearby
     /// same-species mobs that aren't babies (`PolarBear.java:296-301`).
     alert_only_adults: bool,
@@ -51,7 +59,7 @@ impl RevengeGoal {
             target: None,
             last_attacked_time: 0,
             target_predicate,
-            exclude_raiders: false,
+            ignore_damage_from: None,
             alert_only_adults: false,
             alert_only_when_self_is_baby: false,
             alert_others: false,
@@ -59,10 +67,19 @@ impl RevengeGoal {
         }
     }
 
+    /// Never fight back against attackers accepted by `filter`, e.g. a shulker against other
+    /// shulkers (`Shulker.java`).
     #[must_use]
-    pub const fn exclude_raiders(mut self) -> Self {
-        self.exclude_raiders = true;
+    pub const fn ignoring(mut self, filter: EntityTypeFilter) -> Self {
+        self.ignore_damage_from = Some(filter);
         self
+    }
+
+    /// `HurtByTargetGoal(this, Raider.class)`: raid-mates don't retaliate against friendly fire
+    /// from other raiders. Used by Vex (`Vex.java:93`) and Witch (`Witch.java:72`).
+    #[must_use]
+    pub const fn exclude_raiders(self) -> Self {
+        self.ignoring(is_raider)
     }
 
     #[must_use]
@@ -90,6 +107,62 @@ impl RevengeGoal {
     pub const fn alert_only_aggressive(mut self) -> Self {
         self.alert_only_aggressive = true;
         self
+    }
+
+    /// `HurtByTargetGoal.alertOthers` (`HurtByTargetGoal.java:72-111`): wakes up nearby mobs of
+    /// the same kind.
+    fn alert_nearby(&self, mob: &dyn Mob, attacker: &Arc<dyn EntityBase>) {
+        let mob_entity = mob.get_mob_entity();
+        let entity = &mob_entity.living_entity.entity;
+        let within = mob_entity
+            .living_entity
+            .get_attribute_value(&Attributes::FOLLOW_RANGE);
+
+        let world = entity.world.load();
+        // Anchored on a unit cube at the mob's feet, so a wide hitbox does not widen the call.
+        let pos = entity.pos.load();
+        let search_box =
+            BoundingBox::new(pos, pos.add_raw(1.0, 1.0, 1.0)).expand(within, ALERT_RANGE_Y, within);
+
+        for other in world.get_entities_at_box(&search_box) {
+            let other_entity = other.get_entity();
+            if other_entity.entity_id == entity.entity_id
+                || other_entity.entity_type != entity.entity_type
+                || !EntityPredicate::ExceptSpectator.test(other_entity)
+            {
+                continue;
+            }
+            let Some(other_mob) = other.get_mob() else {
+                continue;
+            };
+            if other_mob.get_mob_entity().get_target().is_some() {
+                continue;
+            }
+            // Two `TamableAnimal`s must share their owner; an untamed one has none.
+            if (mob.is_tamed() || other_mob.is_tamed())
+                && mob.get_owner_uuid() != other_mob.get_owner_uuid()
+            {
+                continue;
+            }
+            if other.is_allied_to(attacker.as_ref()) {
+                continue;
+            }
+            let other_is_aggressive = other
+                .cast_any()
+                .downcast_ref::<PandaEntity>()
+                .is_some_and(PandaEntity::is_aggressive_gene);
+            if !should_alert_other(
+                self.alert_others,
+                self.alert_only_aggressive,
+                other_is_aggressive,
+            ) {
+                continue;
+            }
+            if self.alert_only_adults && other_entity.age.load(Relaxed) < 0 {
+                continue;
+            }
+            other_mob.set_mob_target(Some(attacker.clone()));
+        }
     }
 }
 
@@ -125,36 +198,33 @@ impl Goal for RevengeGoal {
             return false;
         };
 
-        let Some(attacker_living) = attacker.get_living_entity() else {
+        // Universal anger is handled by its own goal instead.
+        if attacker.get_entity().entity_type == &EntityType::PLAYER
+            && world.level_info.load().game_rules.universal_anger
+        {
             return false;
-        };
+        }
 
-        if self.exclude_raiders && is_raider(attacker.get_entity().entity_type) {
+        if self
+            .ignore_damage_from
+            .is_some_and(|filter| filter(attacker.get_entity().entity_type))
+        {
             return false;
         }
 
         // Vanilla `TamableAnimal::canAttack` unconditionally excludes the mob's own owner
-        // from any attack target, regardless of which targeting goal found them; for
-        // non-tameable mobs `get_owner_uuid()` is always `None` so this is a no-op.
-        if mob.get_owner_uuid() == Some(attacker.get_entity().entity_uuid) {
+        // from any attack target, regardless of which targeting goal found them. Other
+        // ownable mobs, like a llama, do fight back.
+        if mob.is_tamed() && mob.get_owner_uuid() == Some(attacker.get_entity().entity_uuid) {
             return false;
         }
 
-        // Vanilla `TargetingConditions.test`'s combat branch (`TargetingConditions.java:78`)
-        // consults `targeter.canAttack(target)`; `HurtByTargetGoal` reaches it through
-        // `TargetGoal.canAttack`. This is what stops a player-created iron golem from
-        // retaliating against the player who punched it.
-        if !mob.can_attack(attacker.get_entity()) {
-            return false;
-        }
-
-        if TrackTargetGoal::is_allied(mob, attacker.as_ref()) {
-            return false;
-        }
-
+        // `TargetGoal.canAttack` runs `TargetingConditions.test`, whose combat branch
+        // (`TargetingConditions.java:78`) consults `targeter.canAttack(target)`. This is what
+        // stops a player-created iron golem from retaliating against the player who punched it.
         if !self
-            .target_predicate
-            .test(&world, Some(&mob_entity.living_entity), attacker_living)
+            .track_target_goal
+            .can_track(mob, Some(attacker.as_ref()), &self.target_predicate)
         {
             return false;
         }
@@ -171,59 +241,22 @@ impl Goal for RevengeGoal {
         mob.set_mob_target(self.target.clone());
 
         let mob_entity = mob.get_mob_entity();
+        self.track_target_goal
+            .set_target_mob(mob_entity.get_target());
         self.last_attacked_time = mob_entity.living_entity.get_last_hurt_by_mob_timestamp();
         self.track_target_goal.max_time_without_visibility = 300;
-        self.track_target_goal.start(mob);
 
-        let Some(target) = self.target.as_ref() else {
-            return;
-        };
-        if self.alert_only_when_self_is_baby && mob.get_entity().age.load(Relaxed) >= 0 {
-            return;
-        }
-        let mob_entity = mob.get_mob_entity();
-        let entity = &mob_entity.living_entity.entity;
-        let world = entity.world.load();
-        let position = entity.pos.load();
-        let follow_range = mob_entity
-            .living_entity
-            .get_attribute_value(&Attributes::FOLLOW_RANGE);
-        let entity_type = entity.entity_type;
-
-        if !self.alert_others {
-            return;
-        }
-        for nearby in world
-            .get_nearby_entities(position, follow_range)
-            .into_values()
+        // A hurt bear alerts others only as a baby, see `alert_only_when_self_is_baby`.
+        let may_alert =
+            !self.alert_only_when_self_is_baby || mob.get_entity().age.load(Relaxed) < 0;
+        if self.alert_others
+            && may_alert
+            && let Some(attacker) = self.target.as_ref()
         {
-            if nearby.get_entity().entity_id == entity.entity_id
-                || nearby.get_entity().entity_type != entity_type
-            {
-                continue;
-            }
-            let other_is_aggressive = nearby
-                .cast_any()
-                .downcast_ref::<PandaEntity>()
-                .is_some_and(PandaEntity::is_aggressive_gene);
-            if !should_alert_other(
-                self.alert_others,
-                self.alert_only_aggressive,
-                other_is_aggressive,
-            ) {
-                continue;
-            }
-            let Some(nearby_mob) = nearby.get_mob() else {
-                continue;
-            };
-            if self.alert_only_adults && nearby.get_entity().age.load(Relaxed) < 0 {
-                continue;
-            }
-            if nearby_mob.get_mob_entity().get_target().is_some() {
-                continue;
-            }
-            nearby_mob.set_mob_target(Some(target.clone()));
+            self.alert_nearby(mob, attacker);
         }
+
+        self.track_target_goal.start(mob);
     }
 
     fn stop(&mut self, mob: &dyn Mob) {

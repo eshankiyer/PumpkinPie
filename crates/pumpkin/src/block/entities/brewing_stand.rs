@@ -22,6 +22,7 @@ pub struct BrewingStandBlockEntity {
     pub position: BlockPos,
     pub items: RwLock<[ItemStack; Self::INVENTORY_SIZE]>,
     pub dirty: AtomicBool,
+    pub comparator_dirty: AtomicBool,
     pub brew_time: AtomicI32,
     pub fuel: AtomicI32,
     pub last_potion_count: StdMutex<Option<[bool; 3]>>,
@@ -39,6 +40,7 @@ impl BrewingStandBlockEntity {
             position,
             items: RwLock::new(from_fn(|_| ItemStack::EMPTY.clone())),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
             brew_time: AtomicI32::new(0),
             fuel: AtomicI32::new(0),
             last_potion_count: StdMutex::new(None),
@@ -59,6 +61,11 @@ impl BrewingStandBlockEntity {
                 .any(|recipe| recipe.ingredient().iter().any(|i| i.id == id))
     }
 
+    /// Saves the entity without a comparator update: the output only depends on the slots, not
+    /// on the brewing or fuel timers.
+    fn mark_timer_dirty(&self) {
+        self.dirty.store(true, Ordering::Relaxed);
+    }
     /// Check if the current ingredient matches the stored ingredient
     fn ingredient_matches(&self, ingredient: &ItemStack) -> bool {
         self.ingredient_item
@@ -335,6 +342,7 @@ impl pumpkin_inventory::Inventory for BrewingStandBlockEntity {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.comparator_dirty.store(true, Ordering::Relaxed);
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -507,6 +515,14 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
         Some(nbt)
     }
 
+    fn is_comparator_dirty(&self) -> bool {
+        self.comparator_dirty.load(Ordering::Relaxed)
+    }
+
+    fn clear_comparator_dirty(&self) {
+        self.comparator_dirty.store(false, Ordering::Relaxed);
+    }
+
     fn is_dirty(&self) -> bool {
         self.dirty.load(Ordering::Relaxed)
     }
@@ -562,6 +578,8 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
                         self.fuel
                             .store(fuel_event.fuel_power as i32, Ordering::Relaxed);
                         items[4].decrement(1);
+                        // The fuel slot shrank, which a comparator can read.
+                        self.comparator_dirty.store(true, Ordering::Relaxed);
                         true
                     } else {
                         false
@@ -595,10 +613,10 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
             } else if !brewable || !self.ingredient_matches(&ingredient) {
                 // Cancel brewing
                 self.brew_time.store(0, Ordering::Relaxed);
-                self.mark_dirty();
+                self.mark_timer_dirty();
             } else {
                 // Continue brewing
-                self.mark_dirty();
+                self.mark_timer_dirty();
             }
         } else {
             let started = brewable
@@ -606,7 +624,7 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
                 && self.start_brewing(world, &ingredient);
             // A refill alone still has to update the fuel indicator.
             if started || fuel_refilled {
-                self.mark_dirty();
+                self.mark_timer_dirty();
             }
         }
 
@@ -650,8 +668,9 @@ impl crate::block::entities::BlockEntity for BrewingStandBlockEntity {
                 crate::world::BlockFlags::NOTIFY_ALL,
             );
 
-            // Also mark dirty so inventory/container updates are sent to open screens
-            self.mark_dirty();
+            // Also mark dirty so inventory/container updates are sent to open screens.
+            // The slot change that flipped these bits already flagged the comparator.
+            self.mark_timer_dirty();
         }
     }
 

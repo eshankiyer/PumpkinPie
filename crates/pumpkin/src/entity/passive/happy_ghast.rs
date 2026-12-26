@@ -32,6 +32,7 @@ use crate::entity::{
     ai::brain::{Activity, ActivityData, Brain},
     ai::control::{flying_move_control::FlyingMoveControl, ghast_move_control::GhastMoveControl},
     ai::goal::{ghast_random_float::GhastRandomFloatAroundGoal, swim::SwimGoal, tempt::TemptGoal},
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity},
     passive::animal::Animal,
     player::Player,
@@ -563,7 +564,30 @@ impl Animal for HappyGhastEntity {
     }
 }
 
+/// `HappyGhast.getHurtSound` / `getDeathSound` (`HappyGhast.java:226-233`), picked by `isBaby()`.
+impl CustomSound for HappyGhastEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(if self.is_baby() {
+            Sound::EntityGhastlingHurt
+        } else {
+            Sound::EntityHappyGhastHurt
+        })
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(if self.is_baby() {
+            Sound::EntityGhastlingDeath
+        } else {
+            Sound::EntityHappyGhastDeath
+        })
+    }
+}
+
 impl Mob for HappyGhastEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     /// `HappyGhast.getControllingPassenger`
     fn has_controlling_passenger(&self) -> bool {
         (self.is_wearing_body_armor()
@@ -574,6 +598,24 @@ impl Mob for HappyGhastEntity {
 
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `HappyGhast.getWalkTargetValue` (`HappyGhast.java:182-188`).
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        let world = self.get_entity().world.load();
+        let is_empty =
+            |pos: &pumpkin_util::math::position::BlockPos| world.get_block_state(pos).is_air();
+        if !is_empty(pos) {
+            0.0
+        } else if is_empty(&pos.down()) && !is_empty(&pos.down().down()) {
+            10.0
+        } else {
+            5.0
+        }
     }
 
     /// `HappyGhast.customServerAiStep` (`HappyGhast.java:400-409`) runs the Brain for babies;
@@ -742,14 +784,6 @@ impl Mob for HappyGhastEntity {
             Sound::EntityGhastlingAmbient
         } else {
             Sound::EntityHappyGhastAmbient
-        })
-    }
-
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(if self.is_baby() {
-            Sound::EntityGhastlingHurt
-        } else {
-            Sound::EntityHappyGhastHurt
         })
     }
 

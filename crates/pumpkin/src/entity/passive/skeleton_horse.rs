@@ -189,6 +189,10 @@ impl Mob for SkeletonHorseEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     // `AbstractHorse` rider, breeding, and leash hooks (`AbstractHorse.java:189-205,878-905`).
     fn can_jump(&self) -> bool {
         AbstractHorse::can_jump_now(self)

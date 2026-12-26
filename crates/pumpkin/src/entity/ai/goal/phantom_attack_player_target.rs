@@ -75,11 +75,7 @@ impl Goal for PhantomAttackPlayerTargetGoal {
             if !search_box.intersects(&player.get_entity().bounding_box.load()) {
                 continue;
             }
-            if attack_targeting.test(
-                &world,
-                Some(&phantom.mob_entity.living_entity),
-                &player.living_entity,
-            ) {
+            if attack_targeting.test(&world, Some(&*phantom), player.as_ref()) {
                 candidates.push(player);
             }
         }
@@ -91,11 +87,7 @@ impl Goal for PhantomAttackPlayerTargetGoal {
         sort_players_by_height_descending(&mut candidates);
 
         for player in candidates {
-            if default_targeting.test(
-                &world,
-                Some(&phantom.mob_entity.living_entity),
-                &player.living_entity,
-            ) {
+            if default_targeting.test(&world, Some(&*phantom), player.as_ref()) {
                 let _ = mob;
                 phantom.set_mob_target(Some(player as Arc<dyn EntityBase>));
                 return true;
@@ -118,15 +110,8 @@ impl Goal for PhantomAttackPlayerTargetGoal {
         let Some(target) = target else {
             return false;
         };
-        let Some(target_living) = target.get_living_entity() else {
-            return false;
-        };
         let world = phantom.mob_entity.living_entity.entity.world.load_full();
-        TargetPredicate::create_attackable().test(
-            &world,
-            Some(&phantom.mob_entity.living_entity),
-            target_living,
-        )
+        TargetPredicate::create_attackable().test(&world, Some(&*phantom), target.as_ref())
     }
 }
 

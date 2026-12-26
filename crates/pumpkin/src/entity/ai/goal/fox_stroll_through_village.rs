@@ -4,7 +4,7 @@
 //! Deviation: vanilla passes `p -> -level.sectionsToVillage(SectionPos.of(p))` as the position
 //! weight into `LandRandomPos.getPos` (`StrollThroughVillageGoal.java:47`), evaluated inside
 //! `RandomPos.generateRandomPos`'s 10-candidate loop (`RandomPos.java:96-112`). Here
-//! `random_pos::land_get_pos` takes no position-weight function, so the same 10-candidate
+//! `land_random_pos::get_pos` takes no position-weight function, so the same 10-candidate
 //! best-weight selection is run one level up: draw ten land positions, keep the one closest
 //! to a village in sections.
 
@@ -14,9 +14,9 @@ use pumpkin_world::chunk::ChunkHeightmapType;
 use rand::RngExt;
 
 use super::fox_behavior::{can_fox_move, is_bright_outside};
-use super::random_pos::land_get_pos;
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::land_random_pos;
 use crate::entity::mob::Mob;
 use crate::entity::passive::fox::FoxEntity;
 
@@ -46,7 +46,8 @@ impl FoxStrollThroughVillageGoal {
         let world = mob.get_entity().world.load();
         let mut best: Option<(i32, BlockPos)> = None;
         for _ in 0..CANDIDATES {
-            let Some(candidate) = land_get_pos(mob, HORIZONTAL_DIST, VERTICAL_DIST) else {
+            let Some(candidate) = land_random_pos::get_pos(mob, HORIZONTAL_DIST, VERTICAL_DIST)
+            else {
                 continue;
             };
             let pos = BlockPos::floored(candidate.x, candidate.y, candidate.z);

@@ -5,7 +5,6 @@ use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::{EntityStatus, EntityType};
 use pumpkin_util::math::vector3::Vector3;
 
-use crate::entity::ai::goal::track_target::TrackTargetGoal;
 use crate::entity::{Entity, EntityBase, NBTStorage};
 use crate::server::Server;
 use crate::world::World;
@@ -94,7 +93,7 @@ impl EvokerFangsEntity {
 
             // `EvokerFangs.dealDamageTo` (`EvokerFangs.java:111`): `currentOwner.isAlliedTo(entity)`.
             if let Some(owner) = &owner
-                && TrackTargetGoal::entities_allied(owner.as_ref(), candidate.as_ref())
+                && owner.is_allied_to(candidate.as_ref())
             {
                 continue;
             }

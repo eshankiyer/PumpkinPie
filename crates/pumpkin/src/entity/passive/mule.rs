@@ -181,6 +181,10 @@ impl Mob for MuleEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// `ServerPlayer.openHorseInventory` receives the chested horse container
     /// (`ServerPlayer.java:1372-1382`) after the ridden-vehicle inventory command.
     fn open_custom_inventory_screen(&self, player: &Arc<Player>) {

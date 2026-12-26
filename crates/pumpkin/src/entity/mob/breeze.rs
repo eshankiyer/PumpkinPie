@@ -167,9 +167,10 @@ impl Mob for BreezeEntity {
     }
 
     /// `Breeze.canAttack` (`Breeze.java:245-247`): only players and iron golems.
-    fn can_attack(&self, target: &Entity) -> bool {
-        target.entity_type.id == EntityType::PLAYER.id
-            || target.entity_type.id == EntityType::IRON_GOLEM.id
+    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
+        let target_type = target.entity.entity_type;
+        (target_type == &EntityType::PLAYER || target_type == &EntityType::IRON_GOLEM)
+            && super::mob_can_attack(self, target)
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {

@@ -11,8 +11,10 @@ use crate::entity::ai::control::look_control::LookControl;
 use crate::entity::ai::control::move_control::MoveControl;
 use crate::entity::ai::goal::Controls;
 use crate::entity::ai::goal::goal_selector::GoalSelector;
+use crate::entity::ai::sensing::Sensing;
 use crate::entity::passive::wolf::WolfEntity;
 use crate::entity::player::Player;
+use crate::entity::predicate::EntityPredicate;
 use crate::entity::r#type::from_type;
 use crate::item::items::name_tag::NameTagItem;
 use crate::item::items::spawn_egg::apply_entity_variant;
@@ -23,7 +25,7 @@ use crossbeam::atomic::AtomicCell;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::data_component_impl::{
-    EquipmentSlot, EquippableImpl, IDSet, UseRemainderImpl, WeaponImpl,
+    EquipmentSlot, EquippableImpl, UseRemainderImpl, WeaponImpl,
 };
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::enchantment::Enchantment;
@@ -45,7 +47,6 @@ use pumpkin_util::random::{RandomGenerator, get_seed};
 use pumpkin_util::version::JavaMinecraftVersion;
 use pumpkin_util::{Difficulty, GameMode};
 use rand::RngExt;
-use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -259,19 +260,6 @@ pub struct MobEntity {
     last_sent_head_yaw: AtomicU8,
 }
 
-#[derive(Default)]
-pub struct Sensing {
-    seen: HashSet<i32>,
-    unseen: HashSet<i32>,
-}
-
-impl Sensing {
-    fn tick(&mut self) {
-        self.seen.clear();
-        self.unseen.clear();
-    }
-}
-
 /// The integer calculation used by `Mob.getMaxFallDistance` (`Mob.java:835-845`).
 const fn max_fall_distance_for_state(
     has_target: bool,
@@ -355,6 +343,8 @@ impl MobEntity {
     const CAN_PICK_UP_LOOT_FLAG: u8 = 8;
 
     pub const MAX_PICKUP_LOOT_CHANCE: f32 = 0.55;
+    /// `DropChances.withGuaranteedDrop` (`DropChances.java:28-29`).
+    pub const GUARANTEED_DROP_CHANCE: f32 = 2.0;
 
     #[must_use]
     pub fn new(entity: Entity) -> Self {
@@ -422,43 +412,13 @@ impl MobEntity {
         }
     }
 
-    /// Vanilla `Sensing.hasLineOfSight`: cache the result for this mob until the next
-    /// `serverAiStep`, and only perform the collision raycast on a cache miss.
+    /// Vanilla `Mob.getSensing().hasLineOfSight(target)`: cached for this mob until the next
+    /// `serverAiStep` (see [`Sensing`]).
     pub fn has_line_of_sight(&self, target: &dyn EntityBase) -> bool {
-        let target_id = target.get_entity().entity_id;
-        {
-            let sensing = self.sensing.lock().unwrap();
-            if sensing.seen.contains(&target_id) {
-                return true;
-            }
-            if sensing.unseen.contains(&target_id) {
-                return false;
-            }
-        }
-
-        let entity = &self.living_entity.entity;
-        let target_entity = target.get_entity();
-        let from = entity.get_eye_pos();
-        let to = target_entity.get_eye_pos();
-        let has_line_of_sight = if from.squared_distance_to_vec(&to) > 128.0 * 128.0 {
-            false
-        } else {
-            let world = entity.world.load_full();
-            Arc::ptr_eq(&world, &target_entity.world.load_full())
-                && world
-                    .raycast_collision(from, to, |block_pos, world| {
-                        !world.get_block_state(block_pos).collision_shapes.is_empty()
-                    })
-                    .is_none()
-        };
-
-        let mut sensing = self.sensing.lock().unwrap();
-        if has_line_of_sight {
-            sensing.seen.insert(target_id);
-        } else {
-            sensing.unseen.insert(target_id);
-        }
-        has_line_of_sight
+        self.sensing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .has_line_of_sight(&self.living_entity.entity, target.get_entity())
     }
 
     /// Vanilla `Mob.ate` (`Mob.java:264-266`) emits `GameEvent.EAT` from the mob's entity
@@ -741,7 +701,105 @@ impl MobEntity {
         }
     }
 
+    pub fn spawn_at_location(&self, stack: ItemStack) {
+        if stack.is_empty() {
+            return;
+        }
+        let entity = &self.living_entity.entity;
+        let world = entity.world.load();
+        let item_entity = crate::entity::item::ItemEntity::new(
+            Entity::new(world.clone(), entity.pos.load(), &EntityType::ITEM),
+            stack,
+        );
+        world.spawn_entity(Arc::new(item_entity));
+    }
+
+    #[must_use]
+    pub fn drop_chance(&self, slot: &EquipmentSlot) -> f32 {
+        self.living_entity
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(slot)
+            .copied()
+            .unwrap_or(crate::entity::mob::equipment::DEFAULT_EQUIPMENT_DROP_CHANCE)
+    }
+
+    /// Vanilla `Mob.setGuaranteedDrop` (`Mob.java:601-603`) marks one equipment slot with the
+    /// sentinel chance used by the death-drop logic.
+    pub fn set_guaranteed_drop(&self, slot: &EquipmentSlot) {
+        self.set_drop_chance(slot, Self::GUARANTEED_DROP_CHANCE);
+    }
+
+    /// Vanilla `Mob.setDropChance` (`Mob.java:1102-1105`) updates the per-slot equipment drop
+    /// chance during spawn finalization.
+    pub fn set_drop_chance(&self, slot: &EquipmentSlot, chance: f32) {
+        self.living_entity
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(slot.clone(), chance);
+    }
+
+    /// Equips `stack` and tells tracking clients, returning what was in the slot.
+    pub fn set_item_slot(&self, slot: &EquipmentSlot, stack: ItemStack) -> ItemStack {
+        let previous = self
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(slot, stack.clone());
+        self.living_entity
+            .send_equipment_changes(&[(slot.clone(), stack)]);
+        previous
+    }
+
+    /// `Mob.setItemSlotAndDropWhenKilled` (`Mob.java:563-566`): update persistent equipment,
+    /// mark the slot as a guaranteed drop and publish the change.
+    pub fn set_item_slot_and_drop_when_killed(&self, slot: &EquipmentSlot, stack: ItemStack) {
+        self.set_item_slot(slot, stack);
+        self.set_guaranteed_drop(slot);
+    }
+
+    fn write_drop_chances(&self, nbt: &mut NbtCompound) {
+        let chances = self
+            .living_entity
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut compound = NbtCompound::new();
+        for (slot, chance) in chances.iter() {
+            if *chance != crate::entity::mob::equipment::DEFAULT_EQUIPMENT_DROP_CHANCE {
+                compound.put_float(slot.to_name(), *chance);
+            }
+        }
+        if !compound.child_tags.is_empty() {
+            nbt.put("drop_chances", pumpkin_nbt::tag::NbtTag::Compound(compound));
+        }
+    }
+
+    fn read_drop_chances(&self, nbt: &NbtCompound) {
+        let mut chances = self
+            .living_entity
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // `Mob.readAdditionalSaveData` replaces the chances, with the defaults when absent.
+        chances.clear();
+        let Some(compound) = nbt.get_compound("drop_chances") else {
+            return;
+        };
+        for (name, tag) in &compound.child_tags {
+            if let Some(slot) = EquipmentSlot::get_from_name(name)
+                && let Some(chance) = tag.extract_float()
+            {
+                chances.insert(slot.clone(), chance);
+            }
+        }
+    }
+
     pub fn write_mob_nbt(&self, nbt: &mut NbtCompound) {
+        self.write_drop_chances(nbt);
         if self.is_no_ai() {
             nbt.put_bool("NoAI", true);
         }
@@ -754,6 +812,7 @@ impl MobEntity {
     }
 
     pub fn read_mob_nbt(&self, nbt: &NbtCompound) {
+        self.read_drop_chances(nbt);
         if let Some(no_ai) = nbt.get_bool("NoAI") {
             self.set_no_ai(no_ai);
         }
@@ -1669,6 +1728,15 @@ pub trait Mob: EntityBase + Send + Sync {
         rand::rng()
     }
 
+    /// Takes the navigation lock, so callers must not already hold it.
+    fn is_navigator_idle(&self) -> bool {
+        self.get_mob_entity()
+            .navigator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_idle()
+    }
+
     /// Vanilla `Mob.getAmbientSound` (Mob.java:363-365), which returns null for a mob with no
     /// idle sound. The base `Mob.baseTick` roll still happens for those mobs; it just makes no
     /// sound, so a mob without an entry here stays silent rather than borrowing another's.
@@ -1773,14 +1841,6 @@ pub trait Mob: EntityBase + Send + Sync {
         let is_baby = self.get_entity().age.load(Relaxed) < 0;
         let base = if is_baby { 1.5 } else { 1.0 };
         (rand::random::<f32>() - rand::random::<f32>()).mul_add(0.2, base)
-    }
-
-    /// Instance-specific override of the server-played hurt sound, or `None` to keep the
-    /// static `EntityType::hurt_sound` table consulted by `LivingEntity::hurt_sound`.
-    /// Only mobs whose hurt sound depends on instance state override this, e.g. the copper
-    /// golem's oxidation stage (`CopperGolem.getHurtSound`, `CopperGolem.java:389-391`).
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        None
     }
 
     /// Vanilla `Mob.getLootTableSeed` returns the saved seed used by entity loot generation
@@ -2203,14 +2263,10 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn clear_trading_player(&self) {}
+
     fn get_home(&self) -> Option<BlockPos> {
         None
-    }
-
-    /// Vanilla `PathfinderMob.getWalkTargetValue`; concrete mobs may override the position
-    /// weight used by `DefaultRandomPos`.
-    fn get_walk_target_value(&self, _pos: &BlockPos) -> f64 {
-        0.0
     }
 
     fn get_meeting_point(&self) -> Option<BlockPos> {
@@ -2370,6 +2426,25 @@ pub trait Mob: EntityBase + Send + Sync {
         false
     }
 
+    fn get_preferred_weapon_type(&self) -> Option<&'static pumpkin_data::tag::Tag> {
+        None
+    }
+
+    fn can_replace_current_item(
+        &self,
+        new_item: &ItemStack,
+        current_item: &ItemStack,
+        slot: &EquipmentSlot,
+    ) -> bool {
+        equipment::can_replace_current_item(
+            self.get_mob_entity(),
+            self.get_preferred_weapon_type(),
+            new_item,
+            current_item,
+            slot,
+        )
+    }
+
     /// Called before damage is applied. Return `false` to cancel the damage entirely.
     /// Used by endermen to dodge projectiles via teleportation.
     fn pre_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) -> bool {
@@ -2459,14 +2534,15 @@ pub trait Mob: EntityBase + Send + Sync {
         true
     }
 
-    /// Vanilla `Mob.canAttack`, consulted by `TargetingConditions.test`'s combat branch
-    /// (`TargetingConditions.java:78`). Defaults to `true`; species with a blanket "never
-    /// target this" rule (Iron Golem's player-created and creeper exclusions) override it.
+    /// Vanilla `Mob.canAttack` (`Mob.java`), consulted by `TargetingConditions.test`'s combat
+    /// branch (`TargetingConditions.java:78`), at initial acquisition by the active, hostile,
+    /// witch, ghast, and non-tame target goals, at continuation by `RevengeGoal` and
+    /// `TrackTargetGoal`, and by `set_mob_target`.
     ///
-    /// Consulted at initial acquisition by the active, hostile, witch, ghast, and non-tame target
-    /// goals, and at continuation by `RevengeGoal` and `TrackTargetGoal`.
-    fn can_attack(&self, _target: &Entity) -> bool {
-        true
+    /// Species with a blanket "never target this" rule (Iron Golem's player-created and creeper
+    /// exclusions) override it and call [`mob_can_attack`] for vanilla's `super.canAttack`.
+    fn can_attack(&self, target: &LivingEntity) -> bool {
+        mob_can_attack(self, target)
     }
 
     /// Exposes this mob's `NeutralMob`-equivalent grudge state (Wolf, `ZombifiedPiglin`),
@@ -2499,8 +2575,19 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    fn as_custom_sound(&self) -> Option<&dyn crate::entity::custom_sound::CustomSound> {
+        None
+    }
+
     fn as_animal(&self) -> Option<&dyn crate::entity::passive::animal::Animal> {
         None
+    }
+
+    /// Vanilla `PathfinderMob.getWalkTargetValue`: how much this mob likes standing on `pos`,
+    /// used to rank stroll candidates. Animals share `Animal.getWalkTargetValue`.
+    fn get_walk_target_value(&self, pos: &BlockPos) -> f32 {
+        self.as_animal()
+            .map_or(0.0, |animal| animal.animal_walk_target_value(pos))
     }
 
     fn as_tamable(&self) -> Option<&dyn crate::entity::passive::tamable::TamableAnimal> {
@@ -2515,9 +2602,20 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    /// Drops a target the mob is not allowed to attack, such as a creative player.
+    fn as_valid_target(&self, target: Option<Arc<dyn EntityBase>>) -> Option<Arc<dyn EntityBase>> {
+        let target = target?;
+        if !EntityPredicate::ExceptCreativeOrSpectator.test(target.get_entity()) {
+            return None;
+        }
+        let living = target.get_living_entity()?;
+        self.can_attack(living).then_some(target)
+    }
+
     /// Set or clear the mob's target. Override to add side effects when targeting changes.
     fn set_mob_target(&self, target: Option<Arc<dyn EntityBase>>) {
         let mob = self.get_mob_entity();
+        let target = self.as_valid_target(target);
         let target_id = target.as_ref().map(|t| t.get_entity().entity_id);
         let mut event = crate::plugin::api::events::entity::entity_target::EntityTargetEvent::new(
             mob.living_entity.entity.entity_id,
@@ -2747,127 +2845,17 @@ pub trait Mob: EntityBase + Send + Sync {
         self.get_mob_entity().can_pick_up_loot()
     }
 
-    /// Vanilla `Mob.getEquipmentSlotForItem`. Items with an `equippable` component use its
-    /// declared slot; ordinary items are candidate main-hand equipment.
-    fn get_equipment_slot_for_item(&self, stack: &ItemStack) -> EquipmentSlot {
-        stack
-            .get_data_component::<EquippableImpl>()
-            .map_or(EquipmentSlot::MAIN_HAND, |equippable| {
-                equippable.slot.clone()
-            })
-    }
-
-    /// Vanilla `Mob.isEquippableInSlot`. A concrete allow-list is checked directly; an
-    /// unresolved data-tag is conservatively refused rather than equipping restricted animal
-    /// armor or saddles onto arbitrary mobs.
-    fn is_equippable_in_slot(&self, stack: &ItemStack, slot: &EquipmentSlot) -> bool {
-        stack
-            .get_data_component::<EquippableImpl>()
-            .is_none_or(|equippable| {
-                equippable.slot == slot
-                    && equippable
-                        .allowed_entities
-                        .as_ref()
-                        .is_none_or(|allowed| match allowed {
-                            IDSet::IDs(entities) => entities.iter().any(|entity_type| {
-                                entity_type.id == self.get_entity().entity_type.id
-                            }),
-                            IDSet::Tag(_) => false,
-                        })
-            })
-    }
-
     /// Vanilla `Mob.canHoldItem`; specialized mobs narrow this through
     /// `wants_to_pick_up_item` before the generic equipment path runs.
     fn can_hold_item(&self, _stack: &ItemStack) -> bool {
         true
     }
 
-    /// Vanilla `Mob.canReplaceCurrentItem`'s safe base case. Full armor/weapon attribute
-    /// comparison needs the missing item-attribute evaluator; equal stacks still use the
-    /// source-faithful tie-breaker below.
-    fn can_replace_current_item(
-        &self,
-        new_stack: &ItemStack,
-        current_stack: &ItemStack,
-        _slot: &EquipmentSlot,
-    ) -> bool {
-        // `Mob.canReplaceCurrentItem` uses this equal-item tie-breaker (`Mob.java:605-613, 654-666`).
-        current_stack.is_empty()
-            || (new_stack.item.id == current_stack.item.id
-                && can_replace_equal_item(new_stack, current_stack))
-    }
-
-    /// `Mob.setItemSlotAndDropWhenKilled` (`Mob.java:563-566`): update persistent equipment,
-    /// mark the slot with `DropChances.withGuaranteedDrop` (`DropChances.java:28-29`), and
-    /// publish the change before the ground item is decremented.
-    fn set_item_slot_and_drop_when_killed(&self, slot: EquipmentSlot, stack: ItemStack) {
-        let living = &self.get_mob_entity().living_entity;
-        living
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .put(&slot, stack.clone());
-        self.set_guaranteed_drop(slot.clone());
-        living.send_equipment_changes(&[(slot, stack)]);
-    }
-
-    /// Vanilla `Mob.setGuaranteedDrop` (`Mob.java:601-603`) marks one equipment slot with the
-    /// sentinel chance used by the death-drop logic.
-    fn set_guaranteed_drop(&self, slot: EquipmentSlot) {
-        self.get_mob_entity()
-            .living_entity
-            .equipment_drop_chances
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(slot, 2.0);
-    }
-
-    /// Vanilla `Mob.setDropChance` (`Mob.java:1102-1105`) updates the per-slot equipment drop
-    /// chance during spawn finalization.
-    fn set_drop_chance(&self, slot: EquipmentSlot, chance: f32) {
-        self.get_mob_entity()
-            .living_entity
-            .equipment_drop_chances
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(slot, chance);
-    }
-
-    /// Vanilla `Mob.equipItemIfPossible`, constrained to an empty target slot until the shared
-    /// attribute comparison machinery is ported. The returned stack is exactly the amount that
-    /// was equipped, so callers can shrink the live `ItemEntity` without inventing or losing
-    /// items.
-    fn equip_item_if_possible(&self, stack: &ItemStack) -> ItemStack {
-        let slot = self.get_equipment_slot_for_item(stack);
-        if !self.is_equippable_in_slot(stack, &slot) || !self.can_hold_item(stack) {
-            return ItemStack::EMPTY.clone();
-        }
-
-        let living = &self.get_mob_entity().living_entity;
-        let current = living
-            .entity_equipment
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&slot);
-        if !self.can_replace_current_item(stack, &current, &slot) {
-            return ItemStack::EMPTY.clone();
-        }
-
-        let count = match slot {
-            EquipmentSlot::MainHand(_) | EquipmentSlot::OffHand(_) => stack.item_count,
-            _ => 1,
-        };
-        let equipped = stack.copy_with_count(count);
-        self.set_item_slot_and_drop_when_killed(slot, equipped.clone());
-        equipped
-    }
-
     /// Vanilla `Mob.onItemPickup`/`equipItemIfPossible`: called once a candidate item stack
     /// has passed `wants_to_pick_up_item`, to actually take it. Returns the number of items
     /// taken from the stack; the caller only shrinks/removes the `ItemEntity` by that count.
     fn on_item_pickup(&self, stack: &ItemStack) -> u8 {
-        self.equip_item_if_possible(stack).item_count
+        equipment::equip_item_if_possible(self, stack.clone()).item_count
     }
 
     /// Vanilla `Mob.aiStep`'s pickup-loot loop: scans nearby dropped items within pickup
@@ -2913,46 +2901,56 @@ pub trait Mob: EntityBase + Send + Sync {
                 continue;
             }
 
-            let taken = self
-                .on_item_pickup(&stack_snapshot)
-                .min(stack_snapshot.item_count);
-            if taken == 0 {
-                continue;
-            }
-
-            self.set_persistence_required();
-
-            let is_empty = {
-                let mut stack = item_entity
-                    .get_item_stack()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                stack.decrement(taken);
-                stack.is_empty()
-            };
-
-            if is_empty {
-                item_entity.get_entity().remove();
-            } else {
-                item_entity.init_data_tracker();
-            }
+            self.pick_up_item(item_entity);
         }
     }
 
+    /// Vanilla `Mob.pickUpItem` (`Mob.java:521-532`), run for each item entity the looting
+    /// loop accepted. Persistence is set by `equip_item_if_possible` (`Mob.java:556`), not
+    /// here: mobs that only store the item stay despawnable.
+    fn pick_up_item(&self, item_entity: &crate::entity::item::ItemEntity) {
+        let stack_snapshot = item_entity
+            .get_item_stack()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let taken = self
+            .on_item_pickup(&stack_snapshot)
+            .min(stack_snapshot.item_count);
+        if taken == 0 {
+            return;
+        }
+
+        let is_empty = {
+            let mut stack = item_entity
+                .get_item_stack()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            stack.decrement(taken);
+            stack.is_empty()
+        };
+
+        if is_empty {
+            item_entity.get_entity().remove();
+        } else {
+            item_entity.init_data_tracker();
+        }
+    }
+
+    /// Vanilla `OwnableEntity.getOwner`. Mobs without a
+    /// [`crate::entity::passive::tamable::TamableAnimal`] implementation (wolf, parrot, the
+    /// horse family) keep their owner on the [`MobEntity`].
     fn get_owner_uuid(&self) -> Option<Uuid> {
-        self.as_tamable()
-            .and_then(crate::entity::passive::tamable::TamableAnimal::get_owner)
+        self.as_tamable().map_or_else(
+            || self.get_mob_entity().owner.load(),
+            crate::entity::passive::tamable::TamableAnimal::get_owner,
+        )
     }
 
     /// Vanilla `Entity.considersEntityAsAlly` overrides other than the scoreboard team and
-    /// tamable owner rules, which `TrackTargetGoal::is_allied` already covers (the illager
-    /// friends rule of `AbstractIllager` and the `Evoker` vex-owner rule).
-    fn considers_entity_as_ally(
-        &self,
-        _other: &dyn EntityBase,
-        _world: &World,
-        _scoreboard: &crate::world::scoreboard::Scoreboard,
-    ) -> bool {
+    /// tamable owner rules, which `EntityBase::considers_entity_as_ally` already covers (the
+    /// illager friends rule of `AbstractIllager` and the `Evoker` vex-owner rule).
+    fn mob_considers_entity_as_ally(&self, _other: &dyn EntityBase) -> bool {
         false
     }
 
@@ -2962,13 +2960,23 @@ pub trait Mob: EntityBase + Send + Sync {
     }
 
     fn is_sitting(&self) -> bool {
-        self.as_tamable()
-            .is_some_and(crate::entity::passive::tamable::TamableAnimal::is_in_sitting_pose)
+        self.as_tamable().map_or_else(
+            || self.get_mob_entity().is_ordered_to_sit(),
+            crate::entity::passive::tamable::TamableAnimal::is_in_sitting_pose,
+        )
     }
 
+    /// Vanilla `TamableAnimal.isTame`, so always `false` for the horse family, which is ownable
+    /// and tameable without being a `TamableAnimal`: a llama does spit at its owner.
     fn is_tamed(&self) -> bool {
-        self.as_tamable()
-            .is_some_and(crate::entity::passive::tamable::TamableAnimal::is_tame)
+        self.as_tamable().map_or_else(
+            || {
+                let entity_type = self.get_entity().entity_type;
+                (entity_type == &EntityType::WOLF || entity_type == &EntityType::PARROT)
+                    && self.get_mob_entity().is_tamed()
+            },
+            crate::entity::passive::tamable::TamableAnimal::is_tame,
+        )
     }
 
     fn get_base_experience_reward(&self) -> u32 {
@@ -3763,29 +3771,33 @@ fn mob_weapon_durability_cost(stack: &ItemStack) -> i32 {
         .map_or(0, |weapon| weapon.item_damage_per_attack as i32)
 }
 
-/// Vanilla `Mob.canReplaceEqualItem` (`Mob.java:654-666`): prefer the stack with
-/// more enchantments, then the stack with less damage, then a newly named stack.
-fn can_replace_equal_item(new_stack: &ItemStack, current_stack: &ItemStack) -> bool {
-    let new_enchantment_count = new_stack
-        .get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>()
-        .map_or(0, |enchantments| enchantments.enchantment.len());
-    let current_enchantment_count = current_stack
-        .get_data_component::<pumpkin_data::data_component_impl::EnchantmentsImpl>()
-        .map_or(0, |enchantments| enchantments.enchantment.len());
-    if new_enchantment_count != current_enchantment_count {
-        return new_enchantment_count > current_enchantment_count;
+/// `AbstractIllager.considersEntityAsAlly` (`AbstractIllager.java:32-38`) past its call to the
+/// base team rule: another `#illager_friends` entity is an ally while neither side is on a team.
+pub fn illager_considers_entity_as_ally(this: &dyn EntityBase, other: &dyn EntityBase) -> bool {
+    let this_team = this.get_team_name();
+    let other_team = other.get_team_name();
+    if this_team.is_some() && this_team == other_team {
+        return true;
     }
+    other
+        .get_entity()
+        .entity_type
+        .has_tag(&pumpkin_data::tag::EntityType::MINECRAFT_ILLAGER_FRIENDS)
+        && this_team.is_none()
+        && other_team.is_none()
+}
 
-    let new_damage = new_stack.get_damage();
-    let current_damage = current_stack.get_damage();
-    (new_damage != current_damage && new_damage < current_damage)
-        || (new_damage == current_damage
-            && new_stack
-                .get_data_component::<pumpkin_data::data_component_impl::CustomNameImpl>()
-                .is_some()
-            && current_stack
-                .get_data_component::<pumpkin_data::data_component_impl::CustomNameImpl>()
-                .is_none())
+/// Vanilla `Mob.canAttack`: no mob attacks a ghast, a tamed mob never attacks its owner
+/// (`TamableAnimal.canAttack`), and the rest is `LivingEntity.canAttack`. A free function so
+/// that overrides of [`Mob::can_attack`] can reach the base rule.
+pub fn mob_can_attack<M: Mob + ?Sized>(mob: &M, target: &LivingEntity) -> bool {
+    if target.entity.entity_type == &EntityType::GHAST {
+        return false;
+    }
+    if mob.is_tamed() && mob.get_owner_uuid() == Some(target.entity.entity_uuid) {
+        return false;
+    }
+    mob.get_mob_entity().living_entity.can_attack(target)
 }
 
 pub trait PathAwareEntity: Mob + Send + Sync {
@@ -3849,7 +3861,7 @@ pub trait RangedAttackMob: Mob + Send + Sync {
 mod tests {
     use super::{
         DEFAULT_ITEM_PICKUP_REACH, EntityType, MobEntity, attack_knockback_strength,
-        can_replace_equal_item, fire_aspect_ticks, is_abstract_horse_entity,
+        equipment::can_replace_equal_item, fire_aspect_ticks, is_abstract_horse_entity,
         is_preserved_equipment_drop_chance, knockback_enchantment_strength,
         max_fall_distance_for_state, max_spawn_cluster_size_for, mob_use_remainder,
         mob_weapon_durability_cost, uses_monster_no_action_time,

@@ -17,11 +17,22 @@ use std::io::Cursor;
 #[derive(Clone)]
 pub struct ItemStackSerializer<'a>(pub Cow<'a, ItemStack>);
 
-fn item_component_counts(stack: &ItemStack) -> (u8, u8) {
+/// Whether clients of `version` know this component. The remap tables use 0 for "not present",
+/// and only `custom_data` really is 0. An unknown component has to be left out: with a wrong id
+/// the client decodes the payload with another codec and misreads the rest of the packet.
+fn component_exists_in_version(id: DataComponent, version: JavaMinecraftVersion) -> bool {
+    let native = u32::from(id.to_id());
+    native == 0 || remap_data_component_type_id_for_version(native, version) != 0
+}
+
+fn item_component_counts(stack: &ItemStack, version: JavaMinecraftVersion) -> (u8, u8) {
     let mut to_add = 0u8;
     let mut to_remove = 0u8;
 
-    for (_id, data) in &stack.patch {
+    for (id, data) in &stack.patch {
+        if !component_exists_in_version(*id, version) {
+            continue;
+        }
         if data.is_none() {
             to_remove += 1;
         } else {
@@ -46,14 +57,16 @@ fn serialize_item_stack_with_id(
         if stack.is_empty() {
             write.put_var_int(&VarInt(0))
         } else {
-            let (to_add, to_remove) = item_component_counts(stack);
+            let (to_add, to_remove) = item_component_counts(stack, version);
             write.put_var_int(&VarInt::from(stack.item_count))?;
             write.put_var_int(&VarInt::from(item_id))?;
             write.put_var_int(&VarInt::from(to_add))?;
             write.put_var_int(&VarInt::from(to_remove))?;
 
             for (id, data) in &stack.patch {
-                if let Some(data) = data {
+                if component_exists_in_version(*id, version)
+                    && let Some(data) = data
+                {
                     let remapped_comp_id =
                         remap_data_component_type_id_for_version(u32::from(id.to_id()), version);
                     write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -62,7 +75,7 @@ fn serialize_item_stack_with_id(
             }
 
             for (id, data) in &stack.patch {
-                if data.is_none() {
+                if component_exists_in_version(*id, version) && data.is_none() {
                     let remapped_comp_id =
                         remap_data_component_type_id_for_version(u32::from(id.to_id()), version);
                     write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -115,14 +128,16 @@ fn serialize_length_prefixed_item_stack_with_id(
         if stack.is_empty() {
             write.put_var_int(&VarInt(0))
         } else {
-            let (to_add, to_remove) = item_component_counts(stack);
+            let (to_add, to_remove) = item_component_counts(stack, version);
             write.put_var_int(&VarInt::from(stack.item_count))?;
             write.put_var_int(&VarInt::from(item_id))?;
             write.put_var_int(&VarInt::from(to_add))?;
             write.put_var_int(&VarInt::from(to_remove))?;
 
             for (id, data) in &stack.patch {
-                if let Some(data) = data {
+                if component_exists_in_version(*id, version)
+                    && let Some(data) = data
+                {
                     let remapped_comp_id =
                         remap_data_component_type_id_for_version(u32::from(id.to_id()), version);
                     write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -134,7 +149,7 @@ fn serialize_length_prefixed_item_stack_with_id(
             }
 
             for (id, data) in &stack.patch {
-                if data.is_none() {
+                if component_exists_in_version(*id, version) && data.is_none() {
                     let remapped_comp_id =
                         remap_data_component_type_id_for_version(u32::from(id.to_id()), version);
                     write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -157,7 +172,7 @@ fn serialize_item_cost_with_id(
     let component_count = stack
         .patch
         .iter()
-        .filter(|(_, data)| data.is_some())
+        .filter(|(id, data)| data.is_some() && component_exists_in_version(*id, version))
         .count();
     let component_count = i32::try_from(component_count)
         .map_err(|_| WritingError::Message("Too many item cost components".into()))?;
@@ -166,7 +181,9 @@ fn serialize_item_cost_with_id(
     write.put_var_int(&VarInt::from(stack.item_count))?;
     write.put_var_int(&VarInt(component_count))?;
     for (id, data) in &stack.patch {
-        if let Some(data) = data {
+        if component_exists_in_version(*id, version)
+            && let Some(data) = data
+        {
             let remapped_comp_id =
                 remap_data_component_type_id_for_version(u32::from(id.to_id()), version);
             write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -648,14 +665,16 @@ impl ItemStackSerializer<'_> {
             ));
         }
         let remapped_item_id = remap_item_id_for_version(self.0.item.id, *version);
-        let (to_add, to_remove) = item_component_counts(self.0.as_ref());
+        let (to_add, to_remove) = item_component_counts(self.0.as_ref(), *version);
         write.put_var_int(&VarInt::from(remapped_item_id))?;
         write.put_var_int(&VarInt::from(self.0.item_count))?;
         write.put_var_int(&VarInt::from(to_add))?;
         write.put_var_int(&VarInt::from(to_remove))?;
 
         for (id, data) in &self.0.patch {
-            if let Some(data) = data {
+            if component_exists_in_version(*id, *version)
+                && let Some(data) = data
+            {
                 let remapped_comp_id =
                     remap_data_component_type_id_for_version(u32::from(id.to_id()), *version);
                 write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -664,7 +683,7 @@ impl ItemStackSerializer<'_> {
         }
 
         for (id, data) in &self.0.patch {
-            if data.is_none() {
+            if component_exists_in_version(*id, *version) && data.is_none() {
                 let remapped_comp_id =
                     remap_data_component_type_id_for_version(u32::from(id.to_id()), *version);
                 write.put_var_int(&VarInt(remapped_comp_id as i32))?;
@@ -908,5 +927,64 @@ impl From<Option<ItemStack>> for ItemStackOptionalTemplateSerializer<'_> {
             || ItemStackOptionalTemplateSerializer(Cow::Borrowed(ItemStack::EMPTY)),
             ItemStackOptionalTemplateSerializer::from,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pumpkin_data::data_component_impl::SalmonSizeImpl;
+
+    /// A salmon bucket for the given client: the bytes after the item id and count.
+    fn written_components(version: JavaMinecraftVersion, template: bool) -> Vec<u8> {
+        let size = SalmonSizeImpl {
+            value: Cow::Borrowed("large"),
+        };
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![
+                (DataComponent::SalmonSize, Some(size.to_dyn())),
+                (DataComponent::MaxStackSize, None),
+            ],
+        );
+        let item_id = remap_item_id_for_version(stack.item.id, version);
+        let mut prefix = Vec::new();
+        prefix.put_var_int(&VarInt::from(1)).unwrap();
+        prefix.put_var_int(&VarInt::from(item_id)).unwrap();
+
+        let mut out = Vec::new();
+        let serializer = ItemStackSerializer(Cow::Owned(stack));
+        if template {
+            serializer.write_template0(&mut out, &version).unwrap();
+        } else {
+            serializer.write_with_version(&mut out, &version).unwrap();
+        }
+        out.split_off(prefix.len())
+    }
+
+    #[test]
+    fn a_component_the_client_does_not_know_is_left_out() {
+        // 1.21.4 has no `salmon/size`: only the removal of `max_stack_size` (id 1) is announced.
+        assert_eq!(
+            written_components(JavaMinecraftVersion::V_1_21_4, false),
+            [0, 1, 1]
+        );
+        assert_eq!(
+            written_components(JavaMinecraftVersion::V_1_21_4, true),
+            [0, 1, 1]
+        );
+    }
+
+    #[test]
+    fn a_component_the_client_knows_is_written() {
+        for template in [false, true] {
+            let written = written_components(JavaMinecraftVersion::V_26_2, template);
+            assert_eq!(written[..2], [1, 1]);
+            assert_eq!(
+                u32::from(written[2]),
+                u32::from(DataComponent::SalmonSize.to_id())
+            );
+        }
     }
 }

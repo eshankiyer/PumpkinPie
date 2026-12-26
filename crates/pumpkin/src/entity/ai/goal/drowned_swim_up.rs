@@ -75,7 +75,7 @@ impl DrownedSwimUpGoal {
 
         let home = mob.get_home();
         let mut best = None;
-        let mut best_weight = f64::NEG_INFINITY;
+        let mut best_weight = f32::NEG_INFINITY;
         for candidate in candidates {
             if !world.is_in_height_limit(candidate.0.y)
                 || home.is_some_and(|home| {

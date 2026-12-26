@@ -4,11 +4,16 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use uuid::Uuid;
 
+use crate::block::blocks::beehive;
 use crate::block::blocks::carved_pumpkin::CarvedPumpkinBlock;
 use crate::block::blocks::redstone::block_receives_redstone_power;
+use crate::block::blocks::respawn_anchor::RespawnAnchorBlock;
 use crate::block::blocks::tnt::TNTBlock;
 use crate::block::blocks::wither_skull::can_spawn_mob as can_spawn_wither;
-use crate::block::registry::BlockActionResult;
+use crate::block::entities::beehive::{BeeReleaseStatus, MAX_HONEY_LEVELS};
+use crate::block::registry::{
+    BlockActionResult, BlockRegistry, block_item_place_sound, can_replace_with_other_block,
+};
 use crate::block::{
     BlockBehaviour, GetComparatorOutputArgs, NormalUseArgs, OnNeighborUpdateArgs, OnPlaceArgs,
     OnScheduledTickArgs, OnStateReplacedArgs, PlacedArgs,
@@ -17,6 +22,7 @@ use crate::entity::decoration::armor_stand::ArmorStandEntity;
 use crate::entity::item::ItemEntity;
 use crate::entity::mob::sulfur_cube::SulfurCubeEntity;
 use crate::entity::passive::sheep::SheepEntity;
+use crate::entity::passive::snow_golem::SnowGolemEntity;
 use crate::entity::projectile::ThrownItemEntity;
 use crate::entity::projectile::arrow::{ArrowEntity, ArrowPickup};
 use crate::entity::projectile::egg::EggEntity;
@@ -29,6 +35,7 @@ use crate::entity::projectile::splash_potion::SplashPotionEntity;
 use crate::entity::projectile::trident::TridentEntity;
 use crate::entity::tnt::TNTEntity;
 use crate::entity::r#type::from_type;
+use crate::entity::vehicle::minecart::MinecartEntity;
 use crate::entity::{Entity, EntityBase};
 use crate::item::ItemMetadata;
 use crate::item::items::boat::BoatItem;
@@ -38,6 +45,7 @@ use crate::item::items::bucket::{
 };
 use crate::item::items::honeycomb::try_wax_block;
 use crate::item::items::ignite::ignition::Ignition;
+use crate::item::items::minecart::MinecartItem;
 use crate::item::items::spawn_egg::apply_entity_variant;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
@@ -46,12 +54,20 @@ use crate::block::entities::dispenser::DispenserBlockEntity;
 use pumpkin_data::Block;
 use pumpkin_data::BlockStateId;
 use pumpkin_data::FacingExt;
-use pumpkin_data::block_properties::Facing;
+use pumpkin_data::block_properties::{
+    BeeNestLikeProperties, BlockProperties, EndRodLikeProperties, Facing,
+    PoweredRailLikeProperties, RailLikeProperties, RespawnAnchorLikeProperties,
+    SkeletonSkullLikeProperties,
+};
+use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_impl::{EquippableImpl, PotionContentsImpl};
 use pumpkin_data::entity::{EntityType, entity_from_egg};
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::particle::Particle;
+use pumpkin_data::potion::Potion;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::translation;
@@ -139,6 +155,43 @@ const fn to_data3d(facing: Facing) -> i32 {
         Facing::Up => 1,
         Facing::Down => 0,
     }
+}
+
+/// Vanilla `RotationSegment.convertToSegment(Direction)`.
+const fn to_rotation16(facing: Facing) -> u8 {
+    match facing {
+        Facing::South | Facing::Up | Facing::Down => 0,
+        Facing::West => 4,
+        Facing::North => 8,
+        Facing::East => 12,
+    }
+}
+
+fn water_bottle() -> ItemStack {
+    ItemStack::new_with_component(
+        1,
+        &Item::POTION,
+        vec![(
+            DataComponent::PotionContents,
+            Some(Box::new(PotionContentsImpl {
+                potion_id: Some(i32::from(Potion::WATER.id)),
+                custom_color: None,
+                custom_effects: Vec::new(),
+                custom_name: None,
+            }) as Box<_>),
+        )],
+    )
+}
+
+/// Vanilla `PotionContents.is(Potions.WATER)` (`PotionContents.java:79-81`).
+fn is_water_bottle(stack: &ItemStack) -> bool {
+    stack.item.id == Item::POTION.id
+        && stack
+            .get_data_component::<PotionContentsImpl>()
+            .is_some_and(|contents| {
+                contents.potion_id == Some(i32::from(Potion::WATER.id))
+                    && contents.custom_effects.is_empty()
+            })
 }
 
 impl BlockBehaviour for DispenserBlock {
@@ -248,15 +301,7 @@ impl BlockBehaviour for DispenserBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
-            Some(crate::block::calculate_comparator_output(
-                inventory.as_ref(),
-            ))
-        } else {
-            None
-        }
+        crate::block::container_comparator_output(&args)
     }
 }
 
@@ -314,6 +359,11 @@ impl DispenserBlock {
             if !Self::dispense_boat(ctx, item) {
                 Self::drop_item(ctx, item);
             }
+        } else if MinecartItem::ids().contains(&item.item.id) {
+            // Minecarts
+            if !Self::dispense_minecart(ctx, item) {
+                Self::drop_item(ctx, item);
+            }
         } else if item.item.id == Item::ARMOR_STAND.id {
             // Armor stands
             if !Self::dispense_armor_stand(ctx, item) {
@@ -367,16 +417,50 @@ impl DispenserBlock {
             // Spawn eggs
             Self::dispense_spawn_egg(ctx, item);
         } else if item.is_shears() {
-            // Shears: unlike the other behaviors above, vanilla's
-            // OptionalDispenseItemBehavior never falls back to dropping the item on
-            // failure - it just plays the fail sound and leaves the shears in the dispenser.
+            // `ShearsDispenseItemBehavior`: never falls back to dropping the item, a failure
+            // just plays the fail sound and leaves the shears in the dispenser.
             Self::dispense_shears(ctx, item);
+        } else if item.item.id == Item::GLASS_BOTTLE.id {
+            // Glass bottles fill from water and full beehives
+            if !Self::dispense_glass_bottle(ctx, dispenser, item) {
+                Self::drop_item_with_sound(ctx, item, WorldEvent::SoundDispenserFail);
+            }
+        } else if is_water_bottle(item) {
+            // Water bottles convert dirt-likes into mud
+            if !Self::dispense_water_bottle(ctx, dispenser, item) {
+                Self::drop_item(ctx, item);
+            }
+        } else if item.item.id == Item::GLOWSTONE.id {
+            match Self::dispense_glowstone(ctx, item) {
+                Some(true) => Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense),
+                Some(false) => Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserFail),
+                None => Self::drop_item(ctx, item),
+            }
+        } else if Block::from_item_id(item.item.id)
+            .is_some_and(|block| block.has_tag(&tag::Block::MINECRAFT_SHULKER_BOXES))
+        {
+            // Shulker boxes place themselves
+            let sound = if Self::dispense_shulker_box(ctx, item) {
+                WorldEvent::SoundDispenserDispense
+            } else {
+                WorldEvent::SoundDispenserFail
+            };
+            Self::play_dispense_effects(ctx, sound);
+        } else if item.get_data_component::<EquippableImpl>().is_some() {
+            // The default dispenser method selects equipment first
+            // (`DispenserBlock.java:115-124`); the live equipment behavior equips the first
+            // eligible entity in the front block (`EquipmentDispenseItemBehavior.java:12-36`).
+            if Self::dispense_equipment(ctx, item) {
+                Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+            } else {
+                Self::drop_item(ctx, item);
+            }
         } else if item
             .item
             .has_tag(&tag::Item::MINECRAFT_SULFUR_CUBE_SWALLOWABLE)
         {
             // `DispenserBlock.getDefaultDispenseMethod` selects the sulfur-cube behavior for
-            // this tag (`DispenserBlock.java:108-124`). It equips in the front block and only
+            // this tag (`DispenserBlock.java:115-124`). It equips in the front block and only
             // falls back to the default item drop when no cube accepts it
             // (`SulfurCubeBlockDispenseItemBehavior.java:14-28`).
             if Self::dispense_sulfur_cube(ctx, item) {
@@ -384,12 +468,8 @@ impl DispenserBlock {
             } else {
                 Self::drop_item(ctx, item);
             }
-        } else if Self::dispense_equipment(ctx, item) {
-            // The default dispenser method also selects equipment before its item drop
-            // (`DispenserBlock.java:108-124`); the live equipment behavior equips the first
-            // eligible entity in the front block (`EquipmentDispenseItemBehavior.java:12-36`).
-            Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
         } else {
+            // TODO: Bone meal, chests onto llamas, brushes onto armadillos
             // Default / Drop
             Self::drop_item(ctx, item);
         }
@@ -400,11 +480,23 @@ impl DispenserBlock {
     /// the block directly in front of the dispenser and marks mob equipment as persistent.
     fn dispense_equipment(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> bool {
         let target = Self::target_position(ctx);
-        let min = target.to_f64();
-        let aabb = BoundingBox::new(min, min.add_raw(1.0, 1.0, 1.0));
+        let aabb = BoundingBox::from_block(&target);
+
+        // `getEntitiesOfClass(LivingEntity.class, ...)` includes players, which the world keeps in
+        // a list of their own.
+        let players = ctx
+            .world
+            .get_players_at_box(&aabb)
+            .into_iter()
+            .map(|player| player as Arc<dyn EntityBase>);
 
         let mut selected = None;
-        for entity in ctx.world.get_entities_at_box(&aabb) {
+        for entity in ctx
+            .world
+            .get_entities_at_box(&aabb)
+            .into_iter()
+            .chain(players)
+        {
             if let Some(living) = entity.get_living_entity()
                 && living.can_equip_with_dispenser(item)
                 // `Mob.canDispenserEquipIntoSlot` is the mob-specific gate (`Mob.java:1117-1118`).
@@ -432,14 +524,14 @@ impl DispenserBlock {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             equipment.put(&slot, equipped.clone());
         };
-        living
-            .equipment_drop_chances
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            // `EquipmentDispenseItemBehavior` calls `Mob.setGuaranteedDrop`
-            // (`EquipmentDispenseItemBehavior.java:29-33`, `DropChances.java:28-29`).
-            .insert(slot.clone(), 2.0);
         if let Some(mob) = entity.get_mob() {
+            living
+                .equipment_drop_chances
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                // `EquipmentDispenseItemBehavior` calls `Mob.setGuaranteedDrop`
+                // (`EquipmentDispenseItemBehavior.java:29-33`, `DropChances.java:28-29`).
+                .insert(slot.clone(), 2.0);
             mob.get_mob_entity().set_persistence_required();
         }
         living.send_equipment_changes(&[(slot, equipped)]);
@@ -448,8 +540,7 @@ impl DispenserBlock {
 
     fn dispense_sulfur_cube(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> bool {
         let target = Self::target_position(ctx);
-        let min = target.to_f64();
-        let aabb = BoundingBox::new(min, min.add_raw(1.0, 1.0, 1.0));
+        let aabb = BoundingBox::from_block(&target);
 
         for entity in ctx.world.get_entities_at_box(&aabb) {
             if let Some(cube) = entity.cast_any().downcast_ref::<SulfurCubeEntity>()
@@ -857,7 +948,6 @@ impl DispenserBlock {
             .to_centered_f64()
             .add(&(to_normal(ctx.facing) * 1.0));
         let entity = Entity::new(ctx.world.clone(), spawn_pos, &EntityType::SMALL_FIREBALL);
-        let fireball = SmallFireballEntity::new(entity);
         let facing = to_normal(ctx.facing);
         let dir = Vector3::new(
             triangle(&mut rng(), facing.x, 0.114_850_000_000_000_01),
@@ -865,7 +955,9 @@ impl DispenserBlock {
             triangle(&mut rng(), facing.z, 0.114_850_000_000_000_01),
         )
         .normalize();
-        fireball.get_entity().set_velocity(dir);
+        // `FireChargeItem.asProjectile` only sets the direction (FireChargeItem.java:64-73): the
+        // fireball starts slow and accelerates.
+        let fireball = SmallFireballEntity::new_directional(entity, dir);
         let len = dir.horizontal_length();
         fireball.get_entity().set_rotation(
             dir.x.atan2(dir.z) as f32 * 57.295_776,
@@ -926,14 +1018,7 @@ impl DispenserBlock {
             return;
         };
 
-        item.decrement(1);
-        let filled_stack = ItemStack::new(1, filled);
-        if item.is_empty() {
-            *item = filled_stack;
-        } else if let Some(rest) = Self::add_to_first_free_slot(dispenser, filled_stack) {
-            Self::eject_item(ctx, rest);
-        }
-
+        Self::consume_with_remainder(ctx, dispenser, item, ItemStack::new(1, filled));
         Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
     }
 
@@ -1055,20 +1140,19 @@ impl DispenserBlock {
     }
 
     /// Vanilla `DispenseItemBehavior`'s wither-skull behavior
-    /// (`DispenseItemBehavior.java:229-247`) places the skull only when
-    /// `WitherSkullBlock.canSpawnMob` accepts the target. Not ported: vanilla orients the
-    /// placed skull with `RotationSegment.convertToSegment(direction)`, matching the
-    /// dispenser's facing; this always places it at the default rotation. Cosmetic only -
-    /// `check_spawn` (triggered via `placed()` from `set_block_state`) doesn't look at
-    /// rotation.
+    /// (`DispenseItemBehavior.java:229-247`) places the skull, turned with
+    /// `RotationSegment.convertToSegment(direction)`, only when `WitherSkullBlock.canSpawnMob`
+    /// accepts the target. `check_spawn` runs through `placed()` from `set_block_state`.
     fn dispense_wither_skull(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
         let target = Self::target_position(ctx);
         if ctx.world.get_block_state(&target).is_air() && can_spawn_wither(ctx.world, &target, item)
         {
             item.decrement(1);
+            let mut props = SkeletonSkullLikeProperties::default(&Block::WITHER_SKELETON_SKULL);
+            props.rotation = to_rotation16(ctx.facing);
             ctx.world.set_block_state(
                 &target,
-                Block::WITHER_SKELETON_SKULL.default_state.id,
+                props.to_state_id(&Block::WITHER_SKELETON_SKULL),
                 BlockFlags::NOTIFY_ALL,
             );
             emit_game_event(
@@ -1097,10 +1181,319 @@ impl DispenserBlock {
         }
     }
 
+    /// Vanilla `MinecartDispenseItemBehavior.execute` (`MinecartDispenseItemBehavior.java`): only a
+    /// rail in front of the dispenser, or below the air in front of it, takes the minecart.
+    fn dispense_minecart(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> bool {
+        fn rail_is_ascending(world: &Arc<World>, pos: &BlockPos) -> Option<bool> {
+            let (block, state_id) = world.get_block_and_state_id(pos);
+            if !block.has_tag(&tag::Block::MINECRAFT_RAILS) {
+                return None;
+            }
+            Some(if PoweredRailLikeProperties::handles_block_id(block.id) {
+                PoweredRailLikeProperties::from_state_id(state_id)
+                    .shape
+                    .is_ascending()
+            } else {
+                RailLikeProperties::from_state_id(state_id)
+                    .shape
+                    .is_ascending()
+            })
+        }
+
+        let target = Self::target_position(ctx);
+        let height = if let Some(ascending) = rail_is_ascending(ctx.world, &target) {
+            if ascending { 0.6 } else { 0.1 }
+        } else if ctx.world.get_block_state(&target).is_air()
+            && let Some(ascending) = rail_is_ascending(ctx.world, &target.down())
+        {
+            if ascending && ctx.facing != Facing::Down {
+                -0.4
+            } else {
+                -0.9
+            }
+        } else {
+            return false;
+        };
+
+        let entity_type = MinecartItem::item_to_entity(item.item);
+        let _ = item.split(1);
+
+        let normal = to_normal(ctx.facing);
+        let center = ctx.position.to_centered_f64();
+        let spawn_pos = Vector3::new(
+            normal.x.mul_add(1.125, center.x),
+            f64::from(ctx.position.0.y) + normal.y + height,
+            normal.z.mul_add(1.125, center.z),
+        );
+
+        let entity = Entity::new(ctx.world.clone(), spawn_pos, entity_type);
+        ctx.world
+            .spawn_entity(Arc::new(MinecartEntity::new(entity)));
+
+        // `MinecartDispenseItemBehavior` only overrides `playSound`; the smoke still plays.
+        Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+        true
+    }
+
+    fn dispense_shears(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
+        if Self::shear_beehive(ctx) || Self::shear_entity_in_front(ctx) {
+            // `damage_item` already consumes the tool from the stack when it breaks.
+            let _ = item.damage_item(1);
+            Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+        } else {
+            Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserFail);
+        }
+    }
+
+    /// `ShearsDispenseItemBehavior.tryShearBeehive`.
+    fn shear_beehive(ctx: &DispenseContext<'_>) -> bool {
+        let target = Self::target_position(ctx);
+        let (block, state_id) = ctx.world.get_block_and_state_id(&target);
+        if !Self::is_full_beehive(block, state_id) {
+            return false;
+        }
+
+        ctx.world
+            .play_block_sound(Sound::BlockBeehiveShear, SoundCategory::Blocks, target);
+        beehive::drop_honeycomb(ctx.world, &target);
+        beehive::release_bees_and_reset_honey_level(
+            ctx.world,
+            block,
+            &target,
+            state_id,
+            None,
+            BeeReleaseStatus::BeeReleased,
+        );
+        emit_game_event(
+            ctx.world,
+            &GameEvent::Shear,
+            target.to_centered_f64(),
+            &GameEventContext::none(),
+        );
+        true
+    }
+
+    /// `ShearsDispenseItemBehavior.tryShearEntity`. Only sheep and snow golems are covered: the
+    /// other `Shearable`s have no shearing that works without a player yet.
+    fn shear_entity_in_front(ctx: &DispenseContext<'_>) -> bool {
+        let target = Self::target_position(ctx);
+
+        for entity in ctx
+            .world
+            .get_entities_at_box(&BoundingBox::from_block(&target))
+        {
+            if entity
+                .get_entity()
+                .shear_off_all_leash_connections(SoundCategory::Blocks)
+            {
+                return true;
+            }
+            if !entity.get_entity().is_alive() {
+                continue;
+            }
+            if let Some(sheep) = entity.cast_any().downcast_ref::<SheepEntity>()
+                && sheep.ready_for_shearing()
+            {
+                sheep.shear(ctx.world);
+            } else if let Some(golem) = entity.cast_any().downcast_ref::<SnowGolemEntity>()
+                && golem.ready_for_shearing()
+            {
+                golem.shear(ctx.world);
+            } else {
+                continue;
+            }
+            emit_game_event(
+                ctx.world,
+                &GameEvent::Shear,
+                target.to_centered_f64(),
+                &GameEventContext::none(),
+            );
+            return true;
+        }
+
+        false
+    }
+
+    fn is_full_beehive(block: &Block, state_id: BlockStateId) -> bool {
+        block.has_tag(&tag::Block::MINECRAFT_BEEHIVES)
+            && BeeNestLikeProperties::from_state_id(state_id).honey_level >= MAX_HONEY_LEVELS
+    }
+
+    /// The glass bottle behavior of `DispenseItemBehavior.java`: honey from a full hive, else a
+    /// water bottle from water. Returns `false` when there is nothing to fill it with.
+    fn dispense_glass_bottle(
+        ctx: &DispenseContext<'_>,
+        dispenser: &DispenserBlockEntity,
+        item: &mut ItemStack,
+    ) -> bool {
+        let target = Self::target_position(ctx);
+        let (block, state_id) = ctx.world.get_block_and_state_id(&target);
+
+        let filled = if Self::is_full_beehive(block, state_id) {
+            beehive::release_bees_and_reset_honey_level(
+                ctx.world,
+                block,
+                &target,
+                state_id,
+                None,
+                BeeReleaseStatus::BeeReleased,
+            );
+            ItemStack::new(1, &Item::HONEY_BOTTLE)
+        } else if ctx.world.get_fluid(&target).matches_type(&Fluid::WATER) {
+            water_bottle()
+        } else {
+            return false;
+        };
+
+        // `takeLiquid` emits FLUID_PICKUP at the dispenser itself.
+        emit_game_event(
+            ctx.world,
+            &GameEvent::FluidPickup,
+            ctx.position.to_centered_f64(),
+            &GameEventContext::none(),
+        );
+        Self::consume_with_remainder(ctx, dispenser, item, filled);
+        Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+        true
+    }
+
+    /// The potion behavior of `DispenseItemBehavior.java`: a water bottle turns the block in front
+    /// into mud. Particles, sound and game event are placed at the dispenser, as in vanilla.
+    fn dispense_water_bottle(
+        ctx: &DispenseContext<'_>,
+        dispenser: &DispenserBlockEntity,
+        item: &mut ItemStack,
+    ) -> bool {
+        let target = Self::target_position(ctx);
+        if !ctx
+            .world
+            .get_block(&target)
+            .has_tag(&tag::Block::MINECRAFT_CONVERTABLE_TO_MUD)
+        {
+            return false;
+        }
+
+        for _ in 0..5 {
+            ctx.world.spawn_particle(
+                Vector3::new(
+                    f64::from(ctx.position.0.x) + rng().random::<f64>(),
+                    f64::from(ctx.position.0.y + 1),
+                    f64::from(ctx.position.0.z) + rng().random::<f64>(),
+                ),
+                Vector3::new(0.0, 0.0, 0.0),
+                1.0,
+                1,
+                Particle::Splash,
+            );
+        }
+        ctx.world
+            .play_block_sound(Sound::ItemBottleEmpty, SoundCategory::Blocks, *ctx.position);
+        emit_game_event(
+            ctx.world,
+            &GameEvent::FluidPlace,
+            ctx.position.to_centered_f64(),
+            &GameEventContext::none(),
+        );
+        ctx.world
+            .set_block_state(&target, Block::MUD.default_state.id, BlockFlags::NOTIFY_ALL);
+
+        Self::consume_with_remainder(ctx, dispenser, item, ItemStack::new(1, &Item::GLASS_BOTTLE));
+        Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+        true
+    }
+
+    /// The glowstone behavior of `DispenseItemBehavior.java`: `None` if there is no respawn anchor
+    /// in front, otherwise whether it could still be charged.
+    fn dispense_glowstone(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> Option<bool> {
+        let target = Self::target_position(ctx);
+        let (block, state_id) = ctx.world.get_block_and_state_id(&target);
+        if block != &Block::RESPAWN_ANCHOR {
+            return None;
+        }
+        if RespawnAnchorLikeProperties::from_state_id(state_id).charges
+            >= RespawnAnchorBlock::MAX_CHARGES
+        {
+            return Some(false);
+        }
+
+        RespawnAnchorBlock::charge(ctx.world, &target, state_id, None);
+        item.decrement(1);
+        Some(true)
+    }
+
+    /// Vanilla `ShulkerBoxDispenseBehavior.execute`, which goes through `BlockItem.place`
+    /// (`BlockItem.java:51-98`) with a `DirectionalPlaceContext`.
+    fn dispense_shulker_box(ctx: &DispenseContext<'_>, item: &mut ItemStack) -> bool {
+        let Some(block) = Block::from_item_id(item.item.id) else {
+            return false;
+        };
+
+        let target = Self::target_position(ctx);
+        let (replaced_block, replaced_state) = ctx.world.get_block_and_state(&target);
+        if !can_replace_with_other_block(replaced_block, replaced_state)
+            || BlockRegistry::has_blocking_entity_in_box(
+                ctx.world,
+                &BoundingBox::from_block(&target),
+            )
+        {
+            return false;
+        }
+
+        let mut props = EndRodLikeProperties::default(block);
+        props.facing = if ctx.world.get_block_state(&target.down()).is_air() {
+            ctx.facing
+        } else {
+            Facing::Up
+        };
+
+        ctx.world
+            .set_block_state(&target, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
+        // The contents travel with the item; there is no player who could use op-only data.
+        let _ = ctx
+            .world
+            .apply_block_entity_item_components(&target, item, false);
+
+        let (sound, volume, pitch) = block_item_place_sound(block);
+        ctx.world.play_sound_fine(
+            sound,
+            SoundCategory::Blocks,
+            &target.to_centered_f64(),
+            volume,
+            pitch,
+        );
+        emit_game_event(
+            ctx.world,
+            &GameEvent::BlockPlace,
+            target.to_centered_f64(),
+            &GameEventContext::none(),
+        );
+        item.decrement(1);
+        true
+    }
+
+    /// Vanilla `DefaultDispenseItemBehavior.consumeWithRemainder`.
+    fn consume_with_remainder(
+        ctx: &DispenseContext<'_>,
+        dispenser: &DispenserBlockEntity,
+        item: &mut ItemStack,
+        remainder: ItemStack,
+    ) {
+        item.decrement(1);
+        if item.is_empty() {
+            *item = remainder;
+        } else if let Some(rest) = Self::add_to_first_free_slot(dispenser, remainder) {
+            Self::eject_item(ctx, rest);
+        }
+    }
+
     fn drop_item(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
+        Self::drop_item_with_sound(ctx, item, WorldEvent::SoundDispenserDispense);
+    }
+
+    fn drop_item_with_sound(ctx: &DispenseContext<'_>, item: &mut ItemStack, sound: WorldEvent) {
         let drop_item = item.split(1);
         Self::eject_item(ctx, drop_item);
-        Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
+        Self::play_dispense_effects(ctx, sound);
     }
 
     fn eject_item(ctx: &DispenseContext<'_>, stack: ItemStack) {
@@ -1125,50 +1518,6 @@ impl DispenserBlock {
         // dispensed stack is pickable immediately.
         let item_entity = Arc::new(ItemEntity::new_with_velocity(entity, stack, velocity, 0));
         ctx.world.spawn_entity(item_entity);
-    }
-
-    /// Vanilla `ShearsDispenseItemBehavior`: only the sheep branch of `tryShearEntity` is
-    /// ported (beehive honeycomb harvesting and leash-cutting are separate block-entity /
-    /// entity-graph features out of scope here). `OptionalDispenseItemBehavior.dispense`
-    /// always plays the animation smoke and plays sound 1000 on success / 1001 on
-    /// failure - never falls back to a plain item drop.
-    fn dispense_shears(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
-        let target = Self::target_position(ctx);
-        let min = target.to_f64();
-        let aabb = BoundingBox::new(min, min.add_raw(1.0, 1.0, 1.0));
-
-        let mut success = false;
-        for entity in ctx.world.get_entities_at_box(&aabb) {
-            if let Some(sheep) = entity.cast_any().downcast_ref::<SheepEntity>()
-                && sheep.ready_for_shearing()
-            {
-                sheep.shear(ctx.world);
-                emit_game_event(
-                    ctx.world,
-                    &GameEvent::Shear,
-                    target.to_centered_f64(),
-                    &GameEventContext::none(),
-                );
-                let _ = item.damage_item(1);
-                success = true;
-                break;
-            }
-        }
-
-        ctx.world.sync_world_event(
-            if success {
-                WorldEvent::SoundDispenserDispense
-            } else {
-                WorldEvent::SoundDispenserFail
-            },
-            *ctx.position,
-            0,
-        );
-        ctx.world.sync_world_event(
-            WorldEvent::ParticlesShootSmoke,
-            *ctx.position,
-            to_data3d(ctx.facing),
-        );
     }
 }
 

@@ -689,6 +689,9 @@ impl ProtoChunk {
     fn copy_runtime_state_from(&mut self, chunk_data: &ChunkData) {
         self.block_ticks = chunk_data.block_ticks.to_vec();
         self.fluid_ticks = chunk_data.fluid_ticks.to_vec();
+        // Chunks loaded from disk carry their block entities in the chunk data.
+        // Keep them so the world can create the block entities when the chunk
+        // becomes active, and so saving the chunk again does not drop them.
         self.pending_block_entities = chunk_data
             .pending_block_entities
             .lock()

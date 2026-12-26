@@ -89,10 +89,8 @@ impl ItemBehaviour for BrushItem {
         // (`BlockBehaviour.java:1265-1267`).
         if state.should_spawn_terrain_particles() {
             let mut particle_data = Vec::new();
-            let _ = VarInt(i32::from(pumpkin_data::BlockState::to_be_network_id(
-                state.id,
-            )))
-            .encode(&mut particle_data);
+            let _ = VarInt(pumpkin_data::BlockState::to_be_network_id(state.id) as i32)
+                .encode(&mut particle_data);
             let look = player.living_entity.get_looking_vector();
             let dust = match face {
                 BlockDirection::Down | BlockDirection::Up => (look.z, -look.x),

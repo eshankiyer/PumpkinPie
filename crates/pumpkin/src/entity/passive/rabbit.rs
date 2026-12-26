@@ -362,6 +362,10 @@ impl Mob for RabbitEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     fn jump_control_tick(&self, jump_requested: bool) {
         if jump_requested {
             self.start_jumping();

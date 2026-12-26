@@ -8,10 +8,11 @@
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
-use super::fox_behavior::{animal_walk_target_value, is_bright_outside};
+use super::fox_behavior::is_bright_outside;
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::pathfinder::NavigatorGoal;
 use crate::entity::mob::Mob;
+use crate::entity::passive::animal::animal_walk_target_value;
 use crate::entity::passive::fox::FoxEntity;
 
 /// `Fox.SeekShelterGoal.interval` (`Fox.java:1368`), `reducedTickDelay(100)`.

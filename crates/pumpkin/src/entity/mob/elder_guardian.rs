@@ -7,6 +7,7 @@ use pumpkin_data::damage::DamageType;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::potion::Effect;
+use pumpkin_data::sound::Sound;
 use pumpkin_protocol::java::client::play::{CGameEvent, GameEvent};
 use pumpkin_util::GameMode;
 
@@ -17,6 +18,7 @@ use crate::entity::{
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         move_towards_restriction::MoveTowardsRestrictionGoal, wander_around::WanderAroundGoal,
     },
+    custom_sound::CustomSound,
     mob::{
         Mob, MobEntity,
         guardian::{guardian_thorns, install_move_control, travel_in_water},
@@ -184,7 +186,31 @@ impl ElderGuardianEntity {
 
 impl NBTStorage for ElderGuardianEntity {}
 
+/// `ElderGuardian.getHurtSound` / `getDeathSound` (`ElderGuardian.java:49-57`), picked by
+/// `isInWater()`.
+impl CustomSound for ElderGuardianEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(if self.get_entity().touching_water.load(Relaxed) {
+            Sound::EntityElderGuardianHurt
+        } else {
+            Sound::EntityElderGuardianHurtLand
+        })
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(if self.get_entity().touching_water.load(Relaxed) {
+            Sound::EntityElderGuardianDeath
+        } else {
+            Sound::EntityElderGuardianDeathLand
+        })
+    }
+}
+
 impl Mob for ElderGuardianEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

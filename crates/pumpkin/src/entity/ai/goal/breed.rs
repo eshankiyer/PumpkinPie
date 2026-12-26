@@ -246,13 +246,9 @@ impl Goal for BreedGoal {
 
         self.timer += 1;
 
-        if self.timer >= 60 && dist_sq < 9.0 {
+        if self.timer >= self.get_tick_count(60) && dist_sq < 9.0 {
             Self::breed(mob, mate.as_ref());
         }
-    }
-
-    fn should_run_every_tick(&self) -> bool {
-        true
     }
 
     fn controls(&self) -> Controls {

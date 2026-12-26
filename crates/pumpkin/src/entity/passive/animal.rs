@@ -9,25 +9,37 @@ use crate::entity::{
     mob::Mob,
     player::Player,
 };
+use crate::world::World;
 use pumpkin_protocol::bedrock::server::actor_event::ActorEventID;
 use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
+
+/// `LevelReader.getPathfindingCostFromLightLevels` (`LevelReader.java:108-116`), negative in
+/// the dark.
+#[must_use]
+pub fn pathfinding_cost_from_light_levels(world: &World, pos: &BlockPos) -> f32 {
+    let brightness = f32::from(world.get_max_local_raw_brightness(pos)) / 15.0;
+    let curved = brightness / 3.0f32.mul_add(-brightness, 4.0);
+    (1.0 - curved).mul_add(world.dimension.ambient_light, curved) - 0.5
+}
+
+/// `Animal.getWalkTargetValue` (`Animal.java:92-94`).
+#[must_use]
+pub fn animal_walk_target_value(world: &World, pos: &BlockPos) -> f32 {
+    if world.get_block(&pos.down()).id == Block::GRASS_BLOCK.id {
+        return 10.0;
+    }
+    pathfinding_cost_from_light_levels(world, pos)
+}
 
 pub trait Animal: Mob {
     fn is_food(&self, item_stack: &ItemStack) -> bool;
 
-    /// Vanilla `Animal.getWalkTargetValue`: grass is preferred, otherwise the
-    /// position's light-dependent pathfinding cost is used.
-    fn get_walk_target_value(&self, pos: &BlockPos) -> f64 {
+    /// Vanilla `Animal.getWalkTargetValue` (`Animal.java:92`): grass is preferred, otherwise the
+    /// position's light-dependent pathfinding cost is used. Reached through
+    /// `Mob::get_walk_target_value`, which species with their own rule override.
+    fn animal_walk_target_value(&self, pos: &BlockPos) -> f32 {
         let world = self.get_entity().world.load();
-        if world.get_block(&pos.down()).id == Block::GRASS_BLOCK.id {
-            return 10.0;
-        }
-
-        let brightness = f32::from(world.get_max_local_raw_brightness(pos)) / 15.0;
-        let curved_brightness = brightness / (4.0 - 3.0 * brightness);
-        f64::from(
-            curved_brightness + world.dimension.ambient_light * (1.0 - curved_brightness) - 0.5,
-        )
+        animal_walk_target_value(&world, pos)
     }
 
     /// `ZombieHorse.canAgeUp` overrides this to `false` so babies never grow up from food.

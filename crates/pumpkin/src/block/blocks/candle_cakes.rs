@@ -9,7 +9,7 @@ use pumpkin_data::{
     sound::{Sound, SoundCategory},
 };
 use pumpkin_macros::pumpkin_block_from_tag;
-use pumpkin_util::{GameMode, math::position::BlockPos, math::vector3::Vector3};
+use pumpkin_util::{math::position::BlockPos, math::vector3::Vector3};
 use pumpkin_world::{
     tick::TickPriority,
     world::{BlockAccessor, BlockFlags},
@@ -19,7 +19,8 @@ use crate::{
     block::{
         BlockBehaviour, GetCloneItemStackArgs, GetComparatorOutputArgs,
         GetStateForNeighborUpdateArgs, NormalUseArgs, OnScheduledTickArgs, UseWithItemArgs,
-        blocks::cake::CakeBlock, registry::BlockActionResult,
+        blocks::cake::{CakeBlock, FULL_CAKE_SIGNAL},
+        registry::BlockActionResult,
     },
     entity::player::Player,
     world::World,
@@ -69,14 +70,8 @@ impl CandleCakeBlock {
         location: &BlockPos,
         world: &Arc<World>,
     ) -> BlockActionResult {
-        match player.gamemode.load() {
-            GameMode::Survival | GameMode::Adventure => {
-                if player.hunger_manager.level.load() >= 20 {
-                    return BlockActionResult::Pass;
-                }
-            }
-            GameMode::Creative => {}
-            GameMode::Spectator => return BlockActionResult::Pass,
+        if !player.can_eat(false) {
+            return BlockActionResult::Pass;
         }
 
         let candle_item = candle_from_cake(block);
@@ -149,7 +144,7 @@ impl BlockBehaviour for CandleCakeBlock {
         // `CandleCakeBlock.getAnalogOutputSignal` and `hasAnalogOutputSignal`
         // (`CandleCakeBlock.java:137-144`) expose the full-cake signal, which is
         // `CakeBlock.FULL_CAKE_SIGNAL` (`CakeBlock.java:36`, `CakeBlock.java:144-145`).
-        Some(14)
+        Some(FULL_CAKE_SIGNAL)
     }
 
     fn normal_use(&self, args: NormalUseArgs<'_>) -> BlockActionResult {

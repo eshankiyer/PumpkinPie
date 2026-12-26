@@ -14,15 +14,13 @@
 //! * The `canPickUpLoot` gate (`GoToWantedItem.java:39`) and the item filter, both routed
 //!   through `Mob::can_pick_up_loot`/`Mob::wants_to_pick_up_item`, so this goal is generic
 //!   over whatever mob registers it.
+//! * The line-of-sight filter (`NearestItemSensor.java:31`), through the mob's per-tick
+//!   `Sensing` cache and only for the nearest candidates until one is wanted.
+//! * The world-border bounds check (`GoToWantedItem.java:38`).
 //! * `Sensor`'s 20-tick scan interval, rather than re-boxing the world every tick.
 //!
 //! What it does not keep:
-//! * The line-of-sight filter (`NearestItemSensor.java:31`). `ai/brain/sensor/nearest_item.rs`
-//!   raycasts for it; a raycast per candidate per scan is affordable there because the allay
-//!   is rare, and skipping it here only means a piglin also walks toward gold it cannot
-//!   currently see, which the pathfinder then either reaches or gives up on.
 //! * `ITEM_PICKUP_COOLDOWN_TICKS` (`GoToWantedItem.java:37`), which no piglin behavior sets.
-//! * The world-border bounds check (`GoToWantedItem.java:38`).
 //!
 //! The pickup itself is not here: `Mob::mob_try_pick_up_items` already runs vanilla's
 //! `Mob.aiStep` looting loop (`Mob.java:461-477`) every tick, so this goal only has to close
@@ -36,6 +34,7 @@ use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::pathfinder::NavigatorGoal;
 use crate::entity::item::ItemEntity;
 use crate::entity::mob::Mob;
+use crate::world::World;
 
 /// `Sensor.getScanRate` default, which `NearestItemSensor` inherits.
 const SCAN_INTERVAL_TICKS: i32 = 20;
@@ -52,7 +51,11 @@ pub struct GoToWantedItemGoal {
     scan_countdown: i32,
     time_to_recalc_path: i32,
     wanted: Option<Arc<ItemEntity>>,
+    /// `GoToWantedItem.create`'s `predicate` together with the activity the behavior runs in.
+    predicate: Option<WantedItemPredicate>,
 }
+
+type WantedItemPredicate = Box<dyn Fn() -> bool + Send + Sync>;
 
 impl GoToWantedItemGoal {
     #[must_use]
@@ -64,7 +67,22 @@ impl GoToWantedItemGoal {
             scan_countdown: 0,
             time_to_recalc_path: 0,
             wanted: None,
+            predicate: None,
         })
+    }
+
+    /// Walks only while `predicate` holds, checked before every scan and every tick.
+    #[must_use]
+    pub fn only_while(
+        mut self: Box<Self>,
+        predicate: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Box<Self> {
+        self.predicate = Some(Box::new(predicate));
+        self
+    }
+
+    fn is_allowed(&self) -> bool {
+        self.predicate.as_ref().is_none_or(|predicate| predicate())
     }
 
     /// The scan half of `NearestItemSensor.doTick`, narrowed to `maxDistToWalk`.
@@ -109,25 +127,24 @@ impl GoToWantedItemGoal {
             if stack.is_empty() {
                 continue;
             }
-            if mob.wants_to_pick_up_item(&world, &stack) {
-                return Some(item_entity);
+            if mob.wants_to_pick_up_item(&world, &stack)
+                && mob.get_mob_entity().has_line_of_sight(item_entity.as_ref())
+            {
+                // The behavior only ever sees the sensor's nearest visible item, so an item
+                // outside the border is not skipped in favour of a farther one.
+                return Self::is_within_border(&world, &item_entity).then_some(item_entity);
             }
         }
         None
     }
 
-    /// Vanilla puts this behavior in the IDLE activity (`PiglinAi.java:218`), and
-    /// `updateActivity` only reaches IDLE when neither FIGHT nor AVOID is runnable
-    /// (`PiglinAi.java:307-309`); FIGHT is exactly the case where `ATTACK_TARGET` is set. The
-    /// goal system has no activities, so the activity gate becomes this refusal to run while
-    /// the mob has a target -- without it a piglin at priority 3 would break off a fight to
-    /// fetch gold, which vanilla never does.
-    fn has_attack_target(mob: &dyn Mob) -> bool {
-        mob.get_mob_entity()
-            .target
+    fn is_within_border(world: &World, item_entity: &ItemEntity) -> bool {
+        let block = item_entity.get_entity().block_pos.load();
+        world
+            .worldborder
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_block(block.0.x, block.0.z)
     }
 
     /// Whether the remembered item is still there and still wanted -- vanilla re-derives this
@@ -150,6 +167,9 @@ impl GoToWantedItemGoal {
             return false;
         }
         let world = entity.world.load();
+        if !Self::is_within_border(&world, item_entity) {
+            return false;
+        }
         let stack = item_entity
             .get_item_stack()
             .lock()
@@ -161,7 +181,7 @@ impl GoToWantedItemGoal {
 
 impl Goal for GoToWantedItemGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
-        if !mob.can_pick_up_loot() {
+        if !mob.can_pick_up_loot() || !self.is_allowed() {
             return false;
         }
         if self.scan_countdown > 0 {
@@ -169,15 +189,12 @@ impl Goal for GoToWantedItemGoal {
             return false;
         }
         self.scan_countdown = SCAN_INTERVAL_TICKS;
-        if Self::has_attack_target(mob) {
-            return false;
-        }
         self.wanted = self.find_wanted_item(mob);
         self.wanted.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        mob.can_pick_up_loot() && !Self::has_attack_target(mob) && self.wanted_still_valid(mob)
+        mob.can_pick_up_loot() && self.is_allowed() && self.wanted_still_valid(mob)
     }
 
     fn start(&mut self, _mob: &dyn Mob) {

@@ -5,8 +5,10 @@ use std::sync::{
 
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
 
+use crate::entity::custom_sound::CustomSound;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ai::{
@@ -176,7 +178,34 @@ impl GuardianEntity {
 
 impl NBTStorage for GuardianEntity {}
 
+/// `Guardian.getHurtSound` / `getDeathSound` (`Guardian.java:159-167`), picked by `isInWater()`.
+impl CustomSound for GuardianEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        let entity = self.get_entity();
+        let is_water = entity.touching_water.load(Relaxed);
+        Some(if is_water {
+            Sound::EntityGuardianHurt
+        } else {
+            Sound::EntityGuardianHurtLand
+        })
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        let entity = self.get_entity();
+        let is_water = entity.touching_water.load(Relaxed);
+        Some(if is_water {
+            Sound::EntityGuardianDeath
+        } else {
+            Sound::EntityGuardianDeathLand
+        })
+    }
+}
+
 impl Mob for GuardianEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

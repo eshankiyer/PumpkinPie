@@ -360,6 +360,10 @@ impl Mob for SheepEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+        Some(self)
+    }
+
     /// Vanilla `Sheep.applyImplicitComponent(SHEEP_COLOR)` (Sheep.java:248-251): a spawn egg's
     /// `minecraft:sheep/color` sets the wool color, keeping the sheared bit.
     fn mob_set_variant_name(&self, name: &str) {

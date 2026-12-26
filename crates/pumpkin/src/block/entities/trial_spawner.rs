@@ -365,7 +365,7 @@ fn equip_from_spawn_data(mob: &dyn Mob, pos: Vector3<f64>, spawn_data: &NbtCompo
             continue;
         }
         // `resolveSlot`: the equippable slot, or the main hand for everything else.
-        let slot = mob.get_equipment_slot_for_item(&item);
+        let slot = crate::entity::mob::equipment::get_equipment_slot_for_item(&item);
         if changes.iter().any(|(used, _)| *used == slot) {
             continue;
         }
@@ -381,7 +381,7 @@ fn equip_from_spawn_data(mob: &dyn Mob, pos: Vector3<f64>, spawn_data: &NbtCompo
                 .and_then(|chances| chances.get_float(slot.get_serialized_name()))
         });
         if let Some(chance) = drop_chance {
-            mob.set_drop_chance(slot.clone(), chance);
+            mob.get_mob_entity().set_drop_chance(&slot, chance);
         }
         living
             .entity_equipment

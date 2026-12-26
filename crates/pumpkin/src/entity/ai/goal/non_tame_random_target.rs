@@ -126,12 +126,9 @@ impl NonTameRandomTargetGoal {
 
             let mut result = None;
             for player in candidates {
-                if self.target_predicate.test(
-                    &world,
-                    Some(&mob_entity.living_entity),
-                    &player.living_entity,
-                ) && !TrackTargetGoal::is_allied(mob, player.as_ref())
-                    && mob.can_attack(player.get_entity())
+                if self
+                    .target_predicate
+                    .test(&world, Some(mob), player.as_ref())
                 {
                     result = Some(player as Arc<dyn EntityBase>);
                     break;
@@ -156,12 +153,9 @@ impl NonTameRandomTargetGoal {
 
             let mut result = None;
             for entity in candidates {
-                if let Some(living) = entity.get_living_entity()
-                    && self
-                        .target_predicate
-                        .test(&world, Some(&mob_entity.living_entity), living)
-                    && !TrackTargetGoal::is_allied(mob, entity.as_ref())
-                    && mob.can_attack(entity.get_entity())
+                if self
+                    .target_predicate
+                    .test(&world, Some(mob), entity.as_ref())
                 {
                     result = Some(entity);
                     break;

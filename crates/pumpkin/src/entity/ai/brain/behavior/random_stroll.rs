@@ -7,7 +7,7 @@ use crate::entity::ai::brain::memory::{
 };
 use crate::entity::mob::Mob;
 
-use crate::entity::ai::goal::random_pos::air_and_water_get_pos;
+use crate::entity::ai::util::air_and_water_random_pos;
 
 /// `RandomStroll.MAX_XZ_DIST` (`:19`).
 const MAX_XZ_DIST: f64 = 10.0;
@@ -41,7 +41,7 @@ impl OneShotTrigger for RandomStrollFly {
     /// `AirAndWaterRandomPos.getPos` supplying the target (`:79-82`).
     fn trigger(&mut self, mob: &dyn Mob, brain: &Brain, _game_time: i64) -> bool {
         let view = mob.get_looking_vector();
-        if let Some(target) = air_and_water_get_pos(
+        if let Some(target) = air_and_water_random_pos::get_pos(
             mob,
             MAX_XZ_DIST as i32,
             MAX_Y_DIST as i32,

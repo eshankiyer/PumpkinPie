@@ -785,6 +785,10 @@ impl Mob for PandaEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     /// `Panda.doHurtTarget` (`Panda.java:365-372`): a panda that is not AGGRESSIVE-gened records
     /// that it has bitten, which makes `PandaHurtByTargetGoal` drop the grudge. This runs on a
     /// landed hit rather than on the swing, which is what vanilla keys off.

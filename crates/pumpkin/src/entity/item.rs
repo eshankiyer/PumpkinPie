@@ -101,6 +101,8 @@ const ITEM_UPDATE_INTERVAL: u32 = 20;
 const INFINITE_PICKUP_DELAY: i32 = 32_767;
 
 impl ItemEntity {
+    pub const DEFAULT_PICKUP_DELAY: u8 = 10;
+
     pub fn new(entity: Entity, item_stack: ItemStack) -> Self {
         entity.velocity.store(Vector3::new(
             rand::random::<f64>().mul_add(0.2, -0.1),
@@ -118,7 +120,7 @@ impl ItemEntity {
             merge_tick: AtomicU32::new(0),
             target: AtomicCell::new(None),
             thrower: AtomicCell::new(None),
-            pickup_delay: AtomicI32::new(10), // Vanilla pickup delay is 10 ticks
+            pickup_delay: AtomicI32::new(i32::from(Self::DEFAULT_PICKUP_DELAY)),
             health: AtomicF32::new(5.0),
             never_pickup: AtomicBool::new(false),
             merge_reserved: AtomicBool::new(false),

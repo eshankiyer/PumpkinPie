@@ -124,6 +124,34 @@ impl ActiveTargetGoal {
         })
     }
 
+    /// Targets the closest entity of any type passing `predicate`, like vanilla's
+    /// class-agnostic `NearestAttackableTargetGoal` (e.g. iron golems targeting
+    /// every `Enemy` but creepers). All candidates are tested, so an invalid
+    /// entity nearest to the mob cannot block a valid one farther away.
+    pub fn predicated(
+        mob: &MobEntity,
+        reciprocal_chance: i32,
+        check_visibility: bool,
+        predicate: impl Fn(&LivingEntity, &World) -> bool + Send + Sync + 'static,
+    ) -> Box<Self> {
+        let track_target_goal = TrackTargetGoal::new(check_visibility, false);
+        let mut target_predicate = TargetPredicate::create_attackable();
+        target_predicate.base_max_distance = mob
+            .living_entity
+            .get_attribute_value(&Attributes::FOLLOW_RANGE);
+        target_predicate.set_predicate(predicate);
+
+        Box::new(Self {
+            track_target_goal,
+            target: None,
+            reciprocal_chance: to_goal_ticks(reciprocal_chance),
+            target_type: None,
+            target_types: None,
+            target_predicate,
+            follow_distance_multiplier: 1.0,
+        })
+    }
+
     #[must_use]
     pub fn with_default_types(
         mob: &MobEntity,
@@ -204,68 +232,59 @@ impl ActiveTargetGoal {
                 .unwrap()
         };
 
-        self.target = if self.target_types.is_none()
-            && self.target_type == Some(&EntityType::PLAYER)
-        {
-            let mut candidates = world.get_nearby_players(search_pos, follow_range);
-            candidates.sort_by(|a, b| {
-                sort_by_distance(&a.get_entity().pos.load(), &b.get_entity().pos.load())
-            });
-            let mut result = None;
-            for player in candidates {
-                // Vanilla `TargetingConditions.test` (combat branch, `TargetingConditions.java:78`)
-                // consults `targeter.canAttack(target)` before the rest of the predicate.
-                if !TrackTargetGoal::is_allied(mob, player.as_ref())
-                    && mob.can_attack(player.get_entity())
-                    && self.target_predicate.test(
-                        &world,
-                        Some(&mob_entity.living_entity),
-                        &player.living_entity,
-                    )
-                {
-                    result = Some(player as Arc<dyn EntityBase>);
-                    break;
-                }
-            }
-            result
-        } else {
-            // Vanilla `getTargetSearchArea` inflates the mob's bounding box before
-            // `findTarget` queries entities in that area (`NearestAttackableTargetGoal.java:58-60,66-72`).
-            let search_box = mob_entity
-                .living_entity
-                .entity
-                .bounding_box
-                .load()
-                .expand_all(follow_range);
-            let mut candidates: Vec<Arc<dyn EntityBase>> = world
-                .get_all_at_box(&search_box)
-                .into_iter()
-                .filter(|entity| match (self.target_types, self.target_type) {
-                    (Some(target_types), _) => {
-                        target_types.contains(&entity.get_entity().entity_type)
-                    }
-                    (None, Some(target_type)) => entity.get_entity().entity_type == target_type,
-                    (None, None) => false,
-                })
-                .collect();
-            candidates.sort_by(|a, b| {
-                sort_by_distance(&a.get_entity().pos.load(), &b.get_entity().pos.load())
-            });
-            let mut result = None;
-            for entity in candidates {
-                if let Some(living) = entity.get_living_entity()
-                    && !TrackTargetGoal::is_allied(mob, entity.as_ref())
-                    && mob.can_attack(entity.get_entity())
-                    && self
+        self.target =
+            if self.target_types.is_none() && self.target_type == Some(&EntityType::PLAYER) {
+                let mut candidates = world.get_nearby_players(search_pos, follow_range);
+                candidates.sort_by(|a, b| {
+                    sort_by_distance(&a.get_entity().pos.load(), &b.get_entity().pos.load())
+                });
+                let mut result = None;
+                for player in candidates {
+                    if self
                         .target_predicate
-                        .test(&world, Some(&mob_entity.living_entity), living)
-                {
-                    result = Some(entity);
-                    break;
+                        .test(&world, Some(mob), player.as_ref())
+                    {
+                        result = Some(player as Arc<dyn EntityBase>);
+                        break;
+                    }
                 }
-            }
-            result
-        };
+                result
+            } else {
+                // Vanilla `getTargetSearchArea` inflates the mob's bounding box before
+                // `findTarget` queries entities in that area (`NearestAttackableTargetGoal.java:58-60,66-72`).
+                let search_box = mob_entity
+                    .living_entity
+                    .entity
+                    .bounding_box
+                    .load()
+                    .expand_all(follow_range);
+                let mut candidates: Vec<Arc<dyn EntityBase>> = world
+                    .get_all_at_box(&search_box)
+                    .into_iter()
+                    .filter(|entity| match (self.target_types, self.target_type) {
+                        (Some(target_types), _) => {
+                            target_types.contains(&entity.get_entity().entity_type)
+                        }
+                        (None, Some(target_type)) => entity.get_entity().entity_type == target_type,
+                        // `predicated`: the target predicate alone decides.
+                        (None, None) => true,
+                    })
+                    .collect();
+                candidates.sort_by(|a, b| {
+                    sort_by_distance(&a.get_entity().pos.load(), &b.get_entity().pos.load())
+                });
+                let mut result = None;
+                for entity in candidates {
+                    if self
+                        .target_predicate
+                        .test(&world, Some(mob), entity.as_ref())
+                    {
+                        result = Some(entity);
+                        break;
+                    }
+                }
+                result
+            };
     }
 }
 

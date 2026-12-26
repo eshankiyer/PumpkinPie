@@ -137,11 +137,6 @@ impl Mob for PiglinBruteEntity {
         Some(Sound::EntityPiglinBruteAmbient)
     }
 
-    /// `PiglinBrute.getHurtSound` (`PiglinBrute.java:122-125`).
-    fn get_hurt_sound(&self) -> Option<Sound> {
-        Some(Sound::EntityPiglinBruteHurt)
-    }
-
     /// `PiglinBrute.playStepSound` (`PiglinBrute.java:132-135`).
     fn get_step_sound(&self) -> Option<Sound> {
         Some(Sound::EntityPiglinBruteStep)

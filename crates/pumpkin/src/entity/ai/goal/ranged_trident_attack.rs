@@ -117,7 +117,7 @@ impl DrownedTridentAttackGoal {
             &shooter.pos.load(),
             1.0,
             1.0 / (rand::random::<f32>() * 0.4 + 0.8),
-            0.0,
+            0,
         );
         world.broadcast_to_chunk(shooter.chunk_pos.load(), &sound);
     }

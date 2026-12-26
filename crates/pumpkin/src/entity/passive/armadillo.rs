@@ -348,6 +348,10 @@ impl Mob for ArmadilloEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
     fn modify_incoming_damage(&self, amount: f32, _damage_type: DamageType) -> f32 {
         if self.is_scared() {
             (amount - 1.0).max(0.0) / 2.0

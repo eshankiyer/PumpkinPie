@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
+use pumpkin_data::sound::Sound;
+
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity, slime::SlimeEntity},
 };
 use crate::world::World;
@@ -26,7 +29,26 @@ impl MagmaCubeEntity {
 
 impl NBTStorage for MagmaCubeEntity {}
 
+/// `MagmaCube.getHurtSound` / `getDeathSound` (`MagmaCube.java`), picked by `isTiny()`.
+impl CustomSound for MagmaCubeEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(SlimeEntity::magma_cube_hurt_sound_for_size(
+            self.slime.get_size(),
+        ))
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(SlimeEntity::magma_cube_death_sound_for_size(
+            self.slime.get_size(),
+        ))
+    }
+}
+
 impl Mob for MagmaCubeEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         self.slime.get_mob_entity()
     }

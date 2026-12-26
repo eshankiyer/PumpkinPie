@@ -2,11 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::land_random_pos;
 use crate::entity::mob::Mob;
 use pumpkin_data::data_component_impl::KineticWeaponImpl;
-use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-use rand::RngExt;
 
 /// `SpearUseGoal.MIN_REPOSITION_DISTANCE` / `MAX_REPOSITION_DISTANCE`: distance band the mob
 /// backs off to mid-charge, before re-closing for the stab.
@@ -185,75 +184,6 @@ impl SpearUseGoal {
         }
         1.0
     }
-
-    /// Simplified port of `LandRandomPos.getPosAway`: samples a point within a +/-90 degree
-    /// cone of the direction away from `avoid_pos`, at a distance in `[min_dist, max_dist]`,
-    /// and rejects candidates that aren't standable ground. Vanilla additionally validates
-    /// candidates against the mob's node evaluator (path stability, malus, restrictions);
-    /// this uses the same solid-ground/passable check as `AvoidEntityGoal::find_flee_position`
-    /// instead, since porting the full node-evaluator-backed random-position search is out of
-    /// scope for this goal.
-    fn find_position_away(
-        mob: &dyn Mob,
-        avoid_pos: &Vector3<f64>,
-        min_dist: f64,
-        max_dist: f64,
-    ) -> Option<Vector3<f64>> {
-        let entity = mob.get_entity();
-        let mob_pos = entity.pos.load();
-        let world = entity.world.load();
-
-        let candidates = {
-            let mut rng = mob.get_random();
-            let dir_x = mob_pos.x - avoid_pos.x;
-            let dir_z = mob_pos.z - avoid_pos.z;
-            let (dir_x, dir_z) = if dir_x == 0.0 && dir_z == 0.0 {
-                (rng.random_range(-1.0..1.0), rng.random_range(-1.0..1.0))
-            } else {
-                (dir_x, dir_z)
-            };
-            let base_angle = dir_z.atan2(dir_x) - std::f64::consts::FRAC_PI_2;
-
-            let mut candidates = Vec::with_capacity(10);
-            for _ in 0..10 {
-                let angle = base_angle
-                    + (2.0 * rng.random_range(0.0..1.0) - 1.0) * std::f64::consts::FRAC_PI_2;
-                let dist = rng.random_range(min_dist..=max_dist.max(min_dist));
-                let dx = -dist * angle.sin();
-                let dz = dist * angle.cos();
-                let dy = rng.random_range(-REPOSITION_VERTICAL_RANGE..=REPOSITION_VERTICAL_RANGE);
-                candidates.push((dx, dy, dz));
-            }
-            candidates
-        };
-
-        for (dx, dy, dz) in candidates {
-            let candidate = BlockPos::new(
-                (mob_pos.x + dx) as i32,
-                (mob_pos.y + f64::from(dy)) as i32,
-                (mob_pos.z + dz) as i32,
-            );
-
-            let block_at = world.get_block_state(&candidate);
-            let block_below = world.get_block_state(&BlockPos::new(
-                candidate.0.x,
-                candidate.0.y - 1,
-                candidate.0.z,
-            ));
-
-            if block_at.is_solid() || !block_below.is_solid() {
-                continue;
-            }
-
-            return Some(Vector3::new(
-                f64::from(candidate.0.x) + 0.5,
-                f64::from(candidate.0.y),
-                f64::from(candidate.0.z) + 0.5,
-            ));
-        }
-
-        None
-    }
 }
 
 impl Goal for SpearUseGoal {
@@ -328,11 +258,12 @@ impl Goal for SpearUseGoal {
             }
 
             let distance = target_dist_sq.sqrt();
-            state.away_pos = Self::find_position_away(
+            state.away_pos = land_random_pos::get_pos_away(
                 mob,
-                &target_pos,
                 (MIN_COOLDOWN_DISTANCE + mount_distance - distance).max(0.0),
                 (MAX_COOLDOWN_DISTANCE + mount_distance - distance).max(1.0),
+                REPOSITION_VERTICAL_RANGE,
+                target_pos,
             );
             state.fleeing_time = 1;
         }
@@ -355,11 +286,12 @@ impl Goal for SpearUseGoal {
                 Self::move_to(mob, target_pos, charge_speed_modifier * self.charging_speed);
                 if target_dist_sq < self.target_in_range_radius_sq || Self::navigator_idle(mob) {
                     let distance = target_dist_sq.sqrt();
-                    state.away_pos = Self::find_position_away(
+                    state.away_pos = land_random_pos::get_pos_away(
                         mob,
-                        &target_pos,
-                        (MIN_REPOSITION_DISTANCE + mount_distance - distance).max(0.0),
-                        (MAX_REPOSITION_DISTANCE + mount_distance - distance).max(1.0),
+                        MIN_REPOSITION_DISTANCE + mount_distance - distance,
+                        MAX_REPOSITION_DISTANCE + mount_distance - distance,
+                        REPOSITION_VERTICAL_RANGE,
+                        target_pos,
                     );
                 }
             }

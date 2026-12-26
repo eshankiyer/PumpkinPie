@@ -20,9 +20,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_util::math::vector3::Vector3;
 
-use super::random_pos::default_get_pos_towards;
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::default_random_pos;
 use crate::entity::living::LivingEntity;
 use crate::entity::mob::Mob;
 use crate::world::World;
@@ -153,15 +153,10 @@ impl Goal for PathfindToRaidGoal {
 
         // `if (!this.mob.isPathFinding())` (`PathfindToRaidGoal.java:48`): pumpkin's
         // navigator reports idle exactly when there is no live path being followed.
-        let navigator_idle = mob_entity
-            .navigator
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_idle();
-        if !navigator_idle {
+        if !mob.is_navigator_idle() {
             return;
         }
-        if let Some(pos_towards) = default_get_pos_towards(
+        if let Some(pos_towards) = default_random_pos::get_pos_towards(
             mob,
             HORIZONTAL_RANGE,
             VERTICAL_RANGE,

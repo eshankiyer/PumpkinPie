@@ -15,6 +15,7 @@ use pumpkin_util::math::boundingbox::{BoundingBox, EntityDimensions};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
+use crate::entity::custom_sound::CustomSound;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ai::control::{Control, MoveControlTrait},
@@ -279,12 +280,29 @@ impl SlimeEntity {
         }
     }
 
+    pub(crate) const fn death_sound_for_size(size: i32) -> Sound {
+        if size == 1 {
+            Sound::EntitySlimeDeathSmall
+        } else {
+            Sound::EntitySlimeDeath
+        }
+    }
+
     /// `MagmaCube.java` `getHurtSound()`: size-dependent, distinct from Slime's sound set.
     pub(crate) const fn magma_cube_hurt_sound_for_size(size: i32) -> Sound {
         if size == 1 {
             Sound::EntityMagmaCubeHurtSmall
         } else {
             Sound::EntityMagmaCubeHurt
+        }
+    }
+
+    /// `MagmaCube.java` `getDeathSound()`.
+    pub(crate) const fn magma_cube_death_sound_for_size(size: i32) -> Sound {
+        if size == 1 {
+            Sound::EntityMagmaCubeDeathSmall
+        } else {
+            Sound::EntityMagmaCubeDeath
         }
     }
 
@@ -375,6 +393,17 @@ const fn deals_damage_for(is_magma_cube: bool, is_tiny: bool) -> bool {
     is_magma_cube || !is_tiny
 }
 
+/// `Slime.getHurtSound` / `getDeathSound` (`Slime.java`), picked by `isTiny()`.
+impl CustomSound for SlimeEntity {
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(Self::hurt_sound_for_size(self.get_size()))
+    }
+
+    fn death_sound(&self) -> Option<Sound> {
+        Some(Self::death_sound_for_size(self.get_size()))
+    }
+}
+
 impl NBTStorage for SlimeEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.entity.living_entity.write_nbt(nbt);
@@ -395,6 +424,10 @@ impl NBTStorage for SlimeEntity {
 }
 
 impl Mob for SlimeEntity {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.entity
     }

@@ -22,6 +22,7 @@ pub struct CrafterBlockEntity {
     pub triggered: AtomicBool,
     pub disabled_slots: [AtomicBool; Self::INVENTORY_SIZE],
     pub dirty: AtomicBool,
+    pub comparator_dirty: AtomicBool,
 }
 
 impl BlockEntity for CrafterBlockEntity {
@@ -73,6 +74,7 @@ impl BlockEntity for CrafterBlockEntity {
             ),
             disabled_slots,
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         };
 
         let mut items = crafter
@@ -134,6 +136,14 @@ impl BlockEntity for CrafterBlockEntity {
 
     fn get_inventory(self: Arc<Self>) -> Option<Arc<dyn Inventory>> {
         Some(self)
+    }
+
+    fn is_comparator_dirty(&self) -> bool {
+        self.comparator_dirty.load(Ordering::Relaxed)
+    }
+
+    fn clear_comparator_dirty(&self) {
+        self.comparator_dirty.store(false, Ordering::Relaxed);
     }
 
     fn is_dirty(&self) -> bool {
@@ -231,6 +241,7 @@ impl CrafterBlockEntity {
             triggered: AtomicBool::new(false),
             disabled_slots: from_fn(|_| AtomicBool::new(false)),
             dirty: AtomicBool::new(false),
+            comparator_dirty: AtomicBool::new(false),
         }
     }
 
@@ -362,6 +373,7 @@ impl Inventory for CrafterBlockEntity {
 
     fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Relaxed);
+        self.comparator_dirty.store(true, Ordering::Relaxed);
     }
 
     fn as_any(&self) -> &dyn Any {

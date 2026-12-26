@@ -1,9 +1,15 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::vector3::Vector3;
 
 use crate::{
     entity::{
         Entity, EntityBase, NBTStorage,
-        projectile::{ProjectileHit, ThrownItemEntity},
+        projectile::{
+            ProjectileHit, ThrownItemEntity,
+            fireball::{INITIAL_ACCELERATION_POWER, accelerate_and_apply_inertia},
+        },
     },
     server::Server,
 };
@@ -12,6 +18,8 @@ const GRAVITY: f64 = 0.0;
 
 pub struct SmallFireballEntity {
     pub thrown: ThrownItemEntity,
+    /// `AbstractHurtingProjectile.accelerationPower` as `f64` bits.
+    acceleration_power: AtomicU64,
 }
 
 impl SmallFireballEntity {
@@ -25,17 +33,59 @@ impl SmallFireballEntity {
             gravity: GRAVITY,
         };
 
-        Self { thrown }
+        Self {
+            thrown,
+            acceleration_power: AtomicU64::new(INITIAL_ACCELERATION_POWER.to_bits()),
+        }
+    }
+
+    /// `SmallFireball(level, x, y, z, direction)` (`SmallFireball.java:29-31`): a fireball
+    /// nobody shot, as dispensers launch it.
+    #[must_use]
+    pub fn new_directional(entity: Entity, direction: Vector3<f64>) -> Self {
+        let this = Self::new(entity);
+        this.assign_directional_movement(direction);
+        this
     }
 
     #[must_use]
-    pub fn new_shot(entity: Entity, shooter: &Entity) -> Self {
-        let thrown = ThrownItemEntity::new(entity, shooter, GRAVITY);
-        Self { thrown }
+    pub fn new_shot(entity: Entity, shooter: &Entity, direction: Vector3<f64>) -> Self {
+        let this = Self {
+            thrown: ThrownItemEntity::new(entity, shooter, GRAVITY),
+            acceleration_power: AtomicU64::new(INITIAL_ACCELERATION_POWER.to_bits()),
+        };
+        this.assign_directional_movement(direction);
+        this
+    }
+
+    fn acceleration_power(&self) -> f64 {
+        f64::from_bits(self.acceleration_power.load(Ordering::Relaxed))
+    }
+
+    /// `AbstractHurtingProjectile.assignDirectionalMovement`
+    /// (`AbstractHurtingProjectile.java:180-182`). The start is slow; `tick` speeds the
+    /// fireball up.
+    fn assign_directional_movement(&self, direction: Vector3<f64>) {
+        let accel = self.acceleration_power();
+        self.thrown
+            .entity
+            .velocity
+            .store(direction.normalize().multiply(accel, accel, accel));
     }
 }
 
-impl NBTStorage for SmallFireballEntity {}
+impl NBTStorage for SmallFireballEntity {
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_double("acceleration_power", self.acceleration_power());
+    }
+
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        if let Some(accel) = nbt.get_double("acceleration_power") {
+            self.acceleration_power
+                .store(accel.to_bits(), Ordering::Relaxed);
+        }
+    }
+}
 
 impl EntityBase for SmallFireballEntity {
     fn get_owner_id(&self) -> Option<i32> {
@@ -43,6 +93,7 @@ impl EntityBase for SmallFireballEntity {
     }
 
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
+        accelerate_and_apply_inertia(self.get_entity(), self.acceleration_power());
         self.thrown.process_tick(caller, server);
     }
 
@@ -65,8 +116,6 @@ impl EntityBase for SmallFireballEntity {
     fn on_hit(&self, hit: ProjectileHit) {
         match hit {
             ProjectileHit::Entity { ref entity, .. } => {
-                use std::sync::atomic::Ordering;
-
                 let world = self.get_entity().world.load();
                 let owner = self
                     .thrown
@@ -133,5 +182,34 @@ impl EntityBase for SmallFireballEntity {
             }
         }
         self.get_entity().remove();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SmallFireballEntity;
+    use crate::{
+        entity::{Entity, projectile::fireball::accelerate_and_apply_inertia},
+        world::test_support::test_server,
+    };
+    use pumpkin_data::entity::EntityType;
+    use pumpkin_util::math::vector3::Vector3;
+
+    /// `AbstractHurtingProjectile.assignDirectionalMovement` starts at the acceleration power,
+    /// and `applyInertia` then computes `(movement + direction * 0.1) * 0.95` every tick.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fireball_starts_slow_and_accelerates() {
+        let (_directory, _server, world) = test_server().await;
+        let entity = Entity::new(
+            world,
+            Vector3::new(0.0, 80.0, 0.0),
+            &EntityType::SMALL_FIREBALL,
+        );
+        let fireball = SmallFireballEntity::new_directional(entity, Vector3::new(5.0, 0.0, 0.0));
+        let entity = &fireball.thrown.entity;
+        assert!((entity.velocity.load().x - 0.1).abs() < 1.0e-9);
+
+        accelerate_and_apply_inertia(entity, fireball.acceleration_power());
+        assert!((entity.velocity.load().x - 0.19).abs() < 1.0e-9);
     }
 }

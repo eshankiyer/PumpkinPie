@@ -30,3 +30,4 @@ CONVERTABLE = "CONVERTABLE"
 # FunctionCommand.java:49). Correcting this to "INSTANTIATION" would falsify a citation of a
 # real vanilla constant name.
 INSTANTATION = "INSTANTATION"
+convertable = "convertable"

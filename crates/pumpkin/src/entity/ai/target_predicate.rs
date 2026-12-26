@@ -2,6 +2,7 @@ use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::{entity::EntityType, item::Item};
 use pumpkin_util::Difficulty;
 
+use crate::entity::EntityBase;
 use crate::entity::living::LivingEntity;
 use crate::world::World;
 use pumpkin_util::math::vector3::Vector3;
@@ -120,47 +121,62 @@ impl TargetPredicate {
     pub fn test(
         &self,
         world: &World,
-        tester: Option<&LivingEntity>,
-        target: &LivingEntity,
+        tester: Option<&dyn EntityBase>,
+        target: &dyn EntityBase,
     ) -> bool {
-        if tester.is_some_and(|t| std::ptr::eq(t, target)) {
+        let Some(target_living) = target.get_living_entity() else {
+            return false;
+        };
+
+        if tester.is_some_and(|t| t.get_entity().entity_id == target.get_entity().entity_id) {
             return false;
         }
 
-        if !target.is_part_of_game() {
+        if !target_living.is_part_of_game() {
             return false;
         }
 
         if let Some(predicate) = &self.predicate
-            && !(predicate)(target, world)
+            && !predicate(target_living, world)
         {
             return false;
         }
 
-        // Vanilla `TargetingConditions.test` delegates combat eligibility to
-        // `LivingEntity.canBeSeenAsEnemy` (`TargetingConditions.java:72-78`,
-        // `LivingEntity.java:952-958`) before applying the peaceful-difficulty gate.
+        let Some(tester) = tester else {
+            // Without a tester only the plain "can be seen as enemy" rule applies.
+            return !(self.attackable
+                && (!target_living.can_be_seen_as_enemy()
+                    || world.level_info.load().difficulty == Difficulty::Peaceful));
+        };
+        let Some(tester_living) = tester.get_living_entity() else {
+            return false;
+        };
+
+        // Vanilla `TargetingConditions.test` (`TargetingConditions.java:77-80`) delegates combat
+        // eligibility to `targeter.canAttack(target)`, which ends in
+        // `LivingEntity.canBeSeenAsEnemy` (`LivingEntity.java:948-954`), and never lets an entity
+        // target an ally.
         if self.attackable
-            && (!target.can_be_seen_as_enemy()
-                || world.level_info.load().difficulty == Difficulty::Peaceful)
+            && (!tester.get_mob().map_or_else(
+                || tester_living.can_attack(target_living),
+                |mob| mob.can_attack(target_living),
+            ) || tester.is_allied_to(target))
         {
             return false;
         }
 
-        if let Some(tester_ent) = tester
-            && self.base_max_distance > 0.0
-        {
+        if self.base_max_distance > 0.0 {
             let visibility_modifier = if self.use_distance_scaling_factor {
-                targeter_visibility_modifier(tester_ent, target)
+                targeter_visibility_modifier(tester_living, target_living)
             } else {
                 1.0
             };
             let max_dist = (self.base_max_distance * visibility_modifier).max(MIN_DISTANCE);
-            let dist_sq = tester_ent
-                .entity
+            let dist_sq = tester
+                .get_entity()
                 .pos
                 .load()
-                .squared_distance_to_vec(&target.entity.pos.load());
+                .squared_distance_to_vec(&target.get_entity().pos.load());
 
             if dist_sq > max_dist * max_dist {
                 return false;
@@ -168,17 +184,8 @@ impl TargetPredicate {
         }
 
         if self.respects_visibility
-            && let Some(tester_ent) = tester
-            && tester_ent
-                .entity
-                .world
-                .load_full()
-                .raycast(
-                    tester_ent.entity.get_eye_pos(),
-                    target.entity.get_eye_pos(),
-                    |block_pos, world| world.get_block_state(block_pos).is_solid(),
-                )
-                .is_some()
+            && let Some(mob) = tester.get_mob()
+            && !mob.get_mob_entity().has_line_of_sight(target)
         {
             return false;
         }

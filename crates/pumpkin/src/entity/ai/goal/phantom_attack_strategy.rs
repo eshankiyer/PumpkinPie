@@ -84,15 +84,8 @@ impl Goal for PhantomAttackStrategyGoal {
         let Some(target) = target else {
             return false;
         };
-        let Some(target_living) = target.get_living_entity() else {
-            return false;
-        };
         let world = phantom.mob_entity.living_entity.entity.world.load_full();
-        TargetPredicate::create_attackable().test(
-            &world,
-            Some(&phantom.mob_entity.living_entity),
-            target_living,
-        )
+        TargetPredicate::create_attackable().test(&world, Some(&*phantom), target.as_ref())
     }
 
     fn start(&mut self, mob: &dyn Mob) {

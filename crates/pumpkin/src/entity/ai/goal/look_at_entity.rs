@@ -185,10 +185,9 @@ impl Goal for LookAtEntityGoal {
         // farther valid candidate.
         self.target = None;
         for candidate in candidates {
-            if let Some(living) = candidate.get_living_entity()
-                && self
-                    .target_predicate
-                    .test(&world, Some(&mob_entity.living_entity), living)
+            if self
+                .target_predicate
+                .test(&world, Some(mob), candidate.as_ref())
             {
                 self.target = Some(candidate);
                 break;

@@ -1196,6 +1196,19 @@ impl Mob for BeeEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `Bee.getWalkTargetValue` (`Bee.java:169-171`).
+    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f32 {
+        if self.get_entity().world.load().get_block_state(pos).is_air() {
+            10.0
+        } else {
+            0.0
+        }
+    }
+
     fn get_bee(&self) -> Option<&Self> {
         Some(self)
     }

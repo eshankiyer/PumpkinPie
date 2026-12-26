@@ -274,12 +274,14 @@ impl Mob for CreeperEntity {
     /// Match vanilla's inherited `Mob.canAttack`: ghasts are never valid
     /// combat targets. The Creeper-specific goat exclusion is enforced by
     /// `set_mob_target`, matching `Creeper.setTarget`.
-    fn can_attack(&self, target: &Entity) -> bool {
-        can_attack_target(target.entity_type)
+    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
+        can_attack_target(target.entity.entity_type) && super::mob_can_attack(self, target)
     }
 
     fn set_mob_target(&self, target: Option<Arc<dyn EntityBase>>) {
-        let target = target.filter(|target| can_set_target(target.get_entity().entity_type));
+        let target = self
+            .as_valid_target(target)
+            .filter(|target| can_set_target(target.get_entity().entity_type));
         let mut mob_target = self
             .mob_entity
             .target

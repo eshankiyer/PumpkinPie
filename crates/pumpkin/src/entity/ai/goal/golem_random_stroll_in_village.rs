@@ -6,9 +6,9 @@ use rand::RngExt;
 use super::move_back_to_village::{
     VillageSectionScan, at_bottom_center_of, section_center, section_cube, section_of,
 };
-use super::random_pos::{land_get_pos, land_get_pos_towards};
 use super::{Controls, Goal, to_goal_ticks};
 use crate::entity::ai::pathfinder::NavigatorGoal;
+use crate::entity::ai::util::land_random_pos;
 use crate::entity::mob::Mob;
 use crate::entity::passive::villager::VillagerEntity;
 use crate::world::village_poi::{Occupancy, in_sphere};
@@ -60,7 +60,7 @@ impl GolemRandomStrollInVillageGoal {
 
     /// `getPositionTowardsAnywhere` (`GolemRandomStrollInVillageGoal.java:51-53`).
     fn position_towards_anywhere(mob: &dyn Mob) -> Option<Vector3<f64>> {
-        land_get_pos(
+        land_random_pos::get_pos(
             mob,
             Self::RANDOM_POS_XY_DISTANCE,
             Self::RANDOM_POS_Y_DISTANCE,
@@ -97,7 +97,7 @@ impl GolemRandomStrollInVillageGoal {
 
         let index = mob.get_random().random_range(0..wanting.len());
         let target_pos = wanting[index].get_entity().pos.load();
-        land_get_pos_towards(
+        land_random_pos::get_pos_towards(
             mob,
             Self::RANDOM_POS_XY_DISTANCE,
             Self::RANDOM_POS_Y_DISTANCE,
@@ -148,7 +148,7 @@ impl GolemRandomStrollInVillageGoal {
         }
 
         let target = candidates[mob.get_random().random_range(0..candidates.len())];
-        land_get_pos_towards(
+        land_random_pos::get_pos_towards(
             mob,
             Self::RANDOM_POS_XY_DISTANCE,
             Self::RANDOM_POS_Y_DISTANCE,

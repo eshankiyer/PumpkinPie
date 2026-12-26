@@ -207,6 +207,10 @@ impl Mob for CowEntity {
         &self.mob_entity
     }
 
+    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+        Some(self)
+    }
+
     /// Vanilla `Cow.setVariant` accepts any registered cow variant key (Cow.java:90-92); the
     /// spawn-egg data-component path resolves names through this hook.
     fn mob_set_variant_name(&self, name: &str) {
@@ -238,10 +242,6 @@ impl Mob for CowEntity {
         if entity.age.load(Ordering::Relaxed) < 0 {
             entity.set_synced_data(pumpkin_data::tracked_data::ageable_mob::DATA_BABY_ID, true);
         }
-    }
-
-    fn get_walk_target_value(&self, pos: &pumpkin_util::math::position::BlockPos) -> f64 {
-        super::animal::Animal::get_walk_target_value(self, pos)
     }
 
     /// Vanilla `Cow.getBreedOffspring` (Cow.java:75): the calf takes one of its parents'

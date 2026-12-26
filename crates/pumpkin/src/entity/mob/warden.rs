@@ -134,7 +134,7 @@ fn apply_darkness_around_from(
             continue;
         }
         if let Some(source) = source
-            && TrackTargetGoal::is_allied(source, player.as_ref())
+            && (source as &dyn EntityBase).is_allied_to(player.as_ref())
         {
             continue;
         }
@@ -175,7 +175,7 @@ use crate::entity::{
         goal::{
             active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal,
             look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, swim::SwimGoal,
-            track_target::TrackTargetGoal, wander_around::WanderAroundGoal,
+            wander_around::WanderAroundGoal,
         },
         pathfinder::node::PathType,
     },
