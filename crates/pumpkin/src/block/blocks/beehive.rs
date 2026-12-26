@@ -60,6 +60,7 @@ impl BlockBehaviour for BeehiveBlock {
     /// block drops enabled preserves occupants and honey level in the dropped hive item.
     fn player_will_destroy(&self, args: PlayerWillDestroyArgs<'_>) {
         if args.player.gamemode.load() != GameMode::Creative
+            || args.drops_loot
             || !args.world.level_info.load().game_rules.block_drops
         {
             return;

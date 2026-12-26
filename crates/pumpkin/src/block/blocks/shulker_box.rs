@@ -189,7 +189,7 @@ impl BlockBehaviour for ShulkerBoxBlock {
             .clone()
             .get_inventory()
             .is_none_or(|inventory| inventory.is_empty());
-        if args.player.is_creative() && !is_empty {
+        if args.player.is_creative() && !args.drops_loot && !is_empty {
             // Creative players get no block drops, so a filled box drops here itself.
             let Some(item) = Item::from_id(args.block.item_id) else {
                 return;
@@ -226,9 +226,92 @@ impl ShulkerBoxBlock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::lid_open_bounding_box;
-    use pumpkin_data::BlockDirection;
-    use pumpkin_util::math::position::BlockPos;
+    use crate::{
+        plugin::{BoxFuture, EventHandler, EventPriority, block::block_break::BlockBreakEvent},
+        server::Server,
+        world::test_support::{test_player, test_server},
+    };
+    use crossbeam::atomic::AtomicCell;
+    use pumpkin_data::{Block, BlockDirection, item::Item, item_stack::ItemStack};
+    use pumpkin_util::{GameMode, math::position::BlockPos};
+    use pumpkin_world::world::BlockFlags;
+
+    /// What the plugin does with the break event.
+    #[derive(Clone, Copy)]
+    enum Plugin {
+        Cancels,
+        ForcesDrops,
+        Allows,
+    }
+
+    struct BreakHandler(AtomicCell<Plugin>);
+
+    impl EventHandler<BlockBreakEvent> for BreakHandler {
+        fn handle_blocking<'a>(
+            &'a self,
+            _server: &'a Arc<Server>,
+            event: &'a mut BlockBreakEvent,
+        ) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                match self.0.load() {
+                    Plugin::Cancels => event.cancelled = true,
+                    Plugin::ForcesDrops => event.drop = true,
+                    Plugin::Allows => {}
+                }
+            })
+        }
+    }
+
+    /// `ShulkerBoxBlock.playerWillDestroy` drops the filled box of a creative player, but only
+    /// when the box really goes, and never next to the ordinary drop.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_creative_break_drops_a_filled_box_exactly_once() {
+        let (_directory, server, world) = test_server().await;
+        let player = test_player(&world, "Builder").await;
+        player.gamemode.store(GameMode::Creative);
+        let handler = Arc::new(BreakHandler(AtomicCell::new(Plugin::Cancels)));
+        server.plugin_manager.register::<BlockBreakEvent, _>(
+            handler.clone(),
+            EventPriority::Normal,
+            true,
+        );
+        let position = BlockPos::new(2, world.dimension.min_y + 1, 2);
+        let boxes = || {
+            world
+                .entities
+                .load()
+                .iter()
+                .filter(|entity| entity.get_item_entity().is_some())
+                .count()
+        };
+
+        let mut expected = 0;
+        for (plugin, drops) in [
+            (Plugin::Cancels, 0),
+            (Plugin::Allows, 1),
+            (Plugin::ForcesDrops, 1),
+        ] {
+            handler.0.store(plugin);
+            world.set_block_state(
+                &position,
+                Block::SHULKER_BOX.default_state.id,
+                BlockFlags::NOTIFY_ALL,
+            );
+            world
+                .get_block_entity(&position)
+                .and_then(crate::block::entities::BlockEntity::get_inventory)
+                .expect("a shulker box inventory")
+                .set_stack(0, ItemStack::new(5, &Item::DIAMOND));
+
+            let broken = player.finish_block_break(&server, &world, position);
+            assert_eq!(broken, drops == 1);
+            expected += drops;
+            assert_eq!(boxes(), expected);
+        }
+    }
 
     #[test]
     fn lid_open_box_extends_half_a_block_from_the_closed_box() {

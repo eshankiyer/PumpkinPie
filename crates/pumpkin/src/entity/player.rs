@@ -2574,10 +2574,15 @@ impl Player {
             pumpkin_world::world::BlockFlags::SKIP_DROPS
                 | pumpkin_world::world::BlockFlags::NOTIFY_NEIGHBORS
         };
-        server
-            .block_registry
-            .player_will_destroy(world, block, self, &position, state);
-        if world.break_block(&position, Some(self), flags).is_none() {
+        let will_destroy = |drops_loot| {
+            server
+                .block_registry
+                .player_will_destroy(world, block, self, &position, state, drops_loot);
+        };
+        if world
+            .break_block_with_hook(&position, Some(self), flags, will_destroy)
+            .is_none()
+        {
             let (_, current_state) = world.get_block_and_state(&position);
             let runtime_id = pumpkin_data::BlockState::to_be_network_id(current_state.id);
             self.client.try_enqueue_packet_editioned(

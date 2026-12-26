@@ -6284,19 +6284,26 @@ impl World {
     }
 
     // Return new state
-    #[allow(clippy::too_many_lines)]
     pub fn break_block(
         self: &Arc<Self>,
         position: &BlockPos,
         cause: Option<&Arc<Player>>,
         flags: BlockFlags,
     ) -> Option<BlockStateId> {
+        self.break_block_with_hook(position, cause, flags, |_| {})
+    }
+
+    /// [`Self::break_block`] with a hook for side effects that need the block to still be there.
+    /// It runs only once no plugin has cancelled the break, and is told whether loot will drop.
+    #[allow(clippy::too_many_lines)]
+    pub fn break_block_with_hook(
+        self: &Arc<Self>,
+        position: &BlockPos,
+        cause: Option<&Arc<Player>>,
+        flags: BlockFlags,
+        before_removal: impl FnOnce(bool),
+    ) -> Option<BlockStateId> {
         let (broken_block, broken_block_state) = self.get_block_and_state_id(position);
-        // `DecoratedPotBlock.getDrops` (`DecoratedPotBlock.java:181-191`) and
-        // `ShulkerBoxBlock.getDrops` (`ShulkerBoxBlock.java:127-139`) both receive the block
-        // entity while the old state still exists; retain it across state replacement for the
-        // loot-table dynamic and component-copy functions.
-        let block_entity = self.get_block_entity(position);
         if is_air(broken_block_state) {
             return None;
         }
@@ -6321,6 +6328,17 @@ impl World {
             } else {
                 flags.insert(BlockFlags::SKIP_DROPS);
             }
+            before_removal(event.drop);
+            // The hook may have changed the state, which decides the drops (a cracked pot).
+            let (broken_block, broken_block_state) = self.get_block_and_state_id(position);
+            if is_air(broken_block_state) {
+                return None;
+            }
+            // `DecoratedPotBlock.getDrops` (`DecoratedPotBlock.java:181-191`) and
+            // `ShulkerBoxBlock.getDrops` (`ShulkerBoxBlock.java:127-139`) both receive the block
+            // entity while the old state still exists; retain it across state replacement for the
+            // loot-table dynamic and component-copy functions.
+            let block_entity = self.get_block_entity(position);
             let new_state_id = if broken_block
                 .properties(broken_block_state)
                 .and_then(|properties| {

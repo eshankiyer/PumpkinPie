@@ -1491,6 +1491,7 @@ impl BlockRegistry {
         player: &Arc<Player>,
         position: &BlockPos,
         state: &BlockState,
+        drops_loot: bool,
     ) {
         if let Some(pumpkin_block) = self.get_pumpkin_block(block.id) {
             pumpkin_block.player_will_destroy(PlayerWillDestroyArgs {
@@ -1499,6 +1500,7 @@ impl BlockRegistry {
                 position,
                 world,
                 state,
+                drops_loot,
             });
         }
     }

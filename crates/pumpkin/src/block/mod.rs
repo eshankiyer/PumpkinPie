@@ -636,6 +636,8 @@ pub struct PlayerWillDestroyArgs<'a> {
     pub position: &'a BlockPos,
     pub world: &'a Arc<World>,
     pub state: &'a BlockState,
+    /// Whether the block's ordinary loot will drop.
+    pub drops_loot: bool,
 }
 
 pub struct OnNeighborUpdateArgs<'a> {
