@@ -5,7 +5,7 @@ use crate::generation::generator::WorldGenerator;
 use crate::lighting::DynamicLightEngine;
 use crate::{
     chunk::{
-        ChunkData, ChunkEntityData, ChunkReadingError,
+        ChunkData, ChunkEntityData,
         format::anvil::AnvilChunkFile,
         io::{
             Dirtiable, FileIO, LoadedData,
@@ -24,10 +24,11 @@ use pumpkin_config::{chunk::ChunkConfig, lighting::LightingEngineConfig, world::
 use pumpkin_data::biome::Biome;
 use pumpkin_data::dimension::Dimension;
 use pumpkin_data::{Block, BlockStateId, block_properties::has_random_ticks, fluid::Fluid};
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::{position::BlockPos, vector2::Vector2};
 use pumpkin_util::world_seed::Seed;
-use rustc_hash::FxHashSet;
-use std::sync::{Arc, Mutex, Weak};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use std::{
     path::PathBuf,
@@ -122,7 +123,10 @@ pub struct Level {
     /// Number of ticks between autosave checks. If 0, autosave is disabled.
     pub autosave_ticks: u64,
 
-    pending_entity_generations: Arc<DashMap<Vector2<i32>, Vec<oneshot::Sender<SyncEntityChunk>>>>,
+    /// See [`EntityStorage`].
+    entity_chunks: Arc<Mutex<EntityChunks>>,
+    /// Saves that wait for the tick to take a snapshot of the entities.
+    entity_snapshot_requests: Mutex<Vec<oneshot::Sender<()>>>,
 
     pub level_channel: Arc<LevelChannel>,
     pub thread_tracker: Mutex<Vec<thread::JoinHandle<()>>>,
@@ -156,6 +160,301 @@ pub struct LevelFolder {
     pub region_folder: PathBuf,
     pub entities_folder: PathBuf,
     pub poi_folder: PathBuf,
+}
+
+/// What is known about the record of an entity chunk.
+enum EntityChunkState {
+    /// Live entities stand in a chunk whose record was never read, so it cannot be written yet.
+    /// Holds what the last snapshot found.
+    Unread(Vec<NbtCompound>),
+    Read {
+        /// Holds the record as it has to be on disk.
+        chunk: SyncEntityChunk,
+        phase: EntityChunkPhase,
+        /// The entities of the record that are not in the world: all that were read before the
+        /// chunk goes live, and those that could not be created after that.
+        dormant: Vec<NbtCompound>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntityChunkPhase {
+    /// The stored entities are not in the world.
+    Dormant,
+    /// Someone is creating the stored entities. Holds the number of that attempt.
+    Waking(u64),
+    /// The stored entities were added to the world. From then on the world's entity list decides
+    /// what the record holds.
+    Live,
+}
+
+#[derive(Default)]
+struct EntityChunks {
+    states: FxHashMap<Vector2<i32>, EntityChunkState>,
+    /// Chunks that are being read from disk, and by how many. What was read may be outdated by the
+    /// time it arrives, so the state of these chunks is not forgotten meanwhile.
+    reading: FxHashMap<Vector2<i32>, usize>,
+    /// Chunks someone began to watch, until they are known to be live.
+    newly_watched: FxHashSet<Vector2<i32>>,
+    wake_attempts: u64,
+}
+
+/// Counts chunks as being read until it is dropped.
+struct EntityChunkRead {
+    entity_chunks: Arc<Mutex<EntityChunks>>,
+    positions: Vec<Vector2<i32>>,
+}
+
+impl Drop for EntityChunkRead {
+    fn drop(&mut self) {
+        let mut chunks = self
+            .entity_chunks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for pos in &self.positions {
+            if let std::collections::hash_map::Entry::Occupied(mut readers) =
+                chunks.reading.entry(*pos)
+            {
+                *readers.get_mut() -= 1;
+                if *readers.get() == 0 {
+                    readers.remove();
+                }
+            }
+        }
+    }
+}
+
+impl EntityChunkState {
+    /// Replaces the record with the dormant entities and those found alive in the chunk.
+    fn set_record(chunk: &SyncEntityChunk, dormant: &mut Vec<NbtCompound>, live: Vec<NbtCompound>) {
+        if !live.is_empty() {
+            // An entity that is in the world makes every stored copy of it an outdated one.
+            let uuids: FxHashSet<_> = live.iter().filter_map(|nbt| nbt.get_uuid("UUID")).collect();
+            dormant.retain(|nbt| {
+                nbt.get_uuid("UUID")
+                    .is_none_or(|uuid| !uuids.contains(&uuid))
+            });
+        }
+        let mut record = dormant.clone();
+        record.extend(live);
+
+        let mut data = chunk
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *data != record {
+            *data = record;
+            chunk.mark_dirty(true);
+        }
+    }
+}
+
+/// Exclusive access to the bookkeeping that decides for every entity whether the world or a chunk
+/// record has it.
+///
+/// Whoever moves entities between the two holds this over the whole step: loading a chunk,
+/// unloading it and taking a snapshot for a save. Otherwise a snapshot could miss an entity that is
+/// on its way, or find it twice. Nothing that can call a plugin may run meanwhile, because the
+/// plugin may save the world.
+///
+/// A chunk's record always holds what its file should hold. A snapshot replaces the record, it never
+/// adds to it.
+pub struct EntityStorage<'a> {
+    level: &'a Level,
+    chunks: MutexGuard<'a, EntityChunks>,
+}
+
+impl EntityStorage<'_> {
+    /// Whether the record of the chunk is in memory.
+    #[must_use]
+    pub fn is_read(&self, pos: &Vector2<i32>) -> bool {
+        matches!(
+            self.chunks.states.get(pos),
+            Some(EntityChunkState::Read { .. })
+        )
+    }
+
+    /// Takes in a chunk that was read from disk, unless a newer one is in memory already.
+    fn insert(&mut self, chunk: SyncEntityChunk) {
+        let pos = Vector2::new(chunk.x, chunk.z);
+        let live = match self.chunks.states.remove(&pos) {
+            Some(EntityChunkState::Unread(live)) => live,
+            Some(read) => {
+                self.chunks.states.insert(pos, read);
+                return;
+            }
+            None => Vec::new(),
+        };
+        let mut dormant = chunk
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        EntityChunkState::set_record(&chunk, &mut dormant, live);
+        self.chunks.states.insert(
+            pos,
+            EntityChunkState::Read {
+                chunk,
+                phase: EntityChunkPhase::Dormant,
+                dormant,
+            },
+        );
+    }
+
+    /// Counts a chunk whose record is in memory as loaded.
+    fn load(&self, pos: Vector2<i32>) -> Option<SyncEntityChunk> {
+        let EntityChunkState::Read { chunk, .. } = self.chunks.states.get(&pos)? else {
+            return None;
+        };
+        self.level.loaded_entity_chunks.insert(pos, chunk.clone());
+        Some(chunk.clone())
+    }
+
+    fn is_dormant(&self, pos: Vector2<i32>) -> bool {
+        matches!(
+            self.chunks.states.get(&pos),
+            Some(EntityChunkState::Read {
+                phase: EntityChunkPhase::Dormant,
+                ..
+            })
+        )
+    }
+
+    /// Begins to let a loaded chunk go live. Returns the stored entities the caller has to create,
+    /// and the number of the attempt for [`Self::finish_waking`]. Until then the record still
+    /// counts. Returns `None` if the chunk is not loaded, or if its entities are in the world or
+    /// about to be.
+    pub fn begin_waking(&mut self, pos: &Vector2<i32>) -> Option<(u64, Vec<NbtCompound>)> {
+        if !self.level.loaded_entity_chunks.contains_key(pos) {
+            return None;
+        }
+        self.chunks.wake_attempts += 1;
+        let attempt = self.chunks.wake_attempts;
+        match self.chunks.states.get_mut(pos)? {
+            EntityChunkState::Read {
+                phase: phase @ EntityChunkPhase::Dormant,
+                dormant,
+                ..
+            } => {
+                *phase = EntityChunkPhase::Waking(attempt);
+                Some((attempt, dormant.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Makes a chunk live. If this returns `true` the caller has to add the created entities to
+    /// the world before it lets go of the storage. `unknown` are those that could not be created;
+    /// they stay in the record, so that the next save does not erase them.
+    ///
+    /// Returns `false` if the chunk was unloaded meanwhile or nobody watches it any more.
+    pub fn finish_waking(
+        &mut self,
+        pos: &Vector2<i32>,
+        attempt: u64,
+        unknown: Vec<NbtCompound>,
+    ) -> bool {
+        let wanted =
+            self.level.is_chunk_watched(pos) && self.level.loaded_entity_chunks.contains_key(pos);
+        let Some(EntityChunkState::Read { phase, dormant, .. }) = self.chunks.states.get_mut(pos)
+        else {
+            return false;
+        };
+        if *phase != EntityChunkPhase::Waking(attempt) {
+            return false;
+        }
+        if wanted {
+            *phase = EntityChunkPhase::Live;
+            *dormant = unknown;
+        } else {
+            *phase = EntityChunkPhase::Dormant;
+        }
+        wanted
+    }
+
+    /// Replaces the records with a snapshot of all entities of the world, by the chunk they stand
+    /// in. As in vanilla's `PersistentEntitySectionManager.storeChunkSections`, a live chunk
+    /// without entities is stored empty, a chunk that is not live is left alone, and one that was
+    /// never read is read before it is stored ([`Level::save_entity_chunks`] does that).
+    pub fn store_snapshot(&mut self, mut entities: FxHashMap<Vector2<i32>, Vec<NbtCompound>>) {
+        self.chunks.states.retain(|pos, state| {
+            let entities = entities.remove(pos).unwrap_or_default();
+            match state {
+                EntityChunkState::Read { chunk, dormant, .. } => {
+                    EntityChunkState::set_record(chunk, dormant, entities);
+                    true
+                }
+                EntityChunkState::Unread(found) => {
+                    *found = entities;
+                    !found.is_empty()
+                }
+            }
+        });
+        for (pos, entities) in entities {
+            self.chunks
+                .states
+                .insert(pos, EntityChunkState::Unread(entities));
+        }
+    }
+
+    /// Hands the entities of a chunk, which the caller has taken out of the world, back to its
+    /// record. The record has to be in memory ([`Self::is_read`]).
+    pub fn store_unloaded(&mut self, pos: &Vector2<i32>, entities: Vec<NbtCompound>) {
+        if let Some(EntityChunkState::Read {
+            chunk,
+            phase,
+            dormant,
+        }) = self.chunks.states.get_mut(pos)
+        {
+            EntityChunkState::set_record(chunk, dormant, entities);
+            // This also ends an attempt to wake the chunk, which knows only the old record.
+            *phase = EntityChunkPhase::Dormant;
+            dormant.clone_from(
+                &chunk
+                    .data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        }
+    }
+
+    /// Drops the records nobody needs: the chunk is not loaded, no entity in the world belongs to
+    /// it, and there is nothing to write.
+    fn forget_unused(&mut self) {
+        let loaded = &self.level.loaded_entity_chunks;
+        let EntityChunks {
+            states, reading, ..
+        } = &mut *self.chunks;
+        states.retain(|pos, state| match state {
+            EntityChunkState::Unread(_) => true,
+            EntityChunkState::Read {
+                chunk,
+                phase,
+                dormant,
+            } => {
+                let stored = chunk
+                    .data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .len();
+                *phase != EntityChunkPhase::Dormant
+                    || chunk.is_dirty()
+                    || stored != dormant.len()
+                    || loaded.contains_key(pos)
+                    || reading.contains_key(pos)
+            }
+        });
+    }
+
+    fn begin_read(&mut self, positions: Vec<Vector2<i32>>) -> EntityChunkRead {
+        for pos in &positions {
+            *self.chunks.reading.entry(*pos).or_default() += 1;
+        }
+        EntityChunkRead {
+            entity_chunks: self.level.entity_chunks.clone(),
+            positions,
+        }
+    }
 }
 
 impl Level {
@@ -274,7 +573,6 @@ impl Level {
             ChunkConfig::Pump => Arc::new(EntitySaver::Pump(ChunkFileManager::new(()))),
         };
 
-        let pending_entity_generations = Arc::new(DashMap::new());
         let level_channel = Arc::new(LevelChannel::new());
         let thread_tracker = Mutex::new(Vec::new());
         let chunks_with_scheduled_ticks = Arc::new(dashmap::DashSet::new());
@@ -305,7 +603,8 @@ impl Level {
             should_unload: AtomicBool::new(false),
             save_enabled: AtomicBool::new(true),
             autosave_ticks: level_config.autosave_ticks,
-            pending_entity_generations,
+            entity_chunks: Arc::default(),
+            entity_snapshot_requests: Mutex::default(),
             level_channel: level_channel.clone(),
             thread_tracker,
             chunk_listener: listener.clone(),
@@ -335,26 +634,6 @@ impl Level {
         self.world_gen.load_full()
     }
 
-    pub fn spawn_entity_generation(self: &Arc<Self>, pos: Vector2<i32>) {
-        let level = self.clone();
-        rayon::spawn(move || {
-            let arc_chunk = Arc::new(ChunkEntityData {
-                x: pos.x,
-                z: pos.y,
-                data: std::sync::Mutex::new(Vec::new()),
-                dirty: AtomicBool::new(false),
-            });
-
-            level.loaded_entity_chunks.insert(pos, arc_chunk.clone());
-
-            if let Some((_, waiters)) = level.pending_entity_generations.remove(&pos) {
-                for tx in waiters {
-                    let _ = tx.send(arc_chunk.clone());
-                }
-            }
-        });
-    }
-
     /// Spawns a task associated with this world. All tasks spawned with this method are awaited
     /// when the client. This means tasks should complete in a reasonable (no looping) amount of time.
     pub fn spawn_task<F>(&self, task: F) -> JoinHandle<F::Output>
@@ -365,9 +644,10 @@ impl Level {
         self.tasks.spawn(task)
     }
 
-    pub async fn shutdown(&self) {
+    /// Stops the chunk generation and waits for all tasks of the level. After this nothing in here
+    /// adds entities to the world any more.
+    pub async fn stop_tasks(&self) {
         let world_id = self.level_folder.root_folder.display();
-        info!("Saving level ({})...", world_id);
         self.cancel_token.cancel();
         self.shut_down_chunk_system.store(true, Ordering::Relaxed);
         self.level_channel.notify();
@@ -417,23 +697,27 @@ impl Level {
 
         self.tasks.wait().await;
         self.chunk_system_tasks.wait().await;
+    }
+
+    pub async fn shutdown(&self) {
+        let world_id = self.level_folder.root_folder.display();
+        info!("Saving level ({})...", world_id);
+        self.stop_tasks().await;
 
         info!("Flushing chunk data to disk for {}...", world_id);
         self.chunk_saver.block_and_await_ongoing_tasks().await;
+        // Only what an earlier write could not put on disk is still pending here.
+        if let Err(error) = self.chunk_saver.flush_all().await {
+            error!("Failed writing chunks to disk: {error}");
+        }
         info!("Flushing entity data to disk for {}...", world_id);
         self.entity_saver.block_and_await_ongoing_tasks().await;
 
-        // save all chunks currently in memory
-        let chunks_to_write = self
-            .loaded_entity_chunks
-            .iter()
-            .map(|chunk| (*chunk.key(), chunk.value().clone()))
-            .collect::<Vec<_>>();
+        self.save_entity_chunks().await;
         self.loaded_entity_chunks.clear();
 
         // TODO: I think the chunk_saver should be at the server level
         self.entity_saver.clear_watched_chunks().await;
-        self.write_entity_chunks(chunks_to_write).await;
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -456,6 +740,12 @@ impl Level {
                 .and_modify(|count| *count = count.saturating_add(1))
                 .or_insert(1);
         }
+
+        // Only after they count as watched: see `sleeping_entity_chunks`.
+        self.entity_storage()
+            .chunks
+            .newly_watched
+            .extend(chunks.iter().copied());
 
         self.entity_saver
             .watch_chunks(&self.level_folder, chunks)
@@ -493,39 +783,202 @@ impl Level {
         !self.mark_chunks_as_not_watched([chunk]).await.is_empty()
     }
 
-    // In Level::clean_entity_chunks()
+    /// Drops chunks nobody watches from memory and writes what changed in them. The caller has taken
+    /// their entities out of the world before; a chunk that is still live is left for the next call.
     pub fn clean_entity_chunks(
         self: &Arc<Self>,
         chunks: impl IntoIterator<Item = impl std::borrow::Borrow<Vector2<i32>>>,
     ) {
-        let chunks_to_process: Vec<_> = chunks
-            .into_iter()
-            .filter_map(|pos_borrow| {
-                let pos = pos_borrow.borrow();
-                // Only include chunks with no watchers
-                let has_watchers = self
-                    .chunk_watchers
-                    .get(pos)
-                    .is_some_and(|count| *count != 0);
+        let mut storage = self.entity_storage();
+        let mut chunks_to_write = Vec::new();
+        for pos in chunks {
+            let pos = pos.borrow();
+            if self.is_chunk_watched(pos) || !storage.is_dormant(*pos) {
+                continue;
+            }
+            self.loaded_entity_chunks.remove(pos);
+            if let Some(EntityChunkState::Read { chunk, .. }) = storage.chunks.states.get(pos)
+                && chunk.is_dirty()
+            {
+                chunks_to_write.push((*pos, chunk.clone()));
+            }
+        }
+        // The chunks to write stay in memory until they are written. Someone who comes back
+        // earlier must not get the old record from disk.
+        storage.forget_unused();
+        drop(storage);
 
-                if has_watchers {
-                    return None;
-                }
-
-                // Remove immediately to prevent race conditions
-                self.loaded_entity_chunks.remove(pos)
-            })
-            .collect();
-
-        if chunks_to_process.is_empty() {
+        if chunks_to_write.is_empty() {
             return;
         }
 
         let level = self.clone();
         self.spawn_task(async move {
-            debug!("Writing {} entity chunks to disk", chunks_to_process.len());
-            level.write_entity_chunks(chunks_to_process).await;
+            debug!("Writing {} entity chunks to disk", chunks_to_write.len());
+            level.write_entity_chunks(chunks_to_write).await;
+            level.entity_storage().forget_unused();
         });
+    }
+
+    pub fn entity_storage(&self) -> EntityStorage<'_> {
+        EntityStorage {
+            level: self,
+            chunks: self
+                .entity_chunks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        }
+    }
+
+    /// Asks the tick for a snapshot of the entities. The receiver resolves once it is taken.
+    pub fn request_entity_snapshot(&self) -> oneshot::Receiver<()> {
+        let (sender, receiver) = oneshot::channel();
+        self.entity_snapshot_requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(sender);
+        receiver
+    }
+
+    /// The requests that are still waited for. The tick answers them after it took the snapshot.
+    pub fn take_entity_snapshot_requests(&self) -> Vec<oneshot::Sender<()>> {
+        let mut requests = std::mem::take(
+            &mut *self
+                .entity_snapshot_requests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        requests.retain(|request| !request.is_closed());
+        requests
+    }
+
+    /// Reads the records of chunks that are not in memory, without loading the chunks.
+    ///
+    /// One that cannot be read stays unread, so nothing overwrites what is on disk. Vanilla does the
+    /// same: such a chunk stays `PENDING`, which `storeChunkSections` never stores.
+    pub async fn read_entity_chunks(&self, chunks: &[Vector2<i32>]) {
+        if chunks.is_empty() {
+            return;
+        }
+        let _reading = self.entity_storage().begin_read(chunks.to_vec());
+        self.fetch_entity_chunks(chunks).await;
+    }
+
+    /// The caller has to hold an [`EntityChunkRead`] for the chunks.
+    async fn fetch_entity_chunks(&self, chunks: &[Vector2<i32>]) {
+        let (sender, mut receiver) = mpsc::channel(chunks.len().max(1));
+        self.entity_saver
+            .fetch_chunks(&self.level_folder, chunks, sender)
+            .await;
+
+        while let Some(data) = receiver.recv().await {
+            let chunk = match data {
+                LoadedData::Loaded(chunk) => chunk,
+                LoadedData::Missing(pos) => Self::empty_entity_chunk(pos),
+                LoadedData::Error((pos, error)) => {
+                    // An unreadable file answers for one of its chunks only.
+                    error!("Failed to read entity chunk {pos:?}: {error}");
+                    continue;
+                }
+            };
+            self.entity_storage().insert(chunk);
+        }
+    }
+
+    /// Watched chunks that did not go live. The tick has to wake them.
+    ///
+    /// Who loads a chunk for a player wakes it, too. But watching, unloading and loading run in
+    /// separate tasks. The chunk may not count as watched yet when it arrives, or an unload that
+    /// began before the player came back may finish after that.
+    pub fn sleeping_entity_chunks(self: &Arc<Self>) -> Vec<Vector2<i32>> {
+        let mut storage = self.entity_storage();
+        if storage.chunks.newly_watched.is_empty() {
+            return Vec::new();
+        }
+        let mut loaded = Vec::new();
+        let mut missing = Vec::new();
+        for pos in std::mem::take(&mut storage.chunks.newly_watched) {
+            if !self.is_chunk_watched(&pos) {
+                continue;
+            }
+            let phase = match storage.chunks.states.get(&pos) {
+                Some(EntityChunkState::Read { phase, .. }) => Some(*phase),
+                _ => None,
+            };
+            match phase {
+                Some(EntityChunkPhase::Live) => {}
+                Some(EntityChunkPhase::Dormant) => {
+                    storage.load(pos);
+                    loaded.push(pos);
+                }
+                Some(EntityChunkPhase::Waking(_)) => {
+                    storage.chunks.newly_watched.insert(pos);
+                }
+                None if storage.chunks.reading.contains_key(&pos) => {
+                    storage.chunks.newly_watched.insert(pos);
+                }
+                None => missing.push(pos),
+            }
+        }
+        if !missing.is_empty() {
+            let reading = storage.begin_read(missing);
+            let level = self.clone();
+            self.spawn_task(async move {
+                level.fetch_entity_chunks(&reading.positions).await;
+                // Those that cannot be read are given up until someone watches them again.
+                let mut storage = level.entity_storage();
+                for pos in &reading.positions {
+                    if storage.is_read(pos) {
+                        storage.chunks.newly_watched.insert(*pos);
+                    }
+                }
+                // `reading` locks the storage when it is dropped.
+                drop(storage);
+            });
+        }
+        loaded
+    }
+
+    /// Writes the records the last snapshot changed. Unlike the writes on unload these do not wait
+    /// for the region to be left: when this returns, they are on disk.
+    pub async fn save_entity_chunks(&self) {
+        let unread: Vec<_> = self
+            .entity_storage()
+            .chunks
+            .states
+            .iter()
+            .filter(|(_, state)| matches!(state, EntityChunkState::Unread(_)))
+            .map(|(pos, _)| *pos)
+            .collect();
+        self.read_entity_chunks(&unread).await;
+
+        let changed: Vec<_> = self
+            .entity_storage()
+            .chunks
+            .states
+            .iter()
+            .filter_map(|(pos, state)| match state {
+                EntityChunkState::Read { chunk, .. } if chunk.is_dirty() => {
+                    Some((*pos, chunk.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        debug!("Saving {} entity chunks", changed.len());
+        self.write_entity_chunks(changed).await;
+        if let Err(error) = self.entity_saver.flush_all().await {
+            error!("Failed writing entity chunks to disk: {error}");
+        }
+        self.entity_storage().forget_unused();
+    }
+
+    fn empty_entity_chunk(pos: Vector2<i32>) -> SyncEntityChunk {
+        Arc::new(ChunkEntityData {
+            x: pos.x,
+            z: pos.y,
+            data: Mutex::new(Vec::new()),
+            dirty: AtomicBool::new(false),
+        })
     }
 
     /// Collects the ticks due for active chunks using a snapshot of the world's random-tick rule.
@@ -791,82 +1244,42 @@ impl Level {
         chunk
     }
 
-    async fn load_single_entity_chunk(
-        &self,
-        pos: Vector2<i32>,
-    ) -> Result<(SyncEntityChunk, bool), ChunkReadingError> {
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        self.entity_saver
-            .fetch_chunks(&self.level_folder, &[pos], tx)
-            .await;
-
-        match rx.recv().await {
-            Some(LoadedData::Loaded(chunk)) => Ok((chunk, false)),
-            Some(LoadedData::Error((_, err))) => Err(err),
-            _ => Err(ChunkReadingError::ChunkNotExist),
-        }
-    }
-
+    /// Loads entity chunks. The receiver gets each position once its chunk is loaded. Chunks that
+    /// cannot be read are left out.
     pub fn receive_entity_chunks(
         self: &Arc<Self>,
         chunks: Vec<Vector2<i32>>,
-    ) -> Receiver<(Weak<ChunkEntityData>, bool)> {
+    ) -> Receiver<Vector2<i32>> {
         let (sender, receiver) = mpsc::channel(64);
+        let (in_memory, reading) = {
+            let mut storage = self.entity_storage();
+            let (in_memory, to_read): (Vec<_>, Vec<_>) = chunks
+                .into_iter()
+                .partition(|pos| storage.load(*pos).is_some());
+            (in_memory, storage.begin_read(to_read))
+        };
         let level = self.clone();
 
         self.spawn_task(async move {
             let cancel_notifier = level.cancel_token.cancelled();
 
             let fetch_task = async {
-                let to_fetch: Vec<_> = chunks
-                    .iter()
-                    .filter(|pos| {
-                        level.loaded_entity_chunks.get(pos).is_none_or(|chunk| {
-                            let _ = sender.try_send((Arc::downgrade(chunk.value()), false));
-                            false // Don't fetch
-                        })
-                    })
-                    .copied()
-                    .collect();
-
-                if !to_fetch.is_empty() {
-                    let (tx, mut rx) = tokio::sync::mpsc::channel::<
-                        LoadedData<SyncEntityChunk, ChunkReadingError>,
-                    >(to_fetch.len());
-
-                    level
-                        .entity_saver
-                        .fetch_chunks(&level.level_folder, &to_fetch, tx)
-                        .await;
-
-                    while let Some(data) = rx.recv().await {
-                        match data {
-                            LoadedData::Loaded(chunk) => {
-                                let pos = Vector2::new(chunk.x, chunk.z);
-                                level.loaded_entity_chunks.insert(pos, chunk.clone());
-                                let _ = sender.send((Arc::downgrade(&chunk), true)).await;
-                            }
-                            LoadedData::Missing(pos) | LoadedData::Error((pos, _)) => {
-                                let (tx, rx) = oneshot::channel();
-                                match level.pending_entity_generations.entry(pos) {
-                                    dashmap::mapref::entry::Entry::Occupied(mut entry) => {
-                                        entry.get_mut().push(tx);
-                                    }
-                                    dashmap::mapref::entry::Entry::Vacant(entry) => {
-                                        entry.insert(vec![tx]);
-                                        level.spawn_entity_generation(pos);
-                                    }
-                                }
-                                let sender_clone = sender.clone();
-                                tokio::spawn(async move {
-                                    if let Ok(chunk) = rx.await {
-                                        let _ =
-                                            sender_clone.send((Arc::downgrade(&chunk), true)).await;
-                                    }
-                                });
-                            }
-                        }
-                    }
+                for pos in in_memory {
+                    let _ = sender.send(pos).await;
+                }
+                if reading.positions.is_empty() {
+                    return;
+                }
+                level.fetch_entity_chunks(&reading.positions).await;
+                let loaded: Vec<_> = {
+                    let storage = level.entity_storage();
+                    let positions = reading.positions.iter().copied();
+                    positions
+                        .filter(|pos| storage.load(*pos).is_some())
+                        .collect()
+                };
+                for pos in loaded {
+                    let _ = sender.send(pos).await;
                 }
             };
 
@@ -880,33 +1293,14 @@ impl Level {
     }
 
     pub async fn get_entity_chunk(self: &Arc<Self>, pos: Vector2<i32>) -> SyncEntityChunk {
-        if let Some(chunk) = self.loaded_entity_chunks.get(&pos) {
-            return chunk.clone();
+        let loaded = self.entity_storage().load(pos);
+        if let Some(chunk) = loaded {
+            return chunk;
         }
-
-        if let Ok((chunk, _)) = self.load_single_entity_chunk(pos).await {
-            self.loaded_entity_chunks.insert(pos, chunk.clone());
-            chunk
-        } else {
-            let (tx, rx) = oneshot::channel();
-            match self.pending_entity_generations.entry(pos) {
-                dashmap::mapref::entry::Entry::Occupied(mut entry) => {
-                    entry.get_mut().push(tx);
-                }
-                dashmap::mapref::entry::Entry::Vacant(entry) => {
-                    entry.insert(vec![tx]);
-                    self.spawn_entity_generation(pos);
-                }
-            }
-            rx.await.unwrap_or_else(|_| {
-                Arc::new(ChunkEntityData {
-                    x: pos.x,
-                    z: pos.y,
-                    data: std::sync::Mutex::new(Vec::new()),
-                    dirty: AtomicBool::new(false),
-                })
-            })
-        }
+        self.read_entity_chunks(&[pos]).await;
+        // One that cannot be read looks empty, but it does not count as read.
+        let loaded = self.entity_storage().load(pos);
+        loaded.unwrap_or_else(|| Self::empty_entity_chunk(pos))
     }
 
     pub fn get_block_state(&self, position: &BlockPos) -> BlockStateId {

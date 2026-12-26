@@ -21,6 +21,8 @@ use tracing::{debug, error, info, trace, warn};
 
 mod active_chunks;
 pub mod chunker;
+#[cfg(test)]
+mod entity_storage_tests;
 pub mod explosion;
 pub mod game_event;
 pub mod loot;
@@ -165,7 +167,7 @@ use pumpkin_world::{
 };
 use pumpkin_world::{chunk::ChunkData, world::BlockAccessor};
 use pumpkin_world::{
-    level::Level,
+    level::{EntityStorage, Level},
     tick::{OrderedTick, TickPriority},
 };
 pub use pumpkin_world::{world::BlockFlags, world_info::LevelData};
@@ -731,10 +733,6 @@ impl World {
     }
 
     pub async fn shutdown(&self) {
-        for entity in self.entities.load().iter() {
-            self.save_entity(entity).await;
-        }
-
         let chunks: Vec<Vector2<i32>> = self
             .block_entities
             .iter()
@@ -756,34 +754,51 @@ impl World {
 
         // Scoreboard is global and saved by Server::shutdown() (vanilla: single global scoreboard)
 
+        // The generator adds the animals of new chunks until it is stopped.
+        self.level.stop_tasks().await;
+        self.snapshot_entities();
         self.level.shutdown().await;
     }
 
-    /// Serializes a live entity into its current chunk's entity data. The live
-    /// entity list is the source of truth while a chunk is loaded (its saved NBT
-    /// is consumed on load), so this simply appends the entity to the chunk it is
-    /// currently in; the chunk is rewritten from scratch every unload cycle, so
-    /// there is nothing stale to deduplicate.
-    async fn save_entity(&self, entity: &Arc<dyn EntityBase>) {
-        let base_entity = entity.get_entity();
+    /// The NBT a live entity is stored with, or `None` if it is not stored at all.
+    ///
+    /// The world's entity list is the truth for every entity in it. A chunk record may still hold
+    /// an older copy, because records are only brought up to date by a snapshot
+    /// ([`Self::snapshot_entities`]) and on unload. So the result has to replace what the record
+    /// says about the entity; adding it would leave two copies.
+    fn save_entity(entity: &dyn EntityBase) -> Option<NbtCompound> {
         // Vanilla `Entity.saveAsPassenger` refuses to serialize a type whose
         // `EntityType.canSerialize()` is false, and `EnderDragonPart` additionally
         // overrides `shouldBeSaved()` to false.
-        if !entity.should_be_saved() {
-            return;
+        if !entity.should_be_saved() || entity.get_entity().is_removed() {
+            return None;
         }
-        if base_entity.is_removed() {
-            return;
+        Some(crate::entity::save_entity_nbt(entity))
+    }
+
+    /// The chunk an entity is stored in. Not `Entity::chunk_pos`: minecarts and projectiles move
+    /// without updating it.
+    fn storage_chunk(entity: &dyn EntityBase) -> Vector2<i32> {
+        BlockPos::floored_v(entity.get_entity().pos.load()).chunk_position()
+    }
+
+    /// Brings the entity records of all chunks up to date in memory. `Level::save_entity_chunks`
+    /// writes them.
+    ///
+    /// Entities may move and merge while this reads them one by one, so while the world ticks it
+    /// has to be called from the tick.
+    fn snapshot_entities(&self) {
+        let mut storage = self.level.entity_storage();
+        let mut entities: FxHashMap<Vector2<i32>, Vec<NbtCompound>> = FxHashMap::default();
+        for entity in self.entities.load().iter() {
+            if let Some(nbt) = Self::save_entity(entity.as_ref()) {
+                entities
+                    .entry(Self::storage_chunk(entity.as_ref()))
+                    .or_default()
+                    .push(nbt);
+            }
         }
-        let current_chunk = base_entity.block_pos.load().chunk_position();
-        let nbt = crate::entity::save_entity_nbt(entity.as_ref());
-        let chunk = self.level.get_entity_chunk(current_chunk).await;
-        chunk
-            .data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(nbt);
-        chunk.mark_dirty(true);
+        storage.store_snapshot(entities);
     }
 
     /// Serializes the live block entities of a chunk back into that chunk's block
@@ -2140,7 +2155,7 @@ impl World {
 
     #[expect(clippy::too_many_lines)]
     pub fn tick_environment(self: &Arc<Self>) {
-        let (world_age, time_of_day) = {
+        let (world_age, time_of_day, autosave_due) = {
             let mut level_time = self
                 .level_time
                 .lock()
@@ -2171,15 +2186,40 @@ impl World {
                     }
                 }
             }
+            let mut autosave_due = false;
             if self.level.autosave_ticks > 0 && self.level.save_enabled.load(Relaxed) {
                 let autosave = self.level.autosave_ticks as i64;
                 if autosave > 0 && level_time.world_age % autosave == 0 {
+                    autosave_due = true;
                     self.level.should_save.store(true, Relaxed);
                     self.level.level_channel.notify();
                 }
             }
-            (level_time.world_age, level_time.time_of_day)
+            (level_time.world_age, level_time.time_of_day, autosave_due)
         };
+
+        for position in self.level.sleeping_entity_chunks() {
+            for entity in self.wake_entity_chunk(position).unwrap_or_default() {
+                for player in self.players.load().iter() {
+                    player.try_restore_vehicle(&entity);
+                }
+            }
+        }
+
+        // The entities are read here, where none of them ticks. Compressing and writing them is
+        // left to a task. `/save-all` waits for this snapshot, too, and writes it itself.
+        let snapshot_requests = self.level.take_entity_snapshot_requests();
+        if autosave_due || !snapshot_requests.is_empty() {
+            self.snapshot_entities();
+        }
+        for request in snapshot_requests {
+            let _ = request.send(());
+        }
+        if autosave_due {
+            let level = self.level.clone();
+            self.level
+                .spawn_task(async move { level.save_entity_chunks().await });
+        }
 
         let (should_reset_weather, weather_cycle_enabled) = {
             let mut weather = self
@@ -5093,7 +5133,7 @@ impl World {
         let world = self.clone();
 
         player.clone().spawn_task(async move {
-            'main: loop {
+            loop {
                 let recv_result = tokio::select! {
                     () = player.client.await_close_interrupt() => {
                         debug!("Canceling player packet processing");
@@ -5104,15 +5144,9 @@ impl World {
                     }
                 };
 
-                let Some((chunk_weak, first_load)) = recv_result else {
+                let Some(position) = recv_result else {
                     break;
                 };
-
-                let Some(chunk) = chunk_weak.upgrade() else {
-                    continue;
-                };
-
-                let position = Vector2::new(chunk.x, chunk.z);
 
                 if !level.is_chunk_watched(&position) {
                     // No longer watched: don't make its entities live. Leave the
@@ -5122,60 +5156,11 @@ impl World {
                         "Received entity chunk {:?}, but it is no longer watched; leaving it for the unload path",
                         &position
                     );
-                    continue 'main;
+                    continue;
                 }
 
-                if first_load {
-                    // First watcher: consume the serialized entities and make them
-                    // live. The live entity list becomes the single source of
-                    // truth, so the chunk's NBT is taken (cleared) to avoid keeping
-                    // a duplicate copy that would be re-appended on the next unload
-                    // and doubled on every reload.
-                    let entity_nbts = std::mem::take(
-                        &mut *chunk
-                            .data
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner),
-                    );
-                    let mut entities_to_add: Vec<Arc<dyn EntityBase>> =
-                        Vec::with_capacity(entity_nbts.len());
-                    for entity_nbt in &entity_nbts {
-                        let Some(id) = entity_nbt.get_string("id") else {
-                            debug!("Entity has no ID");
-                            continue;
-                        };
-                        let Some(entity_type) =
-                            EntityType::from_name(id.strip_prefix("minecraft:").unwrap_or(id))
-                        else {
-                            warn!("Entity has no valid Entity Type {id}");
-                            continue;
-                        };
-
-                        // Keep the persisted UUID so the entity keeps its identity
-                        // across reloads (matching vanilla); only fall back to a
-                        // fresh one if it is missing/corrupt.
-                        let uuid = entity_nbt.get_uuid("UUID").unwrap_or_else(Uuid::new_v4);
-                        // Pos is zero since it will be read from nbt.
-                        let entity =
-                            from_type(entity_type, Vector3::new(0.0, 0.0, 0.0), &world, uuid);
-                        // Mirrors the write side: the base data is restored first so
-                        // types with an empty `NBTStorage` impl still get their
-                        // position, health and effects back.
-                        crate::entity::load_entity_nbt(entity.as_ref(), entity_nbt);
-                        entity.init_data_tracker();
-
-                        // Clear velocity so the client does not replay the drop
-                        // animation; residual velocity from the original drop is
-                        // stale data.
-                        entity.get_entity().velocity.store(Vector3::default());
-                        entities_to_add.push(entity);
-                    }
-
-                    // Vanilla `EntityCallbacks.onTrackingStart` -> `ChunkMap.addEntity`:
-                    // loaded entities join the tracker like any other, which pairs them
-                    // with every player in range (spawn + `sendPairingData`) and lets
-                    // removal, entity events and effects reach those players later.
-                    for entity in world.add_loaded_entities(entities_to_add) {
+                if let Some(entities) = world.wake_entity_chunk(position) {
+                    for entity in entities {
                         // The vehicle is paired by now, so the passenger link is valid.
                         player.try_restore_vehicle(&entity);
                     }
@@ -5194,6 +5179,64 @@ impl World {
             #[cfg(debug_assertions)]
             debug!("Chunks queued after {}ms", inst.elapsed().as_millis());
         });
+    }
+
+    /// Adds the stored entities of a loaded chunk to the world, the first time someone who watches
+    /// the chunk receives it. From then on the world's entity list is the truth about them.
+    /// Returns `None` if they are in the world already, or if nobody watches the chunk any more.
+    fn wake_entity_chunk(
+        self: &Arc<Self>,
+        position: Vector2<i32>,
+    ) -> Option<Vec<Arc<dyn EntityBase>>> {
+        let (attempt, entity_nbts) = self.level.entity_storage().begin_waking(&position)?;
+
+        let mut entities_to_add: Vec<Arc<dyn EntityBase>> = Vec::with_capacity(entity_nbts.len());
+        let mut unknown = Vec::new();
+        for entity_nbt in entity_nbts {
+            let Some(id) = entity_nbt.get_string("id") else {
+                debug!("Entity has no ID");
+                unknown.push(entity_nbt);
+                continue;
+            };
+            let Some(entity_type) =
+                EntityType::from_name(id.strip_prefix("minecraft:").unwrap_or(id))
+            else {
+                warn!("Entity has no valid Entity Type {id}");
+                unknown.push(entity_nbt);
+                continue;
+            };
+
+            // Keep the persisted UUID so the entity keeps its identity
+            // across reloads (matching vanilla); only fall back to a
+            // fresh one if it is missing/corrupt.
+            let uuid = entity_nbt.get_uuid("UUID").unwrap_or_else(Uuid::new_v4);
+            // Pos is zero since it will be read from nbt.
+            let entity = from_type(entity_type, Vector3::new(0.0, 0.0, 0.0), self, uuid);
+            // Mirrors the write side: the base data is restored first so
+            // types with an empty `NBTStorage` impl still get their
+            // position, health and effects back.
+            crate::entity::load_entity_nbt(entity.as_ref(), &entity_nbt);
+            entity.init_data_tracker();
+
+            // Clear velocity so the client does not replay the drop
+            // animation; residual velocity from the original drop is
+            // stale data.
+            entity.get_entity().velocity.store(Vector3::default());
+            entities_to_add.push(entity);
+        }
+
+        // Held until the entities are in the world: a snapshot in between would not find them
+        // and store the chunk without them.
+        let mut storage = self.level.entity_storage();
+        if !storage.finish_waking(&position, attempt, unknown) {
+            return None;
+        }
+
+        // Vanilla `EntityCallbacks.onTrackingStart` -> `ChunkMap.addEntity`:
+        // loaded entities join the tracker like any other, which pairs them
+        // with every player in range (spawn + `sendPairingData`) and lets
+        // removal, entity events and effects reach those players later.
+        Some(self.add_loaded_entities(entities_to_add))
     }
 
     /// Gets a `Player` by an entity id
@@ -5833,9 +5876,8 @@ impl World {
             return;
         }
 
-        // The entity stays live-only: it is written to its chunk's saved data on
-        // unload (see `save_entity`), never at spawn, so it can't be both live and
-        // serialized at once (which would double it on the next reload).
+        // The entity stays live-only: a save or the unload of its chunk writes it
+        // to the chunk's record (see `save_entity`), never the spawn.
         self.spawn_state.load().add_entity(self, entity.as_ref());
         self.entity_tracker.add_entity(&entity, self);
 
@@ -5890,35 +5932,44 @@ impl World {
         }
     }
 
+    /// Takes the entities and block entities of chunks nobody watches out of the world and stores
+    /// them in the chunks. Chunks that are watched again by now are left alone.
     pub async fn remove_entities_in_chunks(
         &self,
         chunks: impl IntoIterator<Item = impl std::borrow::Borrow<Vector2<i32>>>,
     ) {
-        let chunks_set: FxHashSet<_> = chunks.into_iter().map(|c| *c.borrow()).collect();
+        let mut chunks_set: FxHashSet<_> = chunks.into_iter().map(|c| *c.borrow()).collect();
         if chunks_set.is_empty() {
             return;
         }
-        let mut entities_to_remove = Vec::new();
 
-        self.entities.rcu(|current_entities| {
-            let mut new_entities = (**current_entities).clone();
-            new_entities.retain(|entity| {
-                let base_entity = entity.get_entity();
-                let pos = base_entity.chunk_pos.load();
-                if chunks_set.contains(&pos) {
-                    entities_to_remove.push(entity.clone());
-                    false
-                } else {
-                    true
+        let mut tried: FxHashSet<Vector2<i32>> = FxHashSet::default();
+        loop {
+            // An entity can stand in a chunk whose record was never read. It has to be read
+            // before the entity can be added to it. If that fails the entity stays in the world.
+            let unread: FxHashSet<_> = {
+                let mut storage = self.level.entity_storage();
+                chunks_set.retain(|pos| !self.level.is_chunk_watched(pos));
+                let unread: FxHashSet<_> = self
+                    .entities
+                    .load()
+                    .iter()
+                    .map(|entity| Self::storage_chunk(entity.as_ref()))
+                    .filter(|pos| {
+                        chunks_set.contains(pos) && !storage.is_read(pos) && !tried.contains(pos)
+                    })
+                    .collect();
+                if unread.is_empty() {
+                    self.store_unloaded_entities(&mut storage, &chunks_set);
                 }
-            });
-            new_entities
-        });
-
-        for entity in entities_to_remove {
-            self.entity_tracker.remove_entity(entity.as_ref(), self);
-            self.save_entity(&entity).await;
-            self.spawn_state.load().remove_entity(self, entity.as_ref());
+                unread
+            };
+            if unread.is_empty() {
+                break;
+            }
+            tried.extend(&unread);
+            let unread: Vec<_> = unread.into_iter().collect();
+            self.level.read_entity_chunks(&unread).await;
         }
 
         for chunk_pos in &chunks_set {
@@ -5928,6 +5979,59 @@ impl World {
         // Their `components` were just written into the packed tags above.
         self.block_entity_components
             .retain(|position, _| !chunks_set.contains(&position.chunk_position()));
+    }
+
+    /// Moves the entities of `chunks` from the world to the chunk records.
+    fn store_unloaded_entities(
+        &self,
+        storage: &mut EntityStorage<'_>,
+        chunks: &FxHashSet<Vector2<i32>>,
+    ) {
+        let mut unloaded = Vec::new();
+        self.entities.rcu(|current_entities| {
+            // This runs again when someone else changed the list meanwhile.
+            unloaded.clear();
+            let mut new_entities = (**current_entities).clone();
+            new_entities.retain(|entity| {
+                let pos = Self::storage_chunk(entity.as_ref());
+                // One that has just moved into a chunk without a record in memory stays.
+                let unload = chunks.contains(&pos) && storage.is_read(&pos);
+                if unload {
+                    unloaded.push((pos, entity.clone()));
+                }
+                !unload
+            });
+            new_entities
+        });
+
+        let mut stored: FxHashMap<Vector2<i32>, Vec<NbtCompound>> = FxHashMap::default();
+        for (pos, entity) in unloaded {
+            let base_entity = entity.get_entity();
+            // Before it counts as removed: a rider whose vehicle was removed is set down beside
+            // it, and one that was teleported away would be pulled back.
+            base_entity.un_ride();
+            // A tick that is still running may have the entity in its list. Marked as removed,
+            // nobody picks it up or merges it after its NBT was taken.
+            if base_entity
+                .removal_reason
+                .swap(Some(RemovalReason::UnloadedToChunk))
+                .is_some()
+            {
+                // `remove_entity` was faster and does the rest.
+                continue;
+            }
+            base_entity.removed.store(true, Ordering::Release);
+
+            self.entity_tracker.remove_entity(entity.as_ref(), self);
+            if entity.should_be_saved() {
+                let nbt = crate::entity::save_entity_nbt(entity.as_ref());
+                stored.entry(pos).or_default().push(nbt);
+            }
+            self.spawn_state.load().remove_entity(self, entity.as_ref());
+        }
+        for pos in chunks {
+            storage.store_unloaded(pos, stored.remove(pos).unwrap_or_default());
+        }
     }
 
     pub(crate) fn set_block_breaking(
@@ -8667,9 +8771,27 @@ impl World {
     }
 
     pub async fn save(&self) {
-        for entity in self.entities.load().iter() {
-            self.save_entity(entity).await;
+        // The tick takes the snapshot, so no entity is caught halfway through one. Nothing ticks
+        // while the game is frozen, or while the ticker thread itself runs this for a plugin that
+        // saves from a tick event. The wait has a limit, because a world's tick may be waiting for
+        // this very call when a plugin makes it from an event in there. If a tick just takes that
+        // long, the snapshot runs beside it, and two items that merge meanwhile may be stored wrong.
+        let on_ticker = std::thread::current().name() == Some("Server-Ticker");
+        let ticking = !on_ticker
+            && self.server.upgrade().is_some_and(|server| {
+                server.tick_rate_manager.runs_normally() || server.tick_rate_manager.is_sprinting()
+            });
+        let taken = ticking
+            && tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                self.level.request_entity_snapshot(),
+            )
+            .await
+            .is_ok_and(|answer| answer.is_ok());
+        if !taken {
+            self.snapshot_entities();
         }
+        self.level.save_entity_chunks().await;
 
         let chunks: Vec<Vector2<i32>> = self
             .block_entities

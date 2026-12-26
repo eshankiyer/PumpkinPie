@@ -8,7 +8,7 @@ use futures::future::join_all;
 use pumpkin_util::math::vector2::Vector2;
 use tokio::{
     join,
-    sync::{OnceCell, RwLock, mpsc},
+    sync::{Mutex, OnceCell, RwLock, mpsc},
 };
 use tracing::{debug, error, trace};
 
@@ -28,14 +28,18 @@ use super::{ChunkSerializer, FileIO, LoadedData, run_blocking};
 ///   All readers/writers for the same region file share this lock, so there
 ///   are never two concurrent writers for the same file.
 /// * `watchers` — a ref-count per path.  While a path has active watchers the
-///   serializer is **not** evicted from the cache and the file is **not**
-///   flushed to disk (the caller owns the flush lifecycle).
+///   serializer is **not** evicted from the cache and saves only change the
+///   serializer.  They reach the disk when the last watcher leaves, or before
+///   that through [`ChunkFileManager::flush_all`].
+/// * `sync` — per file, whether the serializer holds saves the disk does not
+///   have.  An entry is never evicted while it does.
 ///
 /// ### Lock ordering (must never be violated to avoid deadlocks)
 ///
 /// 1. `file_locks`  (outer)
 /// 2. individual `RwLock<S>` inside each loader  (inner)
-/// 3. `watchers`  (independent — never held at the same time as either above)
+/// 3. `sync` of the same loader
+/// 4. `watchers`  (independent — never held at the same time as any above)
 ///
 /// `watchers` is always acquired in its own critical section, after all
 /// serializer locks are released, which keeps it strictly independent.
@@ -49,10 +53,25 @@ pub(crate) trait PathFromLevelFolder {
     fn file_path(folder: &LevelFolder, file_name: &str) -> PathBuf;
 }
 
+/// How a cached serializer relates to its file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SyncState {
+    /// Nothing changed since the file was read.
+    Unchanged,
+    /// It holds saves that are not on disk.
+    Unsaved,
+    /// The file was written from it. The positions of the chunks in the file may differ from what
+    /// the serializer remembers, so it has to be read again before the next save.
+    Written,
+}
+
 struct ChunkSerializerLazyLoader<S: ChunkSerializer<WriteBackend = PathBuf>> {
     path: PathBuf,
     /// Initialised at most once; subsequent calls reuse the same Arc.
     internal: OnceCell<Arc<RwLock<S>>>,
+    /// Set to `Unsaved` under the serializer's write lock.  Held while writing, so
+    /// a file never has two writers.
+    sync: Mutex<SyncState>,
 }
 
 impl<S: ChunkSerializer<WriteBackend = PathBuf> + 'static> ChunkSerializerLazyLoader<S> {
@@ -60,11 +79,12 @@ impl<S: ChunkSerializer<WriteBackend = PathBuf> + 'static> ChunkSerializerLazyLo
         Self {
             path,
             internal: OnceCell::new(),
+            sync: Mutex::new(SyncState::Unchanged),
         }
     }
 
     /// Returns `true` only when no outside caller still holds a clone of this
-    /// loader *or* the inner serializer.
+    /// loader *or* the inner serializer, and nothing in it is missing on disk.
     ///
     /// # Safety requirement
     /// **Must be called while the write-lock on the parent `file_locks` map is
@@ -76,10 +96,33 @@ impl<S: ChunkSerializer<WriteBackend = PathBuf> + 'static> ChunkSerializerLazyLo
         if Arc::strong_count(loader) > 1 {
             return false;
         }
-        loader
+        let unused = loader
             .internal
             .get()
-            .is_none_or(|arc| Arc::strong_count(arc) == 1)
+            .is_none_or(|arc| Arc::strong_count(arc) == 1);
+        // Nobody else can hold this lock, because nobody else has the loader.
+        unused
+            && loader
+                .sync
+                .try_lock()
+                .is_ok_and(|sync| *sync != SyncState::Unsaved)
+    }
+
+    /// Writes the saves the disk does not have yet.  After an error they are
+    /// still pending.
+    async fn flush(&self) -> Result<(), std::io::Error> {
+        let Some(serializer) = self.internal.get() else {
+            return Ok(());
+        };
+        // A read lock suffices: writing does not change the serializer.
+        let serializer = serializer.read().await;
+        let mut sync = self.sync.lock().await;
+        if *sync == SyncState::Unsaved {
+            debug!("Flushing {} to disk", self.path.display());
+            serializer.write(&self.path).await?;
+            *sync = SyncState::Written;
+        }
+        Ok(())
     }
 
     /// Returns the serializer, initialising it from disk on the first call.
@@ -135,49 +178,87 @@ impl<S: ChunkSerializer<WriteBackend = PathBuf>> ChunkFileManager<S> {
 }
 
 impl<S: ChunkSerializer<WriteBackend = PathBuf>> ChunkFileManager<S> {
-    /// Returns the serializer for `path`, inserting a lazy-loader if absent.
+    /// Returns the loader for `path`, inserting one if absent.
     ///
     /// Uses an optimistic read-first pattern: in the common case (cache hit)
     /// we never need a write-lock on the map.
-    async fn get_serializer(&self, path: &Path) -> Result<Arc<RwLock<S>>, ChunkReadingError> {
-        {
-            let locks = self.file_locks.read().await;
-            if let Some(loader) = locks.get(path) {
-                // Clone the Arc *before* releasing the lock so it stays alive.
-                let loader = loader.clone();
-                drop(locks);
-                return loader.get().await;
-            }
+    async fn get_loader(&self, path: &Path) -> Arc<ChunkSerializerLazyLoader<S>> {
+        if let Some(loader) = self.file_locks.read().await.get(path) {
+            return loader.clone();
         }
 
-        let loader = {
-            let mut locks = self.file_locks.write().await;
-            locks
-                .entry(path.into())
-                .or_insert_with(|| Arc::new(ChunkSerializerLazyLoader::new(path.into())))
-                .clone()
-            // Write-lock dropped here — `loader.get()` may block on I/O and
-            // must not hold the map lock.
-        };
+        self.file_locks
+            .write()
+            .await
+            .entry(path.into())
+            .or_insert_with(|| Arc::new(ChunkSerializerLazyLoader::new(path.into())))
+            .clone()
+        // Locks dropped here — `loader.get()` may block on I/O and must not hold
+        // the map lock.
+    }
 
-        loader.get().await
+    /// Returns the serializer for `path`, reading the file if it is not cached.
+    async fn get_serializer(&self, path: &Path) -> Result<Arc<RwLock<S>>, ChunkReadingError> {
+        self.get_loader(path).await.get().await
+    }
+
+    async fn is_watched(&self, path: &Path) -> bool {
+        self.watchers
+            .read()
+            .await
+            .get(path)
+            .is_some_and(|&count| count > 0)
+    }
+
+    /// Writes every save the disk does not have yet, also those of watched files.
+    /// Returns the first error. What could not be written stays pending.
+    pub async fn flush_all(&self) -> Result<(), ChunkWritingError> {
+        let (paths, loaders): (Vec<_>, Vec<_>) = self
+            .file_locks
+            .read()
+            .await
+            .iter()
+            .map(|(path, loader)| (path.clone(), loader.clone()))
+            .unzip();
+        let results = join_all(loaders.iter().map(|loader| loader.flush())).await;
+        // The last watcher of a file may have left while this held it.
+        drop(loaders);
+        for (path, result) in paths.iter().zip(&results) {
+            if result.is_ok() {
+                self.maybe_evict(path).await;
+            }
+        }
+        results
+            .into_iter()
+            .collect::<Result<(), _>>()
+            .map_err(ChunkWritingError::IoError)
     }
 
     /// Attempt to evict the cached serializer for `path`.
     ///
-    /// The entry is only removed when *both* conditions hold:
+    /// Saves that are still pending are written first.  The entry is only removed
+    /// when *all* conditions hold:
     /// 1. No watcher still references the path.
     /// 2. No other `Arc` clone is live (ensured via `can_remove`).
+    /// 3. Everything in it is on disk (ensured via `can_remove`).
     async fn maybe_evict(&self, path: &PathBuf) {
         // Check watchers independently of file_locks to honour lock ordering.
-        let still_watched = {
-            let watchers = self.watchers.read().await;
-            watchers.get(path).is_some_and(|&c| c > 0)
-        };
-
-        if still_watched {
+        if self.is_watched(path).await {
             return;
         }
+
+        let loader = self.file_locks.read().await.get(path).cloned();
+        let Some(loader) = loader else {
+            return;
+        };
+        if let Err(err) = loader.flush().await {
+            // The entry holds the only copy of these saves. The next save, eviction
+            // or `flush_all` tries again.
+            error!("Failed to write {}: {err}", path.display());
+            return;
+        }
+        // Whoever drops the last handle removes the entry.
+        drop(loader);
 
         let mut locks = self.file_locks.write().await;
         let removable = locks
@@ -243,12 +324,10 @@ where
     }
 
     async fn clear_watched_chunks(&self) {
-        let paths: Vec<PathBuf> = {
-            let mut watchers = self.watchers.write().await;
-            let keys: Vec<_> = watchers.keys().cloned().collect();
-            watchers.clear();
-            keys
-        };
+        self.watchers.write().await.clear();
+        // Not only the files that were watched: one that could not be written when its
+        // last watcher left is still here.
+        let paths: Vec<PathBuf> = self.file_locks.read().await.keys().cloned().collect();
         for path in paths {
             self.maybe_evict(&path).await;
         }
@@ -338,7 +417,8 @@ where
                 let path = P::file_path(folder, &file_name);
                 trace!("Saving chunks into {}", path.display());
 
-                let chunk_serializer = match self.get_serializer(&path).await {
+                let loader = self.get_loader(&path).await;
+                let chunk_serializer = match loader.get().await {
                     Ok(s) => s,
                     Err(ChunkReadingError::ChunkNotExist) => {
                         return Err(ChunkWritingError::IoError(std::io::Error::other(
@@ -356,19 +436,41 @@ where
                     }
                 };
 
+                let mut result = Ok(());
                 {
                     let mut writer = chunk_serializer.write().await;
+                    let written = *loader.sync.lock().await == SyncState::Written;
+                    if written {
+                        match loader.read_from_disk().await {
+                            Ok(serializer) => *writer = serializer,
+                            Err(ChunkReadingError::IoError(err)) => {
+                                return Err(ChunkWritingError::IoError(err));
+                            }
+                            // The file is broken, so what is in memory is the better copy.
+                            Err(err) => error!("{} is damaged: {err}", path.display()),
+                        }
+                        *loader.sync.lock().await = SyncState::Unchanged;
+                    }
                     for chunk in &chunk_locks {
-                        // Atomically snapshot and clear the dirty flag before we
-                        // write so that any mutation that races in *during* this
-                        // serialisation round will mark dirty again correctly.
-                        let was_dirty = chunk.is_dirty();
+                        // Another save may have written it already. The flag must not be
+                        // cleared then: a mutation may set it at this very moment.
+                        if !chunk.is_dirty() {
+                            continue;
+                        }
+                        // Cleared before we write so that any mutation that races in
+                        // *during* this serialisation round will mark dirty again
+                        // correctly.
                         chunk.mark_dirty(false);
 
-                        if was_dirty {
-                            writer
-                                .update_chunk(chunk.clone(), &self.chunk_config)
-                                .await?;
+                        match writer.update_chunk(chunk.clone(), &self.chunk_config).await {
+                            Ok(()) => *loader.sync.lock().await = SyncState::Unsaved,
+                            Err(err) => {
+                                // The record is still the old one.
+                                chunk.mark_dirty(true);
+                                if result.is_ok() {
+                                    result = Err(err);
+                                }
+                            }
                         }
                     }
                     // Write-lock released here — flush can proceed under a read-lock.
@@ -378,32 +480,23 @@ where
 
                 // We check watchers *after* releasing the write-lock to honour
                 // lock ordering (serializer lock → watchers, never the reverse).
-                let is_watched = {
-                    let watchers = self.watchers.read().await;
-                    watchers.get(&path).is_some_and(|&c| c > 0)
+                // A watcher that leaves after this check finds the file `Unsaved`.
+                let flushed = if self.is_watched(&path).await {
+                    Ok(())
+                } else {
+                    loader.flush().await.map_err(ChunkWritingError::IoError)
                 };
 
-                if !is_watched {
-                    // A read-lock suffices for `write()` since we have already
-                    // applied all mutations above.
-                    {
-                        let serializer = chunk_serializer.read().await;
-                        debug!("Flushing {} to disk", path.display());
-                        serializer
-                            .write(&path)
-                            .await
-                            .map_err(ChunkWritingError::IoError)?;
-                        // Read-lock released here.
-                    };
+                // Drop our handles so `can_remove` may succeed.
+                drop(chunk_serializer);
+                drop(loader);
 
-                    // Drop our handle so `can_remove` may succeed.
-                    drop(chunk_serializer);
-
-                    // Evict the cache entry when no longer needed.
+                // Evict the cache entry when no longer needed. After an error it
+                // has to stay, with the saves it still holds.
+                if flushed.is_ok() {
                     self.maybe_evict(&path).await;
                 }
-
-                Ok(())
+                result.and(flushed)
             });
 
         // Collect all region results; surface the first error encountered.
@@ -448,6 +541,22 @@ where
     Linear(ChunkFileManager<Linear>),
     Anvil(ChunkFileManager<Anvil>),
     Pump(ChunkFileManager<Pump>),
+}
+
+impl<Linear, Anvil, Pump> LevelFileIO<Linear, Anvil, Pump>
+where
+    Linear: ChunkSerializer<WriteBackend = PathBuf>,
+    Anvil: ChunkSerializer<WriteBackend = PathBuf>,
+    Pump: ChunkSerializer<WriteBackend = PathBuf>,
+{
+    /// See [`ChunkFileManager::flush_all`].
+    pub async fn flush_all(&self) -> Result<(), ChunkWritingError> {
+        match self {
+            Self::Linear(io) => io.flush_all().await,
+            Self::Anvil(io) => io.flush_all().await,
+            Self::Pump(io) => io.flush_all().await,
+        }
+    }
 }
 
 impl<P, Linear, Anvil, Pump> FileIO for LevelFileIO<Linear, Anvil, Pump>
@@ -516,6 +625,222 @@ where
             Self::Linear(io) => io.block_and_await_ongoing_tasks().await,
             Self::Anvil(io) => io.block_and_await_ongoing_tasks().await,
             Self::Pump(io) => io.block_and_await_ongoing_tasks().await,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, atomic::AtomicBool};
+
+    use pumpkin_config::chunk::AnvilChunkConfig;
+    use pumpkin_nbt::compound::NbtCompound;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::chunk::{
+        ChunkEntityData,
+        format::{anvil::AnvilChunkFile, linear::LinearV2File, pump::PumpFile},
+    };
+
+    /// Two chunks of one region.
+    const A: Vector2<i32> = Vector2::new(1, 2);
+    const B: Vector2<i32> = Vector2::new(3, 4);
+
+    fn level_folder(directory: &TempDir) -> LevelFolder {
+        let root = directory.path().to_path_buf();
+        let entities_folder = root.join("entities");
+        std::fs::create_dir_all(&entities_folder).unwrap();
+        LevelFolder {
+            dim_folder: root.clone(),
+            region_folder: root.join("region"),
+            entities_folder,
+            poi_folder: root.join("poi"),
+            root_folder: root,
+        }
+    }
+
+    fn entity_chunk(at: Vector2<i32>, entities: usize) -> (Vector2<i32>, Arc<ChunkEntityData>) {
+        let entity = |number| {
+            let mut nbt = NbtCompound::new();
+            nbt.put_string("id", "minecraft:item".to_string());
+            nbt.put_int("Number", number as i32);
+            nbt
+        };
+        let chunk = ChunkEntityData {
+            x: at.x,
+            z: at.y,
+            data: Mutex::new((0..entities).map(entity).collect()),
+            dirty: AtomicBool::new(true),
+        };
+        (at, Arc::new(chunk))
+    }
+
+    /// The number of entities stored for a chunk, or `None` without a record.
+    async fn stored_entities<S>(
+        manager: &ChunkFileManager<S>,
+        folder: &LevelFolder,
+        at: Vector2<i32>,
+    ) -> Option<usize>
+    where
+        S: ChunkSerializer<Data = ChunkEntityData, WriteBackend = PathBuf>,
+        S::ChunkConfig: Send + Sync,
+    {
+        let (sender, mut receiver) = mpsc::channel(1);
+        manager.fetch_chunks(folder, &[at], sender).await;
+        match receiver.recv().await.expect("an answer") {
+            LoadedData::Loaded(chunk) => Some(chunk.data.lock().unwrap().len()),
+            LoadedData::Missing(_) => None,
+            LoadedData::Error((_, error)) => panic!("{error}"),
+        }
+    }
+
+    async fn leaving_a_region_writes_its_buffered_saves<S>(new: impl Fn() -> ChunkFileManager<S>)
+    where
+        S: ChunkSerializer<Data = ChunkEntityData, WriteBackend = PathBuf>,
+        S::ChunkConfig: Send + Sync,
+    {
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+
+        let manager = new();
+        manager.watch_chunks(&folder, &[A, B]).await;
+        manager
+            .save_chunks(&folder, vec![entity_chunk(A, 1)])
+            .await
+            .unwrap();
+        manager.unwatch_chunks(&folder, &[A]).await;
+        manager.unwatch_chunks(&folder, &[B]).await;
+        assert_eq!(stored_entities(&new(), &folder, A).await, Some(1));
+
+        let manager = new();
+        manager.watch_chunks(&folder, &[A, B]).await;
+        manager
+            .save_chunks(&folder, vec![entity_chunk(A, 3)])
+            .await
+            .unwrap();
+        manager.clear_watched_chunks().await;
+        assert_eq!(stored_entities(&new(), &folder, A).await, Some(3));
+        assert_eq!(stored_entities(&new(), &folder, B).await, None);
+    }
+
+    #[tokio::test]
+    async fn leaving_an_anvil_region_writes_its_buffered_saves() {
+        for write_in_place in [false, true] {
+            leaving_a_region_writes_its_buffered_saves(|| {
+                ChunkFileManager::<AnvilChunkFile<ChunkEntityData>>::new(AnvilChunkConfig {
+                    write_in_place,
+                    ..Default::default()
+                })
+            })
+            .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn leaving_a_linear_region_writes_its_buffered_saves() {
+        leaving_a_region_writes_its_buffered_saves(|| {
+            ChunkFileManager::<LinearV2File<ChunkEntityData>>::new(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn leaving_a_pump_region_writes_its_buffered_saves() {
+        leaving_a_region_writes_its_buffered_saves(|| {
+            ChunkFileManager::<PumpFile<ChunkEntityData>>::new(())
+        })
+        .await;
+    }
+
+    /// A failed write must not cost the only copy of the saves.
+    #[tokio::test]
+    async fn a_failed_write_keeps_the_saves_for_the_next_try() {
+        let new = || {
+            ChunkFileManager::<AnvilChunkFile<ChunkEntityData>>::new(AnvilChunkConfig::default())
+        };
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+        let manager = new();
+        manager.watch_chunks(&folder, &[A]).await;
+        manager
+            .save_chunks(&folder, vec![entity_chunk(A, 2)])
+            .await
+            .unwrap();
+
+        std::fs::remove_dir(&folder.entities_folder).unwrap();
+        assert!(manager.flush_all().await.is_err());
+        manager.unwatch_chunks(&folder, &[A]).await;
+        assert_eq!(stored_entities(&manager, &folder, A).await, Some(2));
+
+        std::fs::create_dir(&folder.entities_folder).unwrap();
+        assert_eq!(stored_entities(&new(), &folder, A).await, None);
+        manager.clear_watched_chunks().await;
+        assert_eq!(stored_entities(&new(), &folder, A).await, Some(2));
+        assert!(manager.file_locks.read().await.is_empty());
+    }
+
+    /// Reading a region must not create or rewrite its file.
+    #[tokio::test]
+    async fn a_region_that_was_only_read_is_not_written() {
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+        let manager = ChunkFileManager::<PumpFile<ChunkEntityData>>::new(());
+        manager.watch_chunks(&folder, &[A]).await;
+        assert_eq!(stored_entities(&manager, &folder, A).await, None);
+        manager.flush_all().await.unwrap();
+        manager.unwatch_chunks(&folder, &[A]).await;
+        assert!(manager.file_locks.read().await.is_empty());
+        assert_eq!(
+            std::fs::read_dir(&folder.entities_folder).unwrap().count(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn flushing_writes_a_region_that_is_still_watched() {
+        let new = || ChunkFileManager::<LinearV2File<ChunkEntityData>>::new(());
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+        let manager = new();
+        manager.watch_chunks(&folder, &[A]).await;
+        manager
+            .save_chunks(&folder, vec![entity_chunk(A, 2)])
+            .await
+            .unwrap();
+        assert_eq!(stored_entities(&new(), &folder, A).await, None);
+        manager.flush_all().await.unwrap();
+        assert_eq!(stored_entities(&new(), &folder, A).await, Some(2));
+    }
+
+    /// A watched file stays cached after it was written. In-place writes must not trust the
+    /// positions from before a full rewrite.
+    #[tokio::test]
+    async fn repeated_flushes_of_a_growing_chunk_keep_the_file_intact() {
+        let new = || {
+            ChunkFileManager::<AnvilChunkFile<ChunkEntityData>>::new(AnvilChunkConfig {
+                write_in_place: true,
+                ..Default::default()
+            })
+        };
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+        let manager = new();
+        manager.watch_chunks(&folder, &[A, B]).await;
+        for (a, b) in [
+            (1, 1),
+            (1, 9000),
+            (1, 9001),
+            (9000, 9001),
+            (9001, 1),
+            (2, 2),
+        ] {
+            for chunk in [entity_chunk(A, a), entity_chunk(B, b)] {
+                manager.save_chunks(&folder, vec![chunk]).await.unwrap();
+                manager.flush_all().await.unwrap();
+            }
+            assert_eq!(stored_entities(&new(), &folder, A).await, Some(a));
+            assert_eq!(stored_entities(&new(), &folder, B).await, Some(b));
         }
     }
 }
