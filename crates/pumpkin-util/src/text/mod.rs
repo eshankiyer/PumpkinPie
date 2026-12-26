@@ -1040,11 +1040,25 @@ impl TextComponentBase {
     /// A formatted string ready for console output.
     #[must_use]
     pub fn to_pretty_console(self) -> String {
-        self.to_pretty_console_inner(&Style::default())
+        self.to_pretty_console_inner(&Style::default(), false)
+    }
+
+    /// Converts this component to a human-readable string for Java-facing
+    /// console and RCON output.
+    ///
+    /// Unlike [`Self::to_pretty_console`], translation keys prefer the Java
+    /// key (`translate`), falling back to `bedrock_translate` only when the
+    /// Java key has no translation.
+    ///
+    /// # Returns
+    /// A formatted string ready for console output.
+    #[must_use]
+    pub fn to_java_console(self) -> String {
+        self.to_pretty_console_inner(&Style::default(), true)
     }
 
     #[expect(clippy::wrong_self_convention)]
-    fn to_pretty_console_inner(self, current_styles: &Style) -> String {
+    fn to_pretty_console_inner(self, current_styles: &Style, prefer_java: bool) -> String {
         fn osc8_link(url: &str, text: &str) -> String {
             format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
         }
@@ -1091,7 +1105,20 @@ impl TextComponentBase {
                 bedrock_translate,
                 with,
             } => {
-                let key = bedrock_translate.as_ref().unwrap_or(&translate);
+                let key: &str = if prefer_java {
+                    let namespaced = format!("minecraft:{translate}");
+                    if get_translation(&namespaced, Locale::EnUs) == namespaced {
+                        bedrock_translate
+                            .as_deref()
+                            .unwrap_or_else(|| translate.as_ref())
+                    } else {
+                        translate.as_ref()
+                    }
+                } else {
+                    bedrock_translate
+                        .as_deref()
+                        .unwrap_or_else(|| translate.as_ref())
+                };
                 translation_to_pretty(format!("minecraft:{key}"), Locale::EnUs, with)
             }
             TextContent::EntityNames {
@@ -1130,7 +1157,7 @@ impl TextComponentBase {
         }
 
         for child in self.extra {
-            text += &*child.to_pretty_console_inner(&style);
+            text += &*child.to_pretty_console_inner(&style, prefer_java);
         }
         text
     }
@@ -1676,6 +1703,16 @@ impl TextComponent {
     #[must_use]
     pub fn to_pretty_console(self) -> String {
         self.0.to_pretty_console()
+    }
+
+    /// Converts this component to a pretty console string preferring Java
+    /// translation keys, for console and RCON feedback.
+    ///
+    /// # Returns
+    /// A formatted string ready for console output.
+    #[must_use]
+    pub fn to_java_console(self) -> String {
+        self.0.to_java_console()
     }
 }
 
@@ -2375,5 +2412,22 @@ mod test {
         let click = compound.get_compound("click_event").unwrap();
         assert_eq!(click.get_string("url"), Some("https://example.com"));
         assert!(click.get_string("value").is_none());
+    }
+
+    /// Console and RCON feedback is Java-facing, so a cross-platform
+    /// component must render with its Java key there, while the
+    /// Bedrock-preferring `to_pretty_console` path stays unchanged.
+    #[test]
+    fn java_console_prefers_java_translation_key() {
+        #[allow(deprecated)]
+        let make = || {
+            TextComponent::translate_cross(
+                "commands.weather.set.clear",
+                "commands.weather.clear",
+                [],
+            )
+        };
+        assert_eq!(make().to_java_console(), "Set the weather to clear");
+        assert_eq!(make().to_pretty_console(), "Changing to clear weather");
     }
 }

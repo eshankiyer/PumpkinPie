@@ -665,7 +665,7 @@ pub struct Player {
     /// The first crossing shows the end credits instead of teleporting; only later crossings
     /// perform the normal portal teleport.
     pub seen_credits: AtomicBool,
-    root_vehicle_uuid: AtomicCell<Option<Uuid>>,
+    pub(crate) root_vehicle_uuid: AtomicCell<Option<Uuid>>,
     pub chat_session: Arc<Mutex<ChatSession>>,
     pub signature_cache: Mutex<MessageCache>,
     pub player_screen_handler: Arc<std::sync::Mutex<PlayerScreenHandler>>,

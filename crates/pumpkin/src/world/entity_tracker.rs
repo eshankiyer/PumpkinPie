@@ -152,16 +152,26 @@ impl TrackedEntity {
         self.entity.broadcast_to_player(player)
     }
 
-    /// Vanilla `ChunkMap.TrackedEntity.updatePlayer`.
+    /// Vanilla `ChunkMap.TrackedEntity.updatePlayer`, followed by the return to a logout vehicle.
     fn update_viewer(&self, viewer: &Viewer<'_>) {
+        // The client knows the entity now, so a passenger link to it is valid. Mounting sends
+        // packets to the viewers and calls plugins, so it runs without the lock.
+        if self.update_pairing(viewer) {
+            viewer.player.try_restore_vehicle(&self.entity);
+        }
+    }
+
+    /// Shows the entity to the viewer or hides it. Returns whether it was newly shown. Calls no
+    /// plugins.
+    fn update_pairing(&self, viewer: &Viewer<'_>) -> bool {
         let player = viewer.player;
         if player.get_entity().entity_id == self.entity_id {
-            return;
+            return false;
         }
         let player_id = &player.gameprofile.id;
         // Most pairs are far apart. They are settled without the lock or a look at passengers.
         if !self.is_in_view_distance(viewer) && !self.seen_by.contains(player_id) {
-            return;
+            return false;
         }
 
         let removed = self
@@ -169,7 +179,7 @@ impl TrackedEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *removed {
-            return;
+            return false;
         }
         let is_visible = self.is_in_view_distance(viewer)
             && self.is_in_tracking_range(player)
@@ -185,19 +195,14 @@ impl TrackedEntity {
             self.remove_pairing(player);
         }
         drop(removed);
-
-        // The client knows the entity now, so a passenger link to it is valid. Mounting sends
-        // packets to the viewers and calls plugins, so it runs without the lock.
-        if newly_paired {
-            player.try_restore_vehicle(&self.entity);
-        }
+        newly_paired
     }
 
     /// The sender half of `ChunkMap.isChunkTracked` (`ChunkMap.java:227-229`): an entity is not
     /// spawned before the chunk it stands in. [`EntityTracker::update_player_chunks`] pairs it
     /// once the chunk is on its way.
     fn is_chunk_ready(&self, player: &Player) -> bool {
-        let chunk = self.entity.get_entity().chunk_pos.load();
+        let chunk = World::storage_chunk(self.entity.as_ref());
         player
             .chunk_sender
             .lock()
@@ -216,7 +221,7 @@ impl TrackedEntity {
     /// The view-distance half of `visibleRange` and the view half of `ChunkMap.isChunkTracked`
     /// (`ChunkMap.java:227-229,1390-1397`).
     fn is_in_view_distance(&self, viewer: &Viewer<'_>) -> bool {
-        let chunk = self.entity.get_entity().chunk_pos.load();
+        let chunk = World::storage_chunk(self.entity.as_ref());
         self.horizontal_distance_squared(viewer.player)
             <= chunks_to_blocks_squared(viewer.view_distance)
             && viewer.watched.is_within_distance(chunk.x, chunk.y)
@@ -615,6 +620,25 @@ impl EntityTracker {
     }
 
     pub fn add_entity(&self, entity: &Arc<dyn EntityBase>, world: &World) {
+        self.add_loaded_entity(entity, world);
+        self.restore_riders(entity, world);
+    }
+
+    /// Puts players who see `entity` and logged out on it back on it.
+    pub fn restore_riders(&self, entity: &Arc<dyn EntityBase>, world: &World) {
+        let Some(tracked) = self.get_tracked_entity(entity.get_entity().entity_id) else {
+            return;
+        };
+        for player in world.players.load().iter() {
+            if tracked.seen_by.contains(&player.gameprofile.id) {
+                player.try_restore_vehicle(entity);
+            }
+        }
+    }
+
+    /// [`Self::add_entity`] without the return of riders to their logout vehicle, because that
+    /// calls plugins. The caller has to follow up with [`Self::restore_riders`].
+    pub fn add_loaded_entity(&self, entity: &Arc<dyn EntityBase>, world: &World) {
         let entity_type = entity.get_entity().entity_type;
         let range = entity_type.client_tracking_range;
         if !chunk_map_tracks(entity.cast_any().is::<EnderDragonPart>(), range) {
@@ -634,7 +658,9 @@ impl EntityTracker {
         self.invalidate_snapshot();
 
         let players = world.players.load();
-        tracked.update_viewers(&viewers(&players));
+        for viewer in viewers(&players) {
+            tracked.update_pairing(&viewer);
+        }
 
         if let Some(player) = entity.get_player()
             && let Some(player_arc) = world.get_player_by_uuid(player.gameprofile.id)
@@ -653,7 +679,7 @@ impl EntityTracker {
         };
         let chunks: FxHashSet<_> = chunks.iter().copied().collect();
         for tracked in self.snapshot().iter() {
-            if chunks.contains(&tracked.entity.get_entity().chunk_pos.load()) {
+            if chunks.contains(&World::storage_chunk(tracked.entity.as_ref())) {
                 tracked.update_viewer(&viewer);
             }
         }
