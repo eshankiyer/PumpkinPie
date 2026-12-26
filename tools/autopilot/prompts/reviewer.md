@@ -15,4 +15,5 @@ Reject if any of these is true, and cite file:line:
 - Decompiled Mojang source was pasted into the repo rather than ported.
 - The diff contains unrelated churn, secrets, or edits outside the task that are not justified.
 Otherwise approve. Minor style points are not grounds for rejection; list them as notes.
-Return only the structured verdict.
+Return only the structured verdict, once, as the very last thing you do: if you started subagents or a workflow, wait for
+all of them first. A verdict that you have to take back is lost.

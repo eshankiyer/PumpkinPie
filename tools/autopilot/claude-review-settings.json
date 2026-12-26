@@ -1,0 +1,31 @@
+{
+  "ultracode": false,
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Glob",
+      "Grep",
+      "TodoWrite",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git remote *)",
+      "Bash(sudo *)",
+      "Bash(su *)",
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(kubectl *)",
+      "Bash(docker *)",
+      "Bash(systemctl *)",
+      "Read(/etc/pumpkinpie-autopilot/**)",
+      "Edit(/opt/pumpkinpie-autopilot/**)",
+      "Edit(tools/autopilot/**)",
+      "Edit(.github/**)",
+      "Agent",
+      "Workflow"
+    ]
+  }
+}

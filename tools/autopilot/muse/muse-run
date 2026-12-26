@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# One headless coding session with Muse Glimmer 1.5 30B (free, on the home network) for the autopilots on this machine.
+#   muse-run <rw|ro> <worktree> <result.json> <prompt-file>
+# Runs as the calling worker user (ppwork, ncwork) inside a sandbox: the machine is read-only, only the worktree, its build
+# cache, git's object store and what MUSE_RW names can be written; the Claude sign-in, the push key and the worker's home are
+# not there at all. One session at a time on the whole machine, so the homelab agent and mail keep two of Muse's three slots.
+# Writes a result in the shape of `claude -p --output-format json`, so the supervisors read both the same way.
+set -uo pipefail
+MODE="${1:?rw|ro}"; CWD="$(realpath "${2:?worktree}")"; RESULT="${3:?result}"; PROMPT="${4:?prompt}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; URL="${MUSE_URL:-http://127.0.0.1:8080}"
+umask 002
+exec 9<"$HERE/lock"; flock -w "${MUSE_LOCK_WAIT:-14400}" 9 || { echo '{"is_error":true,"result":"muse: busy with the other autopilot"}' >"$RESULT"; exit 75; }
+curl -fsS --noproxy '*' -m 10 "$URL/health" >/dev/null 2>&1 || { echo '{"is_error":true,"result":"muse: not answering"}' >"$RESULT"; exit 75; }
+GITDIR="$(git -C "$CWD" rev-parse --path-format=absolute --git-common-dir)"
+S="$(mktemp -d /tmp/muse.XXXXXX)"; trap 'rm -rf "$S"' EXIT
+B=(--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs /var/tmp --tmpfs /root --tmpfs /home --tmpfs /var/lib)
+[ -d /run/systemd/resolve ] && B+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
+for d in /etc/pumpkinpie-autopilot /etc/nextcloud-rs-autopilot /etc/rancher /etc/ssh; do [ -d $d ] && B+=(--tmpfs $d); done
+# a fresh home; Rust and its downloaded crates come from the real one
+B+=(--bind "$S" "$HOME" --ro-bind "$HOME/.rustup" "$HOME/.rustup" --ro-bind "$HOME/.cargo" "$HOME/.cargo"
+    --bind "$HOME/.cargo/registry" "$HOME/.cargo/registry")
+[ -d "$HOME/.cargo/git" ] && B+=(--bind "$HOME/.cargo/git" "$HOME/.cargo/git")
+for f in .package-cache .package-cache-mutate .global-cache; do [ -e "$HOME/.cargo/$f" ] && B+=(--bind "$HOME/.cargo/$f" "$HOME/.cargo/$f"); done
+[ -f "$HOME/.gitconfig" ] && B+=(--ro-bind "$HOME/.gitconfig" "$HOME/.gitconfig")
+if [ "$MODE" = rw ]; then
+  # git's settings and hooks stay read-only: the supervisor, which holds the push key, runs git in the same repository
+  B+=(--bind "$CWD" "$CWD" --bind "$GITDIR" "$GITDIR" --ro-bind "$GITDIR/config" "$GITDIR/config" --ro-bind "$GITDIR/hooks" "$GITDIR/hooks"
+      --ro-bind "$CWD/.git" "$CWD/.git" --ro-bind "$GITDIR/refs/heads" "$GITDIR/refs/heads")
+  # of all branches only the autopilot's own task branches can move
+  [ -d "$GITDIR/refs/heads/auto" ] && B+=(--bind "$GITDIR/refs/heads/auto" "$GITDIR/refs/heads/auto")
+  for l in target tools/parity-bot/target; do [ -L "$CWD/$l" ] && t="$(readlink -f "$CWD/$l")" && [ -d "$t" ] && B+=(--bind "$t" "$t"); done
+  for d in ${MUSE_RW:-}; do [ -d "$d" ] && B+=(--bind "$d" "$d"); done
+fi
+E=(HOME="$HOME" USER="$(id -un)" LANG=C.UTF-8 TERM=dumb NO_COLOR=1 TMPDIR=/tmp
+   PATH="$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin" CARGO_BUILD_JOBS="${WORKER_JOBS:-6}" CARGO_TERM_COLOR=never CARGO_TERM_PROGRESS_WHEN=never
+   MUSE_URL="$URL/v1" OPENCODE_CONFIG="$HERE/opencode.json" OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1
+   OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER=1 OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1
+   OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS=1800000)
+H="${URL#http://}"; H="${H%%:*}"
+for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY SSL_CERT_FILE NODE_EXTRA_CA_CERTS CARGO_HTTP_CAINFO; do [ -n "${!v:-}" ] && E+=("$v=${!v}"); done
+E+=("no_proxy=$H,${no_proxy:-localhost,127.0.0.1}" "NO_PROXY=$H,${no_proxy:-localhost,127.0.0.1}")
+for v in ${MUSE_ENV:-}; do [ -n "${!v:-}" ] && E+=("$v=${!v}"); done
+T0=$(date +%s)
+for try in 1 2 3; do  # glibc now and then aborts in getaddrinfo before the first step ("IN6_IS_ADDR_V4MAPPED"): then simply again
+nice -n "${WORKER_NICE:-5}" timeout --signal=INT --kill-after=60 "${SESSION_TIMEOUT:-7200}" \
+  bwrap "${B[@]}" --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session --chdir "$CWD" \
+  /usr/bin/env -i "${E[@]}" "$HERE/node_modules/.bin/opencode" run --format json --auto --agent "muse-$MODE" --title autopilot \
+  "$(cat "$PROMPT")" </dev/null >"${RESULT%.json}.events.jsonl" 2>"$RESULT.err" 9<&-
+RC=$?
+[ $RC != 0 ] && [ $RC != 124 ] && [ $RC != 137 ] && [ ! -s "${RESULT%.json}.events.jsonl" ] || break; sleep 5
+done
+python3 "$HERE/result.py" "${RESULT%.json}.events.jsonl" "$RESULT" "$RC" "$(( $(date +%s) - T0 ))"
+exit $RC

@@ -25,6 +25,27 @@ half the size; an unfinished merge is continued by up to four follow-up sessions
 `PLAYABILITY.md` at the repo root is the definition of done. An item is ticked only by a
 scenario that passes in the gate.
 
+## Who does what (`MUSE=1`)
+
+A free 30B model on the home network (Muse Glimmer 1.5, `muse.py`) does the groundwork; Claude does what it can't and always the
+last review before a merge. What Muse writes passes the same gate and the same review as everything else.
+
+| Work | First | Then |
+| --- | --- | --- |
+| Ordinary task | Muse, up to four sessions | Claude goes on from its commits when it says `stuck`; tasks the planner marks `strong` start with Claude |
+| Upstream merge | Muse settles the conflicts of up to `MUSE_HUNK_LINES` lines, one file per session, without building | Claude settles the rest, makes it build, corrects |
+| Audit before the gate | Muse reads every changed file (of a merge: the files both sides changed, most changed first, `MUSE_AUDIT_SECONDS` in all) against vanilla and repairs what it finds | open suspicions go to the reviewer |
+| Repair after the gate or the review | Muse, one session per finding, `MUSE_REPAIRS` rounds | Claude, only for what is still open |
+| Final review | never | Claude: alone when Muse has read at least 80 % of the files, otherwise with its own helpers as before |
+| Planning | Claude (Muse with `planner` in `MUSE_ROLES`) | |
+
+While Claude's share of the day is used up, Muse goes on alone and prepares up to `MUSE_BACKLOG` branches that wait for their review
+(`muse_shift`). When Muse doesn't answer (Atlas training takes its card), everything goes to Claude as before. `MUSE=0` switches it off.
+
+Muse runs in a sandbox (`muse/muse-run`, bubblewrap): the machine is read-only, only the worktree, its build cache and git's object store
+can be written; the Claude sign-in, the push key, git's config and hooks and every branch but `auto/*` are out of its reach. One session at a
+time on the whole machine, shared with other autopilots through `/opt/muse-coder/lock`.
+
 ## Why it is built this way
 
 - **The judge is out of reach.** The supervisor, gate and prompts are installed root-owned under
@@ -57,6 +78,7 @@ Changing the supervisor itself: edit `tools/autopilot/` by hand, commit, and re-
 ## Layout on the runner
 
     /opt/pumpkinpie-autopilot/      supervisor, gate, prompts, Claude settings   (root)
+    /opt/muse-coder/                Muse's runner: sandbox, OpenCode, its settings    (root)
     /etc/pumpkinpie-autopilot/      config.env, claude.env (worker only), deploy_key (supervisor only)
     /srv/pumpkinpie/repo            clone; integration branch `autopilot`
     /srv/pumpkinpie/wt/{base,plan,lane-N}   worktrees

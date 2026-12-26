@@ -23,6 +23,10 @@ Rules for the task list:
 - Verify each premise in the current tree before listing it. Do not repeat a task that the ledger
   shows merged; for a task the ledger shows rejected, either drop it or restate it smaller and say
   what was learned.
+- A small local model (30B, a memory of 60,000 tokens) works each task first, a stronger one what it can't. So write the detail for
+  the small one: the files and functions with line numbers you have read, the vanilla class and method to compare with, the
+  direction of the fix, the test to write. Three small tasks are better than one that touches three subsystems. Set `needs` to
+  `small`; use `strong` only for work that can't be cut (concurrency across files, protocol or save-format design).
 - You may read anything, run read-only commands and the static tools (`tools/tracker`,
   `tools/conformance`). Do not build the workspace and do not edit files.
 
