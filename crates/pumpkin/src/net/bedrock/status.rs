@@ -165,6 +165,15 @@ fn ice_packet_kind(packet: &[u8]) -> &'static str {
 }
 
 impl IceSocket {
+    /// A socket on a free local port that no status responder feeds.
+    #[cfg(test)]
+    pub async fn loopback() -> Self {
+        Self {
+            socket: Arc::new(UdpSocket::bind("127.0.0.1:0").await.expect("a free port")),
+            packets: Mutex::new(mpsc::channel(1).1),
+        }
+    }
+
     pub fn local_addr(&self) -> Result<SocketAddr, Error> {
         self.socket.local_addr()
     }

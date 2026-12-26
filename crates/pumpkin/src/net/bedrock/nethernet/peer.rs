@@ -58,7 +58,9 @@ async fn negotiate_inner(
     let advertised_ip = state.external_ip.or(advertised_ip);
     let (offer, client_public_key) = {
         let offer = offer.to_string();
-        let require_identity = direct_ip && state.require_client_identity;
+        // LAN offers too: the login packet does not prove that the client holds the key of its
+        // token, only the signed DTLS fingerprint in the identity assertion does.
+        let require_identity = state.require_client_identity;
         let oidc_verifier = if require_identity {
             Some(
                 state
@@ -285,7 +287,13 @@ fn remove_component_two_candidates(sdp: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Weak;
+
+    use pumpkin_auth::{jwt::Jwks, p384::ecdsa::SigningKey};
+    use tokio::sync::OnceCell;
+
+    use super::{super::ice_router::IceRouter, *};
+    use crate::net::bedrock::status::IceSocket;
 
     #[test]
     fn data_channel_sdp_only_advertises_component_one() {
@@ -294,5 +302,42 @@ mod tests {
             remove_component_two_candidates(sdp),
             "v=0\r\na=candidate:1 1 udp 1 192.0.2.1 19134 typ host\r\na=end-of-candidates\r\n"
         );
+    }
+
+    async fn online_state() -> NetherNetState {
+        let ice_router = Arc::new(IceRouter::bind(IceSocket::loopback().await).await.unwrap());
+        NetherNetState {
+            server: Weak::new(),
+            incoming: mpsc::channel(1).0,
+            identity_key: Arc::new(SigningKey::from_slice(&[7; 48]).unwrap()),
+            require_client_identity: true,
+            oidc_verifier: Some(Arc::new(OnceCell::new_with(Some((
+                "https://issuer.example".to_owned(),
+                Jwks { keys: Vec::new() },
+            ))))),
+            stun_servers: Vec::new().into(),
+            ice_local_addr: ice_router.public_addr(),
+            external_ip: None,
+            ice_router,
+        }
+    }
+
+    /// Without the assertion the session has no public key, and the login step then has nothing
+    /// to compare the key of the login token with.
+    #[tokio::test]
+    async fn online_mode_requires_an_identity_on_both_signaling_paths() {
+        let state = online_state().await;
+        let address = "127.0.0.1:50000".parse().unwrap();
+        let offer = "v=0\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 AA:BB\r\n";
+        let (_candidates, receiver) = mpsc::unbounded_channel();
+
+        let lan = negotiate(&state, address, offer, Some(receiver)).await;
+        let http = negotiate_direct(&state, address, offer, None).await;
+        for result in [lan, http] {
+            assert_eq!(
+                result.err().as_deref(),
+                Some("SDP offer is missing its identity assertion")
+            );
+        }
     }
 }
