@@ -5176,7 +5176,7 @@ impl World {
                     // them) and already tracked: `EntityTracker::update_player_position`
                     // pairs this player with them. Only the logout vehicle is restored.
                     for entity in world.entities.load().iter() {
-                        if World::entity_in_chunk(entity.as_ref(), position) {
+                        if Self::entity_in_chunk(entity.as_ref(), position) {
                             player.try_restore_vehicle(entity);
                         }
                     }

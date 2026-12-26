@@ -139,7 +139,7 @@ fn uuids(entities: &[NbtCompound]) -> Vec<Uuid> {
 }
 
 /// The serialized `CustomName` of one stored entity, if it has one.
-fn stored_custom_name<'a>(entities: &'a [NbtCompound], uuid: Uuid) -> Option<&'a str> {
+fn stored_custom_name(entities: &[NbtCompound], uuid: Uuid) -> Option<&str> {
     entities
         .iter()
         .find(|entity| entity.get_uuid("UUID") == Some(uuid))?
