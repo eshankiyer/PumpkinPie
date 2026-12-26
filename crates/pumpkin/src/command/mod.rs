@@ -152,12 +152,12 @@ impl CommandSender {
     pub fn send_message(&self, text: TextComponent) {
         match self {
             #[allow(clippy::print_stdout)]
-            Self::Console => println!("{}", text.to_pretty_console()),
+            Self::Console => println!("{}", text.to_java_console()),
             Self::Player(c) => c.send_system_message(&text),
             Self::Rcon(s) => s
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(text.to_pretty_console()),
+                .push(text.to_java_console()),
             Self::CommandBlock(block_entity, world) => {
                 {
                     let mut last_output = block_entity
