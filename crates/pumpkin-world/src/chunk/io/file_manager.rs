@@ -442,14 +442,25 @@ where
                     let written = *loader.sync.lock().await == SyncState::Written;
                     if written {
                         match loader.read_from_disk().await {
-                            Ok(serializer) => *writer = serializer,
+                            Ok(serializer) => {
+                                *writer = serializer;
+                                *loader.sync.lock().await = SyncState::Unchanged;
+                            }
+                            // Keep `Written` and the chunks dirty: the in-memory
+                            // serializer still holds pre-rewrite positions, so
+                            // updating it in place could write over a chunk
+                            // that a full rewrite has moved. A later save must
+                            // reload the file before trusting those positions.
                             Err(ChunkReadingError::IoError(err)) => {
                                 return Err(ChunkWritingError::IoError(err));
                             }
-                            // The file is broken, so what is in memory is the better copy.
-                            Err(err) => error!("{} is damaged: {err}", path.display()),
+                            Err(err) => {
+                                error!("{} is damaged: {err}", path.display());
+                                return Err(ChunkWritingError::IoError(std::io::Error::other(
+                                    err.to_string(),
+                                )));
+                            }
                         }
-                        *loader.sync.lock().await = SyncState::Unchanged;
                     }
                     for chunk in &chunk_locks {
                         // Another save may have written it already. The flag must not be
@@ -842,5 +853,53 @@ mod tests {
             assert_eq!(stored_entities(&new(), &folder, A).await, Some(a));
             assert_eq!(stored_entities(&new(), &folder, B).await, Some(b));
         }
+    }
+
+    /// A damaged file must not be overwritten from a stale in-memory Anvil
+    /// serializer. A full rewrite moves chunks, so the offsets remembered
+    /// before it no longer match the file; an in-place save using them would
+    /// write over a neighbouring chunk. The save must fail, keep the chunk
+    /// dirty and leave the file untouched so a later save can reload it.
+    #[tokio::test]
+    async fn a_damaged_reload_after_a_rewrite_does_not_use_stale_offsets() {
+        let new = || {
+            ChunkFileManager::<AnvilChunkFile<ChunkEntityData>>::new(AnvilChunkConfig {
+                write_in_place: true,
+                ..Default::default()
+            })
+        };
+        let directory = TempDir::new().unwrap();
+        let folder = level_folder(&directory);
+        let manager = new();
+        manager.watch_chunks(&folder, &[A, B]).await;
+        // B first, so its in-memory offset precedes A's, while a full
+        // rewrite stores them in index order (A, then B).
+        manager
+            .save_chunks(&folder, vec![entity_chunk(B, 1), entity_chunk(A, 1)])
+            .await
+            .unwrap();
+        manager.flush_all().await.unwrap();
+        // Growing the last chunk forces a full rewrite.
+        manager
+            .save_chunks(&folder, vec![entity_chunk(B, 9000)])
+            .await
+            .unwrap();
+        manager.flush_all().await.unwrap();
+        assert_eq!(stored_entities(&new(), &folder, A).await, Some(1));
+        assert_eq!(stored_entities(&new(), &folder, B).await, Some(9000));
+
+        let mut entries = std::fs::read_dir(&folder.entities_folder).unwrap();
+        let path = entries.next().expect("region file").unwrap().path();
+        std::fs::write(&path, b"damaged").unwrap();
+
+        let (at, chunk) = entity_chunk(A, 1);
+        assert!(
+            manager
+                .save_chunks(&folder, vec![(at, chunk.clone())])
+                .await
+                .is_err()
+        );
+        assert!(chunk.is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
     }
 }
