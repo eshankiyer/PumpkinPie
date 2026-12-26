@@ -1457,8 +1457,15 @@ impl DispenserBlock {
             Facing::Up
         };
 
-        ctx.world
-            .set_block_state(&target, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
+        // Outside the build height nothing is placed, and the box must keep its contents.
+        if !ctx.world.set_block_state_if(
+            &target,
+            replaced_state.id,
+            props.to_state_id(block),
+            BlockFlags::NOTIFY_ALL,
+        ) {
+            return false;
+        }
         // The contents travel with the item; there is no player who could use op-only data.
         let _ = ctx
             .world
@@ -1534,11 +1541,36 @@ impl DispenserBlock {
 
 #[cfg(test)]
 mod tests {
-    use super::{DispenserBlock, to_normal};
+    use super::{DispenseContext, DispenserBlock, to_normal};
+    use crate::world::test_support::test_server;
     use pumpkin_data::block_properties::Facing;
     use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
     use pumpkin_data::tag::{self, Taggable};
+    use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::math::vector3::Vector3;
+
+    /// `BlockItem.place` (`BlockItem.java:67-69`) fails before the item is consumed when the
+    /// block cannot be set.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shulker_box_is_kept_when_it_cannot_be_placed() {
+        let (_directory, _server, world) = test_server().await;
+        let top = world.dimension.min_y + world.dimension.height - 1;
+        for (y, placed) in [(top, false), (top - 1, true)] {
+            let position = BlockPos::new(2, y, 2);
+            let ctx = DispenseContext {
+                world: &world,
+                position: &position,
+                facing: Facing::Up,
+            };
+            let mut item = ItemStack::new(1, &Item::SHULKER_BOX);
+            assert_eq!(
+                DispenserBlock::dispense_shulker_box(&ctx, &mut item),
+                placed
+            );
+            assert_eq!(item.is_empty(), placed);
+        }
+    }
 
     /// `DispenserBlock.getDefaultDispenseMethod` checks the swallowable item tag
     /// (`DispenserBlock.java:108-124`) before choosing `SulfurCubeBlockDispenseItemBehavior`
