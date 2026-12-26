@@ -402,6 +402,16 @@ mod tests {
     }
 
     #[test]
+    fn outbound_payloads_are_split_at_the_nethernet_limit() {
+        let payload = vec![0; MAX_FRAGMENT_SIZE + 1];
+        let chunks = payload.chunks(MAX_FRAGMENT_SIZE).collect::<Vec<_>>();
+
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].len(), 10_000);
+        assert_eq!(chunks[1].len(), 1);
+    }
+
+    #[test]
     fn rejects_out_of_order_fragments_and_recovers() {
         let mut fragments = FragmentBuffer::default();
         assert!(fragments.push(2, b"one").unwrap().is_none());

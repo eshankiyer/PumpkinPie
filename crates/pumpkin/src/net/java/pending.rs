@@ -183,7 +183,8 @@ impl PendingConnection {
 
     pub async fn kick(&mut self, reason: TextComponent) {
         match self.connection_state.load() {
-            ConnectionState::Login => {
+            // `ServerHandshakePacketListenerImpl` answers a refused transfer in the login protocol.
+            ConnectionState::Login | ConnectionState::Transfer => {
                 self.send_packet_now(&CLoginDisconnect::new(
                     serde_json::to_string(&reason.0).unwrap_or_else(|_| String::new()),
                 ))

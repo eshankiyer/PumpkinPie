@@ -409,9 +409,9 @@ impl PumpkinServer {
                 );
                 error!(
                     "Bedrock status and NetherNet ICE use this UDP port; make sure nothing else \
-                     is using it and start the server again"
+                     is using it. The server continues without Bedrock support"
                 );
-                std::process::exit(1);
+                None
             }
         }
     }
