@@ -1100,12 +1100,12 @@ impl TextComponentBase {
             } => {
                 let key: &str = if prefer_java {
                     let namespaced = format!("minecraft:{translate}");
-                    if get_translation(&namespaced, Locale::EnUs) != namespaced {
-                        translate.as_ref()
-                    } else {
+                    if get_translation(&namespaced, Locale::EnUs) == namespaced {
                         bedrock_translate
                             .as_deref()
                             .unwrap_or_else(|| translate.as_ref())
+                    } else {
+                        translate.as_ref()
                     }
                 } else {
                     bedrock_translate
