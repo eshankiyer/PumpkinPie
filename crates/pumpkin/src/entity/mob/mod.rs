@@ -2830,7 +2830,9 @@ pub trait Mob: EntityBase + Send + Sync {
 
         let mob_entity = self.get_mob_entity();
         let entity = &mob_entity.living_entity.entity;
-        if !entity.is_alive() {
+        // A corpse ticks through its death animation and must leave its own drops alone
+        // (`isAlive() && !dead`, `Mob.java:466-467`).
+        if entity.is_removed() || mob_entity.living_entity.is_dead_or_dying() {
             return;
         }
 

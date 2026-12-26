@@ -1388,7 +1388,7 @@ impl CrossbowAttackMob for PiglinEntity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::test_support::test_world;
+    use crate::world::test_support::{test_server, test_world};
     use pumpkin_util::math::vector3::Vector3;
 
     fn piglin(world: &Arc<World>) -> Arc<PiglinEntity> {
@@ -1474,5 +1474,51 @@ mod tests {
         assert_eq!(inventory.len(), 1);
         assert_eq!(inventory[0].item.id, Item::GOLD_NUGGET.id);
         assert_eq!(inventory[0].item_count, 3);
+    }
+
+    /// `Mob.aiStep` loots only while the mob is alive (`Mob.java:466-467`). The drops can be
+    /// picked up after 10 ticks, the corpse stays for 20.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dying_piglin_leaves_its_drops_on_the_ground() {
+        let (_directory, server, world) = test_server().await;
+        let piglin = PiglinEntity::new(Entity::new(
+            world.clone(),
+            Vector3::new(0.5, f64::from(world.dimension.min_y + 1), 0.5),
+            &EntityType::PIGLIN,
+        ));
+        world.add_entity_silent(piglin.clone());
+        piglin.mob_entity.set_item_slot_and_drop_when_killed(
+            &EquipmentSlot::MAIN_HAND,
+            ItemStack::new(1, &Item::CROSSBOW),
+        );
+        assert!(
+            piglin
+                .add_to_inventory(ItemStack::new(9, &Item::GOLD_NUGGET))
+                .is_none()
+        );
+        let dropped = |item: &Item| -> u32 {
+            world
+                .entities
+                .load()
+                .iter()
+                .filter_map(|entity| entity.get_item_entity())
+                .map(|entity| entity.get_item_stack().lock().unwrap().clone())
+                .filter(|stack| stack.item.id == item.id)
+                .map(|stack| u32::from(stack.item_count))
+                .sum()
+        };
+
+        assert!(piglin.damage(&*piglin, 1000.0, DamageType::LAVA));
+        assert_eq!(dropped(&Item::CROSSBOW), 1);
+        assert_eq!(dropped(&Item::GOLD_NUGGET), 9);
+
+        for _ in 0..25 {
+            for entity in world.entities.load().iter() {
+                entity.tick(&**entity, &server);
+            }
+        }
+        assert!(piglin.get_entity().is_removed());
+        assert_eq!(dropped(&Item::CROSSBOW), 1);
+        assert_eq!(dropped(&Item::GOLD_NUGGET), 9);
     }
 }
