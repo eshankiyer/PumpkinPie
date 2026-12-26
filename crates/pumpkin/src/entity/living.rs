@@ -5875,6 +5875,7 @@ impl NBTStorage for LivingEntity {
             }
         }
         self.save_equipment_to_nbt(nbt);
+        self.write_drop_chances(nbt);
         // todo more...
     }
 
@@ -5994,6 +5995,7 @@ impl NBTStorage for LivingEntity {
         );
 
         self.load_equipment_from_nbt(nbt);
+        self.read_drop_chances(nbt);
         // todo more...
     }
 }
@@ -6045,6 +6047,50 @@ impl LivingEntity {
 
         if self.remove_arrow_time.fetch_sub(1, Relaxed) <= 1 {
             self.set_arrow_count(count - 1);
+        }
+    }
+
+    /// `Mob.addAdditionalSaveData` stores only the chances that differ from the default.
+    fn write_drop_chances(&self, nbt: &mut NbtCompound) {
+        // Only a `Mob` has drop chances.
+        if self.entity.entity_type == &EntityType::PLAYER {
+            return;
+        }
+        let chances = self
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut compound = NbtCompound::new();
+        for (slot, chance) in chances.iter() {
+            if *chance != crate::entity::mob::equipment::DEFAULT_EQUIPMENT_DROP_CHANCE {
+                compound.put_float(slot.to_name(), *chance);
+            }
+        }
+        if !compound.child_tags.is_empty() {
+            nbt.put("drop_chances", NbtTag::Compound(compound));
+        }
+    }
+
+    fn read_drop_chances(&self, nbt: &NbtCompound) {
+        // Only a `Mob` has drop chances.
+        if self.entity.entity_type == &EntityType::PLAYER {
+            return;
+        }
+        let mut chances = self
+            .equipment_drop_chances
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // `Mob.readAdditionalSaveData` replaces the chances, with the defaults when absent.
+        chances.clear();
+        let Some(compound) = nbt.get_compound("drop_chances") else {
+            return;
+        };
+        for (name, tag) in &compound.child_tags {
+            if let Some(slot) = EquipmentSlot::get_from_name(name)
+                && let Some(chance) = tag.extract_float()
+            {
+                chances.insert(slot.clone(), chance);
+            }
         }
     }
 
@@ -8890,6 +8936,38 @@ fn skeleton_swim_sound_volume(on_ground: bool, water_volume: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Mob.addAdditionalSaveData`/`readAdditionalSaveData` keep the drop chances, so an item a
+    /// mob picked up is still a guaranteed drop after a reload.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn equipment_drop_chances_survive_a_reload() {
+        let (_directory, _server, world) = crate::world::test_support::test_server().await;
+        let zombie = || {
+            LivingEntity::new(Entity::new(
+                world.clone(),
+                Vector3::new(0.0, 80.0, 0.0),
+                &EntityType::ZOMBIE,
+            ))
+        };
+        let saved = zombie();
+        saved
+            .equipment_drop_chances
+            .lock()
+            .unwrap()
+            .insert(EquipmentSlot::MAIN_HAND, 2.0);
+        let mut nbt = NbtCompound::new();
+        saved.write_nbt(&mut nbt);
+
+        let loaded = zombie();
+        loaded.read_nbt_non_mut(&nbt);
+        let chance = loaded
+            .equipment_drop_chances
+            .lock()
+            .unwrap()
+            .get(&EquipmentSlot::MAIN_HAND)
+            .copied();
+        assert_eq!(chance, Some(2.0));
+    }
 
     /// `FallLocation.blockToFallLocation` preserves the ladder, vine, and scaffolding variants
     /// used by fall-death translation keys (`FallLocation.java:12-29`).

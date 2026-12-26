@@ -761,45 +761,7 @@ impl MobEntity {
         self.set_guaranteed_drop(slot);
     }
 
-    fn write_drop_chances(&self, nbt: &mut NbtCompound) {
-        let chances = self
-            .living_entity
-            .equipment_drop_chances
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut compound = NbtCompound::new();
-        for (slot, chance) in chances.iter() {
-            if *chance != crate::entity::mob::equipment::DEFAULT_EQUIPMENT_DROP_CHANCE {
-                compound.put_float(slot.to_name(), *chance);
-            }
-        }
-        if !compound.child_tags.is_empty() {
-            nbt.put("drop_chances", pumpkin_nbt::tag::NbtTag::Compound(compound));
-        }
-    }
-
-    fn read_drop_chances(&self, nbt: &NbtCompound) {
-        let mut chances = self
-            .living_entity
-            .equipment_drop_chances
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // `Mob.readAdditionalSaveData` replaces the chances, with the defaults when absent.
-        chances.clear();
-        let Some(compound) = nbt.get_compound("drop_chances") else {
-            return;
-        };
-        for (name, tag) in &compound.child_tags {
-            if let Some(slot) = EquipmentSlot::get_from_name(name)
-                && let Some(chance) = tag.extract_float()
-            {
-                chances.insert(slot.clone(), chance);
-            }
-        }
-    }
-
     pub fn write_mob_nbt(&self, nbt: &mut NbtCompound) {
-        self.write_drop_chances(nbt);
         if self.is_no_ai() {
             nbt.put_bool("NoAI", true);
         }
@@ -812,7 +774,6 @@ impl MobEntity {
     }
 
     pub fn read_mob_nbt(&self, nbt: &NbtCompound) {
-        self.read_drop_chances(nbt);
         if let Some(no_ai) = nbt.get_bool("NoAI") {
             self.set_no_ai(no_ai);
         }
@@ -3787,8 +3748,9 @@ pub fn illager_considers_entity_as_ally(this: &dyn EntityBase, other: &dyn Entit
         && other_team.is_none()
 }
 
-/// Vanilla `Mob.canAttack`: no mob attacks a ghast, a tamed mob never attacks its owner
-/// (`TamableAnimal.canAttack`), and the rest is `LivingEntity.canAttack`. A free function so
+/// Vanilla `Mob.canAttack`: no mob attacks a ghast, a tamed mob never attacks its owner.
+///
+/// The latter is `TamableAnimal.canAttack`; the rest is `LivingEntity.canAttack`. A free function so
 /// that overrides of [`Mob::can_attack`] can reach the base rule.
 pub fn mob_can_attack<M: Mob + ?Sized>(mob: &M, target: &LivingEntity) -> bool {
     if target.entity.entity_type == &EntityType::GHAST {

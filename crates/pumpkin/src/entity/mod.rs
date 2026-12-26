@@ -611,16 +611,35 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     }
 
     /// The owner whose team a tame `TamableAnimal` without a team of its own counts for
-    /// (`TamableAnimal.getTeam`, `TamableAnimal.java:190-204`).
+    /// (`TamableAnimal.getTeam`, `TamableAnimal.java:190-204`). As `OwnableEntity.getRootOwner`
+    /// (`OwnableEntity.java:17-31`) it follows a chain of owners to its end, and a chain that
+    /// loops has no owner.
     fn get_team_owner(&self) -> Option<Arc<dyn EntityBase>> {
         let mob = self.get_mob().filter(|mob| mob.is_tamed())?;
-        let owner_uuid = mob.get_owner_uuid()?;
         let world = self.get_entity().world.load();
-        let owner: Arc<dyn EntityBase> = match world.get_player_by_uuid(owner_uuid) {
-            Some(player) => player,
-            None => world.get_entity_by_uuid(owner_uuid)?,
+        let find = |uuid| -> Option<Arc<dyn EntityBase>> {
+            world.get_player_by_uuid(uuid).map_or_else(
+                || world.get_entity_by_uuid(uuid),
+                |player| Some(player as Arc<dyn EntityBase>),
+            )
         };
-        (owner.get_entity().entity_id != self.get_entity().entity_id).then_some(owner)
+        let mut seen = vec![self.get_entity().entity_id];
+        let mut owner = find(mob.get_owner_uuid()?)?;
+        loop {
+            let id = owner.get_entity().entity_id;
+            if seen.contains(&id) {
+                return None;
+            }
+            seen.push(id);
+            let Some(next_uuid) = owner
+                .get_mob()
+                .filter(|mob| mob.is_tamed())
+                .and_then(mob::Mob::get_owner_uuid)
+            else {
+                return Some(owner);
+            };
+            owner = find(next_uuid)?;
+        }
     }
 
     /// The team name alone, which is all the ally checks need. Worth having because
@@ -8232,6 +8251,8 @@ mod metadata_type_resolves_on_target_version_tests {
         let mut pending: Option<String> = None;
         let mut aliases: Vec<(String, String, String)> = Vec::new();
 
+        // rustfmt wraps a long alias after the `=`.
+        let text = text.replace(" =\n        ", " = ");
         for line in text.lines() {
             let trimmed = line.trim();
             if let Some(rest) = trimmed.strip_prefix("pub mod ")
@@ -8250,10 +8271,10 @@ mod metadata_type_resolves_on_target_version_tests {
                 }
                 continue;
             }
-            if let Some(name) = pending.take()
-                && let Some(rest) = trimmed.strip_prefix("id: TrackedId { v26_2: ")
-                && let Some(value) = rest.strip_suffix("u8 },")
+            if let Some(rest) = trimmed.strip_prefix("v26_2: ")
+                && let Some(value) = rest.strip_suffix("u8,")
                 && let Ok(id) = value.parse::<u8>()
+                && let Some(name) = pending.take()
             {
                 table.entry(module.clone()).or_default().insert(name, id);
             }

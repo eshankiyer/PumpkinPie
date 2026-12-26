@@ -351,8 +351,17 @@ const fn facing_from_horizontal(value: u8) -> BlockDirection {
 
 /// Vanilla reads the field with `getByte`, which yields 0 (south) when it is
 /// absent, so a partial entity file keeps a horizontal default.
-fn facing_from_nbt(nbt: &NbtCompound) -> BlockDirection {
-    facing_from_horizontal(nbt.get_byte("facing").unwrap_or(0) as u8)
+///
+/// Earlier versions of this fork saved the 3D direction id instead (north 2, south 3, west 4,
+/// east 5). Vanilla never writes 4 or 5, and a 3 is told apart by `pos`: the centre of a painting
+/// is 1/32 of a block in front of the wall it hangs on.
+fn facing_from_nbt(nbt: &NbtCompound, pos: Vector3<f64>) -> BlockDirection {
+    match nbt.get_byte("facing").unwrap_or(0) {
+        4 => BlockDirection::West,
+        5 => BlockDirection::East,
+        3 if (pos.z.rem_euclid(1.0) - 0.031_25).abs() < 1.0e-6 => BlockDirection::South,
+        facing => facing_from_horizontal(facing as u8),
+    }
 }
 
 const fn facing_to_horizontal(direction: BlockDirection) -> u8 {
@@ -551,18 +560,27 @@ impl NBTStorage for PaintingEntity {
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.entity.read_nbt_non_mut(nbt);
-        // `BlockAttachedEntity.readAdditionalSaveData` (`BlockAttachedEntity.java:124-127`).
-        let anchor = if let Some(&[x, y, z]) = nbt.get_int_array("block_pos") {
-            BlockPos(Vector3::new(x, y, z))
-        } else {
-            self.entity.block_pos.load()
+        // `BlockAttachedEntity.readAdditionalSaveData` (`BlockAttachedEntity.java:124-131`)
+        // ignores a stored position 16 blocks or more away.
+        let current = self.entity.block_pos.load();
+        let anchor = match nbt.get_int_array("block_pos") {
+            Some(&[x, y, z])
+                if Vector3::new(x, y, z)
+                    .to_f64()
+                    .squared_distance_to_vec(&current.0.to_f64())
+                    < 256.0 =>
+            {
+                BlockPos(Vector3::new(x, y, z))
+            }
+            _ => current,
         };
         let variant = nbt
             .get_string("variant")
             .map_or_else(|| self.get_variant(), ToString::to_string);
         // `Painting.readAdditionalSaveData` (`Painting.java:143-150`) ends in `setDirection`,
         // which derives the rotation, box and position again.
-        self.set_placement(anchor, facing_from_nbt(nbt), &variant);
+        let facing = facing_from_nbt(nbt, self.entity.pos.load());
+        self.set_placement(anchor, facing, &variant);
     }
 }
 
@@ -662,12 +680,51 @@ mod tests {
     #[test]
     fn missing_facing_defaults_to_south() {
         let nbt = NbtCompound::new();
-        assert_eq!(facing_from_nbt(&nbt), BlockDirection::South);
-        assert_eq!(facing_from_nbt(&nbt).to_index(), 3);
+        assert_eq!(
+            facing_from_nbt(&nbt, Vector3::new(0.5, 0.5, 0.031_25)),
+            BlockDirection::South
+        );
+        assert_eq!(
+            facing_from_nbt(&nbt, Vector3::new(0.5, 0.5, 0.031_25)).to_index(),
+            3
+        );
 
         let mut with_facing = NbtCompound::new();
         with_facing.put_byte("facing", 1);
-        assert_eq!(facing_from_nbt(&with_facing), BlockDirection::West);
+        assert_eq!(
+            facing_from_nbt(&with_facing, Vector3::new(0.968_75, 0.5, 0.5)),
+            BlockDirection::West
+        );
+    }
+
+    #[test]
+    fn facings_saved_as_3d_ids_by_older_builds_are_understood() {
+        let read = |facing, pos| {
+            let mut nbt = NbtCompound::new();
+            nbt.put_byte("facing", facing);
+            facing_from_nbt(&nbt, pos)
+        };
+        let (near, far, centre) = (0.031_25, 0.968_75, 0.5);
+        assert_eq!(
+            read(2, Vector3::new(centre, centre, far)),
+            BlockDirection::North
+        );
+        assert_eq!(
+            read(3, Vector3::new(-7.0, centre, -12.0 + near)),
+            BlockDirection::South
+        );
+        assert_eq!(
+            read(4, Vector3::new(far, centre, centre)),
+            BlockDirection::West
+        );
+        assert_eq!(
+            read(5, Vector3::new(near, centre, centre)),
+            BlockDirection::East
+        );
+        // Vanilla's own 3 is east: on that wall the offset is on the other axis.
+        for z in [centre, 1.0] {
+            assert_eq!(read(3, Vector3::new(near, centre, z)), BlockDirection::East);
+        }
     }
 
     #[test]

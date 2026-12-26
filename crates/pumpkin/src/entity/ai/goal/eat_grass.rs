@@ -145,7 +145,11 @@ impl Goal for EatGrassGoal {
             match outcome.destroy {
                 Some(Destroy::EdibleBlock) => {
                     // `Level.destroyBlock(pos, false)`: break effects, no drops.
-                    world.break_block(&block_pos, None, BlockFlags::SKIP_DROPS);
+                    world.break_block(
+                        &block_pos,
+                        None,
+                        BlockFlags::NOTIFY_ALL | BlockFlags::SKIP_DROPS,
+                    );
                 }
                 Some(Destroy::GrassBlockBelow) => {
                     // `Level.levelEvent(2001, ...)`, then `setBlock(..., 2)`.
