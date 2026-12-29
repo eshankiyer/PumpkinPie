@@ -878,19 +878,42 @@ impl Session {
             error.context(format!("{missing} of {} chunks are missing", chunks.len()))
         })?;
         // The client reads a chunk in the update that announces its packet, or in the next one.
-        self.observe(Duration::from_millis(500), |_| Ok(())).await?;
-
-        let world = self.client.world()?;
-        let world = world.read();
-        for chunk in chunks {
-            // The overworld has bedrock at the bottom of every column.
-            let bottom = BlockPos::new(chunk.x * 16, world.chunks.min_y(), chunk.z * 16);
-            let block = world
-                .get_block_state(bottom)
-                .with_context(|| format!("the client cannot read the {chunk:?} it was sent"))?;
-            ensure!(!block.is_air(), "the {chunk:?} the server sent is empty");
+        // Poll for that instead of checking once: under load the next update can lag past a
+        // fixed wait, and a chunk that is merely not decoded yet is not an unreadable chunk.
+        // A chunk that never decodes, or that is genuinely empty, still fails, after the poll.
+        const DECODE_TIMEOUT: Duration = Duration::from_secs(10);
+        let deadline = Instant::now() + DECODE_TIMEOUT;
+        loop {
+            let mut unreadable = None;
+            let mut empty = None;
+            {
+                let world = self.client.world()?;
+                let world = world.read();
+                for chunk in chunks {
+                    // The overworld has bedrock at the bottom of every column.
+                    let bottom = BlockPos::new(chunk.x * 16, world.chunks.min_y(), chunk.z * 16);
+                    match world.get_block_state(bottom) {
+                        None => {
+                            unreadable.get_or_insert(*chunk);
+                        }
+                        Some(block) if block.is_air() => {
+                            empty.get_or_insert(*chunk);
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+            if let Some(chunk) = unreadable {
+                if Instant::now() >= deadline {
+                    bail!("the client cannot read the {chunk:?} it was sent");
+                }
+            } else if let Some(chunk) = empty {
+                bail!("the {chunk:?} the server sent is empty");
+            } else {
+                return Ok(());
+            }
+            self.next_event().await?;
         }
-        Ok(())
     }
 
     /// Keeps playing for `duration` and calls `on_tick` after every client tick.
@@ -1138,14 +1161,47 @@ impl Session {
         self.client.walk(WalkDirection::Forward);
         let started = Instant::now();
         let mut last_jump = Instant::now();
+        // Only jump to climb toward a target above. Jumping at a target below
+        // keeps the player in a treetop canopy instead of walking off it.
+        let climb = target.y > from.y + 1.0;
         while started.elapsed() < duration {
-            if last_jump.elapsed() >= Duration::from_millis(400) {
+            if climb && last_jump.elapsed() >= Duration::from_millis(400) {
                 self.client.jump();
                 last_jump = Instant::now();
             }
             self.next_event().await?;
         }
         self.client.walk(WalkDirection::None);
+        Ok(())
+    }
+
+    /// Tries the eight compass directions, walking without jumping, until the
+    /// player has dropped at least two blocks or moved two blocks sideways.
+    /// A spawn on a treetop is a leaf wall in most directions, so a single
+    /// blind walk just presses against leaves; one direction leads off the
+    /// canopy. Returns once any direction has made progress.
+    async fn walk_off_ledge(&mut self) -> Result<()> {
+        let start = self.client.position()?;
+        for yaw in (0..360).step_by(45).map(|yaw| yaw as f32) {
+            self.client.set_direction(yaw, 0.0)?;
+            self.client.walk(WalkDirection::Forward);
+            let started = Instant::now();
+            let mut progressed = false;
+            while started.elapsed() < Duration::from_millis(1500) {
+                let position = self.client.position()?;
+                if position.y < start.y - 1.5
+                    || (position - start).horizontal_distance_squared() >= 4.0
+                {
+                    progressed = true;
+                    break;
+                }
+                self.next_event().await?;
+            }
+            self.client.walk(WalkDirection::None);
+            if progressed {
+                return Ok(());
+            }
+        }
         Ok(())
     }
 
@@ -1263,14 +1319,25 @@ impl Session {
                 if !candidates.is_empty() {
                     break;
                 }
+                eprintln!(
+                    "[mine] round {round} attempt {attempt}: no candidate near {feet:?}, block under feet {:?}",
+                    self.block_state(feet.down(1)).ok()
+                );
                 if attempt + 1 < 16 {
-                    if let Some(target) = self.find_dirt_far().await? {
+                    if attempt == 0 {
+                        // First try to get down to the ground: a spawn on a
+                        // treetop has no reachable dirt until the player falls.
+                        self.walk_off_ledge().await?;
+                    } else if let Some(target) = self.find_dirt_far().await? {
+                        eprintln!("[mine] homing to dirt at {target:?}");
                         // Home in short walks, rescanning between them: a long blind
                         // walk overshoots the target on slopes and tree tops.
                         self.walk_toward(target, Duration::from_millis(1500)).await?;
                     } else {
+                        eprintln!("[mine] no dirt in wide scan; walking blind");
                         self.walk_forward(Duration::from_millis(2000)).await?;
                     }
+                    eprintln!("[mine] now at {:?}", self.client.position()?);
                 }
             }
             if candidates.is_empty() {
@@ -1407,7 +1474,11 @@ impl Session {
                 break;
             }
             if attempt + 1 < 8 {
-                self.walk_forward(Duration::from_millis(3500)).await?;
+                if attempt == 0 {
+                    self.walk_off_ledge().await?;
+                } else {
+                    self.walk_forward(Duration::from_millis(3500)).await?;
+                }
             }
         }
         candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
