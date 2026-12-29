@@ -198,7 +198,7 @@ pumpkin-host-bindings = { path = "crates/pumpkin-host-bindings", default-feature
 pumpkin-world = { path = "crates/pumpkin-world", default-features = false }
 quote = { version = "1.0", default-features = false, features = ["proc-macro"] }
 rand = { version = "0.10.2", default-features = false, features = ["std", "std_rng", "thread_rng"] }
-rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["std", "encoding"] }
+rsa = { version = "0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
 ed25519-dalek = { version = "3.0", default-features = false, features = ["fast"] }
 hex = { version = "0.4", default-features = false, features = ["std"] }
 rustc-hash = { version = "2.1.3", default-features = false, features = ["std"] }

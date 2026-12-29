@@ -3,7 +3,7 @@ use std::time::Instant;
 use num_bigint::BigInt;
 use pumpkin_protocol::java::client::login::CEncryptionRequest;
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
+use rsa::{Pkcs1v15Encrypt, PrivateKey as RsaPrivateKey};
 use sha1::Sha1;
 use sha2::Digest;
 use tracing::{debug, error};
