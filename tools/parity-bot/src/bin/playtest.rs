@@ -1089,7 +1089,17 @@ impl Session {
             }
         })
         .await
-        .unwrap_or_else(|_| bail!("waited {timeout:?} for a block update at {pos:?}"))
+        .unwrap_or_else(|_| {
+            let last = self
+                .seen
+                .block_updates
+                .iter()
+                .rev()
+                .find(|(at, _)| *at == pos)
+                .map(|(_, state)| format!("{state:?}"))
+                .unwrap_or_else(|| "no update at all".to_string());
+            bail!("waited {timeout:?} for a block update at {pos:?} (last seen there: {last})")
+        })
     }
 
     async fn wait_for_inventory(
@@ -1271,6 +1281,7 @@ impl Session {
                 bail!("no dirt or grass block within reach of {feet:?}");
             }
             candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+            eprintln!("[mine] round {round}: {} candidate(s) near {feet:?}", candidates.len());
 
             let before = self.dirt_count()?;
             for (_, pos, kind) in candidates {
@@ -1445,12 +1456,18 @@ impl Session {
             self.client
                 .set_selected_hotbar_slot((slot - *hotbar.start()) as u8);
             self.observe(Duration::from_millis(200), |_| Ok(())).await?;
+            eprintln!("[place] interacting with top of {support:?}, placing at {placed:?}");
             self.client.block_interact(support);
-            self.wait_for_block_update(placed, Duration::from_secs(10), |state| {
-                BlockKind::from(*state) == BlockKind::Dirt
-            })
-            .await
-            .with_context(|| format!("placed dirt at {placed:?} but the server never confirmed it"))?;
+            if let Err(error) = self
+                .wait_for_block_update(placed, Duration::from_secs(10), |state| {
+                    BlockKind::from(*state) == BlockKind::Dirt
+                })
+                .await
+            {
+                eprintln!("[place] {placed:?} unconfirmed ({error:#}); trying the next candidate");
+                continue;
+            }
+            eprintln!("[place] server confirmed dirt at {placed:?}");
             self.wait_for_inventory(
                 "the held dirt stack to shrink by one",
                 Duration::from_secs(10),
