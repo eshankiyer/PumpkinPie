@@ -1208,132 +1208,145 @@ impl Session {
     /// inventory shows it. `ServerLevel` drops dirt for both blocks
     /// (`DirtBlock` / `GrassBlock` loot tables).
     async fn mine_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
-        let mut candidates: Vec<(f64, BlockPos, BlockKind)> = Vec::new();
-        let mut feet = BlockPos::from(self.client.position()?);
-        for attempt in 0..16 {
-            self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-                .await?;
-            feet = BlockPos::from(self.client.position()?);
-            let eye = self.client.position()?.up(1.62);
-            candidates.clear();
-            {
-                let world = self.client.world()?;
-                let world = world.read();
-                for dy in -5..=0 {
-                    for dx in -6..=6 {
-                        for dz in -6..=6 {
-                            if dx == 0 && dz == 0 && dy <= 0 {
-                                continue; // the block under the feet, or the player's own
-                            }
-                            let pos = feet + BlockPos::new(dx, dy, dz);
-                            let Some(state) = world.get_block_state(pos) else {
-                                continue;
-                            };
-                            let kind = BlockKind::from(state);
-                            if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
-                                continue;
-                            }
-                            let above = world.get_block_state(pos.up(1));
-                            // Grass under a snow layer counts: mining it pops the snow off.
-                            if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
-                                continue;
-                            }
-                            let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                            let distance = eye.distance_to(center);
-                            if distance <= 3.8 {
-                                candidates.push((distance, pos, kind));
+        // A bad spawn (tree top, leaf-covered dirt) can defeat one scan; walk
+        // on and try again rather than bailing on the first round.
+        for round in 0..4 {
+            let mut candidates: Vec<(f64, BlockPos, BlockKind)> = Vec::new();
+            let mut feet = BlockPos::from(self.client.position()?);
+            for attempt in 0..16 {
+                self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
+                    .await?;
+                feet = BlockPos::from(self.client.position()?);
+                let eye = self.client.position()?.up(1.62);
+                candidates.clear();
+                {
+                    let world = self.client.world()?;
+                    let world = world.read();
+                    for dy in -5..=0 {
+                        for dx in -6..=6 {
+                            for dz in -6..=6 {
+                                if dx == 0 && dz == 0 && dy <= 0 {
+                                    continue; // the block under the feet, or the player's own
+                                }
+                                let pos = feet + BlockPos::new(dx, dy, dz);
+                                let Some(state) = world.get_block_state(pos) else {
+                                    continue;
+                                };
+                                let kind = BlockKind::from(state);
+                                if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
+                                    continue;
+                                }
+                                let above = world.get_block_state(pos.up(1));
+                                // Grass under a snow layer counts: mining it pops the snow off.
+                                if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
+                                    continue;
+                                }
+                                let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
+                                let distance = eye.distance_to(center);
+                                if distance <= 3.8 {
+                                    candidates.push((distance, pos, kind));
+                                }
                             }
                         }
                     }
                 }
+                if !candidates.is_empty() {
+                    break;
+                }
+                if attempt + 1 < 16 {
+                    if let Some(target) = self.find_dirt_far().await? {
+                        // Home in short walks, rescanning between them: a long blind
+                        // walk overshoots the target on slopes and tree tops.
+                        self.walk_toward(target, Duration::from_millis(1500)).await?;
+                    } else {
+                        self.walk_forward(Duration::from_millis(2000)).await?;
+                    }
+                }
             }
-            if !candidates.is_empty() {
-                break;
-            }
-            if attempt + 1 < 16 {
-                if let Some(target) = self.find_dirt_far().await? {
-                    // Home in short walks, rescanning between them: a long blind
-                    // walk overshoots the target on slopes and tree tops.
-                    self.walk_toward(target, Duration::from_millis(1500)).await?;
-                } else {
+            if candidates.is_empty() {
+                if round + 1 < 4 {
                     self.walk_forward(Duration::from_millis(2000)).await?;
+                    continue;
                 }
+                bail!("no dirt or grass block within reach of {feet:?}");
             }
-        }
-        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-        ensure!(!candidates.is_empty(), "no dirt or grass block within reach of {feet:?}");
+            candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-        let before = self.dirt_count()?;
-        for (_, pos, kind) in candidates {
-            let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-            self.client.look_at(center);
-            // Aim first: `start_mining` breaks the block the crosshair is on.
-            let aimed = tokio::time::timeout(Duration::from_secs(3), async {
-                loop {
-                    if let Ok(HitResult::Block(hit)) = self.client.hit_result() {
-                        if hit.block_pos == pos {
-                            return Ok::<(), anyhow::Error>(());
-                        }
-                    }
-                    self.next_event().await?;
-                }
-            })
-            .await;
-            if aimed.is_err() {
-                continue;
-            }
-            self.client.start_mining(pos);
-            // Dirt by hand takes about a second; allow for a slow server.
-            let broken = tokio::time::timeout(Duration::from_secs(30), async {
-                loop {
-                    if let Ok(state) = self.block_state(pos) {
-                        if state.is_air() && !self.client.is_mining() {
-                            return Ok::<(), anyhow::Error>(());
-                        }
-                    }
-                    if self.seen.block_updates.iter().any(|(at, state)| {
-                        *at == pos && state.is_air()
-                    }) {
-                        return Ok::<(), anyhow::Error>(());
-                    }
-                    self.next_event().await?;
-                }
-            })
-            .await;
-            if broken.is_err() {
-                continue;
-            }
-            // The drop lands at the block; chase it until it is picked up.
-            // Another player standing near spawn (PlaytestStay) can pick the
-            // drop up first, or it can roll somewhere awkward, so keep
-            // walking into pickup range instead of standing still, and try
-            // the next candidate if this one never arrives.
-            let mut picked_up = false;
-            for _ in 0..12 {
-                let from = self.client.position()?;
-                let delta = center - from;
-                let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
-                self.client.set_direction(yaw, 0.0)?;
-                self.client.walk(WalkDirection::Forward);
-                let got = tokio::time::timeout(Duration::from_secs(1), async {
+            let before = self.dirt_count()?;
+            for (_, pos, kind) in candidates {
+                let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
+                self.client.look_at(center);
+                // Aim first: `start_mining` breaks the block the crosshair is on.
+                let aimed = tokio::time::timeout(Duration::from_secs(3), async {
                     loop {
-                        if self.dirt_count()? == before + 1 {
+                        if let Ok(HitResult::Block(hit)) = self.client.hit_result() {
+                            if hit.block_pos == pos {
+                                return Ok::<(), anyhow::Error>(());
+                            }
+                        }
+                        self.next_event().await?;
+                    }
+                })
+                .await;
+                if aimed.is_err() {
+                    continue;
+                }
+                self.client.start_mining(pos);
+                // Dirt by hand takes about a second; allow for a slow server.
+                let broken = tokio::time::timeout(Duration::from_secs(30), async {
+                    loop {
+                        if let Ok(state) = self.block_state(pos) {
+                            if state.is_air() && !self.client.is_mining() {
+                                return Ok::<(), anyhow::Error>(());
+                            }
+                        }
+                        if self.seen.block_updates.iter().any(|(at, state)| {
+                            *at == pos && state.is_air()
+                        }) {
                             return Ok::<(), anyhow::Error>(());
                         }
                         self.next_event().await?;
                     }
                 })
                 .await;
-                self.client.walk(WalkDirection::None);
-                if got.is_ok() {
-                    picked_up = true;
-                    break;
+                if broken.is_err() {
+                    continue;
                 }
+                // The drop lands at the block; chase it until it is picked up.
+                // Another player standing near spawn (PlaytestStay) can pick the
+                // drop up first, or it can roll somewhere awkward, so keep
+                // walking into pickup range instead of standing still, and try
+                // the next candidate if this one never arrives.
+                let mut picked_up = false;
+                for _ in 0..12 {
+                    let from = self.client.position()?;
+                    let delta = center - from;
+                    let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
+                    self.client.set_direction(yaw, 0.0)?;
+                    self.client.walk(WalkDirection::Forward);
+                    let got = tokio::time::timeout(Duration::from_secs(1), async {
+                        loop {
+                            if self.dirt_count()? == before + 1 {
+                                return Ok::<(), anyhow::Error>(());
+                            }
+                            self.next_event().await?;
+                        }
+                    })
+                    .await;
+                    self.client.walk(WalkDirection::None);
+                    if got.is_ok() {
+                        picked_up = true;
+                        break;
+                    }
+                }
+                if picked_up {
+                    return Ok((pos, kind));
+                }
+                eprintln!("broke {kind:?} at {pos:?} but the dirt never arrived; trying another block");
             }
-            if picked_up {
-                return Ok((pos, kind));
+            if round + 1 < 4 {
+                self.walk_forward(Duration::from_millis(2000)).await?;
             }
-            eprintln!("broke {kind:?} at {pos:?} but the dirt never arrived; trying another block");
         }
         bail!("could not break a dirt or grass block within reach")
     }
