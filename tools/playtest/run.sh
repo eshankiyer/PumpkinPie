@@ -66,24 +66,28 @@ else
 fi
 
 # The restart scenario needs the server stopped and rebooted on the same world folder, which
-# --addr cannot do. Omit it there (and, with no explicit selection, the survival scenarios too,
-# which the shared creative oracle cannot exercise).
+# --addr cannot do, and the survival scenarios need a survival world, which the shared
+# creative oracle is not. Omit all but the three scenarios that need neither there.
 RESTART="tier1_restart_world_persists"
+REMOTE_OK=(tier1_join_spawn_solid_ground tier1_stay_connected_short tier1_rejoin_same_position)
 if (( REMOTE == 1 )); then
   if (( ${#SELECT_NAMES[@]} == 0 )); then
-    SELECT=(--scenario tier1_join_spawn_solid_ground --scenario tier1_stay_connected_short --scenario tier1_rejoin_same_position)
+    SELECT=()
+    for name in "${REMOTE_OK[@]}"; do SELECT+=(--scenario "$name"); done
     echo "[playtest] --addr: running only the scenarios that need neither a restart nor survival; omitting tier2_break_dirt_pick_up, tier2_place_block, tier1_rejoin_same_inventory, $RESTART"
   else
     FILTERED=()
     for name in "${SELECT_NAMES[@]}"; do
-      if [[ "$name" == "$RESTART" ]]; then
-        echo "[playtest] --addr: omitting $RESTART (it needs the server restarted)" >&2
+      ok=0
+      for allowed in "${REMOTE_OK[@]}"; do [[ "$name" == "$allowed" ]] && ok=1; done
+      if (( ok == 0 )); then
+        echo "[playtest] --addr: omitting $name (it needs a restart or a survival world)" >&2
       else
         FILTERED+=(--scenario "$name")
       fi
     done
     SELECT=("${FILTERED[@]}")
-    (( ${#SELECT[@]} > 0 )) || die "--addr: no scenarios left after omitting $RESTART"
+    (( ${#SELECT[@]} > 0 )) || die "--addr: no scenarios left after omitting the restart and survival scenarios"
   fi
 fi
 WANT_RESTART=0
@@ -135,6 +139,10 @@ boot_server() { # starts the server in $SCRATCH/server and waits for its port
 seed = "1784236824834363978"
 spawn_protection_radius = 0
 default_gamemode = "Survival"
+# No Mojang key fetch at startup: the background fetch intermittently aborts the
+# whole process in glibc getaddrinfo (IN6_IS_ADDR_V4MAPPED assertion). Offline
+# playtests do not need chat reports, and validate() requires online_mode for them.
+allow_chat_reports = false
 
 [telemetry]
 enabled = false
@@ -146,6 +154,7 @@ encryption = false
 
 [networking.bedrock]
 enabled = false
+online_mode = false
 
 [networking.query]
 enabled = false
