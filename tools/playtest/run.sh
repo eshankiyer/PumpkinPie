@@ -184,7 +184,9 @@ spawn-protection=0
 view-distance=10
 simulation-distance=10
 EOF
-    ( cd "$SCRATCH/server" && exec java -jar "$VANILLA_JAR" nogui ) </dev/null >"$SCRATCH/server.log" 2>&1 &
+    # preferIPv4Stack: this sandbox's glibc intermittently aborts in getaddrinfo
+    # (IN6_IS_ADDR_V4MAPPED assertion) on the startup DNS lookup; IPv4 avoids it.
+    ( cd "$SCRATCH/server" && exec java -Djava.net.preferIPv4Stack=true -jar "$VANILLA_JAR" nogui ) </dev/null >"$SCRATCH/server.log" 2>&1 &
   fi
   SERVER_PID=$!
   deadline=$((SECONDS + BOOT_TIMEOUT))
