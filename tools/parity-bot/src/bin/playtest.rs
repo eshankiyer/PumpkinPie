@@ -414,7 +414,7 @@ async fn place_block(context: PlayContext) -> Result<String> {
 /// The inventory is the part of the player file `tier1_rejoin_same_position`
 /// does not check.
 async fn rejoin_same_inventory(context: PlayContext) -> Result<String> {
-    const NAME: &str = "PlaytestInventory";
+    const NAME: &str = "PlaytestInv";
 
     let mut session = Session::join(&context.server, NAME).await?;
     session.settle().await?;
@@ -543,10 +543,13 @@ async fn restart_world_persists(context: PlayContext) -> Result<String> {
         session
             .wait_for_chunks(&Session::around_chunks(session.client.position()?))
             .await?;
+        // Dirt, or GrassBlock if grass spread converted it while the server
+        // was up: either way the block phase 1 placed was saved. Air (or
+        // anything else) would mean the save was lost.
+        let after = session.block_kind(placed)?;
         ensure!(
-            session.block_kind(placed)? == BlockKind::Dirt,
-            "after the restart, {placed:?} is {:?}, not the dirt phase 1 placed",
-            session.block_kind(placed)?
+            after == BlockKind::Dirt || after == BlockKind::GrassBlock,
+            "after the restart, {placed:?} is {after:?}, not the dirt phase 1 placed"
         );
         session
             .wait_for_inventory(
@@ -582,6 +585,8 @@ async fn restart_world_persists(context: PlayContext) -> Result<String> {
     let mut session = Session::join(&context.server, NAME).await?;
     session.settle().await?;
     session.ensure_survival()?;
+    // Two dirt: one to place, one to keep, so the inventory phase 2 checks is not empty.
+    session.mine_one_dirt().await?;
     session.mine_one_dirt().await?;
     let placed = session.place_dirt_on_top().await?;
     let position = session.settle().await?;
@@ -1113,6 +1118,76 @@ impl Session {
             .collect()
     }
 
+    /// Walks toward `target` for `duration`, then stops. Used to reach a
+    /// dirt block the wide scan found but the local scan cannot reach yet.
+    async fn walk_toward(&mut self, target: Vec3, duration: Duration) -> Result<()> {
+        let from = self.client.position()?;
+        let delta = target - from;
+        let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
+        self.client.set_direction(yaw, 0.0)?;
+        self.client.walk(WalkDirection::Forward);
+        let started = Instant::now();
+        while started.elapsed() < duration {
+            self.next_event().await?;
+        }
+        self.client.walk(WalkDirection::None);
+        Ok(())
+    }
+
+    /// Walks straight ahead for `duration`, in whatever direction the client
+    /// currently faces, then stops. Spawn can be on a treetop or a pond, so
+    /// the block scans below walk on when the first spot has nothing usable.
+    async fn walk_forward(&mut self, duration: Duration) -> Result<()> {
+        let direction = self.client.direction()?;
+        self.client.set_direction(direction.y_rot() + 90.0, 0.0)?;
+        self.client.walk(WalkDirection::Forward);
+        let started = Instant::now();
+        while started.elapsed() < duration {
+            self.next_event().await?;
+        }
+        self.client.walk(WalkDirection::None);
+        Ok(())
+    }
+
+    /// The nearest dirt or grass block with air above it in a wide box
+    /// around the player, if any: the target to walk toward when nothing is
+    /// within reach. `None` when even the wide box has nothing usable.
+    async fn find_dirt_far(&mut self) -> Result<Option<Vec3>> {
+        self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
+            .await?;
+        let feet = BlockPos::from(self.client.position()?);
+        let mut best: Option<(f64, Vec3)> = None;
+        {
+            let world = self.client.world()?;
+            let world = world.read();
+            for dy in -16..=2 {
+                for dx in -20..=20 {
+                    for dz in -20..=20 {
+                        let pos = feet + BlockPos::new(dx, dy, dz);
+                        let Some(state) = world.get_block_state(pos) else {
+                            continue;
+                        };
+                        let kind = BlockKind::from(state);
+                        if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
+                            continue;
+                        }
+                        let above = world.get_block_state(pos.up(1));
+                        // Grass under a snow layer counts: mining it pops the snow off.
+                        if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
+                            continue;
+                        }
+                        let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
+                        let distance = self.client.position()?.distance_to(center);
+                        if best.as_ref().is_none_or(|(best_distance, _)| distance < *best_distance) {
+                            best = Some((distance, center));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(best.map(|(_, center)| center))
+    }
+
     /// Mines one dirt or grass block beside the player by hand, walks to the
     /// drop, and waits until exactly one more dirt is in the inventory.
     /// Returns the block that was broken and what it was.
@@ -1123,38 +1198,53 @@ impl Session {
     /// inventory shows it. `ServerLevel` drops dirt for both blocks
     /// (`DirtBlock` / `GrassBlock` loot tables).
     async fn mine_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
-        self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-            .await?;
-        let feet = BlockPos::from(self.client.position()?);
-        let eye = self.client.position()?.up(1.62);
         let mut candidates: Vec<(f64, BlockPos, BlockKind)> = Vec::new();
-        {
-            let world = self.client.world()?;
-            let world = world.read();
-            for dy in [-1, 0] {
-                for dx in -6..=6 {
-                    for dz in -6..=6 {
-                        if dx == 0 && dz == 0 && dy <= 0 {
-                            continue; // the block under the feet, or the player's own
-                        }
-                        let pos = feet + BlockPos::new(dx, dy, dz);
-                        let Some(state) = world.get_block_state(pos) else {
-                            continue;
-                        };
-                        let kind = BlockKind::from(state);
-                        if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
-                            continue;
-                        }
-                        let above = world.get_block_state(pos.up(1));
-                        if above.is_some_and(|state| !state.is_air()) {
-                            continue;
-                        }
-                        let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                        let distance = eye.distance_to(center);
-                        if distance <= 3.8 {
-                            candidates.push((distance, pos, kind));
+        let mut feet = BlockPos::from(self.client.position()?);
+        for attempt in 0..8 {
+            self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
+                .await?;
+            feet = BlockPos::from(self.client.position()?);
+            let eye = self.client.position()?.up(1.62);
+            candidates.clear();
+            {
+                let world = self.client.world()?;
+                let world = world.read();
+                for dy in -5..=0 {
+                    for dx in -6..=6 {
+                        for dz in -6..=6 {
+                            if dx == 0 && dz == 0 && dy <= 0 {
+                                continue; // the block under the feet, or the player's own
+                            }
+                            let pos = feet + BlockPos::new(dx, dy, dz);
+                            let Some(state) = world.get_block_state(pos) else {
+                                continue;
+                            };
+                            let kind = BlockKind::from(state);
+                            if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
+                                continue;
+                            }
+                            let above = world.get_block_state(pos.up(1));
+                            // Grass under a snow layer counts: mining it pops the snow off.
+                            if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
+                                continue;
+                            }
+                            let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
+                            let distance = eye.distance_to(center);
+                            if distance <= 3.8 {
+                                candidates.push((distance, pos, kind));
+                            }
                         }
                     }
+                }
+            }
+            if !candidates.is_empty() {
+                break;
+            }
+            if attempt + 1 < 8 {
+                if let Some(target) = self.find_dirt_far().await? {
+                    self.walk_toward(target, Duration::from_millis(4000)).await?;
+                } else {
+                    self.walk_forward(Duration::from_millis(3500)).await?;
                 }
             }
         }
@@ -1201,25 +1291,37 @@ impl Session {
             if broken.is_err() {
                 continue;
             }
-            // The drop lands at the block; walk into pickup range of it.
-            let from = self.client.position()?;
-            let delta = center - from;
-            let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
-            self.client.set_direction(yaw, 0.0)?;
-            self.client.walk(WalkDirection::Forward);
-            let started = Instant::now();
-            while started.elapsed() < Duration::from_millis(1200) {
-                self.next_event().await?;
+            // The drop lands at the block; chase it until it is picked up.
+            // Another player standing near spawn (PlaytestStay) can pick the
+            // drop up first, or it can roll somewhere awkward, so keep
+            // walking into pickup range instead of standing still, and try
+            // the next candidate if this one never arrives.
+            let mut picked_up = false;
+            for _ in 0..12 {
+                let from = self.client.position()?;
+                let delta = center - from;
+                let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
+                self.client.set_direction(yaw, 0.0)?;
+                self.client.walk(WalkDirection::Forward);
+                let got = tokio::time::timeout(Duration::from_secs(1), async {
+                    loop {
+                        if self.dirt_count()? == before + 1 {
+                            return Ok::<(), anyhow::Error>(());
+                        }
+                        self.next_event().await?;
+                    }
+                })
+                .await;
+                self.client.walk(WalkDirection::None);
+                if got.is_ok() {
+                    picked_up = true;
+                    break;
+                }
             }
-            self.client.walk(WalkDirection::None);
-            self.wait_for_inventory(
-                "the dropped dirt to be picked up",
-                Duration::from_secs(30),
-                |counts| counts.get("Dirt").copied().unwrap_or(0) == before + 1,
-            )
-            .await
-            .with_context(|| format!("broke {kind:?} at {pos:?} but the dirt never arrived"))?;
-            return Ok((pos, kind));
+            if picked_up {
+                return Ok((pos, kind));
+            }
+            eprintln!("broke {kind:?} at {pos:?} but the dirt never arrived; trying another block");
         }
         bail!("could not break a dirt or grass block within reach")
     }
@@ -1228,39 +1330,48 @@ impl Session {
     /// waits for the server to confirm it and for the held stack to shrink.
     /// Returns the position the dirt ended up in.
     async fn place_dirt_on_top(&mut self) -> Result<BlockPos> {
-        self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-            .await?;
-        let feet = BlockPos::from(self.client.position()?);
-        let eye = self.client.position()?.up(1.62);
         let mut candidates: Vec<(f64, BlockPos)> = Vec::new();
-        {
-            let world = self.client.world()?;
-            let world = world.read();
-            for dy in [-1, 0] {
-                for dx in -4..=4 {
-                    for dz in -4..=4 {
-                        if dx == 0 && dz == 0 {
-                            continue; // under the feet, or the player's own block
-                        }
-                        let support = feet + BlockPos::new(dx, dy, dz);
-                        let Some(state) = world.get_block_state(support) else {
-                            continue;
-                        };
-                        if state.is_air() || state.collision_shape(support).is_empty() {
-                            continue;
-                        }
-                        let above = world.get_block_state(support.up(1));
-                        if above.is_some_and(|state| !state.is_air()) {
-                            continue;
-                        }
-                        let placed = support.up(1);
-                        let center = placed.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                        let distance = eye.distance_to(center);
-                        if distance <= 3.8 {
-                            candidates.push((distance, support));
+        for attempt in 0..8 {
+            self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
+                .await?;
+            let feet = BlockPos::from(self.client.position()?);
+            let eye = self.client.position()?.up(1.62);
+            candidates.clear();
+            {
+                let world = self.client.world()?;
+                let world = world.read();
+                for dy in [-1, 0] {
+                    for dx in -4..=4 {
+                        for dz in -4..=4 {
+                            if dx == 0 && dz == 0 {
+                                continue; // under the feet, or the player's own block
+                            }
+                            let support = feet + BlockPos::new(dx, dy, dz);
+                            let Some(state) = world.get_block_state(support) else {
+                                continue;
+                            };
+                            if state.is_air() || state.collision_shape(support).is_empty() {
+                                continue;
+                            }
+                            let above = world.get_block_state(support.up(1));
+                            if above.is_some_and(|state| !state.is_air()) {
+                                continue;
+                            }
+                            let placed = support.up(1);
+                            let center = placed.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
+                            let distance = eye.distance_to(center);
+                            if distance <= 3.8 {
+                                candidates.push((distance, support));
+                            }
                         }
                     }
                 }
+            }
+            if !candidates.is_empty() {
+                break;
+            }
+            if attempt + 1 < 8 {
+                self.walk_forward(Duration::from_millis(3500)).await?;
             }
         }
         candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
