@@ -388,11 +388,7 @@ async fn place_block(context: PlayContext) -> Result<String> {
 
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    let mut session = Session::join(&context.server, NAME).await?;
-    session.settle().await?;
-    session
-        .wait_for_chunks(&Session::around_chunks(session.client.position()?))
-        .await?;
+    let session = Session::join_with_chunks(&context.server, NAME).await?;
     ensure!(
         session.block_kind(placed)? == BlockKind::Dirt,
         "after rejoining, {placed:?} is {:?}, not dirt",
@@ -433,11 +429,7 @@ async fn rejoin_same_inventory(context: PlayContext) -> Result<String> {
 
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    let mut session = Session::join(&context.server, NAME).await?;
-    session.settle().await?;
-    session
-        .wait_for_chunks(&Session::around_chunks(session.client.position()?))
-        .await?;
+    let mut session = Session::join_with_chunks(&context.server, NAME).await?;
     let after = session
         .wait_for_inventory("the inventory to come back", Duration::from_secs(10), |counts| {
             *counts == before
@@ -821,6 +813,44 @@ impl Session {
                 ))
             })?;
         Ok(session)
+    }
+
+    /// Joins, settles, and waits for the chunks around the spawn, retrying
+    /// the whole join when a chunk never decodes. A server that sends chunk
+    /// data before the client has processed its chunk-cache-center packet
+    /// can make Azalea drop that chunk for good, so a fresh join is the
+    /// only recovery; the dropped chunk is never resent.
+    async fn join_with_chunks(server: &str, name: &str) -> Result<Self> {
+        let mut last_error = None;
+        for _attempt in 0..3 {
+            let mut session = match Self::join(server, name).await {
+                Ok(session) => session,
+                Err(error) => {
+                    last_error = Some(error);
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+            };
+            let outcome = async {
+                session.settle().await?;
+                session
+                    .wait_for_chunks(&Self::around_chunks(session.client.position()?))
+                    .await
+            }
+            .await;
+            match outcome {
+                Ok(()) => return Ok(session),
+                Err(error) => {
+                    last_error = Some(error);
+                    let _ = session.leave().await;
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
+        match last_error {
+            Some(error) => Err(error.context("joining with the chunks around the spawn")),
+            None => bail!("joining with the chunks around the spawn"),
+        }
     }
 
     /// Records the next event. Being disconnected is an error, whatever the scenario waits for.
