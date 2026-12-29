@@ -1127,7 +1127,12 @@ impl Session {
         self.client.set_direction(yaw, 0.0)?;
         self.client.walk(WalkDirection::Forward);
         let started = Instant::now();
+        let mut last_jump = Instant::now();
         while started.elapsed() < duration {
+            if last_jump.elapsed() >= Duration::from_millis(400) {
+                self.client.jump();
+                last_jump = Instant::now();
+            }
             self.next_event().await?;
         }
         self.client.walk(WalkDirection::None);
@@ -1139,10 +1144,15 @@ impl Session {
     /// the block scans below walk on when the first spot has nothing usable.
     async fn walk_forward(&mut self, duration: Duration) -> Result<()> {
         let direction = self.client.direction()?;
-        self.client.set_direction(direction.y_rot() + 90.0, 0.0)?;
+        self.client.set_direction(direction.y_rot(), 0.0)?;
         self.client.walk(WalkDirection::Forward);
         let started = Instant::now();
+        let mut last_jump = Instant::now();
         while started.elapsed() < duration {
+            if last_jump.elapsed() >= Duration::from_millis(400) {
+                self.client.jump();
+                last_jump = Instant::now();
+            }
             self.next_event().await?;
         }
         self.client.walk(WalkDirection::None);
@@ -1200,7 +1210,7 @@ impl Session {
     async fn mine_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
         let mut candidates: Vec<(f64, BlockPos, BlockKind)> = Vec::new();
         let mut feet = BlockPos::from(self.client.position()?);
-        for attempt in 0..8 {
+        for attempt in 0..16 {
             self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
                 .await?;
             feet = BlockPos::from(self.client.position()?);
@@ -1240,11 +1250,13 @@ impl Session {
             if !candidates.is_empty() {
                 break;
             }
-            if attempt + 1 < 8 {
+            if attempt + 1 < 16 {
                 if let Some(target) = self.find_dirt_far().await? {
-                    self.walk_toward(target, Duration::from_millis(4000)).await?;
+                    // Home in short walks, rescanning between them: a long blind
+                    // walk overshoots the target on slopes and tree tops.
+                    self.walk_toward(target, Duration::from_millis(1500)).await?;
                 } else {
-                    self.walk_forward(Duration::from_millis(3500)).await?;
+                    self.walk_forward(Duration::from_millis(2000)).await?;
                 }
             }
         }
