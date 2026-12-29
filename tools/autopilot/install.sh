@@ -35,14 +35,23 @@ git config --system --get-all safe.directory | grep -qx '*' || git config --syst
 
 echo "==> supervisor files -> $OPT (root-owned; agents cannot edit their own judge)"
 install -d -m 755 $OPT $OPT/prompts
-install -m 755 "$SRC"/autopilot.py "$SRC"/gate.sh "$SRC"/run-claude.sh "$SRC"/usage-probe.sh $OPT/
-install -m 644 "$SRC"/claude-settings.json $OPT/
+install -m 755 "$SRC"/autopilot.py "$SRC"/muse.py "$SRC"/gate.sh "$SRC"/run-claude.sh "$SRC"/usage-probe.sh $OPT/
+install -m 644 "$SRC"/claude-settings.json "$SRC"/claude-review-settings.json $OPT/
 install -m 644 "$SRC"/prompts/*.md $OPT/prompts/
 install -m 755 "$SRC"/pumpkinpie-autopilot /usr/local/bin/pumpkinpie-autopilot
 install -m 644 "$SRC"/systemd/*.service /etc/systemd/system/
 [ -f $ETC/config.env ] || install -o root -g pp -m 640 "$SRC"/config.example.env $ETC/config.env
 [ -f $ETC/claude.env ] || install -o root -g pp -m 640 /dev/null $ETC/claude.env
 chown root:ppwork $ETC/claude.env; chmod 640 $ETC/claude.env
+
+echo "==> Muse's runner -> /opt/muse-coder (shared by every autopilot on this machine; root-owned)"
+install -d -m 755 /opt/muse-coder
+install -m 755 "$SRC"/muse/muse-run /opt/muse-coder/
+install -m 644 "$SRC"/muse/result.py "$SRC"/muse/opencode.json "$SRC"/muse/agent-rw.md "$SRC"/muse/agent-ro.md "$SRC"/muse/package.json /opt/muse-coder/
+[ -f /opt/muse-coder/lock ] || install -m 644 /dev/null /opt/muse-coder/lock
+if [ ! -x /opt/muse-coder/node_modules/.bin/opencode ]; then
+  apt-get install -y -qq bubblewrap npm >/dev/null; (cd /opt/muse-coder && npm install --no-audit --no-fund >/dev/null)
+fi
 
 echo "==> push key (public half goes on GitHub as a write deploy key)"
 if [ ! -f $ETC/deploy_key ]; then

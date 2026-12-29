@@ -1,0 +1,138 @@
+{
+ "$schema": "https://opencode.ai/config.json",
+ "autoupdate": false,
+ "share": "disabled",
+ "snapshot": false,
+ "enabled_providers": [
+  "muse"
+ ],
+ "model": "muse/glimmer-1.5-30b",
+ "small_model": "muse/glimmer-1.5-30b",
+ "default_agent": "muse-rw",
+ "provider": {
+  "muse": {
+   "name": "Muse Glimmer 1.5 (llama.cpp)",
+   "npm": "@ai-sdk/openai-compatible",
+   "options": {
+    "baseURL": "{env:MUSE_URL}",
+    "apiKey": "local",
+    "timeout": 1800000
+   },
+   "models": {
+    "glimmer-1.5-30b": {
+     "name": "Muse Glimmer 1.5 30B",
+     "tool_call": true,
+     "reasoning": true,
+     "temperature": true,
+     "limit": {
+      "context": 60000,
+      "output": 12000
+     },
+     "options": {
+      "chat_template_kwargs": {
+       "reasoning_effort": "high"
+      }
+     }
+    }
+   }
+  }
+ },
+ "agent": {
+  "muse-rw": {
+   "description": "Works one autopilot task",
+   "mode": "primary",
+   "prompt": "{file:./agent-rw.md}",
+   "temperature": 0.6,
+   "steps": 250,
+   "permission": {
+    "*": "allow",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "task": "deny",
+    "skill": "deny",
+    "question": "deny",
+    "doom_loop": "deny",
+    "external_directory": "allow",
+    "bash": {
+     "*": "allow",
+     "git push*": "deny",
+     "git remote*": "deny",
+     "git config*": "deny",
+     "git switch*": "deny",
+     "git checkout -b*": "deny",
+     "git checkout -B*": "deny",
+     "git worktree*": "deny",
+     "git update-ref*": "deny",
+     "git branch -D*": "deny",
+     "git branch -f*": "deny",
+     "git reset --hard HEAD~*": "deny",
+     "sudo *": "deny",
+     "su *": "deny",
+     "ssh *": "deny",
+     "scp *": "deny",
+     "kubectl *": "deny",
+     "podman *": "deny",
+     "docker *": "deny",
+     "systemctl *": "deny",
+     "pkill *": "deny",
+     "killall *": "deny"
+    },
+    "edit": {
+     "*": "allow",
+     "*tools/autopilot/*": "deny",
+     "*.github/*": "deny",
+     "*.claude/*": "deny",
+     "*tools/run-tests.sh": "deny",
+     "*tools/clippy-gate*": "deny"
+    }
+   }
+  },
+  "muse-ro": {
+   "description": "Reads and judges; changes nothing",
+   "mode": "primary",
+   "prompt": "{file:./agent-ro.md}",
+   "temperature": 0.4,
+   "steps": 80,
+   "permission": {
+    "*": "allow",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "task": "deny",
+    "skill": "deny",
+    "question": "deny",
+    "doom_loop": "deny",
+    "external_directory": "allow",
+    "edit": "deny",
+    "bash": {
+     "*": "allow",
+     "git push*": "deny",
+     "git remote*": "deny",
+     "git config*": "deny",
+     "git switch*": "deny",
+     "git checkout -b*": "deny",
+     "git checkout -B*": "deny",
+     "git worktree*": "deny",
+     "git update-ref*": "deny",
+     "git branch -D*": "deny",
+     "git branch -f*": "deny",
+     "git reset --hard HEAD~*": "deny",
+     "sudo *": "deny",
+     "su *": "deny",
+     "ssh *": "deny",
+     "scp *": "deny",
+     "kubectl *": "deny",
+     "podman *": "deny",
+     "docker *": "deny",
+     "systemctl *": "deny",
+     "pkill *": "deny",
+     "killall *": "deny",
+     "cargo *": "deny",
+     "git commit*": "deny",
+     "git add*": "deny",
+     "git reset*": "deny",
+     "git stash*": "deny"
+    }
+   }
+  }
+ }
+}

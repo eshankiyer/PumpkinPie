@@ -21,6 +21,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from muse import Host, Muse
+
 INSTALL = Path(__file__).resolve().parent
 CONF = Path(os.environ.get("PP_CONFIG", "/etc/pumpkinpie-autopilot/config.env"))
 
@@ -65,6 +67,26 @@ DEFAULTS = {
     # emptied, and while less than MIN_FREE_GB is free on the disk, so are the others, the largest first. 0 = off.
     "CACHE_MAX_GB": "80",
     "MIN_FREE_GB": "150",
+    # Muse (muse.py): a free model on the home network does the groundwork, Claude what Muse can't and always the last review.
+    # 0 = everything by Claude, as before. MUSE_ROLES: which work it gets (worker, fix, audit, merge, planner).
+    "MUSE": "0",
+    "MUSE_URL": "http://127.0.0.1:8080",
+    "MUSE_RUN": "/opt/muse-coder/muse-run",
+    "MUSE_ROLES": "worker,fix,audit,merge",
+    "MUSE_SESSION_TIMEOUT": "5400",  # one session on a task; MUSE_CONTINUE more may follow
+    "MUSE_CONTINUE": "3",
+    "MUSE_FIX_TIMEOUT": "2700",      # one session on one finding
+    "MUSE_FILE_TIMEOUT": "900",      # one file of an audit or a merge
+    "MUSE_AUDIT_SECONDS": "28800",   # a whole audit
+    "MUSE_MERGE_SECONDS": "21600",   # all conflicts of one merge
+    "MUSE_HUNK_LINES": "150",        # a longer conflict is Claude's
+    "MUSE_REPAIRS": "2",             # rounds of repairs by Muse before Claude repairs
+    "MUSE_BACKLOG": "3",             # while Claude's share of the day is used up: branches prepared up to the last review
+    "MUSE_PASS_ENV": "VANILLA_DECOMPILE PUMPKIN_DECOMP CARGO_PROFILE_DEV_OPT_LEVEL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_OPT_LEVEL CARGO_PROFILE_TEST_DEBUG",
+    "VANILLA_DECOMPILE": "/srv/pumpkinpie/vanilla-src/decompiled",
+    "PUMPKIN_DECOMP": "/srv/pumpkinpie/vanilla-src/decompiled",
+    "CARGO_PROFILE_DEV_OPT_LEVEL": "1", "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
+    "CARGO_PROFILE_TEST_OPT_LEVEL": "1", "CARGO_PROFILE_TEST_DEBUG": "line-tables-only",
 }
 PROTECTED = ["tools/autopilot/*", ".github/*", ".claude/*", "tools/run-tests.sh", "tools/clippy-gate.*"]
 LIMIT_RE = re.compile(r"usage limit|session limit|weekly limit|rate.?limit|limit (reached|will reset|resets)|overloaded|credit balance", re.I)
@@ -72,7 +94,8 @@ AUTH_RE = re.compile(r"authentication|invalid api key|not logged in|oauth|401|pl
 TASK_SCHEMA = {"type": "object", "required": ["tasks"], "properties": {"tasks": {"type": "array", "items": {
     "type": "object", "required": ["id", "title", "subsystem", "detail", "acceptance"], "properties": {
         "id": {"type": "string"}, "title": {"type": "string"}, "subsystem": {"type": "string"},
-        "detail": {"type": "string"}, "acceptance": {"type": "string"}}}}}}
+        "detail": {"type": "string"}, "acceptance": {"type": "string"},
+        "needs": {"type": "string", "enum": ["small", "strong"]}}}}}}
 VERDICT_SCHEMA = {"type": "object", "required": ["verdict", "reasons"], "properties": {
     "verdict": {"type": "string", "enum": ["approve", "reject"]},
     "reasons": {"type": "array", "items": {"type": "string"}},
@@ -89,6 +112,10 @@ class NeedsHuman(Exception):
 
 class BudgetExhausted(Exception):
     pass
+
+
+class Interrupted(BudgetExhausted):
+    """A session ran into its time limit: what it left is kept and gone on with, like after the daily cap."""
 
 
 def load_cfg() -> dict:
@@ -151,6 +178,9 @@ def as_worker(cmd: list[str], cwd: Path | None = None, check: bool = True, timeo
     """Everything that executes repository code or edits a worktree runs as the unprivileged worker."""
     envs = [f"{k}={v}" for k, v in {"PP_ROOT": str(ROOT), **(env or {})}.items()]
     return sh(["sudo", "-n", "-H", "-u", C["WORKER_USER"], "env", *envs, *cmd], cwd=cwd, check=check, timeout=timeout)
+
+
+M = Muse(Host(C, as_worker, log, INSTALL / "prompts"))
 
 
 def git(*a: str, cwd: Path = REPO, check: bool = True) -> str:
@@ -289,7 +319,7 @@ def note_cost(usd: float) -> None:
 # ---------------------------------------------------------------- claude sessions
 
 def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None = None,
-           timeout: str | None = None, budgeted: bool = True) -> dict:
+           timeout: str | None = None, budgeted: bool = True, settings: str = "claude-settings.json") -> dict:
     run.mkdir(parents=True, exist_ok=True)
     os.chmod(run, 0o2775)
     pf, rf = run / f"{name}.prompt.md", run / f"{name}.result.json"
@@ -302,18 +332,19 @@ def claude(cwd: Path, run: Path, name: str, prompt: str, extra: list[str] | None
             raise BudgetExhausted(f"daily cap of {C['DAILY_CAP_POINTS']} weekly points reached")
         # Each session may spend its lane's share of what is left today; the plan meter is re-read after it.
         upp = float(jload(STATE / "usage.json", {}).get("usd_per_point", C["USD_PER_POINT"]))
-        share = max(1.0, left * upp / max(1, int(C["LANES"])))
+        share = max(1.0, left * upp / max(1, int(C["LANES"]), len(pend_load())))
         per_run = min(per_run, share) if per_run > 0 else share
     if per_run > 0:
         args += ["--max-budget-usd", f"{per_run:.2f}"]
     t0 = time.time()
     p = as_worker([str(INSTALL / "run-claude.sh"), str(cwd), str(rf), str(pf), *args], check=False,
-                  env={"WORKER_JOBS": C["WORKER_JOBS"], "SESSION_TIMEOUT": timeout or C["SESSION_TIMEOUT"]})
+                  env={"WORKER_JOBS": C["WORKER_JOBS"], "SESSION_TIMEOUT": timeout or C["SESSION_TIMEOUT"], "CLAUDE_SETTINGS": settings})
     res = jload(rf, None)
     if not isinstance(res, dict):
         err = (rf.with_suffix(".json.err").read_text()[-1500:] if rf.with_suffix(".json.err").exists() else "") + p.stderr[-500:]
         res = {"is_error": True, "result": f"no JSON result (exit {p.returncode}): {err}"}
     res["_seconds"] = int(time.time() - t0)
+    res["_timed_out"] = p.returncode in (124, 137)
     cost = float(res.get("total_cost_usd") or 0)
     add_spend(cost)
     note_cost(cost)
@@ -508,6 +539,11 @@ def task_text(t: dict) -> str:
     return f"**{t['title']}** (subsystem: {t.get('subsystem', '?')})\n\n{t['detail']}\n\nAcceptance: {t['acceptance']}"
 
 
+PLAN_JSON = ('\n\nEnd with one ```json block: {"tasks": [{"id": "short-slug", "title": "...", "subsystem": "...", "detail": "what is wrong, '
+             'with file:line you have read, and the direction of the fix", "acceptance": "the check that fails now and passes after", '
+             '"needs": "small"}]}')
+
+
 def plan(head: str, base: dict, run: Path, n: int) -> list[dict]:
     q = jload(STATE / "queue.json", [])
     if len(q) >= n:
@@ -518,9 +554,20 @@ def plan(head: str, base: dict, run: Path, n: int) -> list[dict]:
     prompt = (INSTALL / "prompts" / "planner.md").read_text().format(
         n=max(n * 2, 4), gate=json.dumps(base, indent=1)[:6000],
         ledger="\n".join(json.dumps({k: r.get(k) for k in ("ts", "task", "outcome", "reason")})[:600] for r in ledger_tail(40)) or "(empty)")
-    res = claude(prep_wt("plan", head), run, "planner", prompt,
-                 ["--json-schema", json.dumps(TASK_SCHEMA), "--disallowedTools", "Edit", "Write"])
-    tasks = (res.get("structured_output") or {}).get("tasks") or []
+    waiting = [t["title"] for t in q] + [it["task"]["title"] for it in pend_load()]
+    if waiting:
+        prompt += "\n\n## Queued or in work already, don't plan it again and keep out of its files\n- " + "\n- ".join(waiting)
+    tasks = []
+    if M.on("planner"):
+        res = M.run(prep_wt("plan", head), run, "planner", prompt + PLAN_JSON, write=False)
+        keys = TASK_SCHEMA["properties"]["tasks"]["items"]["required"]
+        tasks = [t for t in ((M.answer(res) or {}).get("tasks") or []) if isinstance(t, dict) and all(isinstance(t.get(k), str) and t[k] for k in keys)]
+    if not tasks:
+        res = claude(prep_wt("plan", head), run, "planner", prompt,
+                     ["--json-schema", json.dumps(TASK_SCHEMA), "--disallowedTools", "Edit", "Write"])
+        tasks = (res.get("structured_output") or {}).get("tasks") or []
+    for t in tasks:
+        t["claude"] = t.get("needs") == "strong"
     seen = {t["id"] for t in q}
     q += [t for t in tasks if t.get("id") and t["id"] not in seen]
     jdump(STATE / "queue.json", q)
@@ -589,11 +636,74 @@ RESUME_REASON = ("Your previous session on this task stopped before it finished 
                  "and do not discard anything already committed or staged. Finish the task as it describes.")
 
 
+def pend_get(lane: int) -> dict:
+    return next((it for it in pend_load() if it["lane"] == lane), {})
+
+
+MUSE_DRAFT = ("A smaller local model worked on this task first and got stuck or ran out of time. Its commits on this branch (since {head}) are a "
+              "draft: check them, keep what is right, redo what is not, and finish the task. Its report, unverified:\n{report}")
+
+
+def finished(lane: int, task: dict, res: dict, out: dict) -> None:
+    """Books a Claude session's result; one that ran into its time limit is gone on with instead of being judged half done."""
+    out["cost"] = float(res.get("total_cost_usd") or 0)
+    out["summary"] = str(res.get("result") or "")[-3000:]
+    n = int(pend_get(lane).get("tries", 0)) + 1
+    if res.get("_timed_out") and n < 3:
+        pend_set(lane, tries=n)
+        raise Interrupted(f"lane {lane}: session ran into its time limit ({n}); what it left is kept")
+    pend_set(lane, stage="integrate")
+
+
+def merge_note(task: dict) -> str:
+    """What Claude must know about a merge that Muse has begun."""
+    m = task.get("muse") or {}
+    if not m.get("resolved") and not m.get("left"):
+        return ""
+    return ("\n\n## The merge is already in progress\n"
+            "`git merge --no-ff --no-commit` was run for you (don't run or abort it again), and a smaller local model settled the small conflicts, one "
+            f"file at a time and without building. Still conflicted: {len(m['left'])} files (`git diff --name-only --diff-filter=U`); these are yours. "
+            f"Settled and staged by it: {len(m['resolved'])} files, notes below. They are drafts: read each with `git diff {task['base'][:12]} --cached -- FILE` "
+            "or against both sides when you or the compiler touch it, and correct what is wrong. Don't redo what is right, and don't start a workflow "
+            "over all of them: every file of the merge is audited one by one after you, free of charge.\n"
+            + "\n".join(f"- {f}: {n}" for f, n in list(m["resolved"].items())[:200])[:14000])
+
+
+def by_muse(lane: int, task: dict, wt: Path, head: str, run: Path, branch: str, out: dict, again: bool = False) -> bool:
+    """Lets Muse work an ordinary task. False: it is Claude's now, and `out["draft"]` says what Muse left."""
+    if task.get("claude") or task.get("kind") or not M.on("worker"):
+        return False
+    st, report = M.work(wt, run, f"lane{lane}-worker", task_text(task), branch, again)
+    out.update(summary=report, by="muse")
+    if st in ("done", "already"):
+        pend_set(lane, stage="integrate", by="muse", task=task)
+        return True
+    task["claude"] = True
+    pend_set(lane, task=task)
+    out["draft"] = MUSE_DRAFT.format(head=head[:12], report=report)
+    return False
+
+
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "task"
 
 
-def work(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | None = None) -> None:
+def work(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | None = None, busy: set | None = None) -> None:
+    """One lane's session, and then, as long as another lane still works, Muse's audit of it: that needn't wait."""
+    session(lane, task, head, run, out, resume)
+    if not busy:
+        return
+    busy.discard(lane)
+    wt = WT / f"lane-{lane}"
+    try:
+        if busy and not out.get("error") and C["STUB"] != "1" and pend_get(lane).get("stage") == "integrate" and not M.dirty(wt) \
+                and wgit(wt, "rev-list", "-n1", f"{head}..HEAD", check=False).stdout.strip():
+            groundwork(lane, task, wt, head, run, out["branch"], stop=lambda: not busy)
+    except Exception as e:  # it is made up for before the gate
+        log(f"lane {lane}: early audit failed: {e!r}")
+
+
+def session(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | None = None) -> None:
     if resume and resume.get("branch") and sh(["git", "rev-parse", "-q", "--verify", f"refs/heads/{resume['branch']}"],
                                               cwd=REPO, check=False).returncode == 0:
         branch = resume["branch"]
@@ -602,14 +712,15 @@ def work(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | 
             wt = WT / f"lane-{lane}"
             if wgit(wt, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip() != branch and not merging(wt):
                 wgit(wt, "checkout", "-q", branch)
+            out["by"] = resume.get("by")
             if resume.get("stage") == "integrate":  # the worker had finished; only the gate and review remain
                 return
+            if by_muse(lane, task, wt, head, run, branch, out, again=True):
+                return
             res = claude(wt, run, f"lane{lane}-resume", (INSTALL / "prompts" / "repair.md").read_text().format(
-                branch=branch, task=task_text(task), reason=RESUME_REASON),
+                branch=branch, task=task_text(task), reason=out.get("draft") or RESUME_REASON + merge_note(task)),
                 timeout=C["SYNC_SESSION_TIMEOUT"] if is_sync(task) else None)
-            out["cost"] = float(res.get("total_cost_usd") or 0)
-            out["summary"] = str(res.get("result") or "")[-3000:]
-            pend_set(lane, stage="integrate")
+            finished(lane, task, res, out)
         except Exception as e:
             out["error"] = e
         return
@@ -623,14 +734,18 @@ def work(lane: int, task: dict, head: str, run: Path, out: dict, resume: dict | 
                        "git -c user.name=autopilot-selftest -c user.email=selftest@localhost commit -qm 'selftest: stub commit'"])
             return
         if is_sync(task):
+            if M.on("merge"):
+                task["muse"] = M.merge(wt, run, f"lane{lane}-merge", head, task["target"])
+                pend_set(lane, task=task)
             prompt = (INSTALL / "prompts" / "sync.md").read_text().format(
-                target=task["target"], base=task["base"], step=task["step"], behind=task["behind"], branch=branch)
+                target=task["target"], base=task["base"], step=task["step"], behind=task["behind"], branch=branch) + merge_note(task)
+        elif by_muse(lane, task, wt, head, run, branch, out):
+            return
         else:
             prompt = (INSTALL / "prompts" / "worker.md").read_text().format(task=task_text(task), branch=branch)
+            prompt += "\n\n## What is there already\n" + out["draft"] if out.get("draft") else ""
         res = claude(wt, run, f"lane{lane}-worker", prompt, timeout=C["SYNC_SESSION_TIMEOUT"] if is_sync(task) else None)
-        out["cost"] = float(res.get("total_cost_usd") or 0)
-        out["summary"] = str(res.get("result") or "")[-3000:]
-        pend_set(lane, stage="integrate")
+        finished(lane, task, res, out)
     except Exception as e:  # surfaced by the caller; a thread must not die silently
         out["error"] = e
 
@@ -641,9 +756,66 @@ def protected_touched(wt: Path, head: str, sync: bool = False) -> list[str]:
     return [f for f in files if any(fnmatch.fnmatch(f, pat) for pat in pats)]
 
 
+def audit_files(wt: Path, head: str, task: dict) -> list[str]:
+    """What Muse reads before the gate. Of a merge: the files that both sides changed (the others are upstream's own); those Muse settled
+    itself first, then by how much upstream changed, because the time for an audit is limited."""
+    names = lambda *a: set(wgit(wt, "diff", "--name-only", *a, check=False).stdout.splitlines())
+    files, much = names(head, "HEAD"), {}
+    if is_sync(task):
+        anc = wgit(wt, "merge-base", head, task["target"], check=False).stdout.strip()
+        files &= names(anc, head)
+        for row in wgit(wt, "diff", "--numstat", anc, task["target"], check=False).stdout.splitlines():
+            n, _, f = row.split("\t", 2)
+            much[f] = int(n) if n.isdigit() else 0
+    files = [f for f in files if "/generated/" not in f and not f.startswith("assets/") and f.endswith((".rs", ".py", ".sh", ".toml", ".js"))
+             and (wt / f).exists()]
+    mine = (task.get("muse") or {}).get("resolved", {})
+    return sorted(files, key=lambda f: (f not in mine, -much.get(f, 0), f))
+
+
+def groundwork(lane: int, task: dict, wt: Path, head: str, run: Path, branch: str, stop=lambda: False) -> list[str]:
+    """Before the first gate of a branch: Muse audits the change file by file and repairs what it finds. Returns the suspicions that
+    are still open, for the reviewer. Goes on where it stopped when Muse went away, `MUSE_AUDIT_SECONDS` in all."""
+    it = pend_get(lane)
+    done, spent, doubts = it.get("read", []), float(it.get("audit_seconds", 0)), it.get("doubts", [])
+    todo = [f for f in audit_files(wt, head, task) if f not in done]
+    said = list(it.get("said", []))  # found, not yet looked after
+    if not M.on("audit") or not (todo or said) or int(it.get("audit_rounds", 0)) >= 3:
+        return doubts + said
+    t0, read = time.time(), list(done)
+
+    def keep(f: str, found: list[dict]) -> None:  # an audit takes hours; a restart must not cost what it has read
+        read.append(f)
+        said.extend(f"{x['file']}:{x.get('line')}: {x['what']}\nEvidence given: {x.get('evidence')}" for x in found)
+        pend_set(lane, read=read, files=len(done) + len(todo), said=said, audit_seconds=spent + time.time() - t0)
+
+    extra = ({"target": task["target"], "ancestor": wgit(wt, "merge-base", head, task["target"]).stdout.strip()[:12]} if is_sync(task)
+             else {"task": task_text(task)[:3000]})
+    if todo and spent < int(C["MUSE_AUDIT_SECONDS"]):
+        M.audit(wt, run, f"lane{lane}-audit", todo, head[:12], extra, keep, stop)
+        if stop():  # the other lanes are ready to be merged: the rest of this audit comes when it is this lane's turn
+            return doubts + said
+    left = M.fix(wt, run, f"lane{lane}-found", task_text(task), branch, said) if said and M.on("fix") else said
+    pend_set(lane, read=read, files=len(done) + len(todo), said=[], doubts=doubts + left, audit_seconds=spent + time.time() - t0,
+             audit_rounds=int(it.get("audit_rounds", 0)) + 1)
+    log(f"lane {lane}: Muse found {len(said)} problems and repaired {len(said) - len(left)}")
+    return doubts + left
+
+
+def coverage(lane: int) -> tuple[int, int]:
+    """How many of the files worth auditing Muse has read."""
+    it = pend_get(lane)
+    return len(it.get("read", [])), int(it.get("files", 0))
+
+
+REVIEW_NOTE = ("\n\n## What was looked at before you\nA small local model read {read} of the {files} files worth auditing one by one and compared them with vanilla; what it found and could repair is "
+               "in the commits. Do this review yourself, without a workflow and without subagents, and put your effort where a small model is weak: interactions "
+               "between files, concurrency, ordering, security, and what the task asked for but the change doesn't do.\n")
+
+
 def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
     wt, branch = WT / f"lane-{lane}", info["branch"]
-    row = dict(wave=run.name, lane=lane, task=task["title"], task_id=task["id"], branch=branch, cost=info.get("cost", 0.0))
+    row = dict(wave=run.name, lane=lane, task=task["title"], task_id=task["id"], branch=branch, cost=info.get("cost", 0.0), by=info.get("by") or "claude")
     sync = is_sync(task)
     repairs = int(C["SYNC_MAX_REPAIRS"] if sync else C["MAX_REPAIRS"])
 
@@ -658,14 +830,15 @@ def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
             wgit(wt, "merge", "--abort", check=False)
             sync_step(task["step"] // 2)
 
-    reviewed = None
-    for attempt in range(repairs + 1):
+    reviewed, attempt, spent, free = None, -1, 0, int(C["MUSE_REPAIRS"])  # repairs by Claude so far, rounds Muse still has
+    while True:
+        attempt += 1
         head = git("rev-parse", INTEG)
         unfinished = merging(wt)
         if not unfinished and wgit(wt, "status", "--porcelain").stdout.strip():
             wgit(wt, "stash", "-u", "-q", check=False)  # uncommitted leftovers are not part of the candidate
         tip = wgit(wt, "rev-parse", "HEAD").stdout.strip()
-        reason = None
+        reason, reasons = None, []
         if unfinished:
             left = len(wgit(wt, "diff", "--name-only", "--diff-filter=U").stdout.split())
             reason = (f"The merge is still in progress ({left} files with unresolved conflicts). Continue it from the current "
@@ -694,25 +867,42 @@ def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
                 wgit(wt, "rebase", "--abort", check=False)
                 reason = (f"The integration branch moved to {head}. `git rebase {head}` hit conflicts. "
                           f"Run that rebase yourself, resolve every conflict correctly, and finish it.")
+        hard = bool(reason)  # an unfinished merge or a rebase over many files is nothing for a small model
         if not reason:
-            gout = STATE / "gates" / f"{run.name}-lane{lane}-a{attempt}"
-            g = run_gate(wt, gout, lane)
+            doubts = groundwork(lane, task, wt, head, run, branch)
+            tip = wgit(wt, "rev-parse", "HEAD").stdout.strip()
+            gout, g = STATE / "gates" / f"{run.name}-lane{lane}-a{attempt}", None
+            seen = pend_get(lane).get("gate") or {}
+            if seen.get("tip") == tip:  # measured before the review had to wait for the daily cap
+                g = jload(Path(seen["dir"]) / "gate.json", None)
+                gout = Path(seen["dir"]) if g else gout
+            if not g:
+                g = run_gate(wt, gout, lane)
+                pend_set(lane, gate={"tip": tip, "dir": str(gout)})
             regs = regressions(baseline(head), g)
             log(f"lane {lane} attempt {attempt}: gate {json.dumps(g.get('stages'), sort_keys=True)} regressions={len(regs)}")
             if regs:
                 reason = "The merge gate found regressions:\n- " + "\n- ".join(regs) + "\n\nLog tails:\n" + gate_tail(gout)
         tip = wgit(wt, "rev-parse", "HEAD").stdout.strip()
         if not reason and C["REVIEW"] == "1" and C["STUB"] != "1" and reviewed != tip:
+            read, files = coverage(lane)
+            audited = files > 0 and read >= 0.8 * files  # a review without helpers only where nearly everything has been read
+            note = REVIEW_NOTE.format(read=read, files=files) if audited else ""
+            if doubts:
+                note += "\n\nA small local model could not settle these suspicions of its own (unverified, check them):\n- " + "\n- ".join(doubts)[:12000]
             rv = claude(wt, run, f"lane{lane}-review{attempt}",
-                        (INSTALL / "prompts" / "reviewer.md").read_text().format(base=head, task=task_text(task)),
-                        ["--json-schema", json.dumps(VERDICT_SCHEMA), "--disallowedTools", "Edit", "Write"])
+                        (INSTALL / "prompts" / "reviewer.md").read_text().format(base=head, task=task_text(task)) + note,
+                        ["--json-schema", json.dumps(VERDICT_SCHEMA), "--disallowedTools", "Edit", "Write"],
+                        settings="claude-review-settings.json" if audited else "claude-settings.json")
             row["cost"] += float(rv.get("total_cost_usd") or 0)
             v = rv.get("structured_output") or {}
             if v.get("verdict") == "approve":
                 reviewed = tip
                 row["review_notes"] = v.get("notes", [])[:10]
             else:  # no verdict counts as a rejection: fail closed
-                reason = "An independent reviewer rejected the change:\n- " + "\n- ".join(v.get("reasons") or ["reviewer returned no verdict"])
+                # A reviewer that corrects itself in its last words leaves no structured verdict, but its findings are in the text.
+                reasons = v.get("reasons") or ["The reviewer returned no verdict. Its last words:\n" + str(rv.get("result") or "(nothing)")[:9000]]
+                reason = "An independent reviewer rejected the change:\n- " + "\n- ".join(reasons)
         if not reason:
             git("update-ref", f"refs/heads/{INTEG}", tip, head)
             jdump(STATE / "baseline.json", {"sha": tip, "gate": g, "ts": now()})
@@ -722,19 +912,69 @@ def integrate(lane: int, task: dict, info: dict, run: Path) -> bool:
             ledger(**row, outcome="merged", commits=n, sha=tip, pushed=pushed, attempts=attempt + 1)
             log(f"lane {lane}: MERGED {n} commits -> {tip[:10]} ({task['title']})")
             return True
-        if attempt == repairs or C["STUB"] == "1":
+        if free > 0 and not hard and C["STUB"] != "1" and M.on("fix"):
+            free -= 1
+            todo = reasons or [reason]
+            left = M.fix(wt, run, f"lane{lane}-fix{attempt}", task_text(task), branch, todo)
+            log(f"lane {lane}: Muse repaired {len(todo) - len(left)} of {len(todo)}")
+            row["muse_repaired"] = row.get("muse_repaired", 0) + len(todo) - len(left)
+            if not left:
+                continue
+            reason = reason if len(left) == len(todo) else "Of the reasons for refusing this change these are still open:\n- " + "\n- ".join(left)
+        if spent == repairs or C["STUB"] == "1":
             settle(False)
             ledger(**row, outcome="rejected", reason=reason[:1500], attempts=attempt + 1)
             log(f"lane {lane}: REJECTED after {attempt + 1} attempts: {reason[:200]}")
             return False
+        spent += 1
         rp = claude(wt, run, f"lane{lane}-repair{attempt}", (INSTALL / "prompts" / "repair.md").read_text().format(
             branch=branch, task=task_text(task), reason=reason),
             timeout=C["SYNC_SESSION_TIMEOUT"] if sync else None)
         row["cost"] += float(rp.get("total_cost_usd") or 0)
-    return False
 
 
 # ---------------------------------------------------------------- waves
+
+def muse_shift() -> bool:
+    """Claude's share of the day is used up: Muse goes on alone, one branch at a time, up to the point where Claude must decide.
+    Such a branch waits in pending.json; the next wave starts with its review. False: nothing to do."""
+    if C["STUB"] == "1" or not M.on("worker"):
+        return False
+    pend = pend_load()
+    it = next((x for x in pend if not x.get("waits")), None)
+    if it is None:
+        if len(pend) >= int(C["MUSE_BACKLOG"]):
+            return False
+        q, used = jload(STATE / "queue.json", []), {x["task"].get("subsystem") for x in pend}
+        t = next((t for t in q if t.get("subsystem") not in used and not t.get("claude")), None)
+        if t is None:
+            return False
+        lane = next(i for i in range(1, 99) if i != 9 and i not in {x["lane"] for x in pend})  # 0: upstream, 9: the baseline
+        it = {"lane": lane, "task": t, "branch": None, "stage": "work"}
+        jdump(STATE / "queue.json", [x for x in q if x is not t])
+        with LOCK:
+            jdump(STATE / "pending.json", pend_load() + [it])
+    lane, task, info = it["lane"], it["task"], {}
+    run = STATE / "runs" / f"m{dt.datetime.now():%Y%m%d-%H%M%S}"
+    head = sync()
+    baseline(head)
+    log(f"Muse alone, lane {lane} ({it['stage']}): {task['title']}")
+    work(lane, task, head, run, info, it if it.get("branch") else None)
+    try:
+        if info.get("error"):
+            raise info["error"]
+        integrate(lane, task, info, run)
+        pend_drop(lane)
+    except (LimitHit, NeedsHuman, BudgetExhausted) as e:
+        pend_set(lane, waits=True)
+        log(f"lane {lane}: waits for Claude ({e})")
+    except Exception as e:
+        ledger(wave=run.name, lane=lane, task=task["title"], task_id=task["id"], outcome="error", reason=str(e)[:800])
+        log(f"lane {lane}: error {e}")
+        pend_drop(lane)
+    write_status()
+    return True
+
 
 def wave() -> int:
     stamp = f"w{dt.datetime.now():%Y%m%d-%H%M%S}"
@@ -742,6 +982,8 @@ def wave() -> int:
     head = sync()
     base = baseline(head)
     pend = sorted(pend_load(), key=lambda it: it["lane"])
+    for it in pend:  # what Muse prepared while Claude's share was used up goes on now
+        pend_set(it["lane"], waits=False)
     if pend:  # finish what an earlier wave started before planning anything new
         picked, lane_ids, resumes = [it["task"] for it in pend], [it["lane"] for it in pend], pend
         log(f"wave {stamp} at {head[:10]} resumes: " + " | ".join(f"lane {it['lane']} ({it['stage']}) {it['task']['title']}" for it in pend))
@@ -762,13 +1004,14 @@ def wave() -> int:
         jdump(STATE / "pending.json", [{"lane": i, "task": t, "branch": None, "stage": "work"} for i, t in enumerate(picked)])
         log(f"wave {stamp} at {head[:10]}: " + " | ".join(t["title"] for t in picked))
     infos = [dict() for _ in picked]
-    threads = [threading.Thread(target=work, args=(lane_ids[k], t, head, run, infos[k], resumes[k]))
+    busy = set(lane_ids)  # lanes whose session still runs
+    threads = [threading.Thread(target=work, args=(lane_ids[k], t, head, run, infos[k], resumes[k], busy))
                for k, t in enumerate(picked)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     merged, deferred = 0, None
-    for k, t in enumerate(picked):
-        i = lane_ids[k]
+    for k in sorted(range(len(picked)), key=lambda k: is_sync(picked[k])):  # an upstream merge last: its audit takes hours
+        i, t = lane_ids[k], picked[k]
         err = infos[k].get("error")
         if isinstance(err, (LimitHit, NeedsHuman, BudgetExhausted)):
             deferred = deferred or err  # still integrate whatever the other lanes finished; this one stays pending
@@ -824,6 +1067,9 @@ def write_status() -> dict:
          "plan_usage": {k: jload(STATE / "usage.json", {}).get(k) for k in ("day", "start", "last", "usd_per_point", "windows")},
          "daily_cap_points": float(C["DAILY_CAP_POINTS"] or 0), "cap_left_points": cap_left(),
          "pending": [f"lane {it['lane']} ({it['stage']}): {it['task']['title']}" for it in pend_load()],
+         "muse": {"on": C["MUSE"] == "1", "answers": M.up(), "roles": C["MUSE_ROLES"], "waiting_for_claude": sum(1 for it in pend_load() if it.get("waits")),
+                  "merged": sum(1 for r in rows if r.get("outcome") == "merged" and r.get("by") == "muse"),
+                  "repaired": sum(int(r.get("muse_repaired") or 0) for r in rows)},
          "stopped": (STATE / "STOP").exists(), "last": rows[-5:]}
     jdump(STATE / "status.json", s)
     return s
@@ -853,7 +1099,13 @@ def loop() -> None:
                     u["notified"] = True
                     jdump(STATE / "usage.json", u)
             write_status()
-            time.sleep(1800)
+            try:
+                tidy()
+                busy = muse_shift()
+            except Exception as e:
+                log(f"Muse's shift failed: {e!r}")
+                busy = False
+            time.sleep(5 if busy else 1800)
             continue
         try:
             tidy()
@@ -896,6 +1148,12 @@ def doctor() -> int:
     chk("vanilla oracle RCON", sh(["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/25576"], check=False).returncode == 0, "systemctl start pumpkinpie-oracle")
     p = sh(["git", "push", "--dry-run", "origin", "HEAD:refs/heads/autopilot-doctor-probe"], cwd=REPO, check=False, timeout=60)
     chk("push access to origin", p.returncode == 0, "add /etc/pumpkinpie-autopilot/deploy_key.pub as a write deploy key on GitHub")
+    if C["MUSE"] == "1":
+        chk("Muse answers", M.up(), C["MUSE_URL"])
+        chk("Muse's runner", w(f"test -x {C['MUSE_RUN']} && {Path(C['MUSE_RUN']).parent}/node_modules/.bin/opencode --version").returncode == 0, "sudo bash tools/autopilot/install.sh")
+        if "--live" in sys.argv:
+            r = M.run(prep_wt("plan", git("rev-parse", INTEG)), STATE / "runs" / "doctor", "doctor", "Reply with exactly: ready", write=False, timeout=300)
+            chk(f"live Muse session ({str(r.get('result'))[:60]!r})", not r.get("is_error"))
     if "--live" in sys.argv:
         try:
             r = claude(prep_wt("plan", git("rev-parse", INTEG) if (REPO / ".git").exists() else "HEAD"), STATE / "runs" / "doctor", "doctor",
