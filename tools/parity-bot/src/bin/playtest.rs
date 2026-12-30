@@ -596,6 +596,9 @@ struct Seen {
     times: Vec<(Instant, u64)>,
     /// When each clock update arrived, the clock, and its time.
     clocks: Vec<(Instant, WorldClock, u64)>,
+    /// For every time the server confirmed what the client did to blocks: how many of `times` had
+    /// arrived by then.
+    acks: Vec<usize>,
     /// Every block the server changed after it had sent the chunk, oldest first.
     block_updates: Vec<(BlockPos, BlockState)>,
     /// The dropped items the server shows, and where they appeared.
@@ -648,6 +651,7 @@ impl Seen {
                     self.items.remove(id);
                 }
             }
+            ClientboundGamePacket::BlockChangedAck(_) => self.acks.push(self.times.len()),
             ClientboundGamePacket::BlockUpdate(update) => {
                 self.block_updates.push((update.pos, update.block_state));
             }
@@ -914,7 +918,19 @@ impl Session {
         }
     }
 
-    /// Keeps playing for `duration` and calls `on_tick` after every client tick.
+    /// Waits for a tick of the client, and reads everything it has reported until then.
+    ///
+    /// The client does not wait for the scenario. If a busy machine keeps the scenario from running
+    /// for a second, twenty ticks are waiting afterwards, and to count those would take no time.
+    async fn next_tick(&mut self) -> Result<()> {
+        let mut ticked = false;
+        while !ticked || !self.events.is_empty() {
+            ticked |= matches!(self.next_event().await?, Event::Tick);
+        }
+        Ok(())
+    }
+
+    /// Keeps playing for `duration` and calls `on_tick` whenever the client has ticked.
     async fn observe(
         &mut self,
         duration: Duration,
@@ -922,14 +938,18 @@ impl Session {
     ) -> Result<()> {
         let playing = async {
             loop {
-                if matches!(self.next_event().await?, Event::Tick) {
-                    on_tick(&self.client)?;
-                }
+                self.next_tick().await?;
+                on_tick(&self.client)?;
             }
         };
         tokio::time::timeout(duration, playing)
             .await
-            .unwrap_or(Ok(()))
+            .unwrap_or(anyhow::Ok(()))?;
+        // What is still waiting happened in this time too.
+        while !self.events.is_empty() {
+            self.next_event().await?;
+        }
+        Ok(())
     }
 
     /// The view distance the server serves this client: `ChunkMap.getPlayerViewDistance` clamps
@@ -952,9 +972,7 @@ impl Session {
         let mut still = 0;
         let settled = async {
             while still < STILL_TICKS {
-                if !matches!(self.next_event().await?, Event::Tick) {
-                    continue;
-                }
+                self.next_tick().await?;
                 let position = self.client.position()?;
                 if position == last && self.client.physics()?.on_ground() {
                     still += 1;
@@ -1219,9 +1237,10 @@ impl Session {
     /// `BlockFlags::NOTIFY_LISTENERS`, and only a player whose digging was not delayed gets an
     /// update of its own. Until that is fixed, a busy machine must not decide about this scenario.
     async fn dig_slowly(&mut self, block: BlockPos) -> Result<()> {
-        /// One every 20 ticks, where grass takes 18. The first may have been on its way already.
+        /// One every 20 ticks, where grass takes 18. The first may come right after the start.
         const TIME_UPDATES: usize = 3;
 
+        let acks = self.seen.acks.len();
         // The client holds its progress from the tick it starts in, see `hold_dig_progress`.
         self.client.start_mining(block);
         let started = async {
@@ -1233,7 +1252,13 @@ impl Session {
         tokio::time::timeout(SERVER_ANSWER, started)
             .await
             .unwrap_or_else(|_| bail!("the client did not start to dig {block:?}"))?;
-        let enough = self.seen.times.len() + TIME_UPDATES;
+        // Time updates from before the server knew about the digging say nothing about it, and a
+        // client that lags may have several of them waiting.
+        self.wait_for("the server to start digging", SERVER_ANSWER, |seen| {
+            seen.acks.len() > acks
+        })
+        .await?;
+        let enough = self.seen.acks[acks] + TIME_UPDATES;
         self.wait_for("the server to tick", MAX_TIME_GAP * 3, |seen| {
             seen.times.len() >= enough
         })
@@ -1358,7 +1383,7 @@ impl Session {
                 self.client
                     .set_direction(yaw_towards(bank - position), 0.0)?;
                 self.client.walk(WalkDirection::Forward);
-                while !matches!(self.next_event().await?, Event::Tick) {}
+                self.next_tick().await?;
             }
         };
         let outcome = tokio::time::timeout(TIMEOUT, swimming).await;
@@ -1405,7 +1430,7 @@ impl Session {
                     self.client.walk(WalkDirection::None);
                 }
                 self.client.set_jumping(delta.y > 0.1 && distance < 1.5)?;
-                while !matches!(self.next_event().await?, Event::Tick) {}
+                self.next_tick().await?;
             }
         };
         let outcome = tokio::time::timeout(TIMEOUT, walking).await;
@@ -1426,7 +1451,7 @@ impl Session {
         let offset = face.map_or(Vec3::ZERO, |face| face.normal_vec3() * 0.5);
         self.client.look_at(block.center() + offset);
         for _ in 0..TICKS {
-            while !matches!(self.next_event().await?, Event::Tick) {}
+            self.next_tick().await?;
             if let HitResult::Block(hit) = self.client.hit_result()?
                 && !hit.miss
                 && hit.block_pos == block
