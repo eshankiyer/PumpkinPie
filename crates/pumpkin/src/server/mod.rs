@@ -1511,7 +1511,7 @@ mod tests {
             let mut level_time = world.level_time.lock().expect("level time");
             level_time.world_age = 987_654;
             level_time.time_of_day = 12_345;
-        }
+        };
         {
             let mut weather = world.weather.lock().expect("weather");
             weather.raining = true;
@@ -1519,11 +1519,11 @@ mod tests {
             weather.thundering = true;
             weather.thunder_time = 555;
             weather.clear_weather_time = 42;
-        }
+        };
         {
             let mut border = world.worldborder.lock().expect("border");
             border.set_diameter(&world, 12_345.0, None);
-        }
+        };
 
         server.save_all().await.expect("save_all");
 
