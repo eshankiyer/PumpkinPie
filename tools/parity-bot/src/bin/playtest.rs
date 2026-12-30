@@ -1389,17 +1389,19 @@ impl Session {
                 }
                 let position = self.client.position()?;
                 self.client.set_jumping(true)?;
-                let next = next_stroke(&world.read(), position)
-                    .with_context(|| format!("no way out of the water at {position}"))?;
-                self.client
-                    .set_direction(yaw_towards(next.center_bottom() - position), 0.0)?;
+                // Without a next stroke the swimmer is in the air, and comes down again.
+                let next = next_stroke(&world.read(), position);
+                if let Some(next) = next {
+                    self.client
+                        .set_direction(yaw_towards(next.center_bottom() - position), 0.0)?;
+                }
                 // Up first: on the way to the bank there may be a ceiling.
                 let head = BlockPos::from(position).up(1);
                 let can_rise = {
                     let world = world.read();
                     is_water(&world, head) && !is_floor(&world, head.up(1))
                 };
-                self.client.walk(if can_rise {
+                self.client.walk(if can_rise || next.is_none() {
                     WalkDirection::None
                 } else {
                     WalkDirection::Forward
@@ -1752,7 +1754,7 @@ fn next_stroke(world: &World, position: Vec3) -> Option<BlockPos> {
 
     let is_surface = |pos: BlockPos| is_water(world, pos) && is_air(world, pos.up(1));
     let feet = BlockPos::from(position);
-    if (0..=2).any(|y| can_stand(world, feet.down(y))) {
+    if (0..=4).any(|y| can_stand(world, feet.down(y))) {
         return Some(feet); // about to land on the bank
     }
     // Above the swimmer, or below it while it hops. Under a ceiling, the nearest there is.
