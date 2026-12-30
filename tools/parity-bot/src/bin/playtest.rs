@@ -1310,8 +1310,9 @@ impl Session {
         find: impl Fn(&World, BlockPos, &[Vec3]) -> Option<BlockPos>,
         face: Option<Direction>,
     ) -> Result<BlockPos> {
-        const ATTEMPTS: usize = 4;
+        const ATTEMPTS: usize = 6;
 
+        let mut failed = HashSet::new();
         let mut last_error = anyhow!("no attempt");
         for _ in 0..ATTEMPTS {
             let position = loop {
@@ -1328,7 +1329,7 @@ impl Session {
             // the world second, so asking the client for anything in between can deadlock.
             let world = self.client.world()?;
             let route = route_to(&world.read(), position, |world, feet| {
-                find(world, feet, &others)
+                find(world, feet, &others).filter(|block| !failed.contains(block))
             });
             let (path, block) = route.with_context(|| {
                 format!(
@@ -1350,6 +1351,8 @@ impl Session {
                     self.ensure_connected()?;
                     eprintln!("[walk] {error:#}; looking for another way");
                     last_error = error;
+                    // An animal that stands in front of this block may stay there.
+                    failed.insert(block);
                 }
             }
         }
@@ -1772,9 +1775,10 @@ fn steps(world: &World, from: BlockPos, max_drop: i32) -> Vec<BlockPos> {
         .collect()
 }
 
-/// A dirt or grass block next to a player that stands at `feet`, in the floor or on it, that it can
-/// dig up and get the drop of: nothing falls or flows into the hole, the drop stays in it, and the
-/// player fits in too. `others` must be too far away to pick the drop up first.
+/// A dirt or grass block next to a player that stands at `feet` that it can dig up and get the drop
+/// of: in the floor, on it, or at the height of the head, which makes a step out of a pit. Nothing
+/// falls or flows into the hole, the drop stays in it, and the player fits in too. `others` must be
+/// too far away to pick the drop up first.
 fn dirt_to_dig(world: &World, feet: BlockPos, others: &[Vec3]) -> Option<BlockPos> {
     const OTHERS_AWAY: f64 = 5.0;
 
@@ -1789,9 +1793,14 @@ fn dirt_to_dig(world: &World, feet: BlockPos, others: &[Vec3]) -> Option<BlockPo
         let state = world.get_block_state(pos);
         state.is_some_and(|state| FluidState::from(state).kind == FluidKind::Empty)
     };
+    let out_of_a_pit = SIDES
+        .iter()
+        .filter(|_| is_air(world, feet.up(2)))
+        .map(|side| feet.up(1) + *side);
     SIDES
         .iter()
         .flat_map(|side| [feet + *side, feet.down(1) + *side])
+        .chain(out_of_a_pit)
         .find(|dirt| {
             is_dirt(*dirt)
                 && is_air(world, dirt.up(1))
