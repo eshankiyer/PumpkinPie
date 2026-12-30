@@ -493,6 +493,11 @@ async fn before_restart(server: &str, state_file: &Path) -> Result<String> {
     let (seen_at, day_time) = session.day_time().context("the server sent no day time")?;
 
     ensure!(day_time > 0, "the time of day does not advance");
+    let (_, game_time) = session
+        .game_time()
+        .context("the server sent no game time")?;
+
+    ensure!(game_time > 0, "the game time does not advance");
 
     let state = serde_json::json!({
         "dug": [dug.x, dug.y, dug.z],
@@ -501,6 +506,7 @@ async fn before_restart(server: &str, state_file: &Path) -> Result<String> {
         "inventory": session.inventory()?,
         "day_time": day_time,
         "day_time_seen_at": unix_seconds() - seen_at.elapsed().as_secs_f64(),
+        "game_time": game_time,
     });
     session.leave().await?;
     std::fs::write(state_file, state.to_string())
@@ -509,10 +515,6 @@ async fn before_restart(server: &str, state_file: &Path) -> Result<String> {
 }
 
 /// Finds everything as [`before_restart`] left it.
-///
-/// The GAME time is not compared. Pumpkin starts it at 0 again, where vanilla saves it
-/// (`PrimaryLevelData`: "Time"); the lane `player-file-and-game-time` fixes that and can add the
-/// assertion here.
 async fn after_restart(server: &str, state_file: &Path) -> Result<String> {
     let state = std::fs::read_to_string(state_file)
         .with_context(|| format!("cannot read {}", state_file.display()))?;
@@ -569,10 +571,25 @@ async fn after_restart(server: &str, state_file: &Path) -> Result<String> {
          later"
     );
 
+    // The game time goes on where it stopped too. Vanilla saves it as `Time` in level.dat
+    // (`PrimaryLevelData`) and restores it, so it must not restart at 0. It may have advanced
+    // between the last update before the restart and the shutdown save, so only require that it
+    // did not go backwards.
+    let (_, game_time) = session
+        .game_time()
+        .context("the server sent no game time")?;
+    let left_game_time = state["game_time"]
+        .as_u64()
+        .context("the state file is damaged")?;
+    ensure!(
+        game_time >= left_game_time,
+        "the game time was {left_game_time} before the restart and is {game_time} after it"
+    );
+
     let detail = format!(
         "after a restart the hole is still at {dug:?}, the dirt at {placed:?}, the player at {returned_to} with \
-         {left_with:?}, and the time of day went from {left_day_time} to {day_time} in \
-         {passed:.0} s (the game time is not checked yet)"
+         {left_with:?}, the time of day went from {left_day_time} to {day_time} in \
+         {passed:.0} s, and the game time from {left_game_time} to {game_time}"
     );
     session.leave().await?;
     Ok(detail)
@@ -1036,6 +1053,11 @@ impl Session {
             }
         }
         bail!("could not get {ENOUGH} blocks away from {start}")
+    }
+
+    /// The game time in the most recent `SetTime` packet, and when it arrived.
+    fn game_time(&self) -> Option<(Instant, u64)> {
+        self.seen.times.last().copied()
     }
 
     /// The time of day in the overworld, and when the server said so.
