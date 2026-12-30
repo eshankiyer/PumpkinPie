@@ -9,34 +9,43 @@
 //! scenario is a result, not an error: the exit status is non-zero only if no result was written.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque, hash_map::Entry},
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use azalea::{
     BlockPos, StartClientOpts, Vec3, WalkDirection,
     auto_reconnect::AutoReconnectDelay,
-    block::{BlockState, fluid_state::{FluidKind, FluidState}},
-    registry::{DataRegistry, builtin::{BlockKind, ItemKind}},
+    block::{
+        BlockState,
+        fluid_state::{FluidKind, FluidState},
+    },
     core::{
-        aabb::Aabb,
-        direction::Direction,
-        game_type::GameMode,
-        hit_result::HitResult,
+        aabb::Aabb, direction::Direction, game_type::GameMode, hit_result::HitResult,
         position::ChunkPos,
     },
-    ecs::prelude::{Add, Commands, On},
-    entity::LocalEntity,
+    ecs::{
+        prelude::{Add, Commands, On, With, Without},
+        query::QueryFilter,
+    },
+    entity::{LocalEntity, Position, metadata},
     events::LocalPlayerEvents,
+    inventory::ItemStack,
+    mining::MineProgress,
     physics::collision::BlockWithShape,
     prelude::*,
     protocol::{address::ResolvableAddr, packets::game::ClientboundGamePacket},
-    registry::data::WorldClock,
+    registry::{
+        DataRegistry,
+        builtin::{BlockKind, ItemKind},
+        data::WorldClock,
+    },
+    world::World,
 };
 use clap::Parser;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -61,6 +70,19 @@ const MAX_KEEP_ALIVE_GAP: Duration = Duration::from_secs(30);
 const MAX_TIME_GAP: Duration = Duration::from_secs(15);
 /// Two positions this close are the same position.
 const SAME_POSITION: f64 = 0.01;
+/// As long as a person needs to click "back" and "join". Not a wait for the server to save:
+/// `PlayerList.remove` saves the player before it is gone.
+const REJOIN_PAUSE: Duration = Duration::from_secs(2);
+/// How long the server may take to react to a dig, a placed block or a player on top of a drop.
+const SERVER_ANSWER: Duration = Duration::from_secs(20);
+/// What placed dirt can be: grass next to it may spread to it (`SpreadingSnowyBlock.randomTick`).
+const PLACED_DIRT: [BlockKind; 2] = [BlockKind::Dirt, BlockKind::GrassBlock];
+const TICKS_PER_SECOND: f64 = 20.0;
+/// How far the clocks of a server that catches up on missed ticks may be ahead.
+const DAY_TIME_SLACK: f64 = 100.0;
+/// Longer than any scenario takes on a slow server. The timeouts inside a scenario cannot end one
+/// whose thread is stuck.
+const SCENARIO_TIMEOUT: Duration = Duration::from_secs(420);
 
 #[derive(Parser, Debug)]
 #[command(
@@ -80,15 +102,17 @@ struct Args {
     #[arg(long = "scenario")]
     scenarios: Vec<String>,
 
-    /// File the restart scenario records its phase-1 state in, for phase 2
-    /// to check after `run.sh` restarts the server. Supplied by `run.sh`.
+    /// The server is not ours to restart or to change: leave out the scenarios that do, and list
+    /// them as omitted.
+    #[arg(long)]
+    shared_server: bool,
+
+    /// Where the restart scenario keeps what it must find again after the restart.
     #[arg(long)]
     state_file: Option<PathBuf>,
 
-    /// Restart-scenario phase: 1 sets up the world and records state, 2
-    /// rejoins after the restart and verifies it. Only meaningful with
-    /// `--state-file`.
-    #[arg(long, default_value_t = 1)]
+    /// 1 before `run.sh` restarts the server, 2 after it.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=2))]
     restart_phase: u8,
 }
 
@@ -100,56 +124,63 @@ struct Scenario {
     /// Mostly waits and leaves the world alone, so it can be played while the others run. The
     /// others take turns: a scenario must not find the world changed by another one.
     in_background: bool,
+    /// Needs a survival world it may dig in, or a server it may restart.
+    needs_own_server: bool,
     run: fn(PlayContext) -> ScenarioFuture,
 }
 
-/// Everything a scenario needs beyond the server address. `run.sh` supplies
-/// a state file and a restart phase when it boots a server it owns; both are
-/// absent when joining an already-running `--addr` server.
 #[derive(Clone, Debug)]
 struct PlayContext {
     server: String,
     state_file: Option<PathBuf>,
-    /// 1: set up the world and record state. 2: rejoin after a restart and
-    /// verify what phase 1 recorded. Only `tier1_restart_world_persists`
-    /// uses this; every other scenario ignores it.
     restart_phase: u8,
 }
+
+/// The verdict of a scenario that has gone well so far and goes on after the restart.
+const PENDING: &str = "pending";
+const RESTART_SCENARIO: &str = "tier1_restart_world_persists";
 
 const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "tier1_join_spawn_solid_ground",
         in_background: false,
-        run: |server| Box::pin(join_spawn_solid_ground(server)),
+        needs_own_server: false,
+        run: |context| Box::pin(join_spawn_solid_ground(context)),
     },
     Scenario {
         name: "tier1_stay_connected_short",
         in_background: true,
-        run: |server| Box::pin(stay_connected_short(server)),
+        needs_own_server: false,
+        run: |context| Box::pin(stay_connected_short(context)),
     },
     Scenario {
         name: "tier1_rejoin_same_position",
         in_background: false,
-        run: |server| Box::pin(rejoin_same_position(server)),
+        needs_own_server: false,
+        run: |context| Box::pin(rejoin_same_position(context)),
     },
     Scenario {
         name: "tier2_break_dirt_pick_up",
         in_background: false,
+        needs_own_server: true,
         run: |context| Box::pin(break_dirt_pick_up(context)),
     },
     Scenario {
         name: "tier2_place_block",
         in_background: false,
+        needs_own_server: true,
         run: |context| Box::pin(place_block(context)),
     },
     Scenario {
         name: "tier1_rejoin_same_inventory",
         in_background: false,
+        needs_own_server: true,
         run: |context| Box::pin(rejoin_same_inventory(context)),
     },
     Scenario {
-        name: "tier1_restart_world_persists",
+        name: RESTART_SCENARIO,
         in_background: false,
+        needs_own_server: true,
         run: |context| Box::pin(restart_world_persists(context)),
     },
 ];
@@ -164,11 +195,14 @@ async fn main() -> Result<()> {
             "no scenario is called {wanted}"
         );
     }
-    let (background, in_turn): (Vec<_>, Vec<_>) = SCENARIOS
+    let (omitted, wanted): (Vec<_>, Vec<_>) = SCENARIOS
         .iter()
         .filter(|scenario| {
             args.scenarios.is_empty() || args.scenarios.iter().any(|name| name == scenario.name)
         })
+        .partition(|scenario| args.shared_server && scenario.needs_own_server);
+    let (background, in_turn): (Vec<_>, Vec<_>) = wanted
+        .into_iter()
         .partition(|scenario| scenario.in_background);
 
     let context = PlayContext {
@@ -194,22 +228,31 @@ async fn main() -> Result<()> {
         scenarios.insert(name.to_owned(), verdict.into());
         details.insert(name.to_owned(), detail.into());
     }
-    let results = serde_json::json!({ "scenarios": scenarios, "details": details });
+    let mut results = serde_json::json!({ "scenarios": scenarios, "details": details });
+    if !omitted.is_empty() {
+        let omitted: Vec<_> = omitted.iter().map(|scenario| scenario.name).collect();
+        println!("[playtest] omitted, they need a survival server of their own: {omitted:?}");
+        results["omitted"] = omitted.into();
+    }
     std::fs::write(&args.out, format!("{results:#}\n"))
-        .with_context(|| format!("cannot write {}", args.out.display()))
+        .with_context(|| format!("cannot write {}", args.out.display()))?;
+    // Returning would wait for the thread of a scenario that is stuck.
+    std::process::exit(0)
 }
 
 /// Plays one scenario and returns its name, verdict and detail.
-async fn play(
-    scenario: &Scenario,
-    context: PlayContext,
-) -> (&'static str, &'static str, String) {
+async fn play(scenario: &Scenario, context: PlayContext) -> (&'static str, &'static str, String) {
     let started = Instant::now();
+    let goes_on = scenario.name == RESTART_SCENARIO && context.restart_phase == 1;
     // In a task of its own, so that a panic fails this scenario instead of losing every result.
-    let outcome = tokio::spawn((scenario.run)(context))
+    let outcome = tokio::time::timeout(SCENARIO_TIMEOUT, tokio::spawn((scenario.run)(context)))
         .await
-        .unwrap_or_else(|panic| Err(panic.into()));
+        .map_or_else(
+            |_| Err(anyhow!("not finished after {SCENARIO_TIMEOUT:?}")),
+            |outcome| outcome.unwrap_or_else(|panic| Err(panic.into())),
+        );
     let (verdict, detail) = match outcome {
+        Ok(detail) if goes_on => (PENDING, detail),
         Ok(detail) => ("pass", detail),
         Err(error) => ("fail", format!("{error:#}")),
     };
@@ -332,9 +375,7 @@ async fn rejoin_same_position(context: PlayContext) -> Result<String> {
     let left_at = session.walk_a_few_blocks(start).await?;
     session.leave().await?;
 
-    // As long as a person needs to click "back" and "join". Not a wait for the server to save:
-    // `PlayerList.remove` saves the player before it is gone.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(REJOIN_PAUSE).await;
 
     let mut session = Session::join(&context.server, NAME).await?;
     let returned_to = session.seen.positions[0];
@@ -353,246 +394,173 @@ async fn rejoin_same_position(context: PlayContext) -> Result<String> {
     Ok(detail)
 }
 
-/// Breaks a dirt or grass block by hand, sees the server confirm the break,
-/// and picks the dirt up: exactly one more dirt than before. Survival only:
-/// in creative the break is instant and the drop is not there to pick up.
+/// Breaks a dirt or grass block by hand, sees the server confirm it, and picks up exactly one dirt.
+///
+/// Both blocks drop one dirt without a tool (`BlockLootSubProvider`: `dropSelf` for dirt,
+/// `createSingleItemTableWithSilkTouch` for grass).
 async fn break_dirt_pick_up(context: PlayContext) -> Result<String> {
     let mut session = Session::join(&context.server, "PlaytestBreak").await?;
-    session.settle().await?;
     session.ensure_survival()?;
     let before = session.dirt_count()?;
-    let (pos, kind) = session.mine_one_dirt().await?;
+    let (pos, kind) = session.dig_one_dirt().await?;
     let after = session.dirt_count()?;
-    ensure!(
-        after == before + 1,
-        "broke {kind:?} at {pos:?}, dirt went from {before} to {after}"
-    );
-    let detail = format!("broke {kind:?} at {pos:?} by hand and picked up one dirt ({before} -> {after})");
+    let detail = format!("broke {kind:?} at {pos:?} by hand, dirt went from {before} to {after}");
     session.leave().await?;
     Ok(detail)
 }
 
-/// Places a mined dirt on a neighbouring top face, sees the server confirm
-/// it and the held stack shrink by one, then rejoins and finds both still
-/// true. Survival only: creative placement does not consume the block.
+/// Places a dirt on a top face next to the player. The block and the smaller stack are still there
+/// after a rejoin, so it is not only the client that believes in them.
 async fn place_block(context: PlayContext) -> Result<String> {
     const NAME: &str = "PlaytestPlace";
 
     let mut session = Session::join(&context.server, NAME).await?;
-    session.settle().await?;
     session.ensure_survival()?;
-    session.mine_one_dirt().await?;
+    // Two, so that the stack gets smaller instead of disappearing.
+    session.dig_one_dirt().await?;
+    session.dig_one_dirt().await?;
     let placed = session.place_dirt_on_top().await?;
-    let after_placing = session.dirt_count()?;
+    let left_with = session.inventory()?;
     session.leave().await?;
 
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(REJOIN_PAUSE).await;
 
-    let session = Session::join_with_chunks(&context.server, NAME).await?;
-    ensure!(
-        session.block_kind(placed)? == BlockKind::Dirt,
-        "after rejoining, {placed:?} is {:?}, not dirt",
-        session.block_kind(placed)?
-    );
-    let after_rejoin = session.dirt_count()?;
-    ensure!(
-        after_rejoin == after_placing,
-        "dirt went from {after_placing} when the player left to {after_rejoin} after rejoining"
-    );
-    let detail = format!(
-        "placed dirt at {placed:?}, stack {after_placing}, both still true after rejoining"
-    );
+    let mut session = Session::join(&context.server, NAME).await?;
+    session.ensure_dirt_at(placed).await?;
+    session.wait_for_inventory(&left_with).await?;
+    let detail = format!("placed dirt at {placed:?}, came back to it and to {left_with:?}");
     session.leave().await?;
     Ok(detail)
 }
 
-/// Mines a dirt, leaves, and comes back carrying exactly what it left with.
-/// The inventory is the part of the player file `tier1_rejoin_same_position`
-/// does not check.
+/// A player that leaves with something in its inventory comes back with the same in the same slots.
 async fn rejoin_same_inventory(context: PlayContext) -> Result<String> {
     const NAME: &str = "PlaytestInv";
 
     let mut session = Session::join(&context.server, NAME).await?;
-    session.settle().await?;
     session.ensure_survival()?;
-    session.mine_one_dirt().await?;
-    let before = session
-        .wait_for_inventory("the mined dirt to be in the inventory", Duration::from_secs(5), |_| {
-            true
-        })
-        .await?;
-    ensure!(
-        before.get("Dirt").copied().unwrap_or(0) >= 1,
-        "left with no dirt: {before:?}"
-    );
+    session.dig_one_dirt().await?;
+    let left_with = session.inventory()?;
     session.leave().await?;
 
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(REJOIN_PAUSE).await;
 
-    let mut session = Session::join_with_chunks(&context.server, NAME).await?;
-    let after = session
-        .wait_for_inventory("the inventory to come back", Duration::from_secs(10), |counts| {
-            *counts == before
-        })
-        .await
-        .with_context(|| format!("inventory after rejoining was not {before:?}"))?;
-    let detail = format!("left with {before:?} and came back with {after:?}");
+    let mut session = Session::join(&context.server, NAME).await?;
+    session.wait_for_inventory(&left_with).await?;
+    let detail = format!("left and came back with {left_with:?}");
     session.leave().await?;
     Ok(detail)
 }
 
-/// What phase 1 of `tier1_restart_world_persists` records for phase 2.
-/// Kept as plain JSON values: this crate has `serde_json` but not `serde`.
-#[derive(Debug)]
-struct RestartState {
-    placed_pos: [i32; 3],
-    position: [f64; 3],
-    inventory: BTreeMap<String, i32>,
-    day_time: Option<u64>,
-}
-
-impl RestartState {
-    fn read(path: &std::path::Path) -> Result<Self> {
-        let value: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(path).with_context(|| format!("cannot read {path:?}"))?,
-        )
-        .with_context(|| format!("cannot parse {path:?}"))?;
-        let get = |key: &str| {
-            value
-                .get(key)
-                .with_context(|| format!("{path:?} has no {key:?}"))
-        };
-        let array = |key: &str, count: usize| -> Result<Vec<serde_json::Value>> {
-            let array = get(key)?.as_array().with_context(|| format!("{key:?} is not an array"))?;
-            ensure!(array.len() == count, "{key:?} has {} entries, expected {count}", array.len());
-            Ok(array.clone())
-        };
-        let placed = array("placed_pos", 3)?;
-        let position = array("position", 3)?;
-        let mut inventory = BTreeMap::new();
-        for (kind, count) in get("inventory")?
-            .as_object()
-            .with_context(|| "inventory is not an object")?
-        {
-            inventory.insert(
-                kind.clone(),
-                count
-                    .as_i64()
-                    .with_context(|| format!("inventory count for {kind:?} is not a number"))?
-                    as i32,
-            );
-        }
-        Ok(Self {
-            placed_pos: [
-                placed[0].as_i64().context("placed_pos[0] is not a number")? as i32,
-                placed[1].as_i64().context("placed_pos[1] is not a number")? as i32,
-                placed[2].as_i64().context("placed_pos[2] is not a number")? as i32,
-            ],
-            position: [
-                position[0].as_f64().context("position[0] is not a number")?,
-                position[1].as_f64().context("position[1] is not a number")?,
-                position[2].as_f64().context("position[2] is not a number")?,
-            ],
-            inventory,
-            day_time: get("day_time")?.as_u64(),
-        })
-    }
-
-    fn write(&self, path: &std::path::Path) -> Result<()> {
-        let value = serde_json::json!({
-            "placed_pos": self.placed_pos,
-            "position": self.position,
-            "inventory": self.inventory,
-            "day_time": self.day_time,
-        });
-        std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(&value)?))
-            .with_context(|| format!("cannot write {path:?}"))
-    }
-}
-
-/// Changes a block, holds an item, leaves, and (phase 2, after `run.sh` has
-/// stopped and rebooted the server in the same folder) finds the block, the
-/// inventory and the position as they were.
+/// The world, the player and the time of day survive a restart of the server.
 ///
-/// Phase 1 is what a vanilla player does before quitting; phase 2 is what
-/// they find when they come back. Day time is recorded and reported but not
-/// asserted: Pumpkin restarts game time at 0 today (follow-up lane
-/// `player-file-and-game-time`), and the scenario must not fail on a known
-/// bug owned elsewhere.
+/// The client runs once before the restart and once after it. The first run only prepares, so it
+/// reports [`PENDING`] and `run.sh` takes the verdict from the second one.
 async fn restart_world_persists(context: PlayContext) -> Result<String> {
-    const NAME: &str = "PlaytestRestart";
-
-    if context.restart_phase == 2 {
-        let state_file = context
-            .state_file
-            .as_deref()
-            .context("restart phase 2 needs --state-file from phase 1")?;
-        let state = RestartState::read(state_file)?;
-        let placed = BlockPos::new(state.placed_pos[0], state.placed_pos[1], state.placed_pos[2]);
-        let mut session = Session::join(&context.server, NAME).await?;
-        session.settle().await?;
-        session.ensure_survival()?;
-        session
-            .wait_for_chunks(&Session::around_chunks(session.client.position()?))
-            .await?;
-        // Dirt, or GrassBlock if grass spread converted it while the server
-        // was up: either way the block phase 1 placed was saved. Air (or
-        // anything else) would mean the save was lost.
-        let after = session.block_kind(placed)?;
-        ensure!(
-            after == BlockKind::Dirt || after == BlockKind::GrassBlock,
-            "after the restart, {placed:?} is {after:?}, not the dirt phase 1 placed"
-        );
-        session
-            .wait_for_inventory(
-                "the inventory phase 1 left behind",
-                Duration::from_secs(10),
-                |counts| *counts == state.inventory,
-            )
-            .await
-            .with_context(|| format!(
-                "inventory after the restart was not {:?}",
-                state.inventory
-            ))?;
-        let position = session.client.position()?;
-        let recorded = Vec3::new(state.position[0], state.position[1], state.position[2]);
-        ensure!(
-            position.distance_to(recorded) <= SAME_POSITION,
-            "phase 1 left at {recorded}, the restarted server put the player at {position}"
-        );
-        let detail = format!(
-            "after the restart: dirt still at {placed:?}, inventory {:?}, back at {position} \
-             (day time was {:?} in phase 1, is {:?} now; not asserted: Pumpkin restarts game \
-             time at 0, follow-up lane player-file-and-game-time)",
-            state.inventory, state.day_time, session.day_time()
-        );
-        session.leave().await?;
-        return Ok(detail);
-    }
-
     let state_file = context
         .state_file
-        .as_deref()
-        .context("restart phase 1 needs --state-file to record for phase 2")?;
-    let mut session = Session::join(&context.server, NAME).await?;
-    session.settle().await?;
+        .context("the restart scenario needs --state-file")?;
+    if context.restart_phase == 1 {
+        before_restart(&context.server, &state_file).await
+    } else {
+        after_restart(&context.server, &state_file).await
+    }
+}
+
+const RESTART_NAME: &str = "PlaytestRestart";
+
+/// Changes a block, holds an item, leaves, and writes down how it left the world.
+async fn before_restart(server: &str, state_file: &Path) -> Result<String> {
+    let mut session = Session::join(server, RESTART_NAME).await?;
     session.ensure_survival()?;
-    // Two dirt: one to place, one to keep, so the inventory phase 2 checks is not empty.
-    session.mine_one_dirt().await?;
-    session.mine_one_dirt().await?;
+    // One to place and one to keep.
+    session.dig_one_dirt().await?;
+    let (dug, _) = session.dig_one_dirt().await?;
     let placed = session.place_dirt_on_top().await?;
     let position = session.settle().await?;
-    let state = RestartState {
-        placed_pos: [placed.x, placed.y, placed.z],
-        position: [position.x, position.y, position.z],
-        inventory: session.inventory_counts()?,
-        day_time: session.day_time(),
+    let held = session.client.get_held_item()?.kind();
+    ensure!(held == ItemKind::Dirt, "holds {held:?} instead of dirt");
+    let (seen_at, day_time) = session.day_time().context("the server sent no day time")?;
+
+    let state = serde_json::json!({
+        "dug": [dug.x, dug.y, dug.z],
+        "placed": [placed.x, placed.y, placed.z],
+        "position": [position.x, position.y, position.z],
+        "inventory": session.inventory()?,
+        "day_time": day_time,
+        "day_time_seen_at": unix_seconds() - seen_at.elapsed().as_secs_f64(),
+    });
+    session.leave().await?;
+    std::fs::write(state_file, state.to_string())
+        .with_context(|| format!("cannot write {}", state_file.display()))?;
+    Ok(format!("before the restart: {state}"))
+}
+
+/// Finds everything as [`before_restart`] left it.
+///
+/// The GAME time is not compared. Pumpkin starts it at 0 again, where vanilla saves it
+/// (`PrimaryLevelData`: "Time"); the lane `player-file-and-game-time` fixes that and can add the
+/// assertion here.
+async fn after_restart(server: &str, state_file: &Path) -> Result<String> {
+    let state = std::fs::read_to_string(state_file)
+        .with_context(|| format!("cannot read {}", state_file.display()))?;
+    let state: serde_json::Value = serde_json::from_str(&state)?;
+    let number = |value: &serde_json::Value| value.as_f64().context("the state file is damaged");
+    let vector = |value: &serde_json::Value| -> Result<Vec3> {
+        Ok(Vec3::new(
+            number(&value[0])?,
+            number(&value[1])?,
+            number(&value[2])?,
+        ))
     };
-    state.write(state_file)?;
+    let dug = BlockPos::from(vector(&state["dug"])?);
+    let placed = BlockPos::from(vector(&state["placed"])?);
+    let left_at = vector(&state["position"])?;
+    let left_with: Inventory = state["inventory"]
+        .as_object()
+        .context("the state file is damaged")?
+        .iter()
+        .map(|(slot, stack)| (slot.clone(), stack.as_str().unwrap_or_default().to_owned()))
+        .collect();
+
+    let mut session = Session::join(server, RESTART_NAME).await?;
+    session.ensure_survival()?;
+    let returned_to = session.seen.positions[0];
+    ensure!(
+        returned_to.distance_to(left_at) <= SAME_POSITION,
+        "left at {left_at}, but the restarted server put the player at {returned_to}"
+    );
+    session.ensure_dirt_at(placed).await?;
+    let block = session.joined_block(dug).await?;
+    ensure!(
+        block == BlockKind::Air,
+        "dug a hole at {dug:?}, and after the restart there is {block:?} in it"
+    );
+    session.wait_for_inventory(&left_with).await?;
+    let held = session.client.get_held_item()?.kind();
+    ensure!(
+        held == ItemKind::Dirt,
+        "left holding dirt, came back holding {held:?}"
+    );
+
+    // The time of day goes on where it stopped. It does not advance while the server is down, and
+    // while it is up not faster than the clock on the wall.
+    let (seen_at, day_time) = session.day_time().context("the server sent no day time")?;
+    let day_time = day_time as f64;
+    let left_day_time = number(&state["day_time"])?;
+    let passed =
+        unix_seconds() - seen_at.elapsed().as_secs_f64() - number(&state["day_time_seen_at"])?;
+    let latest = left_day_time + passed * TICKS_PER_SECOND + DAY_TIME_SLACK;
+    ensure!(
+        (left_day_time..=latest).contains(&day_time),
+        "the time of day was {left_day_time} before the restart and is {day_time} {passed:.0} s \
+         later"
+    );
+
     let detail = format!(
-        "phase 1: placed dirt at {placed:?}, inventory {:?}, at {position}, day time {:?}; \
-         recorded in {state_file:?} for phase 2 after the restart",
-        state.inventory, state.day_time
+        "after a restart the hole is still at {dug:?}, the dirt at {placed:?}, the player at {returned_to} with \
+         {left_with:?}, and the time of day went from {left_day_time} to {day_time} in \
+         {passed:.0} s (the game time is not checked yet)"
     );
     session.leave().await?;
     Ok(detail)
@@ -614,14 +582,9 @@ struct Seen {
     keep_alives: Vec<Instant>,
     /// When each time update arrived, and the game time in it.
     times: Vec<(Instant, u64)>,
-    /// Every clock update the server sent, oldest first. The overworld's
-    /// total ticks are the day time; `Session::day_time` resolves which
-    /// clock is the overworld. Recorded for the restart scenario, not
-    /// asserted there: Pumpkin restarts game time at 0 today (follow-up
-    /// lane `player-file-and-game-time`).
-    clock_updates: Vec<(WorldClock, u64)>,
-    /// Every block the server changed, oldest first. A block the client
-    /// predicted (breaking, placing) only counts once the server confirms it.
+    /// When each clock update arrived, the clock, and its time.
+    clocks: Vec<(Instant, WorldClock, u64)>,
+    /// Every block the server changed after it had sent the chunk, oldest first.
     block_updates: Vec<(BlockPos, BlockState)>,
     /// The player is in a loaded chunk and ticks.
     spawned: bool,
@@ -657,12 +620,11 @@ impl Seen {
                 self.chunks.remove(&chunk.pos);
             }
             ClientboundGamePacket::SetTime(time) => {
-                self.times.push((Instant::now(), time.game_time));
-                self.clock_updates.extend(
-                    time.clock_updates
-                        .iter()
-                        .map(|(clock, state)| (*clock, state.total_ticks)),
-                );
+                let now = Instant::now();
+                self.times.push((now, time.game_time));
+                let clocks = time.clock_updates.iter();
+                self.clocks
+                    .extend(clocks.map(|(clock, state)| (now, *clock, state.total_ticks)));
             }
             ClientboundGamePacket::BlockUpdate(update) => {
                 self.block_updates.push((update.pos, update.block_state));
@@ -681,6 +643,9 @@ impl Seen {
         }
     }
 }
+
+/// What is in which slot. Text, because it goes through a file when the server restarts.
+type Inventory = BTreeMap<String, String>;
 
 /// Starts a client that joins `server`, and returns it with everything that happens to it.
 async fn start_client(server: &str, name: &str) -> Result<(Client, UnboundedReceiver<Event>)> {
@@ -789,6 +754,7 @@ struct Session {
     client: Client,
     events: UnboundedReceiver<Event>,
     seen: Seen,
+    disconnected: bool,
 }
 
 impl Session {
@@ -800,6 +766,7 @@ impl Session {
             client,
             events,
             seen: Seen::default(),
+            disconnected: false,
         };
         session
             .wait_for("the player to be in the world", JOIN_TIMEOUT, |seen| {
@@ -815,48 +782,11 @@ impl Session {
         Ok(session)
     }
 
-    /// Joins, settles, and waits for the chunks around the spawn, retrying
-    /// the whole join when a chunk never decodes. A server that sends chunk
-    /// data before the client has processed its chunk-cache-center packet
-    /// can make Azalea drop that chunk for good, so a fresh join is the
-    /// only recovery; the dropped chunk is never resent.
-    async fn join_with_chunks(server: &str, name: &str) -> Result<Self> {
-        let mut last_error = None;
-        for _attempt in 0..3 {
-            let mut session = match Self::join(server, name).await {
-                Ok(session) => session,
-                Err(error) => {
-                    last_error = Some(error);
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    continue;
-                }
-            };
-            let outcome = async {
-                session.settle().await?;
-                session
-                    .wait_for_chunks(&Self::around_chunks(session.client.position()?))
-                    .await
-            }
-            .await;
-            match outcome {
-                Ok(()) => return Ok(session),
-                Err(error) => {
-                    last_error = Some(error);
-                    let _ = session.leave().await;
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
-            }
-        }
-        match last_error {
-            Some(error) => Err(error.context("joining with the chunks around the spawn")),
-            None => bail!("joining with the chunks around the spawn"),
-        }
-    }
-
     /// Records the next event. Being disconnected is an error, whatever the scenario waits for.
     async fn next_event(&mut self) -> Result<Event> {
         let event = self.events.recv().await.context("the client stopped")?;
         self.ensure_decodable()?;
+        self.disconnected = matches!(event, Event::Disconnect(_) | Event::ConnectionFailed(_));
         match &event {
             Event::Disconnect(reason) => bail!(
                 "the server disconnected the client: {}",
@@ -878,6 +808,12 @@ impl Session {
             Some(error) => bail!("the server sent a packet no client can read: {error}"),
             None => Ok(()),
         }
+    }
+
+    /// For a scenario that carries on after a failed step.
+    fn ensure_connected(&self) -> Result<()> {
+        ensure!(!self.disconnected, "the client lost its connection");
+        self.ensure_decodable()
     }
 
     async fn wait_for(
@@ -907,10 +843,8 @@ impl Session {
             let missing = chunks.difference(&self.seen.chunks).count();
             error.context(format!("{missing} of {} chunks are missing", chunks.len()))
         })?;
-        // The client reads a chunk in the update that announces its packet, or in the next one.
-        // Poll for that instead of checking once: under load the next update can lag past a
-        // fixed wait, and a chunk that is merely not decoded yet is not an unreadable chunk.
-        // A chunk that never decodes, or that is genuinely empty, still fails, after the poll.
+        // The client reads a chunk in the update that announces its packet or in the next one, and
+        // on a busy machine that takes a while. A chunk it cannot read never gets there.
         const DECODE_TIMEOUT: Duration = Duration::from_secs(10);
         let deadline = Instant::now() + DECODE_TIMEOUT;
         loop {
@@ -1024,11 +958,7 @@ impl Session {
         };
 
         // The walk may leave the chunk the player is in.
-        let around = ChunkPos::from(start);
-        let around = (-1..=1)
-            .flat_map(|x| (-1..=1).map(move |z| ChunkPos::new(around.x + x, around.z + z)))
-            .collect();
-        self.wait_for_chunks(&around).await?;
+        self.wait_for_chunks(&chunks_around(start)).await?;
 
         for jumping in [false, true] {
             for yaw in (0..360).step_by(45).map(|yaw| yaw as f32) {
@@ -1056,529 +986,447 @@ impl Session {
         bail!("could not get {ENOUGH} blocks away from {start}")
     }
 
-    fn block_state(&self, pos: BlockPos) -> Result<BlockState> {
-        let world = self.client.world()?;
-        let world = world.read();
-        world.get_block_state(pos).ok_or_else(|| {
-            anyhow::anyhow!("the block at {pos:?} is not loaded")
-        })
+    /// The time of day in the overworld, and when the server said so.
+    fn day_time(&self) -> Option<(Instant, u64)> {
+        self.seen
+            .clocks
+            .iter()
+            .rev()
+            .find(|(_, clock, _)| {
+                // Azalea has no type for the content of this registry, so ask for the name.
+                self.client
+                    .with_registry_holder(|registries| {
+                        registries
+                            .protocol_id_to_identifier("world_clock".into(), clock.protocol_id())
+                            .is_some_and(|name| name.path() == "overworld")
+                    })
+                    .unwrap_or(false)
+            })
+            .map(|(at, _, ticks)| (*at, *ticks))
     }
 
-    /// The overworld's total ticks from the last `SetTime` the server sent,
-    /// or `None` if none has arrived yet. `WorldClock` is not a resolvable
-    /// registry in Azalea, so the protocol id is looked up by name directly.
-    fn day_time(&self) -> Option<u64> {
-        self.seen.clock_updates.iter().rev().find_map(|(clock, ticks)| {
-            let is_overworld = self
-                .client
-                .with_registry_holder(|registries| {
-                    registries
-                        .protocol_id_to_identifier(
-                            azalea::registry::identifier::Identifier::from("world_clock"),
-                            clock.protocol_id(),
-                        )
-                        .is_some_and(|ident| ident.path() == "overworld")
-                })
-                .unwrap_or(false);
-            is_overworld.then_some(*ticks)
-        })
-    }
-
-    fn block_kind(&self, pos: BlockPos) -> Result<BlockKind> {
-        Ok(BlockKind::from(self.block_state(pos)?))
-    }
-
-    /// What the player carries, by item kind. The menu can go stale after a
-    /// rejoin, so callers that care poll through `next_event`.
-    fn inventory_counts(&self) -> Result<BTreeMap<String, i32>> {
-        let mut counts = BTreeMap::new();
-        for stack in self.client.menu()?.slots() {
-            if !stack.is_empty() {
-                *counts.entry(format!("{:?}", stack.kind())).or_default() += stack.count();
-            }
-        }
-        Ok(counts)
-    }
-
-    fn dirt_count(&self) -> Result<i32> {
-        Ok(self.inventory_counts()?.get("Dirt").copied().unwrap_or(0))
+    /// Where the entities are that match `F`. Azalea's `nearest_entities` locks the entities twice at
+    /// once, which deadlocks when the client's own thread wants to change them in between.
+    fn entities<F: QueryFilter>(&self) -> Vec<Vec3> {
+        let mut ecs = self.client.ecs.write();
+        let mut query = ecs.query_filtered::<&Position, F>();
+        query.iter(&ecs).map(|position| **position).collect()
     }
 
     fn ensure_survival(&self) -> Result<()> {
         let mode = *self.client.component::<GameMode>()?;
         ensure!(
             mode == GameMode::Survival,
-            "expected survival mode, the server put the player in {mode:?}"
+            "this scenario needs survival mode, the server put the player in {mode:?}"
         );
         Ok(())
     }
 
-    /// Waits for a server block update at `pos` whose state satisfies `pred`.
-    /// Checks what was already seen first: the update may have arrived while
-    /// the caller was doing something else.
-    async fn wait_for_block_update(
-        &mut self,
-        pos: BlockPos,
-        timeout: Duration,
-        pred: impl Fn(&BlockState) -> bool,
-    ) -> Result<BlockState> {
-        let seen = |seen: &Seen| {
-            seen.block_updates
-                .iter()
-                .rev()
-                .find(|(at, _)| *at == pos)
-                .map(|(_, state)| *state)
-                .filter(|state| pred(state))
+    fn inventory(&self) -> Result<Inventory> {
+        let stacks = self.client.menu()?.slots();
+        Ok(stacks
+            .iter()
+            .enumerate()
+            .filter(|(_, stack)| !stack.is_empty())
+            .map(|(slot, stack)| {
+                let content = format!("{} {:?}", stack.count(), stack.kind());
+                (format!("slot {slot}"), content)
+            })
+            .collect())
+    }
+
+    fn dirt_count(&self) -> Result<i32> {
+        let stacks = self.client.menu()?.slots();
+        Ok(stacks
+            .iter()
+            .filter(|stack| stack.kind() == ItemKind::Dirt)
+            .map(ItemStack::count)
+            .sum())
+    }
+
+    /// Waits for the inventory of a player that has just joined, which is empty until the server
+    /// sends it.
+    async fn wait_for_inventory(&mut self, expected: &Inventory) -> Result<()> {
+        let arrived = async {
+            while self.inventory()? != *expected {
+                self.next_event().await?;
+            }
+            Ok(())
         };
-        if let Some(state) = seen(&self.seen) {
-            return Ok(state);
-        }
-        tokio::time::timeout(timeout, async {
-            loop {
-                self.next_event().await?;
-                if let Some(state) = seen(&self.seen) {
-                    return Ok(state);
-                }
-            }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            let last = self
-                .seen
-                .block_updates
-                .iter()
-                .rev()
-                .find(|(at, _)| *at == pos)
-                .map(|(_, state)| format!("{state:?}"))
-                .unwrap_or_else(|| "no update at all".to_string());
-            bail!("waited {timeout:?} for a block update at {pos:?} (last seen there: {last})")
-        })
+        let outcome = tokio::time::timeout(SERVER_ANSWER, arrived).await;
+        let Ok(outcome) = outcome else {
+            bail!(
+                "left with {expected:?} and came back with {:?}",
+                self.inventory()?
+            )
+        };
+        outcome
     }
 
-    async fn wait_for_inventory(
-        &mut self,
-        what: &str,
-        timeout: Duration,
-        pred: impl Fn(&BTreeMap<String, i32>) -> bool,
-    ) -> Result<BTreeMap<String, i32>> {
-        tokio::time::timeout(timeout, async {
-            loop {
-                let counts = self.inventory_counts()?;
-                if pred(&counts) {
-                    return Ok(counts);
-                }
+    async fn wait_for_dirt_count(&mut self, expected: i32, what: &str) -> Result<()> {
+        let arrived = async {
+            while self.dirt_count()? != expected {
                 self.next_event().await?;
             }
-        })
-        .await
-        .unwrap_or_else(|_| bail!("waited {timeout:?} for {what}"))
+            Ok(())
+        };
+        let outcome = tokio::time::timeout(SERVER_ANSWER, arrived).await;
+        let Ok(outcome) = outcome else {
+            bail!(
+                "{what}: expected {expected} dirt, have {}",
+                self.dirt_count()?
+            )
+        };
+        outcome
     }
 
-    fn around_chunks(center: Vec3) -> HashSet<ChunkPos> {
-        let around = ChunkPos::from(center);
-        (-1..=1)
-            .flat_map(|x| (-1..=1).map(move |z| ChunkPos::new(around.x + x, around.z + z)))
-            .collect()
+    /// What is at `pos` in the world of a player that has just joined.
+    async fn joined_block(&mut self, pos: BlockPos) -> Result<BlockKind> {
+        self.wait_for_chunks(&HashSet::from([ChunkPos::from(pos)]))
+            .await?;
+        let world = self.client.world()?;
+        let block = world.read().get_block_state(pos).map(BlockKind::from);
+        block.with_context(|| format!("{pos:?} is not loaded"))
     }
 
-    /// Walks toward `target` for `duration`, then stops. Used to reach a
-    /// dirt block the wide scan found but the local scan cannot reach yet.
-    async fn walk_toward(&mut self, target: Vec3, duration: Duration) -> Result<()> {
-        let from = self.client.position()?;
-        let delta = target - from;
-        let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
-        self.client.set_direction(yaw, 0.0)?;
-        self.client.walk(WalkDirection::Forward);
-        let started = Instant::now();
-        let mut last_jump = Instant::now();
-        // Only jump to climb toward a target above. Jumping at a target below
-        // keeps the player in a treetop canopy instead of walking off it.
-        let climb = target.y > from.y + 1.0;
-        while started.elapsed() < duration {
-            if climb && last_jump.elapsed() >= Duration::from_millis(400) {
-                self.client.jump();
-                last_jump = Instant::now();
-            }
-            self.next_event().await?;
-        }
-        self.client.walk(WalkDirection::None);
+    /// The dirt that was placed at `pos` is still there.
+    async fn ensure_dirt_at(&mut self, pos: BlockPos) -> Result<()> {
+        let block = self.joined_block(pos).await?;
+        ensure!(
+            PLACED_DIRT.contains(&block),
+            "placed dirt at {pos:?} and came back to {block:?}"
+        );
         Ok(())
     }
 
-    /// Tries the eight compass directions, walking without jumping, until the
-    /// player has dropped at least two blocks or moved two blocks sideways.
-    /// A spawn on a treetop is a leaf wall in most directions, so a single
-    /// blind walk just presses against leaves; one direction leads off the
-    /// canopy. Returns once any direction has made progress.
-    async fn walk_off_ledge(&mut self) -> Result<()> {
-        let start = self.client.position()?;
-        for yaw in (0..360).step_by(45).map(|yaw| yaw as f32) {
-            self.client.set_direction(yaw, 0.0)?;
-            self.client.walk(WalkDirection::Forward);
-            let started = Instant::now();
-            let mut progressed = false;
-            while started.elapsed() < Duration::from_millis(1500) {
-                let position = self.client.position()?;
-                if position.y < start.y - 1.5
-                    || (position - start).horizontal_distance_squared() >= 4.0
-                {
-                    progressed = true;
-                    break;
+    /// Waits until the server says that `pos` is now one of `kinds`, in an update after the first `known`.
+    /// What the client believes does not count: it breaks blocks on its own before it asks.
+    async fn wait_for_block_update(
+        &mut self,
+        known: usize,
+        pos: BlockPos,
+        kinds: &[BlockKind],
+    ) -> Result<()> {
+        let last_update = |seen: &Seen| {
+            let updates = seen.block_updates[known..].iter().rev();
+            updates
+                .filter(|(at, _)| *at == pos)
+                .map(|(_, state)| BlockKind::from(*state))
+                .next()
+        };
+        self.wait_for("the server's block update", SERVER_ANSWER, |seen| {
+            last_update(seen).is_some_and(|kind| kinds.contains(&kind))
+        })
+        .await
+        .map_err(|error| {
+            error.context(format!(
+                "{pos:?} should have become {kinds:?}, the server said {:?}",
+                last_update(&self.seen)
+            ))
+        })
+    }
+
+    /// Digs up one block of dirt or grass by hand, walks onto the drop, and returns what it broke.
+    ///
+    /// Everything up to the first hit may be tried again, because it changes nothing. From then on
+    /// each step must succeed: a drop that got lost is what this looks for.
+    async fn dig_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
+        let dirt = self
+            .walk_to_block("dirt or grass to dig", dirt_to_dig, None)
+            .await?;
+        let world = self.client.world()?;
+        let kind = world.read().get_block_state(dirt).map(BlockKind::from);
+        let kind = kind.context("the block to dig is not loaded")?;
+        let before = self.dirt_count()?;
+        let known = self.seen.block_updates.len();
+
+        self.dig_slowly(dirt).await?;
+        self.wait_for_block_update(known, dirt, &[BlockKind::Air])
+            .await
+            .context("digging")?;
+
+        self.collect_drop(dirt, before).await?;
+        // Time for a second dirt to arrive, or for the server to put the block back.
+        self.observe(Duration::from_secs(1), |_| Ok(())).await?;
+        self.wait_for_dirt_count(before + 1, "a second after the pickup")
+            .await?;
+        self.wait_for_block_update(known, dirt, &[BlockKind::Air])
+            .await
+            .context("a second after the pickup")?;
+        Ok((dirt, kind))
+    }
+
+    /// Starts to dig, and will take twice as long as necessary.
+    ///
+    /// A client that says it is done when a server that lags has not counted 70 % of the ticks yet
+    /// has to wait for the rest (`ServerPlayerGameMode.hasDelayedDestroy`). Pumpkin then breaks the
+    /// block without telling anybody: `Player::finish_block_break` sets it without
+    /// `BlockFlags::NOTIFY_LISTENERS`, and only a player whose digging was not delayed gets an
+    /// update of its own. Until that is fixed, a busy machine must not decide about this scenario.
+    async fn dig_slowly(&mut self, block: BlockPos) -> Result<()> {
+        self.client.start_mining(block);
+        let started = async {
+            // A client that has caught up on many ticks at once may be done already.
+            while !self.client.is_mining() {
+                let world = self.client.world()?;
+                if is_air(&world.read(), block) {
+                    return Ok(false);
                 }
                 self.next_event().await?;
             }
-            self.client.walk(WalkDirection::None);
-            if progressed {
+            Ok(true)
+        };
+        let is_digging = tokio::time::timeout(SERVER_ANSWER, started)
+            .await
+            .unwrap_or_else(|_| bail!("the client did not start to dig {block:?}"))?;
+        if is_digging {
+            self.client
+                .query_self::<&mut MineProgress, _>(|mut progress| **progress -= 1.0)?;
+        }
+        Ok(())
+    }
+
+    /// Walks into the hole at `pos`, and to the drop if it jumped out, until the player has it.
+    async fn collect_drop(&mut self, pos: BlockPos, before: i32) -> Result<()> {
+        self.walk_to(pos, false).await?;
+        let collecting = async {
+            while self.dirt_count()? == before {
+                let position = self.client.position()?;
+                let far = self
+                    .entities::<With<metadata::Item>>()
+                    .into_iter()
+                    .map(|item| item - position)
+                    .filter(|delta| (0.5..4.0).contains(&delta.horizontal_distance()))
+                    .min_by(|a, b| a.horizontal_distance().total_cmp(&b.horizontal_distance()));
+                match far {
+                    Some(delta) => {
+                        self.client.set_direction(yaw_towards(delta), 0.0)?;
+                        self.client.walk(WalkDirection::Forward);
+                    }
+                    None => self.client.walk(WalkDirection::None),
+                }
+                self.next_event().await?;
+            }
+            Ok(())
+        };
+        let outcome = tokio::time::timeout(SERVER_ANSWER, collecting).await;
+        self.client.walk(WalkDirection::None);
+        outcome.unwrap_or_else(|_| {
+            bail!(
+                "broke {pos:?}, but got no dirt in {SERVER_ANSWER:?} at {}",
+                self.client.position()?
+            )
+        })
+    }
+
+    /// Walks to the nearest place where `find` finds a block to use, looks at that block, and returns
+    /// it. `find` gets the world, where the player would stand, and where the other players are.
+    async fn walk_to_block(
+        &mut self,
+        what: &str,
+        find: impl Fn(&World, BlockPos, &[Vec3]) -> Option<BlockPos>,
+        face: Option<Direction>,
+    ) -> Result<BlockPos> {
+        const ATTEMPTS: usize = 4;
+
+        let mut last_error = anyhow!("no attempt");
+        for _ in 0..ATTEMPTS {
+            self.leave_water().await?;
+            let position = self.settle().await?;
+            self.wait_for_chunks(&chunks_around(position)).await?;
+            let others = self.entities::<(With<metadata::Player>, Without<LocalEntity>)>();
+            // Read before the world is locked: the client's own thread locks its entities first and
+            // the world second, so asking the client for anything in between can deadlock.
+            let world = self.client.world()?;
+            let route = route_to(&world.read(), position, |world, feet| {
+                find(world, feet, &others)
+            });
+            let (path, block) = route.with_context(|| {
+                format!(
+                    "found no {what} within reach of {position} (put at {:?} by the server)",
+                    self.seen.positions
+                )
+            })?;
+
+            // An animal may stand in the way, so the way may have to be found again.
+            let walked = async {
+                for (index, step) in path.iter().enumerate() {
+                    self.walk_to(*step, index + 1 == path.len()).await?;
+                }
+                self.look_at_block(block, face).await
+            };
+            match walked.await {
+                Ok(()) => return Ok(block),
+                Err(error) => {
+                    self.ensure_connected()?;
+                    eprintln!("[walk] {error:#}; looking for another way");
+                    last_error = error;
+                }
+            }
+        }
+        Err(last_error.context(format!(
+            "could not get to any {what} in {ATTEMPTS} attempts"
+        )))
+    }
+
+    /// Gets a player that fell into water out of it: up to the surface and to the nearest bank.
+    async fn leave_water(&mut self) -> Result<()> {
+        const TIMEOUT: Duration = Duration::from_secs(40);
+
+        if !self.client.physics()?.is_in_water() {
+            return Ok(());
+        }
+        let position = self.client.position()?;
+        self.wait_for_chunks(&chunks_around(position)).await?;
+        let world = self.client.world()?;
+        let bank = nearest_bank(&world.read(), position)
+            .with_context(|| format!("no way out of the water at {position}"))?
+            .center_bottom();
+
+        let swimming = async {
+            loop {
+                let physics = self.client.physics()?;
+                if physics.on_ground() && !physics.is_in_water() {
+                    return Ok(());
+                }
+                let position = self.client.position()?;
+                self.client.set_jumping(true)?;
+                self.client
+                    .set_direction(yaw_towards(bank - position), 0.0)?;
+                self.client.walk(WalkDirection::Forward);
+                while !matches!(self.next_event().await?, Event::Tick) {}
+            }
+        };
+        let outcome = tokio::time::timeout(TIMEOUT, swimming).await;
+        self.client.walk(WalkDirection::None);
+        self.client.set_jumping(false)?;
+        outcome.unwrap_or_else(|_| {
+            bail!(
+                "could not swim from {position} to {bank} in {TIMEOUT:?}, got to {}",
+                self.client.position()?
+            )
+        })
+    }
+
+    /// Walks in a straight line until the player stands in the block `target`: `exactly` at rest and
+    /// with its whole body in it, or close enough to go on from there.
+    async fn walk_to(&mut self, target: BlockPos, exactly: bool) -> Result<()> {
+        const TIMEOUT: Duration = Duration::from_secs(10);
+        const CLOSE: f64 = 0.3;
+        /// How far a body 0.6 wide can be from the middle of a block and still be inside.
+        const INSIDE: f64 = 0.201;
+
+        let target = target.center_bottom();
+        let walking = async {
+            let mut last = self.client.position()?;
+            loop {
+                let position = self.client.position()?;
+                let delta = target - position;
+                let distance = delta.horizontal_distance();
+                let level = delta.y.abs() < 0.1 && self.client.physics()?.on_ground();
+                let inside = delta.x.abs().max(delta.z.abs()) <= INSIDE;
+                let arrived = if exactly {
+                    inside && position == last
+                } else {
+                    distance <= CLOSE
+                };
+                if level && arrived {
+                    return Ok(());
+                }
+                last = position;
+                if !inside {
+                    self.client.set_direction(yaw_towards(delta), 0.0)?;
+                    self.client.walk(WalkDirection::Forward);
+                } else {
+                    self.client.walk(WalkDirection::None);
+                }
+                self.client.set_jumping(delta.y > 0.1 && distance < 1.5)?;
+                while !matches!(self.next_event().await?, Event::Tick) {}
+            }
+        };
+        let outcome = tokio::time::timeout(TIMEOUT, walking).await;
+        self.client.walk(WalkDirection::None);
+        self.client.set_jumping(false)?;
+        outcome.unwrap_or_else(|_| {
+            bail!(
+                "could not walk to {target} in {TIMEOUT:?}, got to {}",
+                self.client.position()?
+            )
+        })
+    }
+
+    /// Turns to the block, or to the middle of one `face` of it, and waits until the crosshair is there.
+    async fn look_at_block(&mut self, block: BlockPos, face: Option<Direction>) -> Result<()> {
+        const TICKS: u32 = 20;
+
+        let offset = face.map_or(Vec3::ZERO, |face| face.normal_vec3() * 0.5);
+        self.client.look_at(block.center() + offset);
+        for _ in 0..TICKS {
+            while !matches!(self.next_event().await?, Event::Tick) {}
+            if let HitResult::Block(hit) = self.client.hit_result()?
+                && !hit.miss
+                && hit.block_pos == block
+                && face.is_none_or(|face| hit.direction == face)
+            {
                 return Ok(());
             }
         }
-        Ok(())
+        bail!(
+            "cannot see {block:?} from {}, but {:?}",
+            self.client.position()?,
+            self.client.hit_result()?
+        )
     }
 
-    /// Walks straight ahead for `duration`, in whatever direction the client
-    /// currently faces, then stops. Spawn can be on a treetop or a pond, so
-    /// the block scans below walk on when the first spot has nothing usable.
-    async fn walk_forward(&mut self, duration: Duration) -> Result<()> {
-        let direction = self.client.direction()?;
-        self.client.set_direction(direction.y_rot(), 0.0)?;
-        self.client.walk(WalkDirection::Forward);
-        let started = Instant::now();
-        let mut last_jump = Instant::now();
-        while started.elapsed() < duration {
-            if last_jump.elapsed() >= Duration::from_millis(400) {
-                self.client.jump();
-                last_jump = Instant::now();
-            }
-            self.next_event().await?;
-        }
-        self.client.walk(WalkDirection::None);
-        Ok(())
-    }
-
-    /// The nearest dirt or grass block with air above it in a wide box
-    /// around the player, if any: the target to walk toward when nothing is
-    /// within reach. `None` when even the wide box has nothing usable.
-    async fn find_dirt_far(&mut self) -> Result<Option<Vec3>> {
-        self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-            .await?;
-        let feet = BlockPos::from(self.client.position()?);
-        let mut best: Option<(f64, Vec3)> = None;
-        {
-            let world = self.client.world()?;
-            let world = world.read();
-            for dy in -16..=2 {
-                for dx in -20..=20 {
-                    for dz in -20..=20 {
-                        let pos = feet + BlockPos::new(dx, dy, dz);
-                        let Some(state) = world.get_block_state(pos) else {
-                            continue;
-                        };
-                        let kind = BlockKind::from(state);
-                        if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
-                            continue;
-                        }
-                        let above = world.get_block_state(pos.up(1));
-                        // Grass under a snow layer counts: mining it pops the snow off.
-                        if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
-                            continue;
-                        }
-                        let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                        let distance = self.client.position()?.distance_to(center);
-                        if best.as_ref().is_none_or(|(best_distance, _)| distance < *best_distance) {
-                            best = Some((distance, center));
-                        }
-                    }
-                }
-            }
-        }
-        Ok(best.map(|(_, center)| center))
-    }
-
-    /// Mines one dirt or grass block beside the player by hand, walks to the
-    /// drop, and waits until exactly one more dirt is in the inventory.
-    /// Returns the block that was broken and what it was.
-    ///
-    /// The client predicts a broken block as air, so the break only counts
-    /// once the server sends a block update for it (`ClientboundBlockUpdate`
-    /// / `ClientboundSectionBlocksUpdate`); the pickup only counts once the
-    /// inventory shows it. `ServerLevel` drops dirt for both blocks
-    /// (`DirtBlock` / `GrassBlock` loot tables).
-    async fn mine_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
-        // A bad spawn (tree top, leaf-covered dirt) can defeat one scan; walk
-        // on and try again rather than bailing on the first round.
-        for round in 0..4 {
-            let mut candidates: Vec<(f64, BlockPos, BlockKind)> = Vec::new();
-            let mut feet = BlockPos::from(self.client.position()?);
-            for attempt in 0..16 {
-                self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-                    .await?;
-                feet = BlockPos::from(self.client.position()?);
-                let eye = self.client.position()?.up(1.62);
-                candidates.clear();
-                {
-                    let world = self.client.world()?;
-                    let world = world.read();
-                    for dy in -5..=0 {
-                        for dx in -6..=6 {
-                            for dz in -6..=6 {
-                                if dx == 0 && dz == 0 && dy <= 0 {
-                                    continue; // the block under the feet, or the player's own
-                                }
-                                let pos = feet + BlockPos::new(dx, dy, dz);
-                                let Some(state) = world.get_block_state(pos) else {
-                                    continue;
-                                };
-                                let kind = BlockKind::from(state);
-                                if kind != BlockKind::Dirt && kind != BlockKind::GrassBlock {
-                                    continue;
-                                }
-                                let above = world.get_block_state(pos.up(1));
-                                // Grass under a snow layer counts: mining it pops the snow off.
-                                if above.is_some_and(|state| !state.is_air() && BlockKind::from(state) != BlockKind::SnowBlock) {
-                                    continue;
-                                }
-                                let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                                let distance = eye.distance_to(center);
-                                if distance <= 3.8 {
-                                    candidates.push((distance, pos, kind));
-                                }
-                            }
-                        }
-                    }
-                }
-                if !candidates.is_empty() {
-                    break;
-                }
-                eprintln!(
-                    "[mine] round {round} attempt {attempt}: no candidate near {feet:?}, block under feet {:?}",
-                    self.block_state(feet.down(1)).ok()
-                );
-                if attempt + 1 < 16 {
-                    if attempt == 0 {
-                        // First try to get down to the ground: a spawn on a
-                        // treetop has no reachable dirt until the player falls.
-                        self.walk_off_ledge().await?;
-                    } else if let Some(target) = self.find_dirt_far().await? {
-                        eprintln!("[mine] homing to dirt at {target:?}");
-                        // Home in short walks, rescanning between them: a long blind
-                        // walk overshoots the target on slopes and tree tops.
-                        self.walk_toward(target, Duration::from_millis(1500)).await?;
-                    } else {
-                        eprintln!("[mine] no dirt in wide scan; walking blind");
-                        self.walk_forward(Duration::from_millis(2000)).await?;
-                    }
-                    eprintln!("[mine] now at {:?}", self.client.position()?);
-                }
-            }
-            if candidates.is_empty() {
-                if round + 1 < 4 {
-                    self.walk_forward(Duration::from_millis(2000)).await?;
-                    continue;
-                }
-                bail!("no dirt or grass block within reach of {feet:?}");
-            }
-            candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-            eprintln!("[mine] round {round}: {} candidate(s) near {feet:?}", candidates.len());
-
-            let before = self.dirt_count()?;
-            for (_, pos, kind) in candidates {
-                let center = pos.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                self.client.look_at(center);
-                // Aim first: `start_mining` breaks the block the crosshair is on.
-                let aimed = tokio::time::timeout(Duration::from_secs(3), async {
-                    loop {
-                        if let Ok(HitResult::Block(hit)) = self.client.hit_result() {
-                            if hit.block_pos == pos {
-                                return Ok::<(), anyhow::Error>(());
-                            }
-                        }
-                        self.next_event().await?;
-                    }
-                })
-                .await;
-                if aimed.is_err() {
-                    continue;
-                }
-                self.client.start_mining(pos);
-                // Dirt by hand takes about a second; allow for a slow server.
-                let broken = tokio::time::timeout(Duration::from_secs(30), async {
-                    loop {
-                        if let Ok(state) = self.block_state(pos) {
-                            if state.is_air() && !self.client.is_mining() {
-                                return Ok::<(), anyhow::Error>(());
-                            }
-                        }
-                        if self.seen.block_updates.iter().any(|(at, state)| {
-                            *at == pos && state.is_air()
-                        }) {
-                            return Ok::<(), anyhow::Error>(());
-                        }
-                        self.next_event().await?;
-                    }
-                })
-                .await;
-                if broken.is_err() {
-                    continue;
-                }
-                // The drop lands at the block; chase it until it is picked up.
-                // Another player standing near spawn (PlaytestStay) can pick the
-                // drop up first, or it can roll somewhere awkward, so keep
-                // walking into pickup range instead of standing still, and try
-                // the next candidate if this one never arrives.
-                let mut picked_up = false;
-                for _ in 0..12 {
-                    let from = self.client.position()?;
-                    let delta = center - from;
-                    let yaw = f64::atan2(-delta.x, delta.z).to_degrees() as f32;
-                    self.client.set_direction(yaw, 0.0)?;
-                    self.client.walk(WalkDirection::Forward);
-                    let got = tokio::time::timeout(Duration::from_secs(1), async {
-                        loop {
-                            if self.dirt_count()? == before + 1 {
-                                return Ok::<(), anyhow::Error>(());
-                            }
-                            self.next_event().await?;
-                        }
-                    })
-                    .await;
-                    self.client.walk(WalkDirection::None);
-                    if got.is_ok() {
-                        picked_up = true;
-                        break;
-                    }
-                }
-                if picked_up {
-                    return Ok((pos, kind));
-                }
-                eprintln!("broke {kind:?} at {pos:?} but the dirt never arrived; trying another block");
-            }
-            if round + 1 < 4 {
-                self.walk_forward(Duration::from_millis(2000)).await?;
-            }
-        }
-        bail!("could not break a dirt or grass block within reach")
-    }
-
-    /// Places one dirt on the top face of a neighbouring solid block, and
-    /// waits for the server to confirm it and for the held stack to shrink.
-    /// Returns the position the dirt ended up in.
+    /// Places one dirt on a top face next to the player and returns where it is. Never into a hole
+    /// this player dug: after that the world would look as if nobody had ever changed it.
     async fn place_dirt_on_top(&mut self) -> Result<BlockPos> {
-        let mut candidates: Vec<(f64, BlockPos)> = Vec::new();
-        for attempt in 0..8 {
-            self.wait_for_chunks(&Self::around_chunks(self.client.position()?))
-                .await?;
-            let feet = BlockPos::from(self.client.position()?);
-            let eye = self.client.position()?.up(1.62);
-            candidates.clear();
-            {
-                let world = self.client.world()?;
-                let world = world.read();
-                for dy in [-1, 0] {
-                    for dx in -4..=4 {
-                        for dz in -4..=4 {
-                            if dx == 0 && dz == 0 {
-                                continue; // under the feet, or the player's own block
-                            }
-                            let support = feet + BlockPos::new(dx, dy, dz);
-                            let Some(state) = world.get_block_state(support) else {
-                                continue;
-                            };
-                            if state.is_air() || state.collision_shape(support).is_empty() {
-                                continue;
-                            }
-                            let above = world.get_block_state(support.up(1));
-                            if above.is_some_and(|state| !state.is_air()) {
-                                continue;
-                            }
-                            let placed = support.up(1);
-                            let center = placed.to_vec3_floored() + Vec3::new(0.5, 0.5, 0.5);
-                            let distance = eye.distance_to(center);
-                            if distance <= 3.8 {
-                                candidates.push((distance, support));
-                            }
-                        }
-                    }
-                }
-            }
-            if !candidates.is_empty() {
-                break;
-            }
-            if attempt + 1 < 8 {
-                if attempt == 0 {
-                    self.walk_off_ledge().await?;
-                } else {
-                    self.walk_forward(Duration::from_millis(3500)).await?;
-                }
-            }
-        }
-        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-        ensure!(!candidates.is_empty(), "no solid block with a free top face within reach");
-
-        let before = self.dirt_count()?;
-        ensure!(before >= 1, "no dirt to place");
-        for (_, support) in candidates {
-            let placed = support.up(1);
-            let top = Vec3::new(
-                f64::from(support.x) + 0.5,
-                f64::from(support.y) + 1.0,
-                f64::from(support.z) + 0.5,
-            );
-            self.client.look_at(top);
-            // The hit has to be the top face of this support, not a side.
-            let aimed = tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if let Ok(HitResult::Block(hit)) = self.client.hit_result() {
-                        if hit.block_pos == support && hit.direction == Direction::Up {
-                            return Ok::<(), anyhow::Error>(());
-                        }
-                    }
-                    self.next_event().await?;
-                }
-            })
-            .await;
-            if aimed.is_err() {
-                continue;
-            }
-            let menu = self.client.menu()?;
-            let hotbar = menu.hotbar_slots_range();
-            let slot = menu
-                .slots()
-                .iter()
-                .enumerate()
-                .find(|(index, stack)| {
-                    hotbar.contains(index)
-                        && !stack.is_empty()
-                        && stack.kind() == ItemKind::Dirt
-                })
-                .map(|(index, _)| index);
-            let Some(slot) = slot else {
-                bail!("no dirt in the hotbar");
-            };
-            self.client
-                .set_selected_hotbar_slot((slot - *hotbar.start()) as u8);
-            self.observe(Duration::from_millis(200), |_| Ok(())).await?;
-            eprintln!("[place] interacting with top of {support:?}, placing at {placed:?}");
-            self.client.block_interact(support);
-            if let Err(error) = self
-                .wait_for_block_update(placed, Duration::from_secs(10), |state| {
-                    BlockKind::from(*state) == BlockKind::Dirt
-                })
-                .await
-            {
-                eprintln!("[place] {placed:?} unconfirmed ({error:#}); trying the next candidate");
-                continue;
-            }
-            eprintln!("[place] server confirmed dirt at {placed:?}");
-            self.wait_for_inventory(
-                "the held dirt stack to shrink by one",
-                Duration::from_secs(10),
-                |counts| counts.get("Dirt").copied().unwrap_or(0) == before - 1,
+        let changed: HashSet<BlockPos> =
+            self.seen.block_updates.iter().map(|(at, _)| *at).collect();
+        let support = self
+            .walk_to_block(
+                "free top face",
+                |world, feet, others| {
+                    top_face_to_build_on(world, feet, others)
+                        .find(|support| !changed.contains(&support.up(1)))
+                },
+                Some(Direction::Up),
             )
+            .await?;
+        self.select_dirt().await?;
+
+        let placed = support.up(1);
+        let before = self.dirt_count()?;
+        let known = self.seen.block_updates.len();
+        self.client.block_interact(support);
+        self.wait_for_block_update(known, placed, &PLACED_DIRT)
             .await
-            .with_context(|| format!("placed dirt at {placed:?} but the stack did not shrink"))?;
-            return Ok(placed);
-        }
-        bail!("could not place dirt on a neighbouring top face")
+            .context("placing")?;
+        self.wait_for_dirt_count(before - 1, "after placing one")
+            .await?;
+        // Time for the server to change its mind.
+        self.observe(Duration::from_secs(1), |_| Ok(())).await?;
+        self.wait_for_dirt_count(before - 1, "a second after placing one")
+            .await?;
+        self.wait_for_block_update(known, placed, &PLACED_DIRT)
+            .await
+            .context("a second after placing")?;
+        Ok(placed)
+    }
+
+    async fn select_dirt(&mut self) -> Result<()> {
+        let menu = self.client.menu()?;
+        let hotbar = menu.hotbar_slots_range();
+        let slot = hotbar
+            .clone()
+            .position(|slot| {
+                let stack = menu.slot(slot);
+                stack.is_some_and(|stack| stack.kind() == ItemKind::Dirt)
+            })
+            .context("no dirt in the hotbar")?;
+        self.client.set_selected_hotbar_slot(u8::try_from(slot)?);
+        // Azalea tells the server in the next tick.
+        self.observe(Duration::from_millis(200), |_| Ok(())).await
     }
 
     /// Closes the connection like the vanilla client does: without a word.
@@ -1693,6 +1541,220 @@ fn has_dry_ground_ahead(client: &Client, yaw: f32) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+fn unix_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
+fn yaw_towards(delta: Vec3) -> f32 {
+    f64::atan2(-delta.x, delta.z).to_degrees() as f32
+}
+
+/// The chunk of `position` and its eight neighbours.
+fn chunks_around(position: Vec3) -> HashSet<ChunkPos> {
+    let center = ChunkPos::from(position);
+    (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| ChunkPos::new(center.x + x, center.z + z)))
+        .collect()
+}
+
+fn is_air(world: &World, pos: BlockPos) -> bool {
+    world
+        .get_block_state(pos)
+        .is_some_and(|state| state.is_air())
+}
+
+/// Whether a player can walk through the block without being hurt, slowed down or washed away.
+fn is_free(world: &World, pos: BlockPos) -> bool {
+    world.get_block_state(pos).is_some_and(|state| {
+        state.is_collision_shape_empty()
+            && FluidState::from(state).kind == FluidKind::Empty
+            && !matches!(
+                BlockKind::from(state),
+                BlockKind::Cobweb
+                    | BlockKind::Fire
+                    | BlockKind::PowderSnow
+                    | BlockKind::SweetBerryBush
+                    | BlockKind::WitherRose
+            )
+    })
+}
+
+fn is_floor(world: &World, pos: BlockPos) -> bool {
+    world.get_block_state(pos).is_some_and(|state| {
+        state.is_collision_shape_full() && BlockKind::from(state) != BlockKind::MagmaBlock
+    })
+}
+
+fn can_stand(world: &World, feet: BlockPos) -> bool {
+    is_floor(world, feet.down(1)) && is_free(world, feet) && is_free(world, feet.up(1))
+}
+
+const SIDES: [BlockPos; 4] = [
+    BlockPos::new(1, 0, 0),
+    BlockPos::new(-1, 0, 0),
+    BlockPos::new(0, 0, 1),
+    BlockPos::new(0, 0, -1),
+];
+
+/// Where a swimmer can climb out: a place to stand next to the surface of water.
+fn nearest_bank(world: &World, position: Vec3) -> Option<BlockPos> {
+    const FAR: i32 = 16;
+
+    let from = BlockPos::from(position);
+    (-FAR..=FAR)
+        .flat_map(|x| (-FAR..=FAR).map(move |z| (x, z)))
+        .flat_map(|(x, z)| (-1..=FAR).map(move |y| from + BlockPos::new(x, y, z)))
+        .filter(|bank| {
+            let is_surface = |pos: BlockPos| {
+                let state = world.get_block_state(pos);
+                state.is_some_and(|state| FluidState::from(state).kind == FluidKind::Water)
+                    && is_air(world, pos.up(1))
+            };
+            can_stand(world, *bank) && SIDES.iter().any(|side| is_surface(bank.down(1) + *side))
+        })
+        .min_by(|a, b| {
+            let distance = |bank: &BlockPos| (bank.center() - position).horizontal_distance();
+            distance(a).total_cmp(&distance(b))
+        })
+}
+
+/// Whether a player at `feet` that goes a little too far falls into water, which costs time.
+fn is_near_fluid(world: &World, feet: BlockPos) -> bool {
+    const TOO_FAR: i32 = 2;
+
+    (-TOO_FAR..=TOO_FAR)
+        .flat_map(|x| (-TOO_FAR..=TOO_FAR).map(move |z| (x, z)))
+        .flat_map(|(x, z)| [-1, 0].map(|y| feet + BlockPos::new(x, y, z)))
+        .filter_map(|pos| world.get_block_state(pos))
+        .any(|state| FluidState::from(state).kind != FluidKind::Empty)
+}
+
+/// Where one step from `from` leads: level, one block up, or down over an edge.
+fn steps(world: &World, from: BlockPos, max_drop: i32) -> Vec<BlockPos> {
+    SIDES
+        .iter()
+        .filter_map(|side| {
+            let next = from + *side;
+            if is_free(world, from.up(2)) && can_stand(world, next.up(1)) {
+                return Some(next.up(1));
+            }
+            if !is_free(world, next.up(1)) {
+                return None;
+            }
+            (0..=max_drop)
+                .map(|drop| next.down(drop))
+                .take_while(|feet| is_free(world, *feet))
+                .find(|feet| can_stand(world, *feet))
+        })
+        .collect()
+}
+
+/// A dirt or grass block next to a player that stands at `feet`, in the floor or on it, that it can
+/// dig up and get the drop of: nothing falls or flows into the hole, the drop stays in it, and the
+/// player fits in too. `others` must be too far away to pick the drop up first.
+fn dirt_to_dig(world: &World, feet: BlockPos, others: &[Vec3]) -> Option<BlockPos> {
+    const OTHERS_AWAY: f64 = 5.0;
+
+    if !is_air(world, feet) || !is_air(world, feet.up(1)) {
+        return None; // a plant would be in front of the crosshair
+    }
+    let is_dirt = |pos| {
+        let kind = world.get_block_state(pos).map(BlockKind::from);
+        matches!(kind, Some(BlockKind::Dirt | BlockKind::GrassBlock))
+    };
+    let is_dry = |pos| {
+        let state = world.get_block_state(pos);
+        state.is_some_and(|state| FluidState::from(state).kind == FluidKind::Empty)
+    };
+    SIDES
+        .iter()
+        .flat_map(|side| [feet + *side, feet.down(1) + *side])
+        .find(|dirt| {
+            is_dirt(*dirt)
+                && is_air(world, dirt.up(1))
+                && is_air(world, dirt.up(2))
+                && is_floor(world, dirt.down(1))
+                && SIDES.iter().all(|side| is_dry(*dirt + *side))
+                && others
+                    .iter()
+                    .all(|other| other.distance_to(dirt.center()) > OTHERS_AWAY)
+        })
+}
+
+/// The blocks next to a player at `feet`, in the floor or on it, that it can place a block on top of.
+/// `BlockItem.canPlace` refuses that if somebody stands there.
+fn top_face_to_build_on(
+    world: &World,
+    feet: BlockPos,
+    others: &[Vec3],
+) -> impl Iterator<Item = BlockPos> {
+    let can_look_around = is_air(world, feet) && is_air(world, feet.up(1));
+    SIDES
+        .iter()
+        .flat_map(move |side| [feet.down(1) + *side, feet + *side])
+        .filter(move |support| {
+            can_look_around
+                && is_floor(world, *support)
+                && is_air(world, support.up(1))
+                && others
+                    .iter()
+                    .all(|other| other.distance_to(support.up(1).center()) > 2.0)
+        })
+}
+
+/// The shortest way on foot to a place where `find` finds a block, and that block.
+///
+/// The player spawns anywhere around the world spawn, also on a tree, so falling far enough to get
+/// hurt (`Attributes.SAFE_FALL_DISTANCE`), but not far enough to die, is allowed if need be, and so
+/// is a way along water.
+fn route_to(
+    world: &World,
+    position: Vec3,
+    find: impl Fn(&World, BlockPos) -> Option<BlockPos>,
+) -> Option<(Vec<BlockPos>, BlockPos)> {
+    let limits = [(3, false), (12, false), (3, true), (12, true)];
+    limits.into_iter().find_map(|(max_drop, along_water)| {
+        // The player may stand on the edge of a block with most of its body beside it.
+        let mut came_from: HashMap<BlockPos, Option<BlockPos>> = HashMap::new();
+        let mut queue = VecDeque::new();
+        for (x, z) in [
+            (0.0, 0.0),
+            (0.3, 0.3),
+            (0.3, -0.3),
+            (-0.3, 0.3),
+            (-0.3, -0.3),
+        ] {
+            let feet = BlockPos::from(position + Vec3::new(x, 0.1, z));
+            if can_stand(world, feet) && came_from.insert(feet, None).is_none() {
+                queue.push_back(feet);
+            }
+        }
+        while let Some(feet) = queue.pop_front() {
+            if let Some(block) = find(world, feet) {
+                let mut path = vec![feet];
+                while let Some(Some(previous)) = came_from.get(&path[path.len() - 1]) {
+                    path.push(*previous);
+                }
+                path.reverse();
+                return Some((path, block));
+            }
+            for next in steps(world, feet, max_drop) {
+                if !along_water && is_near_fluid(world, next) {
+                    continue;
+                }
+                if let Entry::Vacant(entry) = came_from.entry(next) {
+                    entry.insert(Some(feet));
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
+    })
 }
 
 /// The block that holds the player up: anywhere under its box, since a player can stand on an edge.

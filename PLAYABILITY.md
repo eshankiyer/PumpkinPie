@@ -13,17 +13,23 @@ commit that adds or fixes its scenario.
       observes, and its expected values are recorded from the vanilla oracle, not from PumpkinPie
       (`tier1_join_spawn_solid_ground`, `tier1_stay_connected_short`, `tier1_rejoin_same_position`)
 - [x] The same scenarios run unchanged against the vanilla oracle and all pass there
-      (the same three, with `run.sh --addr host:port`)
+      (the same three with `run.sh --addr host:port`; every scenario, also those that dig or restart
+      the server, against a private survival server with `run.sh --vanilla-jar <jar> --port N`)
 
 ## Tier 1: get in and stay in
 - [ ] Join, spawn on solid ground, receive chunks, stay connected 10 minutes
 - [ ] Walk, sprint, jump, swim, fall (fall damage matches), no rubber-banding or kick
-- [ ] Disconnect and rejoin at the same position with the same inventory
+- [x] Disconnect and rejoin at the same position with the same inventory
+      (`tier1_rejoin_same_position`, `tier1_rejoin_same_inventory`)
 - [ ] Stop and restart the server; world, player and time persist
+      (`tier1_restart_world_persists`: blocks, position, inventory and time of day; the game time is
+      not checked yet, it restarts at 0)
 
 ## Tier 2: the first day
 - [ ] Break blocks with correct speed per tool, correct drops, pick the drops up
+      (`tier2_break_dirt_pick_up`: dirt by hand; tools and speed are not checked)
 - [ ] Place blocks with correct state (orientation, waterlogging, supports)
+      (`tier2_place_block`: one dirt on a top face; no block with a state yet)
 - [ ] Inventory: every click type, drag, shift-click, hotbar swap, drop; no duplication or loss
 - [ ] Craft in 2x2 and crafting table; recipe book entries unlock
 - [ ] Furnace smelting with fuel, progress and XP
