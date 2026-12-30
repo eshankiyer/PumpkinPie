@@ -202,7 +202,7 @@ fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), 
         };
         match write_atomic(path, &temp_path, &mut write) {
             Ok(()) => return Ok(()),
-            Err(WorldInfoError::IoError(std::io::ErrorKind::AlreadyExists)) => continue,
+            Err(WorldInfoError::IoError(std::io::ErrorKind::AlreadyExists)) => {}
             Err(e) => return Err(e),
         }
     }
@@ -1605,8 +1605,10 @@ mod saved_data_tests {
     #[test]
     fn game_rules_write_replaces_previous_file_and_leaves_no_temp_files() {
         let dir = TempDir::new().unwrap();
-        let mut rules = GameRuleRegistry::default();
-        rules.keep_inventory = true;
+        let rules = GameRuleRegistry {
+            keep_inventory: true,
+            ..Default::default()
+        };
         write_game_rules(dir.path(), &rules, 4903).unwrap();
         assert!(read_game_rules(dir.path()).keep_inventory);
 
@@ -1631,8 +1633,10 @@ mod saved_data_tests {
     #[test]
     fn game_rules_write_replaces_entry_instead_of_truncating_it() {
         let dir = TempDir::new().unwrap();
-        let mut rules = GameRuleRegistry::default();
-        rules.keep_inventory = true;
+        let rules = GameRuleRegistry {
+            keep_inventory: true,
+            ..Default::default()
+        };
         write_game_rules(dir.path(), &rules, 4903).unwrap();
         let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
         let previous_bytes = std::fs::read(&path).unwrap();
@@ -1653,8 +1657,10 @@ mod saved_data_tests {
     #[test]
     fn failed_mid_write_leaves_previous_file_byte_for_byte_intact() {
         let dir = TempDir::new().unwrap();
-        let mut rules = GameRuleRegistry::default();
-        rules.keep_inventory = true;
+        let rules = GameRuleRegistry {
+            keep_inventory: true,
+            ..Default::default()
+        };
         write_game_rules(dir.path(), &rules, 4903).unwrap();
         let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
         let previous_bytes = std::fs::read(&path).unwrap();
@@ -1679,8 +1685,10 @@ mod saved_data_tests {
     #[test]
     fn blocked_temp_path_leaves_previous_file_intact() {
         let dir = TempDir::new().unwrap();
-        let mut rules = GameRuleRegistry::default();
-        rules.keep_inventory = true;
+        let rules = GameRuleRegistry {
+            keep_inventory: true,
+            ..Default::default()
+        };
         write_game_rules(dir.path(), &rules, 4903).unwrap();
         let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
         let previous_bytes = std::fs::read(&path).unwrap();
