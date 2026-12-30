@@ -2,6 +2,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::ErrorKind,
     path::Path,
+    sync::{Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tracing::{error, warn};
@@ -750,12 +751,26 @@ impl WorldInfoReader for AnvilLevelInfo {
     }
 }
 
+/// Serialises every `write_world_info` call process-wide.
+///
+/// The `level.dat` -> `level.dat_old` rotation below (delete the backup,
+/// rename the current file, rename the temp file) and the `data/minecraft/*.dat`
+/// side files are not safe with two writers on the same folder: one writer
+/// can delete the backup the other has just rotated, fail to rename a
+/// `level.dat` the other has already moved, or land an older snapshot last.
+/// `Server::save_world_info` already holds its own lock across snapshot and
+/// write; this one also covers direct writers (startup, tests) that bypass it.
+static WRITE_WORLD_INFO_LOCK: Mutex<()> = Mutex::new(());
+
 impl WorldInfoWriter for AnvilLevelInfo {
     fn write_world_info(
         &self,
         info: &LevelData,
         level_folder: &Path,
     ) -> Result<(), WorldInfoError> {
+        let _write_guard = WRITE_WORLD_INFO_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let start = SystemTime::now();
         let since_the_epoch = start.duration_since(UNIX_EPOCH).unwrap_or_default();
         let mut level_data = info.clone();
@@ -952,7 +967,7 @@ mod test {
     use std::{
         fs::{self, File},
         path::Path,
-        sync::LazyLock,
+        sync::{Arc, LazyLock, Mutex},
     };
     use tempfile::TempDir;
 
@@ -1550,6 +1565,61 @@ mod test {
                 .unwrap()
                 .initialized
         );
+    }
+
+    #[test]
+    fn concurrent_writes_leave_a_readable_level_dat_and_no_orphans() {
+        // Regression test: without serialisation, two writers racing the
+        // level.dat -> level.dat_old rotation fail with `Info not found!`
+        // (one renames a level.dat the other already moved) and leak
+        // `level-<pid>-<nanos>.dat` temp files.
+        let temp_dir = TempDir::new().unwrap();
+        let folder = Arc::new(temp_dir.path().to_path_buf());
+        let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
+        let mut handles = Vec::new();
+        for writer in 0..8i64 {
+            let folder = Arc::clone(&folder);
+            let errors = Arc::clone(&errors);
+            handles.push(std::thread::spawn(move || {
+                for round in 0..25i64 {
+                    let mut data = LevelData::default(Seed(42));
+                    data.game_time = writer * 100 + round;
+                    if let Err(error) = AnvilLevelInfo.write_world_info(&data, &folder) {
+                        errors
+                            .lock()
+                            .expect("errors")
+                            .push(format!("writer {writer} round {round}: {error}"));
+                    }
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("writer thread");
+        }
+
+        assert!(
+            errors.lock().expect("errors").is_empty(),
+            "concurrent writes failed: {:?}",
+            errors.lock().expect("errors")
+        );
+        let reloaded = AnvilLevelInfo
+            .read_world_info(temp_dir.path())
+            .expect("level.dat readable after concurrent writes");
+        assert!(reloaded.game_time >= 0 && reloaded.game_time < 800);
+        assert!(
+            temp_dir.path().join(LEVEL_DAT_BACKUP_FILE_NAME).is_file(),
+            "level.dat_old should survive concurrent writes"
+        );
+        let orphans: Vec<_> = fs::read_dir(temp_dir.path())
+            .expect("world folder")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            // `level.dat` itself does not start with `level-`; only the
+            // `level-<pid>-<nanos>.dat` temp files do.
+            .filter(|name| name.starts_with("level-"))
+            .collect();
+        assert!(orphans.is_empty(), "orphaned temp files: {orphans:?}");
     }
 
     #[test]

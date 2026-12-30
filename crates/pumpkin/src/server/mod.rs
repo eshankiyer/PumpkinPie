@@ -157,6 +157,12 @@ pub struct Server {
     // world stuff which maybe should be put into a struct
     pub level_info: Arc<ArcSwap<LevelData>>,
     world_info_writer: Arc<dyn WorldInfoWriter>,
+    /// Serialises `save_world_info` across both its snapshot and its write.
+    /// Without it, the periodic autosave, `/save-all` and the datapack
+    /// commands can interleave the `level.dat` -> `level.dat_old` rotation
+    /// (one writer deleting the backup the other just rotated) and an older
+    /// snapshot can land last and overwrite a newer one.
+    world_info_save_lock: std::sync::Mutex<()>,
     /// Single global scoreboard shared across all dimensions.
     pub scoreboard: Arc<std::sync::Mutex<Scoreboard>>,
 }
@@ -387,6 +393,7 @@ impl Server {
             player_idle_timeout: AtomicI32::new(0),
             mojang_public_keys: ArcSwap::from_pointee(Vec::new()),
             world_info_writer: Arc::new(AnvilLevelInfo),
+            world_info_save_lock: std::sync::Mutex::new(()),
             level_info,
             scoreboard,
         };
@@ -512,6 +519,12 @@ impl Server {
             level_data.spawn_pitch = 0.0;
             level_data.initialized = true;
             server.level_info.store(Arc::new(level_data.clone()));
+            // Same lock as `save_world_info`, so this startup write cannot
+            // race a save on the same files.
+            let _save_guard = server
+                .world_info_save_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(err) = server
                 .world_info_writer
                 .write_world_info(&level_data, &world_path)
@@ -689,6 +702,13 @@ impl Server {
     }
 
     pub fn save_world_info(&self) -> Result<(), WorldInfoError> {
+        // Hold the lock across the snapshot as well as the write: taking the
+        // snapshot first would let an older snapshot finish after a newer
+        // one, and writing without the lock races the level.dat rotation.
+        let _save_guard = self
+            .world_info_save_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let snapshot = self.snapshot_level_info();
         self.world_info_writer
             .write_world_info(&snapshot, &self.basic_config.get_world_path())
@@ -1538,6 +1558,28 @@ mod tests {
         assert_eq!(reloaded.thunder_time, 555);
         assert_eq!(reloaded.clear_weather_time, 42);
         assert_eq!(reloaded.border_size, 12_345.0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn concurrent_save_world_info_calls_all_succeed() {
+        // Regression test: autosave, `/save-all` and datapack saves used to
+        // race the level.dat rotation, failing with `Info not found!`.
+        // `save_world_info` must serialise snapshot + write.
+        let (directory, server, _world) = test_server().await;
+        let mut handles = Vec::new();
+        for _ in 0..16 {
+            let server = std::sync::Arc::clone(&server);
+            handles.push(std::thread::spawn(move || server.save_world_info()));
+        }
+        for handle in handles {
+            assert!(
+                handle.join().expect("save thread").is_ok(),
+                "concurrent save_world_info failed"
+            );
+        }
+        AnvilLevelInfo
+            .read_world_info(directory.path())
+            .expect("level.dat readable after concurrent saves");
     }
 
     #[test]
