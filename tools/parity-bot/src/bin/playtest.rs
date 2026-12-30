@@ -30,13 +30,13 @@ use azalea::{
         hit_result::HitResult, position::ChunkPos,
     },
     ecs::{
-        prelude::{Add, Commands, On, With, Without},
+        prelude::{Add, Commands, On, Query, With, Without},
         query::QueryFilter,
     },
     entity::{LocalEntity, Position, metadata},
     events::LocalPlayerEvents,
     inventory::ItemStack,
-    mining::MineProgress,
+    mining::{MineProgress, Mining},
     physics::collision::BlockWithShape,
     prelude::*,
     protocol::{address::ResolvableAddr, packets::game::ClientboundGamePacket},
@@ -708,8 +708,20 @@ async fn start_client(server: &str, name: &str) -> Result<(Client, UnboundedRece
                 .entity(added.entity)
                 .insert(LocalPlayerEvents(events_tx.clone()));
         });
+        ecs.add_observer(hold_dig_progress);
     }
     Ok((Client::start_client(opts).await, events))
+}
+
+/// Keeps a client from finishing a block before `Session::dig_slowly` lets it.
+///
+/// This runs in the tick in which the digging starts. To hold it from outside is too late on a busy
+/// machine: a client that was stalled catches up on ten ticks at three times the speed, and dirt
+/// takes no more than eighteen.
+fn hold_dig_progress(started: On<Add, Mining>, mut progress: Query<&mut MineProgress>) {
+    if let Ok(mut progress) = progress.get_mut(started.entity) {
+        **progress = -1000.0;
+    }
 }
 
 /// Azalea's log. It goes to stderr, and it is the only place where Azalea mentions a packet it
@@ -1210,37 +1222,25 @@ impl Session {
         /// One every 20 ticks, where grass takes 18. The first may have been on its way already.
         const TIME_UPDATES: usize = 3;
 
+        // The client holds its progress from the tick it starts in, see `hold_dig_progress`.
         self.client.start_mining(block);
         let started = async {
-            // A client that has caught up on many ticks at once may be done already.
             while !self.client.is_mining() {
-                let world = self.client.world()?;
-                if is_air(&world.read(), block) {
-                    return Ok(false);
-                }
                 self.next_event().await?;
             }
-            Ok(true)
+            Ok(())
         };
-        let is_digging = tokio::time::timeout(SERVER_ANSWER, started)
+        tokio::time::timeout(SERVER_ANSWER, started)
             .await
             .unwrap_or_else(|_| bail!("the client did not start to dig {block:?}"))?;
-        if is_digging {
-            self.set_dig_progress(-1000.0)?;
-            let enough = self.seen.times.len() + TIME_UPDATES;
-            self.wait_for("the server to tick", MAX_TIME_GAP * 3, |seen| {
-                seen.times.len() >= enough
-            })
-            .await?;
-            self.set_dig_progress(1.0)?;
-        }
-        Ok(())
-    }
-
-    /// Azalea is done with a block when its progress is 1.
-    fn set_dig_progress(&self, value: f32) -> Result<()> {
+        let enough = self.seen.times.len() + TIME_UPDATES;
+        self.wait_for("the server to tick", MAX_TIME_GAP * 3, |seen| {
+            seen.times.len() >= enough
+        })
+        .await?;
+        // Azalea is done with a block when its progress is 1.
         self.client
-            .query_self::<&mut MineProgress, _>(|mut progress| **progress = value)?;
+            .query_self::<&mut MineProgress, _>(|mut progress| **progress = 1.0)?;
         Ok(())
     }
 
@@ -1289,8 +1289,14 @@ impl Session {
 
         let mut last_error = anyhow!("no attempt");
         for _ in 0..ATTEMPTS {
-            self.leave_water().await?;
-            let position = self.settle().await?;
+            let position = loop {
+                self.leave_water().await?;
+                let position = self.settle().await?;
+                // It may have been in the air above the water before.
+                if !self.client.physics()?.is_in_water() {
+                    break position;
+                }
+            };
             self.wait_for_chunks(&chunks_around(position)).await?;
             let others = self.entities::<(Others, Without<LocalEntity>)>();
             // Read before the world is locked: the client's own thread locks its entities first and
