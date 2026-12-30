@@ -1317,10 +1317,20 @@ impl Session {
         for _ in 0..ATTEMPTS {
             let position = loop {
                 self.leave_water().await?;
-                let position = self.settle().await?;
-                // It may have been in the air above the water before.
-                if !self.client.physics()?.is_in_water() {
-                    break position;
+                // A player that hops above the surface is not in the water, but will be, and sinks
+                // to the bottom if it waits there.
+                let in_water = loop {
+                    let physics = self.client.physics()?;
+                    if physics.on_ground() || physics.is_in_water() {
+                        break physics.is_in_water();
+                    }
+                    self.next_tick().await?;
+                };
+                if !in_water {
+                    let position = self.settle().await?;
+                    if !self.client.physics()?.is_in_water() {
+                        break position;
+                    }
                 }
             };
             self.wait_for_chunks(&chunks_around(position)).await?;
@@ -1371,10 +1381,6 @@ impl Session {
         let position = self.client.position()?;
         self.wait_for_chunks(&chunks_around(position)).await?;
         let world = self.client.world()?;
-        let bank = nearest_bank(&world.read(), position)
-            .with_context(|| format!("no way out of the water at {position}"))?
-            .center_bottom();
-
         let swimming = async {
             loop {
                 let physics = self.client.physics()?;
@@ -1383,9 +1389,21 @@ impl Session {
                 }
                 let position = self.client.position()?;
                 self.client.set_jumping(true)?;
+                let next = next_stroke(&world.read(), position)
+                    .with_context(|| format!("no way out of the water at {position}"))?;
                 self.client
-                    .set_direction(yaw_towards(bank - position), 0.0)?;
-                self.client.walk(WalkDirection::Forward);
+                    .set_direction(yaw_towards(next.center_bottom() - position), 0.0)?;
+                // Up first: on the way to the bank there may be a ceiling.
+                let head = BlockPos::from(position).up(1);
+                let can_rise = {
+                    let world = world.read();
+                    is_water(&world, head) && !is_floor(&world, head.up(1))
+                };
+                self.client.walk(if can_rise {
+                    WalkDirection::None
+                } else {
+                    WalkDirection::Forward
+                });
                 self.next_tick().await?;
             }
         };
@@ -1394,7 +1412,7 @@ impl Session {
         self.client.set_jumping(false)?;
         outcome.unwrap_or_else(|_| {
             bail!(
-                "could not swim from {position} to {bank} in {TIMEOUT:?}, got to {}",
+                "could not swim from {position} to a bank in {TIMEOUT:?}, got to {}",
                 self.client.position()?
             )
         })
@@ -1722,26 +1740,53 @@ const SIDES: [BlockPos; 4] = [
     BlockPos::new(0, 0, -1),
 ];
 
-/// Where a swimmer can climb out: a place to stand next to the surface of water.
-fn nearest_bank(world: &World, position: Vec3) -> Option<BlockPos> {
+fn is_water(world: &World, pos: BlockPos) -> bool {
+    let state = world.get_block_state(pos);
+    state.is_some_and(|state| FluidState::from(state).kind == FluidKind::Water)
+}
+
+/// Where a swimmer goes next: to the neighbouring block of the surface on the shortest way to a
+/// bank, or onto the bank. A place to stand one block above the surface is a bank.
+fn next_stroke(world: &World, position: Vec3) -> Option<BlockPos> {
     const FAR: i32 = 16;
 
-    let from = BlockPos::from(position);
-    (-FAR..=FAR)
-        .flat_map(|x| (-FAR..=FAR).map(move |z| (x, z)))
-        .flat_map(|(x, z)| (-1..=FAR).map(move |y| from + BlockPos::new(x, y, z)))
-        .filter(|bank| {
-            let is_surface = |pos: BlockPos| {
-                let state = world.get_block_state(pos);
-                state.is_some_and(|state| FluidState::from(state).kind == FluidKind::Water)
-                    && is_air(world, pos.up(1))
-            };
-            can_stand(world, *bank) && SIDES.iter().any(|side| is_surface(bank.down(1) + *side))
-        })
-        .min_by(|a, b| {
-            let distance = |bank: &BlockPos| (bank.center() - position).horizontal_distance();
-            distance(a).total_cmp(&distance(b))
-        })
+    let is_surface = |pos: BlockPos| is_water(world, pos) && is_air(world, pos.up(1));
+    let feet = BlockPos::from(position);
+    if (0..=2).any(|y| can_stand(world, feet.down(y))) {
+        return Some(feet); // about to land on the bank
+    }
+    // Above the swimmer, or below it while it hops. Under a ceiling, the nearest there is.
+    let start = (-2..=FAR)
+        .map(|y| feet + BlockPos::new(0, y, 0))
+        .find(|pos| is_surface(*pos));
+    let Some(start) = start else {
+        return (-FAR..=FAR)
+            .flat_map(|x| (-FAR..=FAR).map(move |z| (x, z)))
+            .flat_map(|(x, z)| (-2..=FAR).map(move |y| feet + BlockPos::new(x, y, z)))
+            .filter(|pos| is_surface(*pos))
+            .min_by(|a, b| {
+                let distance = |pos: &BlockPos| (pos.center() - position).horizontal_distance();
+                distance(a).total_cmp(&distance(b))
+            });
+    };
+
+    let mut seen = HashSet::from([start]);
+    let mut queue = VecDeque::from([(start, None)]);
+    while let Some((cell, first)) = queue.pop_front() {
+        let bank = SIDES
+            .iter()
+            .map(|side| cell.up(1) + *side)
+            .find(|bank| can_stand(world, *bank) && is_free(world, cell.up(2)));
+        if let Some(bank) = bank {
+            return Some(first.unwrap_or(bank));
+        }
+        for next in SIDES.iter().map(|side| cell + *side) {
+            if is_surface(next) && seen.insert(next) {
+                queue.push_back((next, Some(first.unwrap_or(next))));
+            }
+        }
+    }
+    None
 }
 
 /// Whether a player at `feet` that goes a little too far falls into water, which costs time.
