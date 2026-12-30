@@ -161,6 +161,55 @@ pub struct Server {
     pub scoreboard: Arc<std::sync::Mutex<Scoreboard>>,
 }
 
+/// Live overworld values gathered for a level snapshot, before publishing.
+struct OverworldLiveSnapshot {
+    day_time: i64,
+    game_time: i64,
+    clear_weather_time: i32,
+    rain_time: i32,
+    raining: bool,
+    thundering: bool,
+    thunder_time: i32,
+    border: pumpkin_world::world_info::data_files::WorldBorderData,
+}
+
+/// Live values gathered from the scoreboard and overworld for a level snapshot.
+/// Gathered before the `rcu` so the (retryable) closure only clones and applies.
+struct LiveLevelSnapshot {
+    scoreboard_data: pumpkin_world::world_info::data_files::ScoreboardData,
+    overworld: Option<OverworldLiveSnapshot>,
+}
+
+/// Applies only the live fields onto a clone of `current`.
+///
+/// `current` must be the value read inside the `rcu` closure: cloning a
+/// previously loaded `level_info` and storing it back would silently discard
+/// any datapack/gamerule/difficulty/spawn update made by another thread
+/// between the load and the store.
+fn apply_live_level_snapshot(current: &LevelData, live: &LiveLevelSnapshot) -> LevelData {
+    let mut next = current.clone();
+    next.scoreboard_data = live.scoreboard_data.clone();
+    if let Some(overworld) = &live.overworld {
+        next.day_time = overworld.day_time;
+        next.game_time = overworld.game_time;
+        next.clear_weather_time = overworld.clear_weather_time;
+        next.rain_time = overworld.rain_time;
+        next.raining = overworld.raining;
+        next.thundering = overworld.thundering;
+        next.thunder_time = overworld.thunder_time;
+        next.border_center_x = overworld.border.center_x;
+        next.border_center_z = overworld.border.center_z;
+        next.border_damage_per_block = overworld.border.damage_per_block;
+        next.border_safe_zone = overworld.border.safe_zone;
+        next.border_size = overworld.border.size;
+        next.border_size_lerp_target = overworld.border.lerp_target;
+        next.border_size_lerp_time = overworld.border.lerp_time;
+        next.border_warning_blocks = f64::from(overworld.border.warning_blocks);
+        next.border_warning_time = f64::from(overworld.border.warning_time);
+    }
+    next
+}
+
 impl Server {
     #[expect(clippy::too_many_lines)]
     #[must_use]
@@ -586,51 +635,57 @@ impl Server {
     /// `level_info` and returns the snapshot. Shared by shutdown, `save_all`
     /// and the periodic autosave so none of them writes boot-time values.
     pub fn snapshot_level_info(&self) -> pumpkin_world::world_info::LevelData {
-        let mut snapshot = self.level_info.load().as_ref().clone();
-        snapshot.scoreboard_data = {
-            let sb = self
-                .scoreboard
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            sb.to_data()
+        // Gather live values first (locks/world reads outside the closure,
+        // which `rcu` may retry), then apply only those fields onto the
+        // current `level_info` inside `rcu` so concurrent updates to other
+        // fields are preserved instead of being overwritten by a stale clone.
+        let live = LiveLevelSnapshot {
+            scoreboard_data: {
+                let sb = self
+                    .scoreboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                sb.to_data()
+            },
+            overworld: self
+                .worlds
+                .load()
+                .iter()
+                .find(|world| world.dimension == Dimension::OVERWORLD)
+                .map(|overworld| {
+                    let weather = overworld
+                        .weather
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
+                    // Vanilla `WorldBorder.Settings(WorldBorder)` (`WorldBorder.java:475-487`);
+                    // `write_world_info` puts these in `data/minecraft/world_border.dat`.
+                    let border = overworld
+                        .worldborder
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .to_settings();
+                    OverworldLiveSnapshot {
+                        day_time: overworld.get_time_of_day(),
+                        game_time: overworld.get_world_age(),
+                        clear_weather_time: weather.clear_weather_time,
+                        rain_time: weather.rain_time,
+                        raining: weather.raining,
+                        thundering: weather.thundering,
+                        thunder_time: weather.thunder_time,
+                        border,
+                    }
+                }),
         };
-        if let Some(overworld) = self
-            .worlds
-            .load()
-            .iter()
-            .find(|world| world.dimension == Dimension::OVERWORLD)
-        {
-            let weather = overworld
-                .weather
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            // Vanilla `WorldBorder.Settings(WorldBorder)` (`WorldBorder.java:475-487`);
-            // `write_world_info` puts these in `data/minecraft/world_border.dat`.
-            let border = overworld
-                .worldborder
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .to_settings();
-            snapshot.day_time = overworld.get_time_of_day();
-            snapshot.game_time = overworld.get_world_age();
-            snapshot.clear_weather_time = weather.clear_weather_time;
-            snapshot.rain_time = weather.rain_time;
-            snapshot.raining = weather.raining;
-            snapshot.thundering = weather.thundering;
-            snapshot.thunder_time = weather.thunder_time;
-            snapshot.border_center_x = border.center_x;
-            snapshot.border_center_z = border.center_z;
-            snapshot.border_damage_per_block = border.damage_per_block;
-            snapshot.border_safe_zone = border.safe_zone;
-            snapshot.border_size = border.size;
-            snapshot.border_size_lerp_target = border.lerp_target;
-            snapshot.border_size_lerp_time = border.lerp_time;
-            snapshot.border_warning_blocks = f64::from(border.warning_blocks);
-            snapshot.border_warning_time = f64::from(border.warning_time);
-        }
-        self.level_info.store(Arc::new(snapshot.clone()));
-        snapshot
+        // `rcu` returns the previous value, so capture the value from the
+        // closure invocation that actually wins the swap (the last one).
+        let mut stored: Option<pumpkin_world::world_info::LevelData> = None;
+        self.level_info.rcu(|current| {
+            let next = apply_live_level_snapshot(current, &live);
+            stored = Some(next.clone());
+            next
+        });
+        stored.unwrap_or_else(|| self.level_info.load().as_ref().clone())
     }
 
     pub fn save_world_info(&self) -> Result<(), WorldInfoError> {
@@ -1441,9 +1496,12 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use pumpkin_util::{Difficulty, world_seed::Seed};
     use pumpkin_world::world_info::WorldInfoReader;
     use pumpkin_world::world_info::anvil::AnvilLevelInfo;
+    use pumpkin_world::world_info::data_files::{ScoreboardData, WorldBorderData};
 
+    use super::{LiveLevelSnapshot, OverworldLiveSnapshot, apply_live_level_snapshot};
     use crate::world::test_support::test_server;
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1480,5 +1538,71 @@ mod tests {
         assert_eq!(reloaded.thunder_time, 555);
         assert_eq!(reloaded.clear_weather_time, 42);
         assert_eq!(reloaded.border_size, 12_345.0);
+    }
+
+    #[test]
+    fn apply_live_level_snapshot_preserves_concurrent_non_live_fields() {
+        // `current` stands in for the freshest `level_info` read inside `rcu`
+        // after another thread enabled a datapack and changed difficulty/spawn.
+        let mut current = pumpkin_world::world_info::LevelData::default(Seed(42));
+        current.data_packs.enabled = vec!["vanilla".to_string(), "my_pack".to_string()];
+        current.difficulty = Difficulty::Hard;
+        current.spawn_x = 99;
+        current.day_time = 1;
+        current.game_time = 2;
+
+        let live = LiveLevelSnapshot {
+            scoreboard_data: ScoreboardData::default(),
+            overworld: Some(OverworldLiveSnapshot {
+                day_time: 12_345,
+                game_time: 987_654,
+                clear_weather_time: 42,
+                rain_time: 777,
+                raining: true,
+                thundering: true,
+                thunder_time: 555,
+                border: WorldBorderData {
+                    size: 12_345.0,
+                    ..WorldBorderData::default()
+                },
+            }),
+        };
+
+        let next = apply_live_level_snapshot(&current, &live);
+
+        // Live fields applied...
+        assert_eq!(next.day_time, 12_345);
+        assert_eq!(next.game_time, 987_654);
+        assert!(next.raining);
+        assert_eq!(next.rain_time, 777);
+        assert!(next.thundering);
+        assert_eq!(next.thunder_time, 555);
+        assert_eq!(next.clear_weather_time, 42);
+        assert_eq!(next.border_size, 12_345.0);
+        // ...but non-live fields from `current` are not rolled back.
+        assert_eq!(
+            next.data_packs.enabled,
+            vec!["vanilla".to_string(), "my_pack".to_string()]
+        );
+        assert_eq!(next.difficulty, Difficulty::Hard);
+        assert_eq!(next.spawn_x, 99);
+    }
+
+    #[test]
+    fn apply_live_level_snapshot_without_overworld_keeps_times() {
+        let mut current = pumpkin_world::world_info::LevelData::default(Seed(42));
+        current.day_time = 12_345;
+        current.game_time = 987_654;
+
+        let next = apply_live_level_snapshot(
+            &current,
+            &LiveLevelSnapshot {
+                scoreboard_data: ScoreboardData::default(),
+                overworld: None,
+            },
+        );
+
+        assert_eq!(next.day_time, 12_345);
+        assert_eq!(next.game_time, 987_654);
     }
 }
