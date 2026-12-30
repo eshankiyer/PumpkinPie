@@ -320,6 +320,9 @@ impl JavaClient {
         // Skip the immediate first tick so we don't send a keep-alive the exact millisecond they join
         keep_alive_interval.tick().await;
 
+        // Nobody read the packets that arrived while the player was being spawned.
+        self.packet_limiter.resume();
+
         loop {
             tokio::select! {
                 // KEEP-ALIVE TIMER

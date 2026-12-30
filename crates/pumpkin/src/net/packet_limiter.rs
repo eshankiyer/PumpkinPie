@@ -58,7 +58,10 @@ impl PacketRateLimiter {
         let elapsed = now.duration_since(state.last_update).as_secs_f64();
         state.last_update = now;
 
-        state.tokens = (state.tokens + elapsed * self.max_rate).min(self.burst_capacity);
+        // More than the capacity is only left over from `resume`.
+        if state.tokens < self.burst_capacity {
+            state.tokens = (state.tokens + elapsed * self.max_rate).min(self.burst_capacity);
+        }
 
         if state.tokens >= 1.0 {
             state.tokens -= 1.0;
@@ -66,6 +69,21 @@ impl PacketRateLimiter {
         } else {
             false
         }
+    }
+
+    /// Allows for the packets that arrived since the last check, while the server did not read any.
+    ///
+    /// They are read all at once, but the client sent them over that whole time. Without this, a
+    /// player whose spawning took long is kicked for its own ordinary movement packets.
+    pub fn resume(&self) {
+        let now = Instant::now();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let elapsed = now.duration_since(state.last_update).as_secs_f64();
+        state.last_update = now;
+        state.tokens += elapsed * self.max_rate;
     }
 
     #[must_use]
@@ -91,6 +109,22 @@ mod tests {
         }
         // Burst exhausted
         assert!(!limiter.check_packet());
+    }
+
+    #[test]
+    fn limiter_allows_for_a_pause_in_reading_once() {
+        let limiter = PacketRateLimiter::new(true, 100.0, 5.0);
+        let pause = std::time::Duration::from_secs(10);
+        limiter.state.lock().unwrap().last_update -= pause;
+        limiter.resume();
+        // 5 for the burst and 1000 for the pause; the test itself may take a moment too.
+        let allowed = (0..5000).take_while(|_| limiter.check_packet()).count();
+        assert!((1005..1500).contains(&allowed), "{allowed} packets");
+
+        // Without `resume`, a pause fills the bucket and no more.
+        limiter.state.lock().unwrap().last_update -= pause;
+        let allowed = (0..5000).take_while(|_| limiter.check_packet()).count();
+        assert!((5..500).contains(&allowed), "{allowed} packets");
     }
 
     #[test]

@@ -1814,7 +1814,15 @@ fn route_to(
     position: Vec3,
     find: impl Fn(&World, BlockPos) -> Option<BlockPos>,
 ) -> Option<(Vec<BlockPos>, BlockPos)> {
-    let limits = [(3, false), (12, false), (3, true), (12, true)];
+    // What is one block down can be climbed again, and a pit cannot.
+    let limits = [
+        (1, false),
+        (3, false),
+        (12, false),
+        (1, true),
+        (3, true),
+        (12, true),
+    ];
     limits.into_iter().find_map(|(max_drop, along_water)| {
         // The player may stand on the edge of a block with most of its body beside it.
         let mut came_from: HashMap<BlockPos, Option<BlockPos>> = HashMap::new();
