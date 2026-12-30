@@ -1851,6 +1851,10 @@ fn dirt_to_dig(world: &World, feet: BlockPos, others: &[Vec3]) -> Option<BlockPo
                 && is_air(world, dirt.up(1))
                 && is_air(world, dirt.up(2))
                 && is_floor(world, dirt.down(1))
+                // One step up from the hole, or this block is the step out of a deeper one.
+                && SIDES
+                    .iter()
+                    .any(|side| can_stand(world, dirt.up(1) + *side))
                 && SIDES.iter().all(|side| is_dry(*dirt + *side))
                 && others
                     .iter()
