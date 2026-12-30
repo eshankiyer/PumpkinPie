@@ -1,7 +1,8 @@
 use std::{
-    fs::{self, File},
-    io::BufWriter,
+    fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
@@ -129,6 +130,76 @@ pub fn ensure_minecraft_data_dir(level_folder: &Path) -> Result<PathBuf, WorldIn
     Ok(dir)
 }
 
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Writes a gzip-compressed NBT compound to `path` atomically.
+///
+/// The compound is written to a unique temporary file in the same directory,
+/// synced, and only then renamed over `path` — the same approach
+/// `AnvilLevelInfo::write_world_info` uses for level.dat. A kill, power loss
+/// or full disk during the write therefore leaves the previous `path`
+/// untouched instead of a truncated file, and a failed write removes the
+/// temporary file rather than leaving it behind.
+fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), WorldInfoError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file_name = path.file_name().map_or_else(
+        || "data".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+
+    let mut last_error = None;
+    for _ in 0..10 {
+        let temp_path = path.with_file_name(format!(
+            "{file_name}.tmp-{}-{nanos}-{}",
+            std::process::id(),
+            TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_error = Some(e);
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if let Err(e) = pumpkin_nbt::nbt_compress::write_gzip_compound_tag(compound, &mut file) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(WorldInfoError::SerializationError(e.to_string()));
+        }
+        if let Err(e) = file.sync_all() {
+            let _ = fs::remove_file(&temp_path);
+            return Err(e.into());
+        }
+        drop(file);
+        return match fs::rename(&temp_path, path) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let _ = fs::remove_file(&temp_path);
+                Err(e.into())
+            }
+        };
+    }
+    Err(last_error.map_or_else(
+        || {
+            WorldInfoError::SerializationError(format!(
+                "could not create a unique temporary file for {}",
+                path.display()
+            ))
+        },
+        WorldInfoError::from,
+    ))
+}
+
 /// Root of the `<world>/data/` tree, vanilla `SavedDataStorage.dataFolder`.
 #[must_use]
 pub fn saved_data_dir(level_folder: &Path) -> PathBuf {
@@ -213,15 +284,10 @@ pub fn write_saved_data(
     data_version: i32,
 ) -> Result<(), WorldInfoError> {
     let path = saved_data_file(level_folder, id)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let file = File::create(&path)?;
     let mut root = NbtCompound::new();
     root.put_compound("data", data);
     root.put_int("DataVersion", data_version);
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 /// Vanilla `WorldBorder.Settings` (`WorldBorder.java:456-473`).
@@ -361,7 +427,6 @@ pub fn read_weather(level_folder: &Path) -> WeatherData {
 pub fn write_weather(level_folder: &Path, data: &WeatherData) -> Result<(), WorldInfoError> {
     let dir = ensure_minecraft_data_dir(level_folder)?;
     let path = dir.join("weather.dat");
-    let file = File::create(&path)?;
     let mut data_comp = NbtCompound::new();
     data_comp.put_int("clear_weather_time", data.clear_weather_time);
     data_comp.put_int("rain_time", data.rain_time);
@@ -371,8 +436,7 @@ pub fn write_weather(level_folder: &Path, data: &WeatherData) -> Result<(), Worl
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data.data_version);
     root.put_compound("data", data_comp);
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 /// Where `world_gen_settings.dat` can be, in the order it is looked up: the location of vanilla,
@@ -457,7 +521,6 @@ pub fn write_world_gen_settings(
 ) -> Result<(), WorldInfoError> {
     let dir = ensure_minecraft_data_dir(level_folder)?;
     let path = dir.join("world_gen_settings.dat");
-    let file = File::create(&path)?;
     let mut inner = NbtCompound::new();
     inner.put_long("seed", settings.seed);
     inner.put_bool("generate_structures", settings.generate_structures);
@@ -470,8 +533,7 @@ pub fn write_world_gen_settings(
     let mut root = NbtCompound::new();
     root.put_compound("data", inner);
     root.put_int("DataVersion", data_version);
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 fn json_to_nbt(value: &Value) -> Option<NbtTag> {
@@ -729,10 +791,7 @@ pub fn write_game_rules(
     let path = dir.join("game_rules.dat");
 
     let compound = game_rules_to_nbt(rules, data_version);
-    let file = File::create(&path)?;
-
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(compound, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, compound)
 }
 
 pub fn read_world_clocks(level_folder: &Path) -> WorldClocksData {
@@ -797,11 +856,7 @@ pub fn write_world_clocks(
 
     let mut root = NbtCompound::new();
     root.put_compound("data", inner);
-
-    let file = File::create(&path)?;
-
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn read_wandering_trader(level_folder: &Path) -> WanderingTraderData {
@@ -848,15 +903,13 @@ pub fn write_wandering_trader(
 ) -> Result<(), WorldInfoError> {
     let dir = ensure_minecraft_data_dir(level_folder)?;
     let path = dir.join("wandering_trader.dat");
-    let file = File::create(&path)?;
     let mut data_comp = NbtCompound::new();
     data_comp.put_int("spawn_delay", data.spawn_delay);
     data_comp.put_int("spawn_chance", data.spawn_chance);
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data.data_version);
     root.put_compound("data", data_comp);
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn write_custom_boss_events_stub(
@@ -872,10 +925,7 @@ pub fn write_custom_boss_events_stub(
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data_version);
     root.put_compound("data", NbtCompound::new());
-
-    let file = File::create(&path)?;
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn write_scheduled_events_stub(
@@ -893,10 +943,7 @@ pub fn write_scheduled_events_stub(
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data_version);
     root.put_compound("data", inner);
-
-    let file = File::create(&path)?;
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn write_random_sequences_stub(
@@ -915,10 +962,7 @@ pub fn write_random_sequences_stub(
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data_version);
     root.put_compound("data", inner);
-
-    let file = File::create(&path)?;
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn write_scoreboard_stub(level_folder: &Path, data_version: i32) -> Result<(), WorldInfoError> {
@@ -931,10 +975,7 @@ pub fn write_scoreboard_stub(level_folder: &Path, data_version: i32) -> Result<(
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data_version);
     root.put_compound("data", NbtCompound::new());
-
-    let file = File::create(&path)?;
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 pub fn write_stopwatches_stub(
@@ -952,10 +993,7 @@ pub fn write_stopwatches_stub(
     let mut root = NbtCompound::new();
     root.put_int("DataVersion", data_version);
     root.put_compound("data", inner);
-
-    let file = File::create(&path)?;
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, file)
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 fn default_criteria_name() -> String {
@@ -1308,11 +1346,9 @@ pub fn read_scoreboard(level_folder: &Path) -> ScoreboardData {
 pub fn write_scoreboard(level_folder: &Path, data: &ScoreboardData) -> Result<(), WorldInfoError> {
     let dir = ensure_minecraft_data_dir(level_folder)?;
     let path = dir.join("scoreboard.dat");
-    let file = File::create(&path)?;
     let mut root = NbtCompound::new();
     root.put_compound("data", scoreboard_nbt::to_nbt(data));
-    pumpkin_nbt::nbt_compress::write_gzip_compound_tag(root, BufWriter::new(file))
-        .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+    write_gzip_compound_atomic(&path, root)
 }
 
 #[cfg(test)]
@@ -1409,10 +1445,11 @@ mod scoreboard_test {
 #[cfg(test)]
 mod saved_data_tests {
     use super::{
-        MAP_INDEX_ID, WORLD_BORDER_ID, WorldBorderData, read_next_map_id, read_saved_data,
-        read_world_border, saved_data_file, write_next_map_id, write_saved_data,
-        write_world_border,
+        MAP_INDEX_ID, WORLD_BORDER_ID, WorldBorderData, minecraft_data_dir, read_game_rules,
+        read_next_map_id, read_saved_data, read_world_border, saved_data_file, write_game_rules,
+        write_next_map_id, write_saved_data, write_world_border,
     };
+    use pumpkin_data::game_rules::GameRuleRegistry;
     use pumpkin_nbt::compound::NbtCompound;
     use tempfile::TempDir;
 
@@ -1547,6 +1584,32 @@ mod saved_data_tests {
             .unwrap()
             .as_flat_settings();
         assert_eq!(loaded, Some(void));
+    }
+
+    /// Side files are rewritten on every autosave, so a write must replace
+    /// the previous file whole and leave no temporary file behind: a kill
+    /// mid-write must not be able to truncate the live file (the helper
+    /// writes a temp file, syncs it, then renames it over the destination).
+    #[test]
+    fn game_rules_write_replaces_previous_file_and_leaves_no_temp_files() {
+        let dir = TempDir::new().unwrap();
+        let mut rules = GameRuleRegistry::default();
+        rules.keep_inventory = true;
+        write_game_rules(dir.path(), &rules, 4903).unwrap();
+        assert!(read_game_rules(dir.path()).keep_inventory);
+
+        // A second write over a corrupt live file must restore a readable one.
+        let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
+        std::fs::write(&path, b"\x1f\x8b truncated").unwrap();
+        write_game_rules(dir.path(), &GameRuleRegistry::default(), 4903).unwrap();
+        assert!(!read_game_rules(dir.path()).keep_inventory);
+
+        let mut files: Vec<_> = std::fs::read_dir(minecraft_data_dir(dir.path()))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["game_rules.dat"]);
     }
 
     #[test]
