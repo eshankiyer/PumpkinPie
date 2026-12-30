@@ -94,6 +94,11 @@ pub struct LevelData {
     #[serde(skip_serializing, default)]
     pub day_time: i64,
 
+    /// Total ticks since world creation (vanilla's `Time` key in level.dat).
+    /// Written by `level_data_to_nbt` and read by `level_data_from_nbt`.
+    #[serde(skip_serializing, default)]
+    pub game_time: i64,
+
     /// Remaining ticks of forced-clear weather.
     /// Persisted to `data/minecraft/weather.dat`.
     #[serde(rename = "clearWeatherTime", skip_serializing, default)]
@@ -587,6 +592,7 @@ impl LevelData {
             game_rules: GameRuleRegistry::default(),
             world_gen_settings: WorldGenSettings::new(seed),
             day_time: 0,
+            game_time: 0,
             clear_weather_time: -1,
             rain_time: 0,
             raining: false,

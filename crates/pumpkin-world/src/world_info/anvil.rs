@@ -485,6 +485,10 @@ fn level_data_from_nbt(data: &NbtCompound, seed: i64) -> LevelData {
     if let Some(day_time) = data.get_long("DayTime") {
         level_data.day_time = day_time;
     }
+    // Vanilla `PrimaryLevelData`: `input.get("Time").asLong(0L)`.
+    if let Some(game_time) = data.get_long("Time") {
+        level_data.game_time = game_time;
+    }
     if let Some(clear_weather_time) = data.get_int("clearWeatherTime") {
         level_data.clear_weather_time = clear_weather_time;
     }
@@ -523,6 +527,8 @@ fn level_data_to_nbt(info: &LevelData, data: &mut NbtCompound) {
     data.put_byte("Difficulty", info.difficulty as i8);
     data.put_bool("DifficultyLocked", info.difficulty_locked);
     data.put_long("LastPlayed", info.last_played);
+    // Vanilla `PrimaryLevelData`: `tag.putLong("Time", this.gameTime)`.
+    data.put_long("Time", info.game_time);
     data.put_string("LevelName", info.level_name.clone());
 
     // 26.2 spawn
@@ -1247,6 +1253,24 @@ mod test {
         assert_eq!(reloaded, original);
     }
 
+    #[test]
+    fn game_time_round_trips_through_level_dat_as_time() {
+        let temp_dir = TempDir::new().unwrap();
+        let mut original = LevelData::default(Seed(4242));
+        original.game_time = 1_000_000;
+
+        AnvilLevelInfo
+            .write_world_info(&original, temp_dir.path())
+            .unwrap();
+
+        let root = read_level_dat(temp_dir.path());
+        let data = root.get_compound("Data").unwrap();
+        assert_eq!(data.get_long("Time"), Some(1_000_000));
+
+        let reloaded = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap();
+        assert_eq!(reloaded.game_time, 1_000_000);
+    }
+
     static LEVEL_DAT: LazyLock<LevelDat> = LazyLock::new(|| LevelDat {
         data: LevelData {
             allow_commands: true,
@@ -1274,6 +1298,7 @@ mod test {
             },
             data_version: 4189,
             day_time: 1727,
+            game_time: 0,
             difficulty: Difficulty::Normal,
             difficulty_locked: false,
             initialized: true,
