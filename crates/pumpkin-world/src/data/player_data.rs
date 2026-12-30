@@ -108,7 +108,10 @@ impl PlayerDataStorage {
     }
 
     fn lock_for(&self, uuid: &Uuid) -> Arc<Mutex<()>> {
-        let mut locks = self.player_locks.lock().unwrap_or_else(|e| e.into_inner());
+        let mut locks = self
+            .player_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         locks
             .entry(*uuid)
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -150,16 +153,16 @@ impl PlayerDataStorage {
                 debug!("Loaded player data for {uuid} from disk");
                 Ok((true, nbt))
             }
-            Ok(None) => match Self::try_read(&self.backup_path(uuid))? {
-                Some(nbt) => {
-                    debug!("Loaded player data for {uuid} from .dat_old");
-                    Ok((true, nbt))
-                }
-                None => {
+            Ok(None) => Ok(Self::try_read(&self.backup_path(uuid))?.map_or_else(
+                || {
                     debug!("No player data file found for {uuid}");
-                    Ok((false, NbtCompound::new()))
-                }
-            },
+                    (false, NbtCompound::new())
+                },
+                |nbt| {
+                    debug!("Loaded player data for {uuid} from .dat_old");
+                    (true, nbt)
+                },
+            )),
             Err(e) => {
                 error!("Failed to read player data for {uuid}: {e}");
                 self.keep_corrupted_copy(uuid, &path);
@@ -220,12 +223,14 @@ impl PlayerDataStorage {
         }
 
         let player_lock = self.lock_for(uuid);
-        let _guard = player_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = player_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         {
             let last_saved = self
                 .last_saved_sequence
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if last_saved.get(uuid).is_some_and(|&saved| sequence <= saved) {
                 debug!("Dropping stale player data snapshot for {uuid} (sequence {sequence})");
                 return Ok(());
@@ -283,7 +288,7 @@ impl PlayerDataStorage {
 
         self.last_saved_sequence
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(*uuid, sequence);
         debug!("Saved player data for {uuid} to disk");
         Ok(())
