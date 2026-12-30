@@ -182,7 +182,8 @@ impl ServerPlayerData {
         player.write_nbt(&mut nbt);
         let sequence = self.storage.next_sequence();
 
-        self.storage.save_player_data_with_sequence(&uuid, nbt, sequence)?;
+        self.storage
+            .save_player_data_with_sequence(&uuid, nbt, sequence)?;
         Ok(())
     }
 }

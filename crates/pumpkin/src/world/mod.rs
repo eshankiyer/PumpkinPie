@@ -476,7 +476,10 @@ impl World {
         let generation_settings = GenerationSettings::from_dimension(&dimension);
         let persisted_level_info = level_info.load();
         let mut level_time = LevelTime::with_time_of_day(persisted_level_info.day_time);
-        level_time.load_from(persisted_level_info.day_time, persisted_level_info.game_time);
+        level_time.load_from(
+            persisted_level_info.day_time,
+            persisted_level_info.game_time,
+        );
         let weather = Weather::from_persisted(
             persisted_level_info.clear_weather_time,
             persisted_level_info.rain_time,

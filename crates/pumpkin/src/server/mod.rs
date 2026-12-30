@@ -1299,7 +1299,11 @@ impl Server {
         else {
             return;
         };
-        if !overworld.level.save_enabled.load(std::sync::atomic::Ordering::Relaxed) {
+        if !overworld
+            .level
+            .save_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
             return;
         }
         if overworld.get_world_age() % autosave != 0 {
@@ -1437,8 +1441,8 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use pumpkin_world::world_info::anvil::AnvilLevelInfo;
     use pumpkin_world::world_info::WorldInfoReader;
+    use pumpkin_world::world_info::anvil::AnvilLevelInfo;
 
     use crate::world::test_support::test_server;
 
@@ -1446,10 +1450,7 @@ mod tests {
     async fn save_all_persists_live_time_weather_and_border() {
         let (directory, server, world) = test_server().await;
         {
-            let mut level_time = world
-                .level_time
-                .lock()
-                .expect("level time");
+            let mut level_time = world.level_time.lock().expect("level time");
             level_time.world_age = 987_654;
             level_time.time_of_day = 12_345;
         }

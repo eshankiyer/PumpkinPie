@@ -165,7 +165,9 @@ impl PlayerDataStorage {
                 self.keep_corrupted_copy(uuid, &path);
                 match Self::try_read(&self.backup_path(uuid)) {
                     Ok(Some(nbt)) => {
-                        debug!("Loaded player data for {uuid} from .dat_old after corrupt main file");
+                        debug!(
+                            "Loaded player data for {uuid} from .dat_old after corrupt main file"
+                        );
                         Ok((true, nbt))
                     }
                     _ => Err(e),
@@ -272,9 +274,7 @@ impl PlayerDataStorage {
         }
 
         if let Err(e) = std::fs::rename(&temp_path, &path) {
-            if had_current
-                && let Err(rollback_error) = std::fs::rename(&backup_path, &path)
-            {
+            if had_current && let Err(rollback_error) = std::fs::rename(&backup_path, &path) {
                 error!("Failed to restore player data for {uuid}: {rollback_error}");
             }
             let _ = std::fs::remove_file(&temp_path);
