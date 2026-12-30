@@ -35,6 +35,22 @@ impl ServerPlayerData {
         }
     }
 
+    /// Takes a snapshot, assigning its sequence *before* serialising.
+    ///
+    /// `Player::write_nbt` reads live state field-by-field with no snapshot
+    /// lock, and runs on the tick thread while leave saves run on disconnect
+    /// tasks. Assigning the sequence after serialisation would give a
+    /// snapshot that started first (and may capture older state) a higher
+    /// sequence than a leave save that completed during it, so the stale
+    /// guard in `save_player_data_with_sequence` would accept the rollback.
+    /// Assigning first makes sequence order match start order.
+    fn capture_snapshot(&self, capture: impl FnOnce(&mut NbtCompound)) -> (NbtCompound, u64) {
+        let sequence = self.storage.next_sequence();
+        let mut nbt = NbtCompound::new();
+        capture(&mut nbt);
+        (nbt, sequence)
+    }
+
     /// Handles a player leaving the server.
     ///
     /// This function saves player data when they disconnect.
@@ -54,9 +70,7 @@ impl ServerPlayerData {
             .on_closed(player.as_ref());
         player.on_handled_screen_closed();
 
-        let mut nbt = NbtCompound::new();
-        player.write_nbt(&mut nbt);
-        let sequence = self.storage.next_sequence();
+        let (nbt, sequence) = self.capture_snapshot(|nbt| player.write_nbt(nbt));
 
         self.storage
             .save_player_data_with_sequence(&player.gameprofile.id, nbt, sequence)?;
@@ -80,11 +94,10 @@ impl ServerPlayerData {
             let mut snapshots = Vec::new();
             for world in server.worlds.load().iter() {
                 for player in world.players.load().iter() {
-                    let mut nbt = NbtCompound::new();
-                    player.write_nbt(&mut nbt);
-                    // Sequence at snapshot time so a snapshot taken before a
+                    // Sequence is assigned before serialisation (see
+                    // `capture_snapshot`), so a snapshot taken before a
                     // leave save is dropped if it lands afterwards.
-                    let sequence = self.storage.next_sequence();
+                    let (nbt, sequence) = self.capture_snapshot(|nbt| player.write_nbt(nbt));
                     snapshots.push((player.gameprofile.id, nbt, sequence));
                 }
             }
@@ -178,9 +191,7 @@ impl ServerPlayerData {
         }
 
         let uuid = player.gameprofile.id;
-        let mut nbt = NbtCompound::new();
-        player.write_nbt(&mut nbt);
-        let sequence = self.storage.next_sequence();
+        let (nbt, sequence) = self.capture_snapshot(|nbt| player.write_nbt(nbt));
 
         self.storage
             .save_player_data_with_sequence(&uuid, nbt, sequence)?;
@@ -283,6 +294,35 @@ mod test {
         let (load_success, empty_nbt) = storage.load_player_data(&uuid).unwrap();
         assert!(!load_success);
         assert_eq!(empty_nbt.child_tags.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn snapshot_started_first_is_dropped_after_newer_save_completes_during_serialisation() {
+        let temp_dir = tempdir().unwrap();
+        let player_data = ServerPlayerData::new(temp_dir.path(), Duration::from_secs(60), true);
+        let storage = player_data.storage.clone();
+        let uuid = Uuid::new_v4();
+
+        // A periodic snapshot starts first. While it is still serialising,
+        // a leave save starts and completes. The periodic snapshot must
+        // keep the lower sequence it was assigned at start, so saving it
+        // afterwards is dropped instead of rolling the leave save back.
+        let (stale_nbt, stale_sequence) = player_data.capture_snapshot(|nbt| {
+            let (leave_nbt, leave_sequence) = player_data.capture_snapshot(|nbt| {
+                nbt.put_string("Marker", "leave".to_string());
+            });
+            storage
+                .save_player_data_with_sequence(&uuid, leave_nbt, leave_sequence)
+                .unwrap();
+            nbt.put_string("Marker", "periodic".to_string());
+        });
+        storage
+            .save_player_data_with_sequence(&uuid, stale_nbt, stale_sequence)
+            .unwrap();
+
+        let (loaded, nbt) = storage.load_player_data(&uuid).unwrap();
+        assert!(loaded);
+        assert_eq!(nbt.get_string("Marker").unwrap(), "leave");
     }
 
     #[tokio::test]
