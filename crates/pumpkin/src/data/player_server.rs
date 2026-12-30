@@ -56,8 +56,10 @@ impl ServerPlayerData {
 
         let mut nbt = NbtCompound::new();
         player.write_nbt(&mut nbt);
+        let sequence = self.storage.next_sequence();
 
-        self.storage.save_player_data(&player.gameprofile.id, nbt)?;
+        self.storage
+            .save_player_data_with_sequence(&player.gameprofile.id, nbt, sequence)?;
         Ok(())
     }
 
@@ -80,7 +82,10 @@ impl ServerPlayerData {
                 for player in world.players.load().iter() {
                     let mut nbt = NbtCompound::new();
                     player.write_nbt(&mut nbt);
-                    snapshots.push((player.gameprofile.id, nbt));
+                    // Sequence at snapshot time so a snapshot taken before a
+                    // leave save is dropped if it lands afterwards.
+                    let sequence = self.storage.next_sequence();
+                    snapshots.push((player.gameprofile.id, nbt, sequence));
                 }
             }
 
@@ -90,8 +95,8 @@ impl ServerPlayerData {
 
             let storage = self.storage.clone();
             rayon::spawn(move || {
-                for (uuid, nbt) in snapshots {
-                    if let Err(e) = storage.save_player_data(&uuid, nbt) {
+                for (uuid, nbt, sequence) in snapshots {
+                    if let Err(e) = storage.save_player_data_with_sequence(&uuid, nbt, sequence) {
                         error!("Failed to save player data for {uuid}: {e}");
                     }
                 }
@@ -175,8 +180,9 @@ impl ServerPlayerData {
         let uuid = player.gameprofile.id;
         let mut nbt = NbtCompound::new();
         player.write_nbt(&mut nbt);
+        let sequence = self.storage.next_sequence();
 
-        self.storage.save_player_data(&uuid, nbt)?;
+        self.storage.save_player_data_with_sequence(&uuid, nbt, sequence)?;
         Ok(())
     }
 }
