@@ -26,8 +26,8 @@ use azalea::{
         fluid_state::{FluidKind, FluidState},
     },
     core::{
-        aabb::Aabb, direction::Direction, game_type::GameMode, hit_result::HitResult,
-        position::ChunkPos,
+        aabb::Aabb, direction::Direction, entity_id::MinecraftEntityId, game_type::GameMode,
+        hit_result::HitResult, position::ChunkPos,
     },
     ecs::{
         prelude::{Add, Commands, On, With, Without},
@@ -42,7 +42,7 @@ use azalea::{
     protocol::{address::ResolvableAddr, packets::game::ClientboundGamePacket},
     registry::{
         DataRegistry,
-        builtin::{BlockKind, ItemKind},
+        builtin::{BlockKind, EntityKind, ItemKind},
         data::WorldClock,
     },
     world::World,
@@ -77,6 +77,10 @@ const REJOIN_PAUSE: Duration = Duration::from_secs(2);
 const SERVER_ANSWER: Duration = Duration::from_secs(20);
 /// What placed dirt can be: grass next to it may spread to it (`SpreadingSnowyBlock.randomTick`).
 const PLACED_DIRT: [BlockKind; 2] = [BlockKind::Dirt, BlockKind::GrassBlock];
+/// Slots of the player's own menu (`InventoryMenu`): one of the main inventory, and the fifth of the
+/// hotbar.
+const MAIN_SLOT: usize = 20;
+const HOTBAR_SLOT: usize = 40;
 const TICKS_PER_SECOND: f64 = 20.0;
 /// How far the clocks of a server that catches up on missed ticks may be ahead.
 const DAY_TIME_SLACK: f64 = 100.0;
@@ -440,6 +444,9 @@ async fn rejoin_same_inventory(context: PlayContext) -> Result<String> {
     let mut session = Session::join(&context.server, NAME).await?;
     session.ensure_survival()?;
     session.dig_one_dirt().await?;
+    session.dig_one_dirt().await?;
+    // Neither one item nor the slot where a server would put one that has just been picked up.
+    session.move_dirt_to(MAIN_SLOT).await?;
     let left_with = session.inventory()?;
     session.leave().await?;
 
@@ -473,14 +480,19 @@ const RESTART_NAME: &str = "PlaytestRestart";
 async fn before_restart(server: &str, state_file: &Path) -> Result<String> {
     let mut session = Session::join(server, RESTART_NAME).await?;
     session.ensure_survival()?;
-    // One to place and one to keep.
+    // Two to keep and one to place.
+    session.dig_one_dirt().await?;
     session.dig_one_dirt().await?;
     let (dug, _) = session.dig_one_dirt().await?;
+    // A player that has never chosen a slot holds the first one.
+    session.move_dirt_to(HOTBAR_SLOT).await?;
     let placed = session.place_dirt_on_top().await?;
     let position = session.settle().await?;
     let held = session.client.get_held_item()?.kind();
     ensure!(held == ItemKind::Dirt, "holds {held:?} instead of dirt");
     let (seen_at, day_time) = session.day_time().context("the server sent no day time")?;
+
+    ensure!(day_time > 0, "the time of day does not advance");
 
     let state = serde_json::json!({
         "dug": [dug.x, dug.y, dug.z],
@@ -552,7 +564,7 @@ async fn after_restart(server: &str, state_file: &Path) -> Result<String> {
         unix_seconds() - seen_at.elapsed().as_secs_f64() - number(&state["day_time_seen_at"])?;
     let latest = left_day_time + passed * TICKS_PER_SECOND + DAY_TIME_SLACK;
     ensure!(
-        (left_day_time..=latest).contains(&day_time),
+        left_day_time < day_time && day_time <= latest,
         "the time of day was {left_day_time} before the restart and is {day_time} {passed:.0} s \
          later"
     );
@@ -586,6 +598,8 @@ struct Seen {
     clocks: Vec<(Instant, WorldClock, u64)>,
     /// Every block the server changed after it had sent the chunk, oldest first.
     block_updates: Vec<(BlockPos, BlockState)>,
+    /// The dropped items the server shows, and where they appeared.
+    items: HashMap<MinecraftEntityId, Vec3>,
     /// The player is in a loaded chunk and ticks.
     spawned: bool,
 }
@@ -625,6 +639,14 @@ impl Seen {
                 let clocks = time.clock_updates.iter();
                 self.clocks
                     .extend(clocks.map(|(clock, state)| (now, *clock, state.total_ticks)));
+            }
+            ClientboundGamePacket::AddEntity(entity) if entity.entity_type == EntityKind::Item => {
+                self.items.insert(entity.id, entity.position);
+            }
+            ClientboundGamePacket::RemoveEntities(entities) => {
+                for id in &entities.entity_ids {
+                    self.items.remove(id);
+                }
             }
             ClientboundGamePacket::BlockUpdate(update) => {
                 self.block_updates.push((update.pos, update.block_state));
@@ -1039,7 +1061,7 @@ impl Session {
         let stacks = self.client.menu()?.slots();
         Ok(stacks
             .iter()
-            .filter(|stack| stack.kind() == ItemKind::Dirt)
+            .filter(|stack| is_dirt_stack(stack))
             .map(ItemStack::count)
             .sum())
     }
@@ -1132,19 +1154,34 @@ impl Session {
     /// each step must succeed: a drop that got lost is what this looks for.
     async fn dig_one_dirt(&mut self) -> Result<(BlockPos, BlockKind)> {
         let dirt = self
-            .walk_to_block("dirt or grass to dig", dirt_to_dig, None)
+            .walk_to_block::<With<metadata::Player>>("dirt or grass to dig", dirt_to_dig, None)
             .await?;
         let world = self.client.world()?;
         let kind = world.read().get_block_state(dirt).map(BlockKind::from);
         let kind = kind.context("the block to dig is not loaded")?;
         let before = self.dirt_count()?;
         let known = self.seen.block_updates.len();
+        let known_items: HashSet<_> = self.seen.items.keys().copied().collect();
 
         self.dig_slowly(dirt).await?;
         self.wait_for_block_update(known, dirt, &[BlockKind::Air])
             .await
             .context("digging")?;
 
+        // `Block.popResource` drops an item inside the block, and nobody can pick it up at once.
+        let drops = |seen: &Seen| -> Vec<MinecraftEntityId> {
+            let items = seen.items.iter();
+            items
+                .filter(|(id, at)| {
+                    !known_items.contains(id) && at.distance_to(dirt.center()) <= 1.0
+                })
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        self.wait_for("the drop to appear", SERVER_ANSWER, |seen| {
+            !drops(seen).is_empty()
+        })
+        .await?;
         self.collect_drop(dirt, before).await?;
         // Time for a second dirt to arrive, or for the server to put the block back.
         self.observe(Duration::from_secs(1), |_| Ok(())).await?;
@@ -1153,10 +1190,16 @@ impl Session {
         self.wait_for_block_update(known, dirt, &[BlockKind::Air])
             .await
             .context("a second after the pickup")?;
+        let left = drops(&self.seen);
+        ensure!(
+            left.is_empty(),
+            "picked the dirt up, but {} dropped items are still shown",
+            left.len()
+        );
         Ok((dirt, kind))
     }
 
-    /// Starts to dig, and will take twice as long as necessary.
+    /// Digs up a block, but for longer than necessary: until the server has counted enough ticks.
     ///
     /// A client that says it is done when a server that lags has not counted 70 % of the ticks yet
     /// has to wait for the rest (`ServerPlayerGameMode.hasDelayedDestroy`). Pumpkin then breaks the
@@ -1164,6 +1207,9 @@ impl Session {
     /// `BlockFlags::NOTIFY_LISTENERS`, and only a player whose digging was not delayed gets an
     /// update of its own. Until that is fixed, a busy machine must not decide about this scenario.
     async fn dig_slowly(&mut self, block: BlockPos) -> Result<()> {
+        /// One every 20 ticks, where grass takes 18. The first may have been on its way already.
+        const TIME_UPDATES: usize = 3;
+
         self.client.start_mining(block);
         let started = async {
             // A client that has caught up on many ticks at once may be done already.
@@ -1180,9 +1226,21 @@ impl Session {
             .await
             .unwrap_or_else(|_| bail!("the client did not start to dig {block:?}"))?;
         if is_digging {
-            self.client
-                .query_self::<&mut MineProgress, _>(|mut progress| **progress -= 1.0)?;
+            self.set_dig_progress(-1000.0)?;
+            let enough = self.seen.times.len() + TIME_UPDATES;
+            self.wait_for("the server to tick", MAX_TIME_GAP * 3, |seen| {
+                seen.times.len() >= enough
+            })
+            .await?;
+            self.set_dig_progress(1.0)?;
         }
+        Ok(())
+    }
+
+    /// Azalea is done with a block when its progress is 1.
+    fn set_dig_progress(&self, value: f32) -> Result<()> {
+        self.client
+            .query_self::<&mut MineProgress, _>(|mut progress| **progress = value)?;
         Ok(())
     }
 
@@ -1220,8 +1278,8 @@ impl Session {
     }
 
     /// Walks to the nearest place where `find` finds a block to use, looks at that block, and returns
-    /// it. `find` gets the world, where the player would stand, and where the other players are.
-    async fn walk_to_block(
+    /// it. `find` gets the world, where the player would stand, and where the `Others` are.
+    async fn walk_to_block<Others: QueryFilter>(
         &mut self,
         what: &str,
         find: impl Fn(&World, BlockPos, &[Vec3]) -> Option<BlockPos>,
@@ -1234,7 +1292,7 @@ impl Session {
             self.leave_water().await?;
             let position = self.settle().await?;
             self.wait_for_chunks(&chunks_around(position)).await?;
-            let others = self.entities::<(With<metadata::Player>, Without<LocalEntity>)>();
+            let others = self.entities::<(Others, Without<LocalEntity>)>();
             // Read before the world is locked: the client's own thread locks its entities first and
             // the world second, so asking the client for anything in between can deadlock.
             let world = self.client.world()?;
@@ -1383,22 +1441,31 @@ impl Session {
     async fn place_dirt_on_top(&mut self) -> Result<BlockPos> {
         let changed: HashSet<BlockPos> =
             self.seen.block_updates.iter().map(|(at, _)| *at).collect();
-        let support = self
-            .walk_to_block(
-                "free top face",
-                |world, feet, others| {
-                    top_face_to_build_on(world, feet, others)
-                        .find(|support| !changed.contains(&support.up(1)))
-                },
-                Some(Direction::Up),
-            )
-            .await?;
         self.select_dirt().await?;
 
-        let placed = support.up(1);
+        let mut placed = None;
+        for _ in 0..4 {
+            let support = self
+                .walk_to_block::<Without<metadata::Item>>(
+                    "free top face",
+                    |world, feet, others| {
+                        top_face_to_build_on(world, feet, others)
+                            .find(|support| !changed.contains(&support.up(1)))
+                    },
+                    Some(Direction::Up),
+                )
+                .await?;
+            // An animal may have come closer since. After the click it is too late to look.
+            let others = self.entities::<(Without<metadata::Item>, Without<LocalEntity>)>();
+            if is_clear_of(support.up(1), &others) {
+                placed = Some(support.up(1));
+                break;
+            }
+        }
+        let placed = placed.context("somebody stood in every place for the dirt")?;
         let before = self.dirt_count()?;
         let known = self.seen.block_updates.len();
-        self.client.block_interact(support);
+        self.client.block_interact(placed.down(1));
         self.wait_for_block_update(known, placed, &PLACED_DIRT)
             .await
             .context("placing")?;
@@ -1414,15 +1481,31 @@ impl Session {
         Ok(placed)
     }
 
+    /// Picks the dirt up with the cursor and puts it down in another slot of the inventory.
+    async fn move_dirt_to(&mut self, slot: usize) -> Result<()> {
+        let from = self.client.menu()?.slots().iter().position(is_dirt_stack);
+        let from = from.context("no dirt to move")?;
+        let before = self.dirt_count()?;
+        for clicked in [from, slot] {
+            self.client.get_inventory()?.left_click(clicked);
+            self.observe(Duration::from_millis(200), |_| Ok(())).await?;
+        }
+        let menu = self.client.menu()?;
+        let moved = menu.slot(slot).filter(|stack| is_dirt_stack(stack));
+        ensure!(
+            moved.is_some_and(|stack| stack.count() == before),
+            "moved {before} dirt from slot {from} to {slot}, and now have {:?}",
+            self.inventory()?
+        );
+        Ok(())
+    }
+
     async fn select_dirt(&mut self) -> Result<()> {
         let menu = self.client.menu()?;
         let hotbar = menu.hotbar_slots_range();
         let slot = hotbar
             .clone()
-            .position(|slot| {
-                let stack = menu.slot(slot);
-                stack.is_some_and(|stack| stack.kind() == ItemKind::Dirt)
-            })
+            .position(|slot| menu.slot(slot).is_some_and(is_dirt_stack))
             .context("no dirt in the hotbar")?;
         self.client.set_selected_hotbar_slot(u8::try_from(slot)?);
         // Azalea tells the server in the next tick.
@@ -1541,6 +1624,10 @@ fn has_dry_ground_ahead(client: &Client, yaw: f32) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+fn is_dirt_stack(stack: &ItemStack) -> bool {
+    stack.kind() == ItemKind::Dirt
 }
 
 fn unix_seconds() -> f64 {
@@ -1686,8 +1773,14 @@ fn dirt_to_dig(world: &World, feet: BlockPos, others: &[Vec3]) -> Option<BlockPo
         })
 }
 
+/// `BlockItem.canPlace` refuses a block that would overlap a player or an animal.
+fn is_clear_of(pos: BlockPos, others: &[Vec3]) -> bool {
+    others
+        .iter()
+        .all(|other| other.distance_to(pos.center()) > 2.5)
+}
+
 /// The blocks next to a player at `feet`, in the floor or on it, that it can place a block on top of.
-/// `BlockItem.canPlace` refuses that if somebody stands there.
 fn top_face_to_build_on(
     world: &World,
     feet: BlockPos,
@@ -1701,9 +1794,7 @@ fn top_face_to_build_on(
             can_look_around
                 && is_floor(world, *support)
                 && is_air(world, support.up(1))
-                && others
-                    .iter()
-                    .all(|other| other.distance_to(support.up(1).center()) > 2.0)
+                && is_clear_of(support.up(1), others)
         })
 }
 
