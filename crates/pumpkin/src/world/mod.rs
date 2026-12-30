@@ -9457,4 +9457,50 @@ mod tests {
 
         assert_eq!(World::storage_chunk(entity.as_ref()), Vector2::new(1, 0));
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn world_load_restores_game_time_from_level_dat() {
+        use std::sync::{Mutex, Weak};
+
+        use pumpkin_config::world::LevelConfig;
+        use pumpkin_util::world_seed::Seed;
+        use pumpkin_world::{
+            dimension::into_level,
+            world_info::{WorldInfoReader, WorldInfoWriter, anvil::AnvilLevelInfo},
+        };
+
+        // Acceptance test for the `World::load` wiring: a level.dat written
+        // with vanilla's `Time` key must restore `world_age`, not just
+        // `LevelData.game_time` (see `game_time_round_trips_through_level_dat_as_time`).
+        // Reverting the `level_time.load_from(...)` call in `World::load`
+        // leaves `get_world_age()` at 0 and fails this test.
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let mut level_data = LevelData::default(Seed(0));
+        level_data.day_time = 12_345;
+        level_data.game_time = 1_000_000;
+        AnvilLevelInfo
+            .write_world_info(&level_data, directory.path())
+            .expect("a level.dat");
+        let reloaded = AnvilLevelInfo
+            .read_world_info(directory.path())
+            .expect("the level.dat just written");
+        assert_eq!(reloaded.game_time, 1_000_000);
+
+        let world = World::load(
+            into_level(
+                Dimension::OVERWORLD,
+                &LevelConfig::default(),
+                directory.path().to_path_buf(),
+                0,
+            ),
+            Arc::new(ArcSwap::from_pointee(reloaded)),
+            Arc::new(Mutex::new(Scoreboard::default())),
+            Dimension::OVERWORLD,
+            crate::block::registry::default_registry(),
+            Weak::new(),
+        );
+
+        assert_eq!(world.get_world_age(), 1_000_000);
+        assert_eq!(world.get_time_of_day(), 12_345);
+    }
 }
