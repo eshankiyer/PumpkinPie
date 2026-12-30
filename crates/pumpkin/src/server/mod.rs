@@ -582,10 +582,61 @@ impl Server {
         Ok(())
     }
 
+    /// Copies the live overworld clock, weather, border and scoreboard into
+    /// `level_info` and returns the snapshot. Shared by shutdown, `save_all`
+    /// and the periodic autosave so none of them writes boot-time values.
+    pub fn snapshot_level_info(&self) -> pumpkin_world::world_info::LevelData {
+        let mut snapshot = self.level_info.load().as_ref().clone();
+        snapshot.scoreboard_data = {
+            let sb = self
+                .scoreboard
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            sb.to_data()
+        };
+        if let Some(overworld) = self
+            .worlds
+            .load()
+            .iter()
+            .find(|world| world.dimension == Dimension::OVERWORLD)
+        {
+            let weather = overworld
+                .weather
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            // Vanilla `WorldBorder.Settings(WorldBorder)` (`WorldBorder.java:475-487`);
+            // `write_world_info` puts these in `data/minecraft/world_border.dat`.
+            let border = overworld
+                .worldborder
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .to_settings();
+            snapshot.day_time = overworld.get_time_of_day();
+            snapshot.game_time = overworld.get_world_age();
+            snapshot.clear_weather_time = weather.clear_weather_time;
+            snapshot.rain_time = weather.rain_time;
+            snapshot.raining = weather.raining;
+            snapshot.thundering = weather.thundering;
+            snapshot.thunder_time = weather.thunder_time;
+            snapshot.border_center_x = border.center_x;
+            snapshot.border_center_z = border.center_z;
+            snapshot.border_damage_per_block = border.damage_per_block;
+            snapshot.border_safe_zone = border.safe_zone;
+            snapshot.border_size = border.size;
+            snapshot.border_size_lerp_target = border.lerp_target;
+            snapshot.border_size_lerp_time = border.lerp_time;
+            snapshot.border_warning_blocks = f64::from(border.warning_blocks);
+            snapshot.border_warning_time = f64::from(border.warning_time);
+        }
+        self.level_info.store(Arc::new(snapshot.clone()));
+        snapshot
+    }
+
     pub fn save_world_info(&self) -> Result<(), WorldInfoError> {
-        let level_data = self.level_info.load();
+        let snapshot = self.snapshot_level_info();
         self.world_info_writer
-            .write_world_info(&level_data, &self.basic_config.get_world_path())
+            .write_world_info(&snapshot, &self.basic_config.get_world_path())
     }
 
     pub fn reload_datapacks(&self, server: &Arc<Self>) {
@@ -813,68 +864,14 @@ impl Server {
         debug!("Done awaiting tasks for server");
 
         info!("Starting worlds");
-        if let Some(overworld) = self
-            .worlds
-            .load()
-            .iter()
-            .find(|world| world.dimension == Dimension::OVERWORLD)
-        {
-            let day_time = overworld.get_time_of_day();
-            let weather = overworld
-                .weather
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            // Vanilla `WorldBorder.Settings(WorldBorder)` (`WorldBorder.java:475-487`);
-            // `write_world_info` puts these in `data/minecraft/world_border.dat`.
-            let border = overworld
-                .worldborder
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .to_settings();
-            self.level_info.rcu(|level_info| {
-                let mut snapshot = (**level_info).clone();
-                snapshot.day_time = day_time;
-                snapshot.clear_weather_time = weather.clear_weather_time;
-                snapshot.rain_time = weather.rain_time;
-                snapshot.raining = weather.raining;
-                snapshot.thundering = weather.thundering;
-                snapshot.thunder_time = weather.thunder_time;
-                snapshot.border_center_x = border.center_x;
-                snapshot.border_center_z = border.center_z;
-                snapshot.border_damage_per_block = border.damage_per_block;
-                snapshot.border_safe_zone = border.safe_zone;
-                snapshot.border_size = border.size;
-                snapshot.border_size_lerp_target = border.lerp_target;
-                snapshot.border_size_lerp_time = border.lerp_time;
-                snapshot.border_warning_blocks = f64::from(border.warning_blocks);
-                snapshot.border_warning_time = f64::from(border.warning_time);
-                snapshot
-            });
-        }
+        // Snapshot live time/weather/border/scoreboard before worlds shut down;
+        // `save_world_info` below snapshots again, which is idempotent.
+        self.snapshot_level_info();
         for world in self.worlds.load().iter() {
             world.shutdown().await;
         }
 
-        // Save scoreboard into the shared LevelData
-        let sb_data = {
-            let sb = self
-                .scoreboard
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            sb.to_data()
-        };
-        let mut level_data = self.level_info.load().as_ref().clone();
-        level_data.scoreboard_data = sb_data;
-        self.level_info.store(Arc::new(level_data));
-
-        let level_data = self.level_info.load();
-        // then lets save the world info
-
-        if let Err(err) = self
-            .world_info_writer
-            .write_world_info(&level_data, &self.basic_config.get_world_path())
-        {
+        if let Err(err) = self.save_world_info() {
             error!("Failed to save level.dat: {err}");
         }
         info!("Completed worlds");
@@ -1283,6 +1280,37 @@ impl Server {
 
         // Global tasks
         self.player_data_storage.tick(self);
+        self.maybe_autosave_level_info();
+    }
+
+    /// Writes level.dat when the overworld's game time reaches a multiple of
+    /// `autosave_ticks` (0 disables it) and saving is enabled (`/save-off`
+    /// disables periodic saves but not manual ones). File IO runs in a
+    /// spawned task, not on the tick thread.
+    fn maybe_autosave_level_info(self: &Arc<Self>) {
+        let autosave = self.advanced_config.world.autosave_ticks as i64;
+        if autosave <= 0 {
+            return;
+        }
+        let worlds = self.worlds.load();
+        let Some(overworld) = worlds
+            .iter()
+            .find(|world| world.dimension == Dimension::OVERWORLD)
+        else {
+            return;
+        };
+        if !overworld.level.save_enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        if overworld.get_world_age() % autosave != 0 {
+            return;
+        }
+        let server = Arc::clone(self);
+        self.spawn_task(async move {
+            if let Err(err) = server.save_world_info() {
+                error!("Failed to autosave level.dat: {err}");
+            }
+        });
     }
 
     /// Updates the tick time statistics with the duration of the last tick.
@@ -1404,5 +1432,52 @@ impl Server {
                 plugin_name,
             );
         self.plugin_manager.fire(self, &mut disable_event).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_world::world_info::anvil::AnvilLevelInfo;
+    use pumpkin_world::world_info::WorldInfoReader;
+
+    use crate::world::test_support::test_server;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn save_all_persists_live_time_weather_and_border() {
+        let (directory, server, world) = test_server().await;
+        {
+            let mut level_time = world
+                .level_time
+                .lock()
+                .expect("level time");
+            level_time.world_age = 987_654;
+            level_time.time_of_day = 12_345;
+        }
+        {
+            let mut weather = world.weather.lock().expect("weather");
+            weather.raining = true;
+            weather.rain_time = 777;
+            weather.thundering = true;
+            weather.thunder_time = 555;
+            weather.clear_weather_time = 42;
+        }
+        {
+            let mut border = world.worldborder.lock().expect("border");
+            border.set_diameter(&world, 12_345.0, None);
+        }
+
+        server.save_all().await.expect("save_all");
+
+        let reloaded = AnvilLevelInfo
+            .read_world_info(directory.path())
+            .expect("level.dat");
+        assert_eq!(reloaded.game_time, 987_654);
+        assert_eq!(reloaded.day_time, 12_345);
+        assert!(reloaded.raining);
+        assert_eq!(reloaded.rain_time, 777);
+        assert!(reloaded.thundering);
+        assert_eq!(reloaded.thunder_time, 555);
+        assert_eq!(reloaded.clear_weather_time, 42);
+        assert_eq!(reloaded.border_size, 12_345.0);
     }
 }
