@@ -132,18 +132,46 @@ pub fn ensure_minecraft_data_dir(level_folder: &Path) -> Result<PathBuf, WorldIn
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Writes a gzip-compressed NBT compound to `path` atomically.
+/// Writes `path` atomically via `temp_path`: the caller writes the new
+/// contents to a fresh temporary file in the same directory, the file is
+/// synced, and only then is it renamed over `path` — the same approach
+/// `AnvilLevelInfo::write_world_info` uses for level.dat.
 ///
-/// The compound is written to a unique temporary file in the same directory,
-/// synced, and only then renamed over `path` — the same approach
-/// `AnvilLevelInfo::write_world_info` uses for level.dat. A kill, power loss
-/// or full disk during the write therefore leaves the previous `path`
-/// untouched instead of a truncated file, and a failed write removes the
-/// temporary file rather than leaving it behind.
-fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), WorldInfoError> {
+/// A failure in `write` (a kill, power loss or full disk mid-write, or any
+/// other error before the rename) therefore leaves the previous `path`
+/// untouched instead of truncated, and the partial temporary file is
+/// removed. The writer is injected so tests can fail it after writing
+/// partial bytes, simulating an interrupted write.
+fn write_atomic(
+    path: &Path,
+    temp_path: &Path,
+    mut write: impl FnMut(&mut File) -> Result<(), WorldInfoError>,
+) -> Result<(), WorldInfoError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temp_path)?;
+    if let Err(e) = write(&mut file) {
+        let _ = fs::remove_file(temp_path);
+        return Err(e);
+    }
+    if let Err(e) = file.sync_all() {
+        let _ = fs::remove_file(temp_path);
+        return Err(e.into());
+    }
+    drop(file);
+    fs::rename(temp_path, path).map_err(|e| {
+        let _ = fs::remove_file(temp_path);
+        WorldInfoError::from(e)
+    })
+}
+
+/// Writes a gzip-compressed NBT compound to `path` atomically, using a
+/// unique temporary file in the same directory (see [`write_atomic`]).
+fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), WorldInfoError> {
     let file_name = path.file_name().map_or_else(
         || "data".to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -153,51 +181,35 @@ fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), 
         .unwrap_or_default()
         .as_nanos();
 
-    let mut last_error = None;
+    // `write_gzip_compound_tag` takes the compound by value, so hold it in
+    // an `Option` to allow retrying when a generated temp name collides;
+    // the writer only runs after a temp file was created successfully.
+    let mut compound = Some(compound);
     for _ in 0..10 {
         let temp_path = path.with_file_name(format!(
             "{file_name}.tmp-{}-{nanos}-{}",
             std::process::id(),
             TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut file = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)
-        {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                last_error = Some(e);
-                continue;
-            }
-            Err(e) => return Err(e.into()),
+        let mut write = |file: &mut File| {
+            let compound = compound.take().ok_or_else(|| {
+                WorldInfoError::SerializationError(
+                    "compound already consumed by a previous write attempt".to_string(),
+                )
+            })?;
+            pumpkin_nbt::nbt_compress::write_gzip_compound_tag(compound, file)
+                .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
         };
-        if let Err(e) = pumpkin_nbt::nbt_compress::write_gzip_compound_tag(compound, &mut file) {
-            let _ = fs::remove_file(&temp_path);
-            return Err(WorldInfoError::SerializationError(e.to_string()));
+        match write_atomic(path, &temp_path, &mut write) {
+            Ok(()) => return Ok(()),
+            Err(WorldInfoError::IoError(std::io::ErrorKind::AlreadyExists)) => continue,
+            Err(e) => return Err(e),
         }
-        if let Err(e) = file.sync_all() {
-            let _ = fs::remove_file(&temp_path);
-            return Err(e.into());
-        }
-        drop(file);
-        return match fs::rename(&temp_path, path) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                let _ = fs::remove_file(&temp_path);
-                Err(e.into())
-            }
-        };
     }
-    Err(last_error.map_or_else(
-        || {
-            WorldInfoError::SerializationError(format!(
-                "could not create a unique temporary file for {}",
-                path.display()
-            ))
-        },
-        WorldInfoError::from,
-    ))
+    Err(WorldInfoError::SerializationError(format!(
+        "could not create a unique temporary file for {}",
+        path.display()
+    )))
 }
 
 /// Root of the `<world>/data/` tree, vanilla `SavedDataStorage.dataFolder`.
@@ -1445,12 +1457,13 @@ mod scoreboard_test {
 #[cfg(test)]
 mod saved_data_tests {
     use super::{
-        MAP_INDEX_ID, WORLD_BORDER_ID, WorldBorderData, minecraft_data_dir, read_game_rules,
-        read_next_map_id, read_saved_data, read_world_border, saved_data_file, write_game_rules,
-        write_next_map_id, write_saved_data, write_world_border,
+        MAP_INDEX_ID, WORLD_BORDER_ID, WorldBorderData, WorldInfoError, minecraft_data_dir,
+        read_game_rules, read_next_map_id, read_saved_data, read_world_border, saved_data_file,
+        write_atomic, write_game_rules, write_next_map_id, write_saved_data, write_world_border,
     };
     use pumpkin_data::game_rules::GameRuleRegistry;
     use pumpkin_nbt::compound::NbtCompound;
+    use std::io::Write as _;
     use tempfile::TempDir;
 
     #[test]
@@ -1586,10 +1599,9 @@ mod saved_data_tests {
         assert_eq!(loaded, Some(void));
     }
 
-    /// Side files are rewritten on every autosave, so a write must replace
-    /// the previous file whole and leave no temporary file behind: a kill
-    /// mid-write must not be able to truncate the live file (the helper
-    /// writes a temp file, syncs it, then renames it over the destination).
+    /// A second write replaces the first, and a successful write leaves no
+    /// temporary file behind. This only checks the happy path; atomicity
+    /// against an interrupted write is covered by the tests below.
     #[test]
     fn game_rules_write_replaces_previous_file_and_leaves_no_temp_files() {
         let dir = TempDir::new().unwrap();
@@ -1610,6 +1622,78 @@ mod saved_data_tests {
             .collect();
         files.sort();
         assert_eq!(files, ["game_rules.dat"]);
+    }
+
+    /// A write must replace the destination entry by rename, not truncate
+    /// the existing file in place: a hard link to the previous file must
+    /// keep seeing the old contents. `File::create` truncates the shared
+    /// inode, so this fails against a direct write.
+    #[test]
+    fn game_rules_write_replaces_entry_instead_of_truncating_it() {
+        let dir = TempDir::new().unwrap();
+        let mut rules = GameRuleRegistry::default();
+        rules.keep_inventory = true;
+        write_game_rules(dir.path(), &rules, 4903).unwrap();
+        let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
+        let previous_bytes = std::fs::read(&path).unwrap();
+        let alias = minecraft_data_dir(dir.path()).join("game_rules_alias.dat");
+        std::fs::hard_link(&path, &alias).unwrap();
+
+        write_game_rules(dir.path(), &GameRuleRegistry::default(), 4903).unwrap();
+        assert!(!read_game_rules(dir.path()).keep_inventory);
+        assert_eq!(std::fs::read(&alias).unwrap(), previous_bytes);
+        assert_ne!(std::fs::read(&path).unwrap(), previous_bytes);
+    }
+
+    /// A write that fails after partial bytes have been written — the
+    /// unit-test analogue of a kill, power loss or full disk mid-write —
+    /// must leave the previous file byte-for-byte intact and clean up its
+    /// temporary file. Writing directly to the destination would have
+    /// truncated it before the failure.
+    #[test]
+    fn failed_mid_write_leaves_previous_file_byte_for_byte_intact() {
+        let dir = TempDir::new().unwrap();
+        let mut rules = GameRuleRegistry::default();
+        rules.keep_inventory = true;
+        write_game_rules(dir.path(), &rules, 4903).unwrap();
+        let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
+        let previous_bytes = std::fs::read(&path).unwrap();
+        let temp_path = minecraft_data_dir(dir.path()).join("game_rules.dat.tmp-test");
+
+        let result = write_atomic(&path, &temp_path, |file| {
+            file.write_all(b"\x1f\x8b partial")
+                .map_err(|e| WorldInfoError::SerializationError(e.to_string()))?;
+            Err(WorldInfoError::SerializationError(
+                "simulated kill / full disk mid-write".to_string(),
+            ))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), previous_bytes);
+        assert!(read_game_rules(dir.path()).keep_inventory);
+        assert!(!temp_path.exists(), "partial temp file must be removed");
+    }
+
+    /// If the temporary file cannot be created at all, the previous file
+    /// must be left untouched (mirrors the blocked-temp test for player
+    /// data).
+    #[test]
+    fn blocked_temp_path_leaves_previous_file_intact() {
+        let dir = TempDir::new().unwrap();
+        let mut rules = GameRuleRegistry::default();
+        rules.keep_inventory = true;
+        write_game_rules(dir.path(), &rules, 4903).unwrap();
+        let path = minecraft_data_dir(dir.path()).join("game_rules.dat");
+        let previous_bytes = std::fs::read(&path).unwrap();
+        let temp_path = minecraft_data_dir(dir.path()).join("game_rules.dat.tmp-blocked");
+        std::fs::create_dir(&temp_path).unwrap();
+
+        let result = write_atomic(&path, &temp_path, |file| {
+            file.write_all(b"new contents")
+                .map_err(|e| WorldInfoError::SerializationError(e.to_string()))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), previous_bytes);
+        assert!(read_game_rules(dir.path()).keep_inventory);
     }
 
     #[test]
