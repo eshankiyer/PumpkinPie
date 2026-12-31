@@ -118,6 +118,29 @@ PROBES = (
         ),
     ),
     Probe(
+        "time_set_and_query",
+        (
+            "time set 1000",
+            "time query daytime",
+            "time set night",
+            "time query daytime",
+        ),
+        "command_outcome",
+        (
+            "net/minecraft/server/commands/TimeCommand.java",
+            "net/minecraft/commands/arguments/TimeArgument.java",
+            "net/minecraft/world/clock/ClockTimeMarkers.java",
+            "data/minecraft/timeline/day.json",
+            "assets/minecraft/lang/en_us.json",
+        ),
+        (
+            "time:set:1000",
+            "daytime:1000",
+            "time:set:13000",
+            "daytime:13000",
+        ),
+    ),
+    Probe(
         "execute_unloaded_block_predicate",
         (
             "forceload remove all",
@@ -453,6 +476,8 @@ def _cleanup_commands(probe_name: str) -> tuple[str, ...]:
         return ("weather clear", "difficulty normal")
     if probe_name == "time_and_gamerule_queries":
         return ("gamerule spawn_mobs true",)
+    if probe_name == "time_set_and_query":
+        return ("time set 1000",)
     if probe_name in {"forceload_block_mutation", "exact_rcon_command_text"}:
         return ("forceload remove all",)
     if probe_name == "execute_unloaded_block_predicate":
@@ -530,6 +555,19 @@ def _exact_output_meets_expectations(probe: Probe, values: list[str]) -> bool:
     return all(re.fullmatch(pattern, value.strip().lower()) for pattern, value in zip(expected, values, strict=True))
 
 
+# Tick values for the `show_in_commands` time markers in the vanilla
+# `data/minecraft/timeline/day.json` timeline (day 1000, noon 6000,
+# night 13000, midnight 18000). Used only to translate a vanilla
+# "time marker minecraft:<name>" acknowledgement into the tick value
+# that a numeric acknowledgement reports.
+_TIME_MARKER_TICKS = {
+    "day": 1000,
+    "noon": 6000,
+    "night": 13000,
+    "midnight": 18000,
+}
+
+
 def _normalize(value: str, kind: str, command: str) -> str:
     value = re.sub(r"\d+ms", "<time>", value)
     expected_chunk = _forceload_chunk(command)
@@ -541,6 +579,29 @@ def _normalize(value: str, kind: str, command: str) -> str:
     if command == "gamerule spawn_mobs true":
         lower = value.lower()
         return "spawn_mobs:set:true" if "now set to: true" in lower else "spawn_mobs:error"
+    if command == "time query daytime":
+        if _has_error_marker(value.lower()):
+            return "daytime:error"
+        match = re.search(r"\bis(?:\s+at)?\s+(-?\d+)", value, flags=re.IGNORECASE)
+        if match is not None:
+            return f"daytime:{int(match.group(1)) % 24000}"
+        integers = re.findall(r"-?\d+", value)
+        return f"daytime:{int(integers[-1]) % 24000}" if integers else "daytime:error"
+    if kind == "command_outcome" and command in {"time set 1000", "time set night"}:
+        if _has_error_marker(value.lower()):
+            return "time:set:error"
+        marker = re.search(r"time marker\s+(?:minecraft:)?([a-z_]+)", value, flags=re.IGNORECASE)
+        if marker is not None:
+            # Vanilla 26.2 acks a preset as a time marker
+            # ("Set minecraft:overworld to time marker minecraft:night");
+            # the tick value comes from data/minecraft/timeline/day.json.
+            ticks = _TIME_MARKER_TICKS.get(marker.group(1).lower())
+            return f"time:set:{ticks}" if ticks is not None else f"time:set:{marker.group(1).lower()}"
+        match = re.search(r"\bto\s+(-?\d+)", value) or re.search(r"(-?\d+)\s*tick", value)
+        if match is not None:
+            return f"time:set:{int(match.group(1)) % 24000}"
+        integers = re.findall(r"-?\d+", value)
+        return f"time:set:{int(integers[-1]) % 24000}" if integers else "time:set:error"
     if kind == "unloaded_predicate" and command == "forceload remove all":
         return "forceload:ok" if "unmarked all force loaded chunks" in value.lower() else "forceload:error"
     if kind in {"exact_output", "unloaded_predicate"}:

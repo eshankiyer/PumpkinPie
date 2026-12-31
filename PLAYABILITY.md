@@ -22,8 +22,7 @@ commit that adds or fixes its scenario.
 - [x] Disconnect and rejoin at the same position with the same inventory
       (`tier1_rejoin_same_position`, `tier1_rejoin_same_inventory`)
 - [ ] Stop and restart the server; world, player and time persist
-      (`tier1_restart_world_persists`: blocks, position, inventory and time of day; the game time is
-      not checked yet, it restarts at 0)
+      (`tier1_restart_world_persists`: blocks, position, inventory, time of day and game time)
 
 ## Tier 2: the first day
 - [ ] Break blocks with correct speed per tool, correct drops, pick the drops up
