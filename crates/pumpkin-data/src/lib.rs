@@ -275,6 +275,71 @@ pub mod fluid;
 #[path = "generated/block.rs"]
 pub mod block_properties;
 
+#[cfg(feature = "block")]
+#[rustfmt::skip]
+#[path = "generated/block_state_remap.rs"]
+pub mod block_state_remap;
+
+#[cfg(feature = "entity")]
+#[rustfmt::skip]
+#[path = "generated/entity_id_remap.rs"]
+pub mod entity_id_remap;
+
+#[cfg(feature = "sound")]
+#[rustfmt::skip]
+#[path = "generated/sound_id_remap.rs"]
+pub mod sound_id_remap;
+
+#[cfg(feature = "particle")]
+#[rustfmt::skip]
+#[path = "generated/particle_id_remap.rs"]
+pub mod particle_id_remap;
+
+#[cfg(feature = "screen")]
+#[rustfmt::skip]
+#[path = "generated/menu_id_remap.rs"]
+pub mod menu_id_remap;
+
+#[cfg(feature = "recipes")]
+#[rustfmt::skip]
+#[path = "generated/recipe_serializer_id_remap.rs"]
+pub mod recipe_serializer_id_remap;
+
+#[cfg(feature = "packet")]
+#[rustfmt::skip]
+#[path = "generated/argument_type_id_remap.rs"]
+pub mod argument_type_id_remap;
+
+#[cfg(feature = "block")]
+#[rustfmt::skip]
+#[path = "generated/block_entity_type_id_remap.rs"]
+pub mod block_entity_type_id_remap;
+
+#[cfg(feature = "statistic")]
+#[rustfmt::skip]
+#[path = "generated/custom_stat_id_remap.rs"]
+pub mod custom_stat_id_remap;
+
+#[cfg(feature = "enchantment")]
+#[rustfmt::skip]
+#[path = "generated/enchantment_id_remap.rs"]
+pub mod enchantment_id_remap;
+
+#[cfg(feature = "environment_attribute")]
+#[rustfmt::skip]
+#[path = "generated/environment_attribute_id_remap.rs"]
+pub mod environment_attribute_id_remap;
+
+#[cfg(feature = "entity")]
+#[rustfmt::skip]
+#[path = "generated/painting_variant_id_remap.rs"]
+pub mod painting_variant_id_remap;
+
+#[cfg(feature = "recipes")]
+#[rustfmt::skip]
+#[path = "generated/slot_display_id_remap.rs"]
+pub mod slot_display_id_remap;
+
 #[cfg(feature = "bedrock_creative")]
 #[rustfmt::skip]
 #[path = "generated/bedrock_creative.rs"]
