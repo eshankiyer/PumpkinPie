@@ -961,11 +961,16 @@ mod tests {
                 (DataComponent::MaxStackSize, None),
             ],
         );
-        // This crate writes native (latest-version) ids; translating them for older
-        // clients happens outside it, so the prefix is the native item id.
+        // The prefix is the count and the item id as written for this version
+        // (remapped from the native id when the version differs).
         let mut prefix = Vec::new();
         prefix.put_var_int(&VarInt::from(1)).unwrap();
-        prefix.put_var_int(&VarInt::from(stack.item.id)).unwrap();
+        prefix
+            .put_var_int(&VarInt::from(remap_item_id_for_version(
+                stack.item.id,
+                version,
+            )))
+            .unwrap();
 
         let mut out = Vec::new();
         let serializer = ItemStackSerializer(Cow::Owned(stack));
@@ -978,22 +983,99 @@ mod tests {
     }
 
     #[test]
-    fn components_are_written_with_native_ids_for_any_version() {
-        // No per-version filtering or remapping happens here: an older client such as
-        // 1.21.4 (which has no `salmon/size`) gets the same native component ids as
-        // the latest version. Translating for older clients is done outside this crate.
-        for template in [false, true] {
-            let written = written_components(JavaMinecraftVersion::V_1_21_4, template);
-            assert_eq!(written[..2], [1, 1]);
-            assert_eq!(
-                u32::from(written[2]),
-                u32::from(DataComponent::SalmonSize.to_id())
-            );
-            assert_eq!(
-                written,
-                written_components(JavaMinecraftVersion::V_26_2, template)
-            );
-        }
+    fn write_with_version_remaps_item_id_and_filters_unknown_components_for_1_21_4() {
+        // A 1.21.4 client sees the salmon bucket under its 1.21.4 id (949, not the
+        // native 1048), and `salmon/size` (added after 1.21.4) is dropped instead
+        // of being written with a native id the client would decode differently.
+        // Only the `max_stack_size` removal survives.
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![
+                (
+                    DataComponent::SalmonSize,
+                    Some(
+                        SalmonSizeImpl {
+                            value: Cow::Borrowed("large"),
+                        }
+                        .to_dyn(),
+                    ),
+                ),
+                (DataComponent::MaxStackSize, None),
+            ],
+        )))
+        .write_with_version(&mut out, &JavaMinecraftVersion::V_1_21_4)
+        .unwrap();
+        let mut cursor = Cursor::new(out);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // count
+        assert_eq!(cursor.get_var_int().unwrap().0, 949); // salmon bucket in 1.21.4
+        assert_eq!(cursor.get_var_int().unwrap().0, 0); // additions
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // removals
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // max_stack_size removal
+        assert_eq!(cursor.position(), cursor.get_ref().len() as u64);
+    }
+
+    #[test]
+    fn write_with_version_remaps_component_ids_for_1_21_11() {
+        // `salmon/size` exists in 1.21.11, under id 84 (native 87).
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![
+                (
+                    DataComponent::SalmonSize,
+                    Some(
+                        SalmonSizeImpl {
+                            value: Cow::Borrowed("large"),
+                        }
+                        .to_dyn(),
+                    ),
+                ),
+                (DataComponent::MaxStackSize, None),
+            ],
+        )))
+        .write_with_version(&mut out, &JavaMinecraftVersion::V_1_21_11)
+        .unwrap();
+        let mut cursor = Cursor::new(out);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // count
+        assert_eq!(cursor.get_var_int().unwrap().0, 1020); // salmon bucket in 1.21.11
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // additions
+        assert_eq!(cursor.get_var_int().unwrap().0, 1); // removals
+        assert_eq!(cursor.get_var_int().unwrap().0, 84); // salmon/size in 1.21.11
+    }
+
+    #[test]
+    fn read_with_version_remaps_1_21_11_ids_back_to_native() {
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![(
+                DataComponent::SalmonSize,
+                Some(
+                    SalmonSizeImpl {
+                        value: Cow::Borrowed("large"),
+                    }
+                    .to_dyn(),
+                ),
+            )],
+        )))
+        .write_with_version(&mut out, &JavaMinecraftVersion::V_1_21_11)
+        .unwrap();
+        let read = ItemStackSerializer::read_with_version(
+            &mut Cursor::new(out),
+            &JavaMinecraftVersion::V_1_21_11,
+        )
+        .unwrap()
+        .to_stack();
+        assert_eq!(read.item.id, Item::SALMON_BUCKET.id);
+        assert!(
+            read.patch
+                .iter()
+                .any(|(id, _)| *id == DataComponent::SalmonSize)
+        );
     }
 
     #[test]
