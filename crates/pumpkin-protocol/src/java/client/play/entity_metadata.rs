@@ -593,6 +593,44 @@ mod tests {
     }
 
     #[test]
+    fn meta_data_type_ids_are_version_specific() {
+        // 1.21.11 and 26.2 assign different ids to the same serializer; using the
+        // 26.2 id for a pre-26.2 client desyncs entity metadata.
+        assert_eq!(
+            MetaDataType::CHICKEN_VARIANT.id(JavaMinecraftVersion::V_1_21_11),
+            27
+        );
+        assert_eq!(
+            MetaDataType::CHICKEN_VARIANT.id(JavaMinecraftVersion::V_26_2),
+            30
+        );
+        assert_eq!(
+            MetaDataType::OPTIONAL_GLOBAL_POS.id(JavaMinecraftVersion::V_1_21_11),
+            29
+        );
+        assert_eq!(
+            MetaDataType::OPTIONAL_GLOBAL_POS.id(JavaMinecraftVersion::V_26_2),
+            33
+        );
+        assert_eq!(
+            MetaDataType::PARTICLE.id(JavaMinecraftVersion::V_1_21_2),
+            17
+        );
+        // Types introduced in 26.1 must resolve to -1 on older clients so
+        // `Metadata::write` skips them instead of sending a 26.x id.
+        assert_eq!(
+            MetaDataType::CAT_SOUND_VARIANT.id(JavaMinecraftVersion::V_1_21_11),
+            -1
+        );
+        assert_eq!(
+            MetaDataType::CAT_SOUND_VARIANT.id(JavaMinecraftVersion::V_26_2),
+            22
+        );
+        // Versions without a per-version table resolve to -1 as well.
+        assert_eq!(MetaDataType::INT.id(JavaMinecraftVersion::V_1_20), -1);
+    }
+
+    #[test]
     fn particle_metadata_id_stays_latest_for_26_2() {
         let (particle_id, data) = encoded_particle(JavaMinecraftVersion::V_26_2);
 
