@@ -300,6 +300,76 @@ mod damage_tag_tests {
     }
 }
 
+#[cfg(all(test, feature = "tag"))]
+mod registry_key_version_tests {
+    use super::tag::RegistryKey;
+    use pumpkin_util::version::JavaMinecraftVersion as V;
+
+    #[test]
+    fn is_valid_for_version_gates_categories_by_introduction_version() {
+        // Block/Item/Fluid: 1.13
+        for key in [RegistryKey::Block, RegistryKey::Item, RegistryKey::Fluid] {
+            assert!(
+                !key.is_valid_for_version(V::V_1_12_2),
+                "{key:?} before 1.13"
+            );
+            assert!(key.is_valid_for_version(V::V_1_13), "{key:?} at 1.13");
+        }
+        // EntityType: 1.14
+        assert!(!RegistryKey::EntityType.is_valid_for_version(V::V_1_13_2));
+        assert!(RegistryKey::EntityType.is_valid_for_version(V::V_1_14));
+        // GameEvent: 1.17
+        assert!(!RegistryKey::GameEvent.is_valid_for_version(V::V_1_16_4));
+        assert!(RegistryKey::GameEvent.is_valid_for_version(V::V_1_17));
+        // WorldgenBiome: 1.18
+        assert!(!RegistryKey::WorldgenBiome.is_valid_for_version(V::V_1_17_1));
+        assert!(RegistryKey::WorldgenBiome.is_valid_for_version(V::V_1_18));
+        // BannerPattern/Instrument/PaintingVariant/PointOfInterestType: 1.19
+        for key in [
+            RegistryKey::BannerPattern,
+            RegistryKey::Instrument,
+            RegistryKey::PaintingVariant,
+            RegistryKey::PointOfInterestType,
+        ] {
+            assert!(
+                !key.is_valid_for_version(V::V_1_18_2),
+                "{key:?} before 1.19"
+            );
+            assert!(key.is_valid_for_version(V::V_1_19), "{key:?} at 1.19");
+        }
+        // DamageType: 1.20
+        assert!(!RegistryKey::DamageType.is_valid_for_version(V::V_1_19_4));
+        assert!(RegistryKey::DamageType.is_valid_for_version(V::V_1_20));
+        // Enchantment/Potion: 1.20.5
+        for key in [RegistryKey::Enchantment, RegistryKey::Potion] {
+            assert!(
+                !key.is_valid_for_version(V::V_1_20_3),
+                "{key:?} before 1.20.5"
+            );
+            assert!(key.is_valid_for_version(V::V_1_20_5), "{key:?} at 1.20.5");
+        }
+        // Dialog: 1.21.6
+        assert!(!RegistryKey::Dialog.is_valid_for_version(V::V_1_21_5));
+        assert!(RegistryKey::Dialog.is_valid_for_version(V::V_1_21_6));
+        // Timeline: 1.21.11
+        assert!(!RegistryKey::Timeline.is_valid_for_version(V::V_1_21_9));
+        assert!(RegistryKey::Timeline.is_valid_for_version(V::V_1_21_11));
+    }
+
+    #[test]
+    fn is_valid_for_version_rejects_unsynced_and_accepts_all_network_keys_on_latest() {
+        for key in RegistryKey::ALL {
+            assert!(!key.is_valid_for_version(V::V_1_8), "{key:?} on 1.8");
+            if !key.is_network_synced() {
+                assert!(!key.is_valid_for_version(V::V_26_2), "{key:?} unsynced");
+            }
+        }
+        for key in RegistryKey::NETWORK_KEYS {
+            assert!(key.is_valid_for_version(V::V_26_2), "{key:?} on 26.2");
+        }
+    }
+}
+
 #[cfg(feature = "noise_router")]
 #[rustfmt::skip]
 #[path = "generated/noise_router.rs"]

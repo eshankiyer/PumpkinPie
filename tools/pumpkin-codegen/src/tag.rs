@@ -96,8 +96,35 @@ impl ToTokens for EnumCreator {
                 }
 
                 #[must_use]
-                pub const fn is_valid_for_version(&self, _version: JavaMinecraftVersion) -> bool {
-                    self.is_network_synced()
+                pub const fn is_valid_for_version(&self, version: JavaMinecraftVersion) -> bool {
+                    if !self.is_network_synced() {
+                        return false;
+                    }
+                    match self {
+                        Self::Block | Self::Item | Self::Fluid => {
+                            (version as u32) >= (JavaMinecraftVersion::V_1_13 as u32)
+                        }
+                        Self::EntityType => {
+                            (version as u32) >= (JavaMinecraftVersion::V_1_14 as u32)
+                        }
+                        Self::GameEvent => (version as u32) >= (JavaMinecraftVersion::V_1_17 as u32),
+                        Self::WorldgenBiome => (version as u32) >= (JavaMinecraftVersion::V_1_18 as u32),
+                        Self::BannerPattern
+                        | Self::Instrument
+                        | Self::PaintingVariant
+                        | Self::PointOfInterestType => {
+                            (version as u32) >= (JavaMinecraftVersion::V_1_19 as u32)
+                        }
+                        Self::DamageType => (version as u32) >= (JavaMinecraftVersion::V_1_20 as u32),
+                        Self::Enchantment | Self::Potion => {
+                            (version as u32) >= (JavaMinecraftVersion::V_1_20_5 as u32)
+                        }
+                        Self::Dialog => (version as u32) >= (JavaMinecraftVersion::V_1_21_6 as u32),
+                        Self::Timeline => {
+                            (version as u32) >= (JavaMinecraftVersion::V_1_21_11 as u32)
+                        }
+                        _ => (version as u32) >= (JavaMinecraftVersion::V_26_1 as u32),
+                    }
                 }
 
                 #[must_use]
