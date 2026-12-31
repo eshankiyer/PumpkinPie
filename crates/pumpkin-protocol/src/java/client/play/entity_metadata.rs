@@ -1,6 +1,7 @@
 use std::io::{Cursor, Write};
 
 use pumpkin_data::{
+    block_state_remap::remap_block_state_for_version,
     meta_data_type::MetaDataType,
     packet::clientbound::play::SET_ENTITY_DATA,
     tracked_data::{TrackedData, TrackedId},
@@ -13,6 +14,8 @@ use crate::{
     codec::var_long::VarLong,
     ser::{NetworkWriteExt, WritingError},
 };
+
+use super::particle::particle_id_for_version;
 
 pub trait MetadataSerializer {
     fn write_metadata(
@@ -140,17 +143,20 @@ impl<T> Metadata<T> {
         if self.r#type == MetaDataType::BLOCK_STATE
             || self.r#type == MetaDataType::OPTIONAL_BLOCK_STATE
         {
-            if *version >= JavaMinecraftVersion::V_1_9 {
-                self.value.write_metadata(&mut writer, version)?;
-            } else {
-                let mut serialized_value = Vec::new();
-                self.value.write_metadata(&mut serialized_value, version)?;
+            let mut serialized_value = Vec::new();
+            self.value.write_metadata(&mut serialized_value, version)?;
 
-                let mut cursor = Cursor::new(serialized_value);
-                let decoded_state = VarInt::decode(&mut cursor).map_err(|e| {
-                    WritingError::Message(format!("Failed to decode block state metadata: {e}"))
-                })?;
-                writer.write_i32(decoded_state.0)?;
+            let mut cursor = Cursor::new(serialized_value);
+            let decoded_state = VarInt::decode(&mut cursor).map_err(|e| {
+                WritingError::Message(format!("Failed to decode block state metadata: {e}"))
+            })?;
+            let remapped_state = u16::try_from(decoded_state.0).map_or(decoded_state, |state_id| {
+                VarInt(i32::from(remap_block_state_for_version(state_id, *version)))
+            });
+            if *version >= JavaMinecraftVersion::V_1_9 {
+                writer.write_var_int(&remapped_state)?;
+            } else {
+                writer.write_i32(remapped_state.0)?;
             }
             return Ok(());
         }
@@ -168,7 +174,7 @@ impl<T> Metadata<T> {
             let particle_id = VarInt::decode(&mut cursor).map_err(|e| {
                 WritingError::Message(format!("Failed to decode particle metadata: {e}"))
             })?;
-            writer.write_var_int(&particle_id)?;
+            writer.write_var_int(&particle_id_for_version(particle_id, *version))?;
 
             let remainder_start = cursor.position() as usize;
             let inner = cursor.into_inner();
@@ -189,7 +195,7 @@ impl<T> Metadata<T> {
                 let particle_id = VarInt::decode(&mut cursor).map_err(|e| {
                     WritingError::Message(format!("Failed to decode effect particle id: {e}"))
                 })?;
-                writer.write_var_int(&particle_id)?;
+                writer.write_var_int(&particle_id_for_version(particle_id, *version))?;
                 let remainder_start = cursor.position() as usize;
                 let inner = cursor.get_ref();
                 if remainder_start + 4 > inner.len() {
@@ -628,6 +634,14 @@ mod tests {
         );
         // Versions without a per-version table resolve to -1 as well.
         assert_eq!(MetaDataType::INT.id(JavaMinecraftVersion::V_1_20), -1);
+    }
+
+    #[test]
+    fn particle_metadata_id_remaps_for_1_21_11() {
+        let (particle_id, data) = encoded_particle(JavaMinecraftVersion::V_1_21_11);
+
+        assert_eq!(particle_id, VarInt(22));
+        assert_eq!(data, [0x12, 0x34, 0x56, 0x78]);
     }
 
     #[test]

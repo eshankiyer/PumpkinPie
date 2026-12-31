@@ -87,6 +87,7 @@ use pumpkin_data::{
     item_stack::ItemStack,
     particle::Particle,
     sound::{Sound, SoundCategory},
+    sound_id_remap::remap_sound_id_for_version,
     world::{RAW, WorldEvent},
 };
 use pumpkin_data::{
@@ -4575,13 +4576,18 @@ impl World {
                 continue;
             }
 
+            let mut sound_id = sound as u16;
+            if let ClientPlatform::Java(java_client) = player.client.as_ref() {
+                sound_id = remap_sound_id_for_version(sound_id, java_client.version.load());
+            }
+
             player.try_send_client_packet(&CExplosion::new(
                 position,
                 power,
                 block_count,
                 None,
                 VarInt(particle as i32),
-                IdOr::<SoundEvent>::Id(sound as u16),
+                IdOr::<SoundEvent>::Id(sound_id),
             ));
         }
     }

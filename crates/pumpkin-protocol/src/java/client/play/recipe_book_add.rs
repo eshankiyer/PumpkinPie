@@ -1,4 +1,5 @@
 use pumpkin_data::item::Item;
+use pumpkin_data::item_id_remap::remap_item_id_for_version;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::packet::clientbound::play::RECIPE_BOOK_ADD;
 use pumpkin_data::recipes::{
@@ -10,6 +11,8 @@ use pumpkin_macros::java_packet;
 use pumpkin_util::version::JavaMinecraftVersion;
 use std::borrow::Cow;
 use std::{collections::HashMap, io::Write};
+
+use pumpkin_data::slot_display_id_remap::remap_slot_display_id_for_version;
 
 use crate::codec::item_stack_seralizer::ItemStackTemplateSerializer;
 use crate::{ClientPacket, VarInt, WritingError, ser::NetworkWriteExt};
@@ -66,13 +69,29 @@ impl<'a> CRecipeBookAdd<'a> {
     }
 }
 
+pub(super) fn item_id_versioned(item: &Item, version: JavaMinecraftVersion) -> i32 {
+    remap_item_id_for_version(item.id, version) as i32
+}
+
+fn slot_display_item_type(version: JavaMinecraftVersion) -> i32 {
+    remap_slot_display_id_for_version(SLOT_DISPLAY_ITEM, version) as i32
+}
+
+fn slot_display_composite_type(version: JavaMinecraftVersion) -> i32 {
+    remap_slot_display_id_for_version(SLOT_DISPLAY_COMPOSITE, version) as i32
+}
+
+fn slot_display_item_stack_type(version: JavaMinecraftVersion) -> i32 {
+    remap_slot_display_id_for_version(SLOT_DISPLAY_ITEM_STACK, version) as i32
+}
+
 fn write_item_slot_display(
     write: &mut impl Write,
     item: &Item,
-    _version: JavaMinecraftVersion,
+    version: JavaMinecraftVersion,
 ) -> Result<(), WritingError> {
-    write.write_var_int(&VarInt(SLOT_DISPLAY_ITEM as i32))?;
-    write.write_var_int(&VarInt(item.id as i32))?;
+    write.write_var_int(&VarInt(slot_display_item_type(version)))?;
+    write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
     Ok(())
 }
 
@@ -89,23 +108,27 @@ fn write_item_stack_slot_display(
     if stack.is_empty() {
         return write_empty_slot_display(write, version);
     }
-    write.write_var_int(&VarInt(SLOT_DISPLAY_ITEM_STACK as i32))?;
+    write.write_var_int(&VarInt(slot_display_item_stack_type(version)))?;
     ItemStackTemplateSerializer::from(stack).write_with_version(write, &version)
 }
 
 fn write_empty_slot_display(
     write: &mut impl Write,
-    _version: JavaMinecraftVersion,
+    version: JavaMinecraftVersion,
 ) -> Result<(), WritingError> {
-    write.write_var_int(&VarInt(SLOT_DISPLAY_EMPTY as i32))?;
+    write.write_var_int(&VarInt(
+        remap_slot_display_id_for_version(SLOT_DISPLAY_EMPTY, version) as i32,
+    ))?;
     Ok(())
 }
 
 fn write_any_fuel_slot_display(
     write: &mut impl Write,
-    _version: JavaMinecraftVersion,
+    version: JavaMinecraftVersion,
 ) -> Result<(), WritingError> {
-    write.write_var_int(&VarInt(SLOT_DISPLAY_ANY_FUEL as i32))?;
+    write.write_var_int(&VarInt(
+        remap_slot_display_id_for_version(SLOT_DISPLAY_ANY_FUEL, version) as i32,
+    ))?;
     Ok(())
 }
 
@@ -160,7 +183,7 @@ fn write_ingredient_slot_display(
                 if items.len() == 1 {
                     write_item_slot_display(write, items[0], version)?;
                 } else {
-                    write.write_var_int(&VarInt(SLOT_DISPLAY_COMPOSITE as i32))?;
+                    write.write_var_int(&VarInt(slot_display_composite_type(version)))?;
                     write.write_var_int(&VarInt(items.len() as i32))?;
                     for item in &items {
                         write_item_slot_display(write, item, version)?;
@@ -183,7 +206,7 @@ fn write_ingredient_slot_display(
             } else if items.len() == 1 {
                 write_item_slot_display(write, items[0], version)?;
             } else {
-                write.write_var_int(&VarInt(SLOT_DISPLAY_COMPOSITE as i32))?;
+                write.write_var_int(&VarInt(slot_display_composite_type(version)))?;
                 write.write_var_int(&VarInt(items.len() as i32))?;
                 for item in &items {
                     write_item_slot_display(write, item, version)?;
@@ -210,7 +233,7 @@ pub(super) fn write_ingredient_holderset(
             // 1 item -> VarInt(1 + 1) = VarInt(2)
             write.write_var_int(&VarInt(2))?;
             if let Some(item) = Item::from_registry_key(key) {
-                write.write_var_int(&VarInt(item.id as i32))?;
+                write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
             } else {
                 // Non-empty fallback item to prevent client UnsupportedOperationException
                 write.write_var_int(&VarInt(0))?;
@@ -220,7 +243,7 @@ pub(super) fn write_ingredient_holderset(
             if let Some(items) = resolve_item_tag(tag, version) {
                 write.write_var_int(&VarInt(items.len() as i32 + 1))?;
                 for item in &items {
-                    write.write_var_int(&VarInt(item.id as i32))?;
+                    write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
                 }
             } else {
                 let tag = tag.strip_prefix('#').unwrap_or(tag);
@@ -238,7 +261,7 @@ pub(super) fn write_ingredient_holderset(
                 .iter()
                 .filter_map(|id| {
                     let key = id.strip_prefix("minecraft:").unwrap_or(id);
-                    Item::from_registry_key(key).map(|item| item.id as i32)
+                    Item::from_registry_key(key).map(|item| item_id_versioned(item, version))
                 })
                 .collect();
             if items.is_empty() {
@@ -916,7 +939,7 @@ fn write_dynamic_ingredient_slot_display(
                 if items.len() == 1 {
                     write_item_slot_display(write, items[0], version)?;
                 } else {
-                    write.write_var_int(&VarInt(SLOT_DISPLAY_COMPOSITE as i32))?;
+                    write.write_var_int(&VarInt(slot_display_composite_type(version)))?;
                     write.write_var_int(&VarInt(items.len() as i32))?;
                     for item in &items {
                         write_item_slot_display(write, item, version)?;
@@ -940,7 +963,7 @@ fn write_dynamic_ingredient_slot_display(
             } else if items.len() == 1 {
                 write_item_slot_display(write, items[0], version)?;
             } else {
-                write.write_var_int(&VarInt(SLOT_DISPLAY_COMPOSITE as i32))?;
+                write.write_var_int(&VarInt(slot_display_composite_type(version)))?;
                 write.write_var_int(&VarInt(items.len() as i32))?;
                 for item in &items {
                     write_item_slot_display(write, item, version)?;
@@ -961,7 +984,7 @@ fn write_dynamic_ingredient_holderset(
             let key = id.strip_prefix("minecraft:").unwrap_or(id);
             write.write_var_int(&VarInt(2))?;
             if let Some(item) = Item::from_registry_key(key) {
-                write.write_var_int(&VarInt(item.id as i32))?;
+                write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
             } else {
                 write.write_var_int(&VarInt(0))?;
             }
@@ -970,7 +993,7 @@ fn write_dynamic_ingredient_holderset(
             if let Some(items) = resolve_item_tag(tag, version) {
                 write.write_var_int(&VarInt(items.len() as i32 + 1))?;
                 for item in &items {
-                    write.write_var_int(&VarInt(item.id as i32))?;
+                    write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
                 }
             } else {
                 let tag = tag.strip_prefix('#').unwrap_or(tag);
@@ -988,7 +1011,7 @@ fn write_dynamic_ingredient_holderset(
                 .iter()
                 .filter_map(|id| {
                     let key = id.strip_prefix("minecraft:").unwrap_or(id);
-                    Item::from_registry_key(key).map(|item| item.id as i32)
+                    Item::from_registry_key(key).map(|item| item_id_versioned(item, version))
                 })
                 .collect();
             if items.is_empty() {

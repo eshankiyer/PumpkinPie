@@ -1,4 +1,6 @@
-use pumpkin_data::packet::clientbound::play::OPEN_SCREEN;
+use pumpkin_data::{
+    menu_id_remap::remap_menu_id_for_version, packet::clientbound::play::OPEN_SCREEN,
+};
 use pumpkin_util::text::TextComponent;
 
 use pumpkin_macros::java_packet;
@@ -49,7 +51,8 @@ impl ClientPacket for COpenScreen<'_> {
         version: &JavaMinecraftVersion,
     ) -> Result<(), crate::ser::WritingError> {
         write.write_var_int(&self.sync_id)?;
-        write.write_var_int(&self.window_type)?;
+        let window_type = remap_menu_id_for_version(self.window_type.0 as u8, *version);
+        write.write_var_int(&VarInt(i32::from(window_type)))?;
         write.write_component(self.window_title, version)
     }
 }

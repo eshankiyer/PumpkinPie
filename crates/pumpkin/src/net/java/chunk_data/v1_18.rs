@@ -1,5 +1,7 @@
 use super::light::{light_container_has_data, light_masks, write_light_container};
 use super::util::write_compound_nbt;
+use pumpkin_data::block_state_remap::remap_block_state_for_version;
+use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_protocol::codec::bit_set::BitSet;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_protocol::ser::NetworkWriteExt;
@@ -101,7 +103,36 @@ pub fn write_chunk_data(
                 blocks_and_biomes_buf.write_i16_be(liquid_count)?;
             }
 
-            let block_network = block_palette.convert_network();
+            let mut block_network = block_palette.convert_network();
+            if version < &CURRENT_MC_VERSION {
+                match &mut block_network.palette {
+                    NetworkPalette::Single(registry_id) => {
+                        *registry_id = remap_block_state_for_version(*registry_id, *version);
+                    }
+                    NetworkPalette::Indirect(palette) => {
+                        for registry_id in palette.iter_mut() {
+                            *registry_id = remap_block_state_for_version(*registry_id, *version);
+                        }
+                    }
+                    NetworkPalette::Direct => {
+                        let bits_per_entry = usize::from(block_network.bits_per_entry);
+                        let values_per_i64 = 64 / bits_per_entry;
+                        let id_mask = (1u64 << bits_per_entry) - 1;
+
+                        for packed_word in &mut block_network.packed_data {
+                            let mut remapped_word = 0u64;
+                            let packed_word_u64 = *packed_word as u64;
+                            for index in 0..values_per_i64 {
+                                let shift = index * bits_per_entry;
+                                let state_id = ((packed_word_u64 >> shift) & id_mask) as u16;
+                                let remapped_id = remap_block_state_for_version(state_id, *version);
+                                remapped_word |= u64::from(remapped_id) << shift;
+                            }
+                            *packed_word = remapped_word as i64;
+                        }
+                    }
+                }
+            }
             blocks_and_biomes_buf.write_u8(block_network.bits_per_entry)?;
 
             match block_network.palette {
@@ -206,7 +237,12 @@ pub fn write_chunk_data(
                 .position(|&n| n == name)
                 .unwrap_or(0)
         });
-        write.write_var_int(&VarInt(id as i32))?;
+        let remapped_id =
+            pumpkin_data::block_entity_type_id_remap::remap_block_entity_type_id_for_version(
+                id as u32, *version,
+            );
+
+        write.write_var_int(&VarInt(remapped_id as i32))?;
 
         let mut client_nbt = nbt.clone();
         client_nbt.child_tags.remove("id");

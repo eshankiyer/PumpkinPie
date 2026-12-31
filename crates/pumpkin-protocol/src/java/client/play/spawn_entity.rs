@@ -1,7 +1,11 @@
 use std::io::{Read, Write};
 
-use pumpkin_data::entity::EntityType;
 use pumpkin_data::packet::clientbound::play::ADD_ENTITY;
+use pumpkin_data::{
+    block_state_remap::remap_block_state_for_version,
+    entity::EntityType,
+    entity_id_remap::{remap_entity_id_for_version, remap_object_type_for_version},
+};
 use pumpkin_macros::java_packet;
 use pumpkin_util::{
     math::{pack_degrees, vector3::Vector3},
@@ -189,9 +193,11 @@ impl ClientPacket for CSpawnEntity {
         }
 
         if v1_14 {
-            write.write_var_int(&self.r#type)?;
+            let remapped_type = remap_entity_id_for_version(self.r#type.0 as u16, *version);
+            write.write_var_int(&VarInt(remapped_type as i32))?;
         } else {
-            write.write_u8(self.r#type.0 as u8)?;
+            let object_type = remap_object_type_for_version(self.r#type.0 as u16, *version);
+            write.write_u8(object_type)?;
         }
 
         if v1_9 {
@@ -215,7 +221,13 @@ impl ClientPacket for CSpawnEntity {
             write.write_u8(self.head_yaw)?;
         }
 
-        let mut data = self.data;
+        let mut data = if self.r#type.0 == i32::from(EntityType::FALLING_BLOCK.id) {
+            u16::try_from(self.data.0).map_or(self.data, |state_id| {
+                VarInt(i32::from(remap_block_state_for_version(state_id, *version)))
+            })
+        } else {
+            self.data
+        };
 
         if !v1_14 && data.0 == 0 {
             if self.r#type.0 == i32::from(EntityType::CHEST_MINECART.id) {
