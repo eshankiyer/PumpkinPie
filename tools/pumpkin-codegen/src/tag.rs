@@ -316,9 +316,69 @@ fn load_datapack_tags(
 /// Generates the `TokenStream` for the `Tag` type, `RegistryKey` enum, tag
 /// modules, and the `Taggable` trait with its lookup helpers.
 pub(crate) fn build() -> TokenStream {
-    let versions = [("26_2", "V_26_2")];
+    let versions = [
+        ("1_13", "V_1_13"),
+        ("1_14", "V_1_14"),
+        ("1_15", "V_1_15"),
+        ("1_16", "V_1_16"),
+        ("1_16_2", "V_1_16_2"),
+        ("1_17", "V_1_17"),
+        ("1_18", "V_1_18"),
+        ("1_19", "V_1_19"),
+        ("1_20", "V_1_20"),
+        ("1_20_2", "V_1_20_2"),
+        ("1_21", "V_1_21"),
+        ("1_21_2", "V_1_21_2"),
+        ("1_21_4", "V_1_21_4"),
+        ("1_21_5", "V_1_21_5"),
+        ("1_21_6", "V_1_21_6"),
+        ("1_21_7", "V_1_21_7"),
+        ("1_21_9", "V_1_21_9"),
+        ("1_21_11", "V_1_21_11"),
+        ("26_1", "V_26_1"),
+        ("26_2", "V_26_2"),
+    ];
 
-    let version_mapping = [("V_26_2", "V_26_2")];
+    let version_mapping = [
+        ("V_1_13", "V_1_13"),
+        ("V_1_13_1", "V_1_13"),
+        ("V_1_13_2", "V_1_13"),
+        ("V_1_14", "V_1_14"),
+        ("V_1_14_1", "V_1_14"),
+        ("V_1_14_2", "V_1_14"),
+        ("V_1_14_3", "V_1_14"),
+        ("V_1_14_4", "V_1_14"),
+        ("V_1_15", "V_1_15"),
+        ("V_1_15_1", "V_1_15"),
+        ("V_1_15_2", "V_1_15"),
+        ("V_1_16", "V_1_16"),
+        ("V_1_16_1", "V_1_16"),
+        ("V_1_16_2", "V_1_16_2"),
+        ("V_1_16_3", "V_1_16_2"),
+        ("V_1_16_4", "V_1_16_2"),
+        ("V_1_17", "V_1_17"),
+        ("V_1_17_1", "V_1_17"),
+        ("V_1_18", "V_1_18"),
+        ("V_1_18_2", "V_1_18"),
+        ("V_1_19", "V_1_19"),
+        ("V_1_19_1", "V_1_19"),
+        ("V_1_19_3", "V_1_19"),
+        ("V_1_19_4", "V_1_20"),
+        ("V_1_20", "V_1_20"),
+        ("V_1_20_2", "V_1_20_2"),
+        ("V_1_20_3", "V_1_20_2"),
+        ("V_1_20_5", "V_1_21"),
+        ("V_1_21", "V_1_21"),
+        ("V_1_21_2", "V_1_21_2"),
+        ("V_1_21_4", "V_1_21_4"),
+        ("V_1_21_5", "V_1_21_5"),
+        ("V_1_21_6", "V_1_21_6"),
+        ("V_1_21_7", "V_1_21_7"),
+        ("V_1_21_9", "V_1_21_9"),
+        ("V_1_21_11", "V_1_21_11"),
+        ("V_26_1", "V_26_1"),
+        ("V_26_2", "V_26_2"),
+    ];
 
     // --- Load Global Assets ---
     let blocks_assets: BlockAssets =
@@ -418,7 +478,9 @@ pub(crate) fn build() -> TokenStream {
     let mut version_fn_match_arms = Vec::new();
 
     for (ver_folder, ver_ident_str) in versions {
-        let datapack_data_dir = std::path::Path::new("../../assets/datapack/data");
+        let datapack_data_dir = std::path::Path::new("../../assets/datapacks")
+            .join(ver_folder)
+            .join("data");
         let datapack_base = datapack_data_dir.join("minecraft");
 
         let tags = load_datapack_tags(&datapack_data_dir);
@@ -491,7 +553,7 @@ pub(crate) fn build() -> TokenStream {
                         #(#tag_map_entries),*
                     };
                 });
-                latest_match_arms.push(quote! { RegistryKey::#key_pascal => &#dict_name });
+                latest_match_arms.push(quote! { RegistryKey::#key_pascal => Some(&#dict_name) });
             } else {
                 all_version_code.push(quote! {
                     static #dict_name: phf::Map<&'static str, &'static Tag> = phf::phf_map! {
@@ -547,21 +609,23 @@ pub(crate) fn build() -> TokenStream {
 
         #(#all_version_code)*
 
+        #[allow(unreachable_patterns)]
         #[must_use]
-        pub const fn get_latest_map(key: RegistryKey) -> &'static phf::Map<&'static str, &'static Tag> {
+        pub const fn get_latest_map(key: RegistryKey) -> Option<&'static phf::Map<&'static str, &'static Tag>> {
             match key {
                 #(#latest_match_arms,)*
+                _ => None,
             }
         }
 
         #[must_use]
         pub fn get_tag_values(tag_category: RegistryKey, tag: &str) -> Option<&'static [&'static str]> {
-            get_latest_map(tag_category).get(tag).map(|t| t.0)
+            get_latest_map(tag_category).and_then(|m| m.get(tag)).map(|t| t.0)
         }
 
         #[must_use]
         pub fn get_tag_ids(tag_category: RegistryKey, tag: &str) -> Option<&'static [u16]> {
-            get_latest_map(tag_category).get(tag).map(|t| t.1)
+            get_latest_map(tag_category).and_then(|m| m.get(tag)).map(|t| t.1)
         }
 
         #[must_use]
@@ -569,7 +633,10 @@ pub(crate) fn build() -> TokenStream {
             if !tag_category.is_valid_for_version(version) {
                 return None;
             }
-            Some(get_latest_map(tag_category))
+            match version {
+                #(#version_fn_match_arms,)*
+                _ => get_latest_map(tag_category),
+            }
         }
 
 

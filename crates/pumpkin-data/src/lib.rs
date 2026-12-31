@@ -302,7 +302,7 @@ mod damage_tag_tests {
 
 #[cfg(all(test, feature = "tag"))]
 mod registry_key_version_tests {
-    use super::tag::RegistryKey;
+    use super::tag::{RegistryKey, get_registry_key_tags};
     use pumpkin_util::version::JavaMinecraftVersion as V;
 
     #[test]
@@ -367,6 +367,35 @@ mod registry_key_version_tests {
         for key in RegistryKey::NETWORK_KEYS {
             assert!(key.is_valid_for_version(V::V_26_2), "{key:?} on 26.2");
         }
+    }
+
+    #[test]
+    fn get_registry_key_tags_uses_version_specific_membership() {
+        // 1.13 `minecraft:logs` contains the original log names and no
+        // Nether stems (added much later); 26.2 `minecraft:logs` is the
+        // opposite. Returning the latest map for old clients fails both.
+        let logs_1_13 = get_registry_key_tags(V::V_1_13, RegistryKey::Block)
+            .expect("Block tags for 1.13")
+            .get("minecraft:logs")
+            .expect("minecraft:logs in 1.13");
+        assert!(logs_1_13.0.contains(&"oak_log"));
+        assert!(!logs_1_13.0.contains(&"crimson_stem"));
+
+        let logs_26_2 = get_registry_key_tags(V::V_26_2, RegistryKey::Block)
+            .expect("Block tags for 26.2")
+            .get("minecraft:logs")
+            .expect("minecraft:logs in 26.2");
+        assert!(logs_26_2.0.contains(&"crimson_stem"));
+
+        // Patch releases share the nearest datapack.
+        let logs_1_13_2 = get_registry_key_tags(V::V_1_13_2, RegistryKey::Block)
+            .expect("Block tags for 1.13.2")
+            .get("minecraft:logs")
+            .expect("minecraft:logs in 1.13.2");
+        assert_eq!(logs_1_13.0, logs_1_13_2.0);
+
+        // Categories introduced later have no tags for older clients.
+        assert!(get_registry_key_tags(V::V_1_13, RegistryKey::EntityType).is_none());
     }
 }
 
