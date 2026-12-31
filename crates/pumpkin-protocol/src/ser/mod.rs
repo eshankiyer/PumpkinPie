@@ -13,7 +13,10 @@ use pumpkin_nbt::{
     compound::NbtCompound, deserializer::NbtReadHelper, serializer::NbtWriteHelperJava, tag::NbtTag,
 };
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_util::{text::TextComponent, version::JavaMinecraftVersion};
+use pumpkin_util::{
+    text::{TextComponent, sign::remap_block_entity_sign_nbt},
+    version::JavaMinecraftVersion,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -1072,7 +1075,11 @@ pub trait NetworkWriteExt {
         data: Option<&NbtCompound>,
         version: &JavaMinecraftVersion,
     ) -> Result<(), WritingError> {
-        let tag = data.cloned().map(NbtTag::Compound);
+        let mut data = data.cloned();
+        if let Some(compound) = data.as_mut() {
+            remap_block_entity_sign_nbt(compound, *version);
+        }
+        let tag = data.map(NbtTag::Compound);
         self.write_nbt_with_version(tag.as_ref(), version)
     }
 
