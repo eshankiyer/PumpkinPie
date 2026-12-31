@@ -1984,6 +1984,10 @@ fn block_inside_player(client: &Client) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
+    use azalea::{buf::AzBuf, protocol::packets::game::ClientboundSetEntityData};
+
     use super::*;
 
     fn square(radius: i32) -> impl Iterator<Item = ChunkPos> {
@@ -2014,5 +2018,17 @@ mod tests {
         assert_eq!(gap(&[]), Duration::from_secs(60));
         assert_eq!(gap(&[35, 50]), Duration::from_secs(35));
         assert_eq!(gap(&[10, 20]), Duration::from_secs(40));
+    }
+
+    /// Vanilla 26.2 shows a potion effect on a mob as particle 28, `entity_effect`, with an ARGB
+    /// color (`ParticleTypes`, `ColorParticleOption`). A client that has the particles in another
+    /// order takes this for a packet no client can read, and blames the server.
+    #[test]
+    fn client_reads_the_particles_of_a_mob_with_a_potion_effect() {
+        // Entity 1; item 10 is a list of particles with one in it, in the color of water breathing.
+        let packet = [1, 10, 17, 1, 28, 255, 152, 218, 192, 255];
+        let mut unread = Cursor::new(packet.as_slice());
+        ClientboundSetEntityData::azalea_read(&mut unread).expect("a readable packet");
+        assert_eq!(unread.position(), packet.len() as u64);
     }
 }
