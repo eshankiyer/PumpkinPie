@@ -1,3 +1,4 @@
+pub mod context_provider_loader;
 pub mod damage_type_loader;
 pub mod function_loader;
 pub mod loot_table_loader;
@@ -19,6 +20,7 @@ use pumpkin_data::registry::RegistryEntryData;
 use pumpkin_data::translation;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::nbt_compress::read_gzip_compound_tag;
+use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::recipe::DynamicRecipe;
 use pumpkin_util::loot_table::DynamicLootTable;
 use pumpkin_util::text::TextComponent;
@@ -31,6 +33,7 @@ use crate::server::Server;
 use crate::server::recipe::RecipeManager;
 use crate::world::loot::LootTableHandle;
 
+use self::context_provider_loader::ContextProviderRegistry;
 use self::damage_type_loader::{DamageTypeDefinition, DamageTypeEntry, DamageTypeRegistry};
 use self::macro_function::{InstantiationCache, InstantiationError, LoadedFunction};
 use self::test_loader::{
@@ -429,6 +432,8 @@ pub struct DatapackManager {
     /// A reload that a running function asked for. See [`Self::defer_reload`].
     reload_pending: AtomicBool,
     test_instances: RwLock<TestInstanceRegistry>,
+    context_int_providers: RwLock<ContextProviderRegistry>,
+    context_float_providers: RwLock<ContextProviderRegistry>,
     damage_types: RwLock<DamageTypeRegistry>,
     loot_tables: RwLock<HashMap<String, Arc<DynamicLootTable>>>,
 }
@@ -449,6 +454,8 @@ impl DatapackManager {
             instantiation_caches: Mutex::new(HashMap::new()),
             reload_pending: AtomicBool::new(false),
             test_instances: RwLock::new(HashMap::new()),
+            context_int_providers: RwLock::new(HashMap::new()),
+            context_float_providers: RwLock::new(HashMap::new()),
             damage_types: RwLock::new(HashMap::new()),
             loot_tables: RwLock::new(HashMap::new()),
         }
@@ -466,6 +473,8 @@ impl DatapackManager {
         let mut all_functions: HashMap<String, LoadedFunction> = HashMap::new();
         let mut all_function_tags: HashMap<String, Vec<String>> = HashMap::new();
         let mut all_test_instances: TestInstanceRegistry = HashMap::new();
+        let mut all_context_int_providers: ContextProviderRegistry = HashMap::new();
+        let mut all_context_float_providers: ContextProviderRegistry = HashMap::new();
         let mut all_damage_type_defs: HashMap<String, DamageTypeDefinition> = HashMap::new();
         let mut all_loot_tables: HashMap<String, Arc<DynamicLootTable>> = HashMap::new();
 
@@ -481,6 +490,8 @@ impl DatapackManager {
             function_tags: &mut all_function_tags,
             test_instances: &mut all_test_instances,
             damage_types: &mut all_damage_type_defs,
+            context_int_providers: &mut all_context_int_providers,
+            context_float_providers: &mut all_context_float_providers,
             loot_tables: &mut all_loot_tables,
         };
 
@@ -516,6 +527,14 @@ impl DatapackManager {
             .test_instances
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = all_test_instances;
+        *self
+            .context_int_providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = all_context_int_providers;
+        *self
+            .context_float_providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = all_context_float_providers;
         *self
             .damage_types
             .write()
@@ -556,6 +575,60 @@ impl DatapackManager {
         let mut names: Vec<_> = test_instances.keys().cloned().collect();
         names.sort_unstable();
         names
+    }
+
+    #[must_use]
+    pub fn get_context_int_provider(&self, id: &str) -> Option<NbtTag> {
+        self.context_int_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn get_context_float_provider(&self, id: &str) -> Option<NbtTag> {
+        self.context_float_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn get_context_int_provider_names(&self) -> Vec<String> {
+        let providers = self
+            .context_int_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut names: Vec<_> = providers.keys().cloned().collect();
+        names.sort_unstable();
+        names
+    }
+
+    #[must_use]
+    pub fn get_context_float_provider_names(&self) -> Vec<String> {
+        let providers = self
+            .context_float_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut names: Vec<_> = providers.keys().cloned().collect();
+        names.sort_unstable();
+        names
+    }
+
+    pub fn insert_context_int_provider(&self, id: String, tag: NbtTag) {
+        self.context_int_providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, tag);
+    }
+
+    pub fn insert_context_float_provider(&self, id: String, tag: NbtTag) {
+        self.context_float_providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, tag);
     }
 
     #[must_use]
@@ -1616,6 +1689,8 @@ struct PackContentAccumulators<'a> {
     function_tags: &'a mut HashMap<String, Vec<String>>,
     test_instances: &'a mut TestInstanceRegistry,
     damage_types: &'a mut HashMap<String, DamageTypeDefinition>,
+    context_int_providers: &'a mut ContextProviderRegistry,
+    context_float_providers: &'a mut ContextProviderRegistry,
     loot_tables: &'a mut HashMap<String, Arc<DynamicLootTable>>,
 }
 
@@ -1767,8 +1842,30 @@ fn load_pack_contents(
             }
 
             // Load context int providers
+            for int_sub in ["context_int_provider", "context_int_providers"] {
+                let provider_dir = ns_path.join(int_sub);
+                if provider_dir.is_dir() {
+                    counts.int_providers +=
+                        context_provider_loader::load_context_providers_from_dir(
+                            &namespace,
+                            &provider_dir,
+                            acc.context_int_providers,
+                        );
+                }
+            }
 
             // Load context float providers
+            for float_sub in ["context_float_provider", "context_float_providers"] {
+                let provider_dir = ns_path.join(float_sub);
+                if provider_dir.is_dir() {
+                    counts.float_providers +=
+                        context_provider_loader::load_context_providers_from_dir(
+                            &namespace,
+                            &provider_dir,
+                            acc.context_float_providers,
+                        );
+                }
+            }
 
             // Load loot tables
             for lt_sub in ["loot_table", "loot_tables"] {
@@ -2310,6 +2407,92 @@ mod tests {
         assert_eq!(known_packs[0].namespace, "nested");
         assert_eq!(known_packs[0].id, "pack");
         assert_eq!(known_packs[0].version, "2.0.0");
+    }
+
+    #[test]
+    fn load_pack_contents_loads_context_providers() {
+        use std::collections::HashMap;
+
+        use super::{PackContentAccumulators, load_pack_contents};
+        use crate::data::datapack::context_provider_loader::ContextProviderRegistry;
+        use crate::data::datapack::test_loader::TestInstanceRegistry;
+        use pumpkin_nbt::tag::NbtTag;
+
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let pack_path = temp_dir.path();
+        let int_dir = pack_path.join("data/custom/context_int_providers/nested");
+        let float_dir = pack_path.join("data/custom/context_float_provider");
+        std::fs::create_dir_all(&int_dir).expect("create int provider dir");
+        std::fs::create_dir_all(&float_dir).expect("create float provider dir");
+        std::fs::write(
+            int_dir.join("bonus.json"),
+            r#"{"type": "minecraft:uniform", "min": 1, "max": 10}"#,
+        )
+        .expect("write int provider");
+        std::fs::write(
+            float_dir.join("roll.json"),
+            r#"{"type": "minecraft:uniform", "min": 0.5, "max": 1.5}"#,
+        )
+        .expect("write float provider");
+
+        let mut recipes = Vec::new();
+        let mut functions = HashMap::new();
+        let mut function_tags = HashMap::new();
+        let mut test_instances: TestInstanceRegistry = HashMap::new();
+        let mut damage_types = HashMap::new();
+        let mut int_providers: ContextProviderRegistry = HashMap::new();
+        let mut float_providers: ContextProviderRegistry = HashMap::new();
+        let mut loot_tables = HashMap::new();
+        let mut acc = PackContentAccumulators {
+            recipes: &mut recipes,
+            functions: &mut functions,
+            function_tags: &mut function_tags,
+            test_instances: &mut test_instances,
+            damage_types: &mut damage_types,
+            context_int_providers: &mut int_providers,
+            context_float_providers: &mut float_providers,
+            loot_tables: &mut loot_tables,
+        };
+
+        let counts = load_pack_contents(pack_path, &mut acc);
+
+        assert_eq!(counts.int_providers, 1);
+        assert_eq!(counts.float_providers, 1);
+        let NbtTag::Compound(int_compound) = int_providers
+            .get("custom:nested/bonus")
+            .expect("int provider loaded")
+        else {
+            panic!("Expected compound int provider");
+        };
+        assert_eq!(int_compound.get_int("max"), Some(10));
+        let NbtTag::Compound(float_compound) = float_providers
+            .get("custom:roll")
+            .expect("float provider loaded")
+        else {
+            panic!("Expected compound float provider");
+        };
+        assert_eq!(float_compound.get_double("min"), Some(0.5));
+
+        // The manager getters expose what load_all stores from these accumulators.
+        let manager = DatapackManager::new();
+        manager.insert_context_int_provider("custom:nested/bonus".to_string(), NbtTag::Int(7));
+        manager.insert_context_float_provider("custom:roll".to_string(), NbtTag::Double(0.75));
+        assert_eq!(
+            manager.get_context_int_provider("custom:nested/bonus"),
+            Some(NbtTag::Int(7))
+        );
+        assert_eq!(
+            manager.get_context_float_provider("custom:roll"),
+            Some(NbtTag::Double(0.75))
+        );
+        assert_eq!(
+            manager.get_context_int_provider_names(),
+            vec!["custom:nested/bonus".to_string()]
+        );
+        assert_eq!(
+            manager.get_context_float_provider_names(),
+            vec!["custom:roll".to_string()]
+        );
     }
 
     #[test]
