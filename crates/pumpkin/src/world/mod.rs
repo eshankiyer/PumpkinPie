@@ -87,7 +87,6 @@ use pumpkin_data::{
     item_stack::ItemStack,
     particle::Particle,
     sound::{Sound, SoundCategory},
-    sound_id_remap::remap_sound_id_for_version,
     world::{RAW, WorldEvent},
 };
 use pumpkin_data::{
@@ -425,6 +424,13 @@ impl Eq for World {}
 pub type BlockPlacementValidator = Arc<dyn Fn(&World) -> bool + Send + Sync>;
 
 impl World {
+    const TAB_LIST_ADD_FLAGS: u8 = PlayerInfoFlags::ADD_PLAYER.bits()
+        | PlayerInfoFlags::UPDATE_LISTED.bits()
+        | PlayerInfoFlags::UPDATE_GAME_MODE.bits()
+        | PlayerInfoFlags::UPDATE_LATENCY.bits()
+        | PlayerInfoFlags::UPDATE_LIST_PRIORITY.bits()
+        | PlayerInfoFlags::UPDATE_HAT.bits();
+
     pub async fn get_block_state_id_async(&self, position: &BlockPos) -> BlockStateId {
         if !self.is_in_build_limit(*position) {
             return Block::AIR.default_state.id;
@@ -3830,24 +3836,9 @@ impl World {
             .iter()
             .filter(|p| p.gameprofile.id != gameprofile.id)
         {
-            let ex_profile = &existing_player.gameprofile;
-            let ex_player_list = CPlayerList {
-                action: CPlayerList::ACTION_ADD,
-                entries: vec![PlayerListEntry {
-                    uuid: ex_profile.id,
-                    entity_unique_id: VarLong(existing_player.entity_id() as i64),
-                    username: ex_profile.name.clone(),
-                    xuid: String::new(),
-                    platform_chat_id: String::new(),
-                    build_platform: BuildPlatform::Unknown,
-                    skin: (**existing_player.bedrock_skin.load()).clone(),
-                    is_teacher: false,
-                    is_host: false,
-                    is_sub_client: false,
-                    player_color: [0, 0, 0, 0],
-                }],
-            };
-            client.send_packet(&ex_player_list).await;
+            client
+                .send_packet(&existing_player.bedrock_player_list())
+                .await;
         }
 
         // Vanilla `PlayerList.placeNewPlayer` calls `ServerLevel.addNewPlayer` after the
@@ -4025,6 +4016,11 @@ impl World {
             }
         }
         client.send_chunks(&[chunk]).await;
+        player
+            .chunk_sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .mark_sent_out_of_band(center_chunk);
 
         debug!("Sending player teleport to {}", player.gameprofile.name);
         player.request_teleport(position, yaw, pitch);
@@ -4062,16 +4058,7 @@ impl World {
             uuid: gameprofile.id,
             actions: &player_actions,
         }];
-        let player_info_update = CPlayerInfoUpdate::new(
-            (PlayerInfoFlags::ADD_PLAYER
-                | PlayerInfoFlags::UPDATE_GAME_MODE
-                | PlayerInfoFlags::UPDATE_LISTED
-                | PlayerInfoFlags::UPDATE_LATENCY
-                | PlayerInfoFlags::UPDATE_LIST_PRIORITY
-                | PlayerInfoFlags::UPDATE_HAT)
-                .bits(),
-            &java_player,
-        );
+        let player_info_update = CPlayerInfoUpdate::new(Self::TAB_LIST_ADD_FLAGS, &java_player);
 
         self.broadcast_editioned(&player_info_update, &bedrock_player_list);
 
@@ -4376,13 +4363,7 @@ impl World {
         self.send_to_tracking_players_editioned(from.get_entity(), &je_packet, &be_mob_equipment);
     }
 
-    pub fn send_world_info(
-        &self,
-        player: &Arc<Player>,
-        _position: Vector3<f64>,
-        _yaw: f32,
-        _pitch: f32,
-    ) {
+    pub fn send_world_info(&self, player: &Arc<Player>) {
         if let ClientPlatform::Java(client) = player.client.as_ref() {
             self.worldborder
                 .lock()
@@ -4402,6 +4383,10 @@ impl World {
         // (`World::track_respawned_player`), as vanilla only pairs via `ChunkMap.TrackedEntity`.
 
         player.send_client_information();
+        // The client just re-created the player entity (respawn or dimension change), so
+        // it dropped its entity data; push it again or things like the second skin layer
+        // stay hidden until the next change.
+        player.get_entity().refresh_synced_data();
 
         chunker::start_watching(player);
         // Update commands
@@ -4590,18 +4575,13 @@ impl World {
                 continue;
             }
 
-            let mut sound_id = sound as u16;
-            if let ClientPlatform::Java(java_client) = player.client.as_ref() {
-                sound_id = remap_sound_id_for_version(sound_id, java_client.version.load());
-            }
-
             player.try_send_client_packet(&CExplosion::new(
                 position,
                 power,
                 block_count,
                 None,
                 VarInt(particle as i32),
-                IdOr::<SoundEvent>::Id(sound_id),
+                IdOr::<SoundEvent>::Id(sound as u16),
             ));
         }
     }
@@ -4900,22 +4880,19 @@ impl World {
         // `PlayerList.respawn` -> `ServerLevel.addRespawnedPlayer` -> `ChunkMap.addEntity`:
         // the respawned player is (re)registered with the target world's tracker after the
         // client received `CRespawn`, for same-world and cross-dimension respawns alike.
-        target_world.track_respawned_player(player);
+        if target_world.uuid == self.uuid {
+            // Clients never remove a dead entity themselves, so this also takes the corpse from
+            // the viewers.
+            target_world.track_respawned_player(player);
+        } else {
+            target_world.add_arriving_player(player);
+        }
 
         // TODO: difficulty, exp bar, status effect
 
         // Load chunks and send world info FIRST (before teleport packet)
-        target_world.send_world_info(player, position, yaw, pitch);
-
-        // Ensure at least the center chunk is sent synchronously before teleport.
-        if let crate::net::ClientPlatform::Java(java_client) = player.client.as_ref() {
-            let center_chunk = player.get_entity().chunk_pos.load();
-            let chunk = target_world
-                .level
-                .get_or_fetch_chunk(center_chunk, std::clone::Clone::clone)
-                .await;
-            java_client.send_chunks(&[chunk]).await;
-        }
+        target_world.send_world_info(player);
+        target_world.send_center_chunk(player).await;
 
         // Send teleport packet after at least the center chunk was delivered
         player.request_teleport(position, yaw, pitch);
@@ -5440,6 +5417,73 @@ impl World {
         // level and the player-info entries (vanilla `PlayerList.placeNewPlayer` only calls
         // `ServerLevel.addNewPlayer` after the login and player-info packets).
         Ok(())
+    }
+
+    /// Tab-list add entry for `player` from its stored state, as Java and Bedrock packets.
+    fn with_player_list_entry<R>(
+        player: &Player,
+        f: impl FnOnce(&CPlayerInfoUpdate<'_>, &CPlayerList) -> R,
+    ) -> R {
+        let profile = &player.gameprofile;
+        let properties = profile.properties.load();
+        let actions = [
+            PlayerAction::AddPlayer {
+                name: &profile.name,
+                properties: &properties,
+            },
+            PlayerAction::UpdateGameMode(VarInt(player.gamemode.load() as i32)),
+            PlayerAction::UpdateListed(player.tab_list_listed.load(Ordering::Relaxed)),
+            PlayerAction::UpdateLatency(VarInt(player.tab_list_latency.load(Ordering::Relaxed))),
+            PlayerAction::UpdateListOrder(VarInt(player.tab_list_order.load(Ordering::Relaxed))),
+            PlayerAction::UpdateHat(true),
+        ];
+        let entry = [pumpkin_protocol::java::client::play::Player {
+            uuid: profile.id,
+            actions: &actions,
+        }];
+        f(
+            &CPlayerInfoUpdate::new(Self::TAB_LIST_ADD_FLAGS, &entry),
+            &player.bedrock_player_list(),
+        )
+    }
+
+    /// Publishes a player from another world: the tab list first, because Java drops spawns
+    /// without it, then the tracker.
+    pub fn add_arriving_player(&self, player: &Arc<Player>) {
+        let id = player.gameprofile.id;
+        Self::with_player_list_entry(player, |java, bedrock| {
+            self.broadcast_packet_except_editioned(&[id], java, bedrock);
+        });
+        for existing in self
+            .players
+            .load()
+            .iter()
+            .filter(|p| p.gameprofile.id != id)
+        {
+            Self::with_player_list_entry(existing, |java, bedrock| {
+                player.client.try_enqueue_packet_editioned(java, bedrock);
+            });
+        }
+
+        self.track_respawned_player(player);
+    }
+
+    /// Sends the centre chunk ahead of the teleport and records it as held.
+    pub async fn send_center_chunk(&self, player: &Player) {
+        let ClientPlatform::Java(java_client) = player.client.as_ref() else {
+            return;
+        };
+        let center_chunk = player.get_entity().chunk_pos.load();
+        let chunk = self
+            .level
+            .get_or_fetch_chunk(center_chunk, std::clone::Clone::clone)
+            .await;
+        java_client.send_chunks(&[chunk]).await;
+        player
+            .chunk_sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .mark_sent_out_of_band(center_chunk);
     }
 
     /// Registers a joining player with this world's entity tracker, pairing it both ways with
@@ -8841,6 +8885,23 @@ impl World {
                 .plugin_manager
                 .fire_blocking(&server, &mut unload_event);
         }
+    }
+
+    #[must_use]
+    pub fn get_loot_table(&self, key: &str) -> Option<crate::world::loot::LootTableHandle> {
+        self.server.upgrade().map_or_else(
+            || {
+                let full_key = if key.contains(':') {
+                    key.to_string()
+                } else {
+                    format!("minecraft:{key}")
+                };
+                pumpkin_data::loot_table::get_loot_table(key)
+                    .or_else(|| pumpkin_data::loot_table::get_loot_table(&full_key))
+                    .map(crate::world::loot::LootTableHandle::Static)
+            },
+            |server| server.datapack_manager.get_loot_table(key),
+        )
     }
 
     pub fn generate_loot(&self, loot_table: String) {

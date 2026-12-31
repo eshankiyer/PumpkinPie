@@ -6,12 +6,14 @@ use super::{
     living::LivingEntity,
 };
 use crate::entity::ai::brain::Brain;
+use crate::entity::ai::brain::memory::PackedMemories;
 use crate::entity::ai::control::MoveControlTrait;
 use crate::entity::ai::control::look_control::LookControl;
 use crate::entity::ai::control::move_control::MoveControl;
 use crate::entity::ai::goal::Controls;
 use crate::entity::ai::goal::goal_selector::GoalSelector;
 use crate::entity::ai::sensing::Sensing;
+use crate::entity::ai::shared_brain::Brain as SharedBrain;
 use crate::entity::passive::wolf::WolfEntity;
 use crate::entity::player::Player;
 use crate::entity::predicate::EntityPredicate;
@@ -38,7 +40,6 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
-use pumpkin_protocol::java::client::play::{CHeadRot, CUpdateEntityRot};
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -215,12 +216,12 @@ pub struct MobEntity {
     pub sensing: std::sync::Mutex<Sensing>,
     /// Pending request consumed by the vanilla-equivalent `JumpControl` phase.
     pub jump_requested: AtomicBool,
-    /// `Mob.brain` -- present only for mobs migrated to the Brain/Memory/Activity system
-    /// (`crate::entity::ai::brain`). `None` for every Goal-driven mob, which is still the vast
+    /// The brain of the mobs that run on `crate::entity::ai::shared_brain`, whose memories can be
+    /// written from outside the AI tick. `None` for every Goal-driven mob, which is still the vast
     /// majority; vanilla likewise holds a `goalSelector` and a `brain` on the same `Mob` and
     /// lets each mob use whichever it needs. A Brain-having mob keeps its `goals_selector`, and
     /// the two are ticked independently and do not know about each other.
-    pub brain: Option<Brain>,
+    pub shared_brain: Option<SharedBrain>,
     pub goals_selector: std::sync::Mutex<GoalSelector>,
     pub target_selector: std::sync::Mutex<GoalSelector>,
     pub navigator: std::sync::Mutex<Navigator>,
@@ -228,6 +229,7 @@ pub struct MobEntity {
     pub target: std::sync::Mutex<Option<Arc<dyn EntityBase>>>,
     pub look_control: std::sync::Mutex<LookControl>,
     pub move_control: std::sync::Mutex<Box<dyn MoveControlTrait>>,
+    pub brain: std::sync::Mutex<Brain>,
     pub position_target: AtomicCell<BlockPos>,
     pub position_target_range: AtomicI32,
     /// Whether the shared home restriction currently comes from a leash. Vanilla clears that
@@ -255,9 +257,6 @@ pub struct MobEntity {
     /// (Mob.java:283-292) and reset to `-getAmbientSoundInterval()` by
     /// `Mob.resetAmbientSoundTime` (Mob.java:301-303).
     pub ambient_sound_time: AtomicI32,
-    last_sent_yaw: AtomicU8,
-    last_sent_pitch: AtomicU8,
-    last_sent_head_yaw: AtomicU8,
 }
 
 /// The integer calculation used by `Mob.getMaxFallDistance` (`Mob.java:835-845`).
@@ -384,7 +383,7 @@ impl MobEntity {
             living_entity: LivingEntity::new(entity),
             sensing: std::sync::Mutex::new(Sensing::default()),
             jump_requested: AtomicBool::new(false),
-            brain: None,
+            shared_brain: None,
             goals_selector: std::sync::Mutex::new(GoalSelector::default()),
             target_selector: std::sync::Mutex::new(GoalSelector::default()),
             navigator: std::sync::Mutex::new(navigator),
@@ -392,6 +391,7 @@ impl MobEntity {
             target: std::sync::Mutex::new(None),
             look_control: std::sync::Mutex::new(LookControl::default()),
             move_control: std::sync::Mutex::new(Box::new(MoveControl::default())),
+            brain: std::sync::Mutex::new(Brain::default()),
             position_target: AtomicCell::new(BlockPos::ZERO),
             position_target_range: AtomicI32::new(-1),
             leash_home_active: AtomicBool::new(false),
@@ -406,9 +406,6 @@ impl MobEntity {
             ordered_to_sit: AtomicBool::new(false),
             mob_flags: AtomicU8::new(0),
             ambient_sound_time: AtomicI32::new(-DEFAULT_AMBIENT_SOUND_INTERVAL),
-            last_sent_yaw: AtomicU8::new(0),
-            last_sent_pitch: AtomicU8::new(0),
-            last_sent_head_yaw: AtomicU8::new(0),
         }
     }
 
@@ -696,7 +693,7 @@ impl MobEntity {
     /// the brain's registered behaviors. Happy Ghast age setup is the live caller.
     pub(crate) fn remove_free_will(&self, mob: &dyn Mob) {
         self.clear_ai_goals(mob);
-        if let Some(brain) = &self.brain {
+        if let Some(brain) = &self.shared_brain {
             brain.remove_all_behaviors();
         }
     }
@@ -761,7 +758,23 @@ impl MobEntity {
         self.set_guaranteed_drop(slot);
     }
 
+    pub fn tick_brain(&self, mob: &dyn Mob) {
+        let world = self.living_entity.entity.world.load_full();
+        let time = world.get_world_age();
+        self.brain
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .tick(&world, mob, time);
+    }
     pub fn write_mob_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_compound(
+            "Brain",
+            self.brain
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .pack()
+                .into_nbt(),
+        );
         if self.is_no_ai() {
             nbt.put_bool("NoAI", true);
         }
@@ -2563,6 +2576,13 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    /// Runs after navigation and before the movement controls, where vanilla ticks a mob's brain.
+    fn custom_server_ai_step(&self, _caller: &dyn EntityBase) {}
+
+    /// Builds this mob's brain from its saved memories; goal mobs keep the brain-dead default.
+    fn make_brain(&self, _packed: &PackedMemories) -> Brain {
+        Brain::default()
+    }
     /// Drops a target the mob is not allowed to attack, such as a creative player.
     fn as_valid_target(&self, target: Option<Arc<dyn EntityBase>>) -> Option<Arc<dyn EntityBase>> {
         let target = target?;
@@ -3222,7 +3242,7 @@ pub(crate) fn tick_mob_ai(mob: &dyn Mob, caller: &dyn EntityBase) {
     }
 
     if mob.should_tick_brain()
-        && let Some(brain) = &mob_entity.brain
+        && let Some(brain) = &mob_entity.shared_brain
     {
         let game_time = mob_entity
             .living_entity
@@ -3233,6 +3253,7 @@ pub(crate) fn tick_mob_ai(mob: &dyn Mob, caller: &dyn EntityBase) {
         brain.tick(mob, game_time);
     }
 
+    mob.custom_server_ai_step(caller);
     mob.mob_tick(caller);
 
     let control_mob = controlled_vehicle.unwrap_or(mob);
@@ -3449,39 +3470,6 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         if mob_entity.tick_count.load(Relaxed) % 5 == 0 {
             self.update_control_flags();
         }
-
-        // --- Packet logic remains the same ---
-        let entity = &mob_entity.living_entity.entity;
-        let yaw = (entity.yaw.load() * 256.0 / 360.0).rem_euclid(256.0) as u8;
-        let pitch = (entity.pitch.load() * 256.0 / 360.0).rem_euclid(256.0) as u8;
-        let head_yaw = (entity.head_yaw.load() * 256.0 / 360.0).rem_euclid(256.0) as u8;
-
-        let last_yaw = mob_entity.last_sent_yaw.load(Relaxed);
-        let last_pitch = mob_entity.last_sent_pitch.load(Relaxed);
-        let last_head_yaw = mob_entity.last_sent_head_yaw.load(Relaxed);
-
-        let chunk_pos = entity.chunk_pos.load();
-        if yaw.abs_diff(last_yaw) >= 1 || pitch.abs_diff(last_pitch) >= 1 {
-            let world = entity.world.load();
-            world.broadcast_to_chunk(
-                chunk_pos,
-                &CUpdateEntityRot::new(
-                    entity.entity_id.into(),
-                    yaw,
-                    pitch,
-                    entity.on_ground.load(Relaxed),
-                ),
-            );
-            mob_entity.last_sent_yaw.store(yaw, Relaxed);
-            mob_entity.last_sent_pitch.store(pitch, Relaxed);
-        }
-
-        if head_yaw.abs_diff(last_head_yaw) >= 1 {
-            let world = entity.world.load();
-
-            world.broadcast_to_chunk(chunk_pos, &CHeadRot::new(entity.entity_id.into(), head_yaw));
-            mob_entity.last_sent_head_yaw.store(head_yaw, Relaxed);
-        }
     }
 
     fn is_collidable(&self, _entity: Option<Box<dyn EntityBase>>) -> bool {
@@ -3627,9 +3615,14 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         // through `Mob` rather than a separate Java-style PathfinderMob subtype, so query both
         // sources here instead of relying on the currently-unused optional PathAwareEntity
         // adapter.
-        if self.get_mob_entity().brain.as_ref().is_some_and(|brain| {
-            brain.has_value::<crate::entity::ai::brain::memory::IsPanickingMemory>()
-        }) {
+        if self
+            .get_mob_entity()
+            .shared_brain
+            .as_ref()
+            .is_some_and(|brain| {
+                brain.has_value::<crate::entity::ai::shared_brain::memory::IsPanickingMemory>()
+            })
+        {
             return true;
         }
 
@@ -3787,9 +3780,14 @@ pub trait PathAwareEntity: Mob + Send + Sync {
     }
 
     fn is_panicking(&self) -> bool {
-        if self.get_mob_entity().brain.as_ref().is_some_and(|brain| {
-            brain.has_value::<crate::entity::ai::brain::memory::IsPanickingMemory>()
-        }) {
+        if self
+            .get_mob_entity()
+            .shared_brain
+            .as_ref()
+            .is_some_and(|brain| {
+                brain.has_value::<crate::entity::ai::shared_brain::memory::IsPanickingMemory>()
+            })
+        {
             return true;
         }
 

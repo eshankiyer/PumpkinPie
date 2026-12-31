@@ -47,7 +47,9 @@ use crate::entity::player::Player;
 use crate::entity::player::statistics::{CustomStatistic, StatisticCategory};
 use crate::server::Server;
 use crate::world::World;
-use crate::world::loot::{LootContextParameters, LootTableExt};
+use crate::world::loot::{
+    LootContextParameters, LootTableExt, LootTableHandle, generate_loot_from_handle,
+};
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::Operation;
@@ -1815,10 +1817,10 @@ impl LivingEntity {
                 .find(|a| a.0.id == attribute.id)
                 .map_or_else(
                     || {
-                        tracing::warn!(
-                            "Entity type {:?} has no base value for attribute {:?}; falling back to default {}",
-                            self.entity.entity_type,
-                            attribute.id,
+                        tracing::debug!(
+                            "Entity type {} has no base value for attribute {}; falling back to default {}",
+                            self.entity.entity_type.resource_name,
+                            attribute.name,
                             attribute.default_value,
                         );
                         attribute.default_value
@@ -4242,20 +4244,35 @@ impl LivingEntity {
     }
 
     fn drop_loot(&self, mut params: LootContextParameters, caller: &dyn EntityBase) {
-        if let Some(loot_table) = &self.get_entity().entity_type.loot_table {
-            // `LivingEntity.dropFromLootTable` passes `getLootTableSeed()` to the table
-            // (`LivingEntity.java:1547-1551, 1577-1578`); carry the same optional seed through
-            // the existing generated entity-table path.
-            params.loot_table_seed = caller
-                .get_mob()
-                .map(Mob::get_loot_table_seed)
-                .filter(|seed| *seed != 0);
-            // `LootContext.Builder.create` resolves a table random sequence from the server
-            // world seed (`LootContext.java:138-142`; `MinecraftServer.java:1766-1767`).
-            params.world_seed = self.entity.world.load().level.seed.0;
+        // `LivingEntity.dropFromLootTable` passes `getLootTableSeed()` to the table
+        // (`LivingEntity.java:1547-1551, 1577-1578`); carry the same optional seed through
+        // the generated entity-table path.
+        params.loot_table_seed = caller
+            .get_mob()
+            .map(Mob::get_loot_table_seed)
+            .filter(|seed| *seed != 0);
+        // `LootContext.Builder.create` resolves a table random sequence from the server
+        // world seed (`LootContext.java:138-142`; `MinecraftServer.java:1766-1767`).
+        params.world_seed = self.entity.world.load().level.seed.0;
+        let world = self.entity.world.load();
+        let entity_type = self.get_entity().entity_type;
+        // A datapack may replace the table. The built-in one is the table of the entity type.
+        let loot_table = world
+            .get_loot_table(&format!("minecraft:entities/{}", entity_type.resource_name))
+            .filter(|table| matches!(table, LootTableHandle::Dynamic(_)))
+            .or_else(|| entity_type.loot_table.map(LootTableHandle::Static));
+        if let Some(loot_table) = loot_table {
             let pos = self.entity.block_pos.load();
-            for stack in loot_table.get_loot(params) {
-                self.entity.world.load().drop_stack(&pos, stack);
+            let stacks = match &loot_table {
+                // Applies the `loot_table_seed` and `world_seed` set above.
+                LootTableHandle::Static(table) => table.get_loot(params),
+                LootTableHandle::Dynamic(_) => {
+                    let seed = params.loot_table_seed.unwrap_or_else(rand::random);
+                    generate_loot_from_handle(&loot_table, seed, &params)
+                }
+            };
+            for stack in stacks {
+                world.drop_stack(&pos, stack);
             }
         }
     }
@@ -6359,10 +6376,12 @@ impl LivingEntity {
         // tick. It works only because `MemoryStore` is never taken out of its mutex.
         // `HURT_BY_ENTITY` is not written -- no behavior in the current port reads it.
         if let Some(mob) = caller.get_mob()
-            && let Some(brain) = mob.get_mob_entity().brain.as_ref()
+            && let Some(brain) = mob.get_mob_entity().shared_brain.as_ref()
         {
-            brain
-                .set_with_expiry::<crate::entity::ai::brain::memory::HurtByMemory>(damage_type, 40);
+            brain.set_with_expiry::<crate::entity::ai::shared_brain::memory::HurtByMemory>(
+                damage_type,
+                40,
+            );
         }
 
         let world = self.entity.world.load();
@@ -7394,23 +7413,18 @@ impl EntityBase for LivingEntity {
         });
         self.tick_head_turn(max_head_rotation);
 
-        // TODO
-        let player = caller.get_player();
-        let is_player = player.is_some();
-
-        if !is_player {
-            self.entity.send_pos_rot();
-        }
-
         // Vanilla `ServerEntity` consumes `Entity.hurtMarked` after the entity tick and
         // sends motion even when the hit did not change velocity (`ServerEntity.java:225-228`).
         // `Entity.needsSync` (a push, a jump) goes only to the players tracking the entity
         // (`ServerEntity.java:173-196`): a player simulates its own pushes, and echoing the
-        // server's motion back would make it stutter.
-        let velocity_dirty = self.entity.velocity_dirty.swap(false, SeqCst);
-        if self.entity.hurt_marked.swap(false, Relaxed) {
-            self.entity.send_velocity();
-        } else if velocity_dirty {
+        // server's motion back would make it stutter. The entity tracker handles it for
+        // everything but players, which it skips.
+        let is_player = caller.get_player().is_some();
+        let hurt_marked = self.entity.hurt_marked.swap(false, Relaxed);
+        if hurt_marked {
+            self.entity.send_velocity_forced();
+        }
+        if is_player && self.entity.velocity_dirty.swap(false, SeqCst) && !hurt_marked {
             self.entity.send_velocity_to_trackers();
         }
 
@@ -9465,7 +9479,7 @@ mod tests {
             Some(true)
         );
         assert_eq!(spider_climbing_state(&EntityType::ZOMBIE, true), None);
-        assert_eq!(tracked_data::spider::DATA_FLAGS_ID.id.v26_2, 16);
+        assert_eq!(tracked_data::spider::DATA_FLAGS_ID.id.0, 16);
     }
 
     fn effect(amplifier: u8, duration: i32) -> Effect {

@@ -142,7 +142,7 @@ static TRAIL_RUINS_RARE_POOLS: &[ChestLootPool] = &[single_pool(&[
 ])];
 
 /// The six `data/minecraft/loot_table/archaeology/*.json` tables, transcribed from
-/// `assets/datapacks/26_2`. They are absent from the generated chest-loot registry,
+/// `assets/datapack`. They are absent from the generated chest-loot registry,
 /// which only carries `chests/*`.
 ///
 /// Every one of them is a single pool with `rolls: 1`, no count functions and default

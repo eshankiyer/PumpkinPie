@@ -153,7 +153,6 @@ impl PistonBlockEntity {
         let movement = entity.limit_piston_movement(requested, current_game_time);
         let new_pos = entity.pos.load() + movement;
         entity.set_pos(new_pos);
-        entity.send_pos();
     }
 
     /// Vanilla `push`: when a piston head retracts, shove entities that ended up

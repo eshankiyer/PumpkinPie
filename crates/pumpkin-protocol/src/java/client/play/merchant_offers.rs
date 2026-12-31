@@ -1,6 +1,4 @@
 use pumpkin_data::data_component::DataComponent;
-use pumpkin_data::data_component_type_id_remap::remap_data_component_type_id_from_version;
-use pumpkin_data::item_id_remap::remap_item_id_from_version;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::packet::clientbound::play::MERCHANT_OFFERS;
 use pumpkin_macros::java_packet;
@@ -268,11 +266,11 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
         let mut offers = Vec::with_capacity(offers_count);
         for _ in 0..offers_count {
             let (base_cost_a, output, cost_b) = if *version >= JavaMinecraftVersion::V_1_20_5 {
-                let base_cost_a = read_item_cost(bytebuf, *version)?;
+                let base_cost_a = read_item_cost(bytebuf)?;
                 let output = ItemStackSerializer::read_with_version(bytebuf, version)?;
                 let has_cost_b = bytebuf.get_bool()?;
                 let cost_b = if has_cost_b {
-                    Some(read_item_cost(bytebuf, *version)?)
+                    Some(read_item_cost(bytebuf)?)
                 } else {
                     None
                 };
@@ -340,10 +338,7 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
     }
 }
 
-fn read_item_cost(
-    bytebuf: &mut &[u8],
-    version: JavaMinecraftVersion,
-) -> Result<ItemStackSerializer<'static>, ReadingError> {
+fn read_item_cost(bytebuf: &mut &[u8]) -> Result<ItemStackSerializer<'static>, ReadingError> {
     const MAX_COMPONENTS: i32 = 256;
 
     // Vanilla `MerchantOffer.createFromStream` delegates these fields to the ItemCost codec
@@ -367,14 +362,12 @@ fn read_item_cost(
         let component_id = bytebuf.get_var_int()?.0;
         let component_id = u32::try_from(component_id)
             .map_err(|_| ReadingError::Message("Invalid item cost component id".into()))?;
-        let component_id = remap_data_component_type_id_from_version(component_id, version);
         let component_id = DataComponent::try_from_id(component_id as u8).ok_or_else(|| {
             ReadingError::Message(format!("Unknown item cost component ID: {component_id}"))
         })?;
         patch.push((component_id, Some(deserialize(component_id, bytebuf)?)));
     }
 
-    let item_id = remap_item_id_from_version(item_id, version);
     let item = pumpkin_data::item::Item::from_id(item_id).unwrap_or(&pumpkin_data::item::Item::AIR);
     Ok(ItemStackSerializer(std::borrow::Cow::Owned(
         pumpkin_data::item_stack::ItemStack::new_with_component(count, item, patch),
@@ -392,7 +385,6 @@ mod tests {
             SuspiciousStewEffectsImpl,
         },
         item::Item,
-        item_id_remap::remap_item_id_for_version,
         item_stack::ItemStack,
     };
     use pumpkin_util::version::JavaMinecraftVersion;
@@ -429,7 +421,7 @@ mod tests {
         assert_eq!(cursor.get_var_int().unwrap(), VarInt(1));
         assert_eq!(
             cursor.get_var_int().unwrap(),
-            VarInt::from(remap_item_id_for_version(Item::EMERALD.id, version))
+            VarInt::from(Item::EMERALD.id)
         );
         assert_eq!(cursor.get_var_int().unwrap(), VarInt(12));
         assert_eq!(cursor.get_var_int().unwrap(), VarInt(0));

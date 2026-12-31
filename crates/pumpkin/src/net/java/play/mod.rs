@@ -12,6 +12,7 @@ use tracing::{Level, debug, error, info, trace, warn};
 use crate::block::BlockHitResult;
 use crate::block::registry::BlockActionResult;
 use crate::block::{self};
+use crate::entity::Entity;
 use crate::entity::EntityBase;
 use crate::entity::player::statistics::StatisticCategory;
 use crate::entity::player::{ChatMode, ChatSession, Player};
@@ -160,6 +161,32 @@ const fn movement_requires_correction(
     let maximum_excess_distance_squared = if context.fall_flying { 300.0 } else { 100.0 };
 
     moved_distance_squared - expected_distance_squared > maximum_excess_distance_squared
+}
+
+/// Bedrock move/rotate for another player's tracked entity. Client lerps, no delta packet needed.
+fn bedrock_move_player_packet(
+    entity: &Entity,
+    pos: Vector3<f64>,
+    mode: u8,
+    on_ground: bool,
+) -> CMovePlayer {
+    CMovePlayer::new(
+        VarULong(entity.entity_id as u64),
+        Vector3::new(
+            pos.x as f32,
+            pos.y as f32 + entity.entity_type.eye_height,
+            pos.z as f32,
+        ),
+        entity.pitch.load(),
+        entity.yaw.load(),
+        entity.head_yaw.load(),
+        mode,
+        on_ground,
+        VarULong(0),
+        0,
+        0,
+        VarULong(0),
+    )
 }
 
 #[derive(Debug, Error)]

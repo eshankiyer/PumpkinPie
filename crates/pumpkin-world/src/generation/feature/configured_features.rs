@@ -570,7 +570,7 @@ mod tests {
             panic!("sulfur_spring must be a weighted random selector");
         };
         // Weights 200 + 90 + 20 + 5 in
-        // `assets/datapacks/26_2/data/minecraft/worldgen/configured_feature/sulfur_spring.json`.
+        // `assets/datapack/data/minecraft/worldgen/configured_feature/sulfur_spring.json`.
         assert_eq!(selector.features.len(), 4);
         assert_eq!(selector.total_weight(), 315);
     }

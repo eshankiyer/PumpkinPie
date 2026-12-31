@@ -6,6 +6,7 @@ use crate::chunk::{
 use crate::generation::biome_coords;
 use crate::tick::scheduler::ChunkTickScheduler;
 use pumpkin_config::lighting::LightingEngineConfig;
+use pumpkin_data::BlockStateId;
 use pumpkin_data::dimension::Dimension;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -239,10 +240,14 @@ impl Chunk {
         let mut biome_sections = Vec::with_capacity(total_sections);
         for section_index in 0..total_sections {
             if section_index < generated_sections {
-                block_sections.push(BlockPalette::from_fn(|x, y, z| {
-                    let y = section_index * BlockPalette::SIZE + y;
-                    proto_chunk.get_block_state_raw(x as i32, y as i32, z as i32)
-                }));
+                if section_index * BlockPalette::VOLUME >= proto_chunk.flat_block_map.len() {
+                    block_sections.push(BlockPalette::Homogeneous(BlockStateId::AIR));
+                } else {
+                    block_sections.push(BlockPalette::from_fn(|x, y, z| {
+                        let y = section_index * BlockPalette::SIZE + y;
+                        proto_chunk.get_block_state_raw(x as i32, y as i32, z as i32)
+                    }));
+                }
                 biome_sections.push(BiomePalette::from_fn(|x, y, z| {
                     let y = section_index * BiomePalette::SIZE + y;
                     proto_chunk.get_biome_id(x as i32, biome_min_y + y as i32, z as i32)
@@ -251,7 +256,7 @@ impl Chunk {
                 // Above the noise generator's populated range: air, same as unbuilt space above
                 // generated terrain anywhere else. Biome has no meaning up here since nothing
                 // ever samples it naturally, so just repeat the topmost generated column.
-                block_sections.push(BlockPalette::default());
+                block_sections.push(BlockPalette::Homogeneous(BlockStateId::AIR));
                 let repeated_biome = biome_sections.last().cloned().unwrap_or_default();
                 biome_sections.push(repeated_biome);
             }

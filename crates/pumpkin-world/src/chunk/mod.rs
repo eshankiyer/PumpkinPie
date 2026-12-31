@@ -91,7 +91,6 @@ pub struct ChunkEntityData {
     /// Chunk Z
     pub z: i32,
     pub data: std::sync::Mutex<Vec<NbtCompound>>,
-
     pub dirty: AtomicBool,
 }
 

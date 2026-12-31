@@ -385,7 +385,7 @@ mod tests {
         update_position(&player);
         assert_no_view(&player);
 
-        new_world.send_world_info(&player, player.position(), 0.0, 0.0);
+        new_world.send_world_info(&player);
         let view = Cylindrical::new(ORIGIN, NonZero::new(2).unwrap());
         assert!(player.watched_section.load() == view);
         {

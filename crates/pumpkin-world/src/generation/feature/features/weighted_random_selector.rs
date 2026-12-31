@@ -88,7 +88,7 @@ mod tests {
 
     /// The four sulfur-spring entries weigh 200/90/20/5, so the cumulative boundaries
     /// fall at 200, 290, 310 and 315
-    /// (`assets/datapacks/26_2/data/minecraft/worldgen/configured_feature/sulfur_spring.json`).
+    /// (`assets/datapack/data/minecraft/worldgen/configured_feature/sulfur_spring.json`).
     #[test]
     fn weighted_index_matches_cumulative_boundaries() {
         let weights = [200, 90, 20, 5];

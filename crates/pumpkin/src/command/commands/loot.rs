@@ -27,8 +27,10 @@ use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
+use crate::command::suggestion::provider::{SuggestionProvider, SuggestionProviderResult};
+use crate::command::suggestion::suggestions::SuggestionsBuilder;
 use crate::entity::EntityBase;
-use crate::world::loot::{LootContextParameters, LootTableExt};
+use crate::world::loot::{LootContextParameters, LootTableExt, LootTableHandle};
 
 const DESCRIPTION: &str =
     "Drops the given loot table into the specified inventory or into the world.";
@@ -38,6 +40,23 @@ static ERROR_INVALID_LOOT_TABLE: CommandErrorType<1> = CommandErrorType::new(
     translation::bedrock::COMMANDS_LOOT_FAILURE_INVALIDLOOTTABLE,
     "Loot table '%s' not found",
 );
+
+struct LootTableSuggestionProvider;
+
+impl SuggestionProvider for LootTableSuggestionProvider {
+    fn suggest(
+        &self,
+        context: &CommandContext,
+        mut builder: SuggestionsBuilder,
+    ) -> SuggestionProviderResult {
+        let server = context.server();
+        let custom_names = server.datapack_manager.get_loot_table_names();
+        for name in custom_names {
+            builder = builder.suggest(name);
+        }
+        builder.build()
+    }
+}
 
 static ERROR_NO_HELD_ITEMS: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_DROP_NO_HELD_ITEMS,
@@ -322,6 +341,17 @@ fn send_callback(context: &CommandContext, drops: &[ItemStack], table_id: Option
     context.source.send_feedback(msg, true);
 }
 
+/// Rolls a loot table. Built-in tables use their named random sequence with the world seed from
+/// `params`; datapack tables have no sequence and get a fresh seed.
+fn generate_from_handle(handle: &LootTableHandle, params: LootContextParameters) -> Vec<ItemStack> {
+    match handle {
+        LootTableHandle::Static(table) => table.get_loot(params),
+        LootTableHandle::Dynamic(_) => {
+            crate::world::loot::generate_loot_from_handle(handle, rand::random(), &params)
+        }
+    }
+}
+
 impl CommandExecutor for LootExecutor {
     #[expect(clippy::too_many_lines)]
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
@@ -340,8 +370,11 @@ impl CommandExecutor for LootExecutor {
                     ToolSource::OffHand => get_hand_item(context, false)?,
                 };
 
-                let loot_table =
-                    pumpkin_data::loot_table::get_loot_table(&key).ok_or_else(|| {
+                let loot_table = context
+                    .server()
+                    .datapack_manager
+                    .get_loot_table(&key)
+                    .ok_or_else(|| {
                         ERROR_INVALID_LOOT_TABLE
                             .create_without_context(TextComponent::text(key.clone()))
                     })?;
@@ -359,10 +392,14 @@ impl CommandExecutor for LootExecutor {
                     world_seed: context.world().level.seed.0,
                     ..Default::default()
                 };
-                drops = loot_table.get_loot(params);
+                drops = generate_from_handle(&loot_table, params);
             }
             Source::Loot => {
                 let key = IdentifierArgumentType::get(context, "loot_table")?.to_string();
+                // Datapack tables (and the static fallback inside
+                // `DatapackManager::get_loot_table`) win; chest tables live in a
+                // separate registry and are handled at generation time below.
+                let loot_table = context.server().datapack_manager.get_loot_table(&key);
 
                 let params = LootContextParameters {
                     position: context.source.as_player().map(|p| p.position()),
@@ -373,8 +410,8 @@ impl CommandExecutor for LootExecutor {
                     ..Default::default()
                 };
                 // The tables of chests are generated apart from the others.
-                drops = if let Some(table) = pumpkin_data::loot_table::get_loot_table(&key) {
-                    table.get_loot(params)
+                drops = if let Some(handle) = loot_table {
+                    generate_from_handle(&handle, params)
                 } else if let Some(table) = pumpkin_data::loot_table::get_chest_loot_table(&key) {
                     crate::world::loot::generate_chest_loot(table, rand::random())
                 } else {
@@ -405,11 +442,15 @@ impl CommandExecutor for LootExecutor {
                 for entity in &target_entities {
                     let resource_name = entity.get_entity().entity_type.resource_name;
                     let key = format!("minecraft:entities/{resource_name}");
-                    if let Some(loot_table) = pumpkin_data::loot_table::get_loot_table(&key) {
-                        drops.extend(loot_table.get_loot(LootContextParameters {
-                            this_entity: Some(entity.get_entity().entity_type),
-                            ..params.clone()
-                        }));
+                    if let Some(loot_table) = context.server().datapack_manager.get_loot_table(&key)
+                    {
+                        drops.extend(generate_from_handle(
+                            &loot_table,
+                            LootContextParameters {
+                                this_entity: Some(entity.get_entity().entity_type),
+                                ..params.clone()
+                            },
+                        ));
                         last_key = Some(key);
                     }
                 }
@@ -429,12 +470,18 @@ impl CommandExecutor for LootExecutor {
                 let block_state = world.get_block_state(&pos);
                 let block = world.get_block(&pos);
                 // A wall variant drops through the table of its standing block, so the block knows
-                // its table better than its name does.
-                let loot_table = block.loot_table.ok_or_else(|| {
-                    ERROR_NO_BLOCK_LOOT_TABLE
-                        .create_without_context(TextComponent::text(block.name.to_string()))
-                })?;
+                // its table better than its name does. A datapack may replace that table.
                 let key = format!("minecraft:blocks/{}", block.name.replace("wall_", ""));
+                let loot_table = context
+                    .server()
+                    .datapack_manager
+                    .get_loot_table(&key)
+                    .filter(|table| matches!(table, LootTableHandle::Dynamic(_)))
+                    .or_else(|| block.loot_table.map(LootTableHandle::Static))
+                    .ok_or_else(|| {
+                        ERROR_NO_BLOCK_LOOT_TABLE
+                            .create_without_context(TextComponent::text(block.name.to_string()))
+                    })?;
 
                 let tool_stack = match tool {
                     ToolSource::None => None,
@@ -457,7 +504,7 @@ impl CommandExecutor for LootExecutor {
                     world_seed: context.world().level.seed.0,
                     ..Default::default()
                 };
-                drops = loot_table.get_loot(params);
+                drops = generate_from_handle(&loot_table, params);
                 table_id_for_callback = Some(key);
             }
         }
@@ -595,42 +642,46 @@ impl CommandExecutor for LootExecutor {
 fn add_sources(target: Target) -> Vec<LiteralArgumentBuilder> {
     vec![
         literal("fish").then(
-            argument("loot_table", IdentifierArgumentType).then(
-                argument("fish_pos", BlockPosArgumentType)
-                    .executes(LootExecutor {
-                        target,
-                        source: Source::Fish {
-                            tool: ToolSource::None,
-                        },
-                    })
-                    .then(
-                        argument("tool", ItemStackArgumentType).executes(LootExecutor {
+            argument("loot_table", IdentifierArgumentType)
+                .suggests(LootTableSuggestionProvider)
+                .then(
+                    argument("fish_pos", BlockPosArgumentType)
+                        .executes(LootExecutor {
                             target,
                             source: Source::Fish {
-                                tool: ToolSource::Item,
+                                tool: ToolSource::None,
                             },
-                        }),
-                    )
-                    .then(literal("mainhand").executes(LootExecutor {
-                        target,
-                        source: Source::Fish {
-                            tool: ToolSource::MainHand,
-                        },
-                    }))
-                    .then(literal("offhand").executes(LootExecutor {
-                        target,
-                        source: Source::Fish {
-                            tool: ToolSource::OffHand,
-                        },
-                    })),
-            ),
+                        })
+                        .then(
+                            argument("tool", ItemStackArgumentType).executes(LootExecutor {
+                                target,
+                                source: Source::Fish {
+                                    tool: ToolSource::Item,
+                                },
+                            }),
+                        )
+                        .then(literal("mainhand").executes(LootExecutor {
+                            target,
+                            source: Source::Fish {
+                                tool: ToolSource::MainHand,
+                            },
+                        }))
+                        .then(literal("offhand").executes(LootExecutor {
+                            target,
+                            source: Source::Fish {
+                                tool: ToolSource::OffHand,
+                            },
+                        })),
+                ),
         ),
-        literal("loot").then(argument("loot_table", IdentifierArgumentType).executes(
-            LootExecutor {
-                target,
-                source: Source::Loot,
-            },
-        )),
+        literal("loot").then(
+            argument("loot_table", IdentifierArgumentType)
+                .suggests(LootTableSuggestionProvider)
+                .executes(LootExecutor {
+                    target,
+                    source: Source::Loot,
+                }),
+        ),
         literal("kill").then(
             argument("target_entity", EntityArgumentType::Entities).executes(LootExecutor {
                 target,

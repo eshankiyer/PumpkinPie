@@ -158,11 +158,9 @@ impl super::Phase for DyingPhase {
         // the next tick (`EnderDragon.java:538-544`).
         entity.set_pos(death_animation_position(entity.pos.load()));
         entity.velocity.store(Vector3::new(0.0, 0.0, 0.0));
-        entity.send_pos_rot();
         for part in &dragon.parts {
             part.entity
                 .set_pos(death_animation_position(part.entity.pos.load()));
-            part.entity.send_pos_rot();
         }
 
         if *t >= DEATH_TIMER_MAX {

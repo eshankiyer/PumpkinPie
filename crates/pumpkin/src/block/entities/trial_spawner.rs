@@ -30,7 +30,7 @@ use crate::entity::mob::Mob;
 use crate::entity::{Entity, ominous_item_spawner::OminousItemSpawnerEntity};
 use crate::plugin::api::events::entity::item_spawn::ItemSpawnEvent;
 use crate::world::game_event::{GameEventContext, emit_game_event};
-use crate::world::loot::{LootContextParameters, LootTableExt};
+use crate::world::loot::LootContextParameters;
 use crate::world::natural_spawner::spawn_dimensions;
 use crate::world::{BlockFlags, World};
 
@@ -339,25 +339,32 @@ fn built_in_config(key: &str) -> Option<TrialSpawnerConfig> {
 
 /// `EquipmentUser.equip(EquipmentTable, LootParams)` (`EquipmentUser.java:21-51`): rolls the
 /// spawn data's equipment table and puts each item into a free slot.
-fn equip_from_spawn_data(mob: &dyn Mob, pos: Vector3<f64>, spawn_data: &NbtCompound) {
+fn equip_from_spawn_data(
+    world: &Arc<World>,
+    mob: &dyn Mob,
+    pos: Vector3<f64>,
+    spawn_data: &NbtCompound,
+) {
     let Some(equipment) = spawn_data.get_compound("equipment") else {
         return;
     };
     let Some(key) = equipment.get_string("loot_table") else {
         return;
     };
-    let Some(table) = pumpkin_data::loot_table::get_loot_table(key) else {
+    let Some(table) = world.get_loot_table(key) else {
         tracing::warn!("Trial spawner equipment table {key} is not available");
         return;
     };
     let living = &mob.get_mob_entity().living_entity;
-    let items = table.get_loot(LootContextParameters {
-        this_entity: Some(living.entity.entity_type),
-        position: Some(pos),
-        // Each spawn needs its own roll; the table's named sequence restarts on every call here.
-        loot_table_seed: Some(rand::random()),
-        ..Default::default()
-    });
+    // Each spawn needs its own roll.
+    let items = table.generate_loot_with_context(
+        rand::random(),
+        &LootContextParameters {
+            this_entity: Some(living.entity.entity_type),
+            position: Some(pos),
+            ..Default::default()
+        },
+    );
 
     let mut changes: Vec<(EquipmentSlot, ItemStack)> = Vec::new();
     for item in items {
@@ -893,7 +900,7 @@ impl TrialSpawnerBlockEntity {
         // TrialSpawner.java:220: trial spawner mobs never despawn.
         if let Some(mob) = entity.get_mob() {
             mob.set_persistence_required();
-            equip_from_spawn_data(mob, spawn_pos, &spawn_data);
+            equip_from_spawn_data(world, mob, spawn_pos, &spawn_data);
         }
         if let Some(server) = world.server.upgrade() {
             let mut event =
@@ -1848,7 +1855,12 @@ mod tests {
                     uuid::Uuid::new_v4(),
                 );
                 let mob = entity.get_mob().expect("a mob");
-                super::equip_from_spawn_data(mob, Vector3::new(0.0, 100.0, 0.0), spawn_data);
+                super::equip_from_spawn_data(
+                    &world,
+                    mob,
+                    Vector3::new(0.0, 100.0, 0.0),
+                    spawn_data,
+                );
 
                 let living = entity.get_living_entity().expect("a living entity");
                 let equipment = living.entity_equipment.lock().unwrap();

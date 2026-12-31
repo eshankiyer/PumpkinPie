@@ -97,7 +97,6 @@ impl Drop for ItemMergeReservation<'_> {
     }
 }
 
-const ITEM_UPDATE_INTERVAL: u32 = 20;
 const INFINITE_PICKUP_DELAY: i32 = 32_767;
 
 impl ItemEntity {
@@ -670,36 +669,29 @@ impl ItemEntity {
         true
     }
 
-    fn sync_motion_if_dirty(&self, caller: &dyn EntityBase, original_velo: Vector3<f64>) {
+    /// Vanilla `ItemEntity.tick` `needsSync`: fluid contact or velocity change.
+    fn mark_needs_sync(&self, caller: &dyn EntityBase, original_velo: Vector3<f64>) {
         let entity = &self.entity;
 
         entity.update_fluid_state(caller);
 
-        // `ItemEntity.hurtServer` marks the item before changing health (`ItemEntity.java:299-304`),
-        // and `ServerEntity.sendChanges` consumes that mark to resend motion (`ServerEntity.java:224-228`).
         let hurt_marked = entity.hurt_marked.swap(false, Ordering::SeqCst);
-        let velocity_dirty = super::motion_sync_needed(
+        if super::motion_sync_needed(
             hurt_marked,
-            entity.velocity_dirty.swap(false, Ordering::SeqCst),
+            entity.velocity_dirty.load(Ordering::SeqCst),
             entity.touching_water.load(Ordering::SeqCst),
             entity.touching_lava.load(Ordering::SeqCst),
             entity.velocity.load().sub(&original_velo).length_squared() > 0.01,
-        );
-        let moved = entity.pos.load() != entity.last_sent_pos.load();
-        let position_dirty =
-            moved && self.item_age.load(Ordering::Relaxed) % (ITEM_UPDATE_INTERVAL as i32) == 0;
-
-        if position_dirty || velocity_dirty {
-            entity.send_pos_rot();
-        } else if moved {
-            entity.send_bedrock_pos();
+        ) {
+            entity.velocity_dirty.store(true, Ordering::SeqCst);
         }
-        if velocity_dirty {
-            if hurt_marked {
-                entity.send_velocity_forced();
-            } else {
-                entity.send_velocity();
-            }
+
+        // `ItemEntity.hurtServer` marks the item before changing health (`ItemEntity.java:299-304`),
+        // and `ServerEntity.sendChanges` resends its motion after the tick even when the velocity
+        // did not change (`ServerEntity.java:224-228`). The tracker only resends motion when the
+        // velocity moved past its threshold, so the hurt mark needs its own forced send here.
+        if hurt_marked {
+            entity.send_velocity_forced();
         }
     }
 }
@@ -831,7 +823,7 @@ impl EntityBase for ItemEntity {
         entity.tick_movement_emission(caller);
 
         if self.process_age_and_merge() {
-            self.sync_motion_if_dirty(caller, original_velo);
+            self.mark_needs_sync(caller, original_velo);
         }
     }
 
@@ -876,7 +868,7 @@ impl EntityBase for ItemEntity {
         }
 
         // `ItemEntity.hurtServer` marks the item before subtracting health
-        // (`ItemEntity.java:299-304`); `sync_motion_if_dirty` consumes the mark after the tick.
+        // (`ItemEntity.java:299-304`); `mark_needs_sync` consumes the mark after the tick.
         self.entity.mark_hurt();
         loop {
             let current = self.health.load(Relaxed);
@@ -980,6 +972,10 @@ impl EntityBase for ItemEntity {
         0.04
     }
 
+    fn bedrock_y_offset(&self) -> f64 {
+        0.125
+    }
+
     fn as_nbt_storage(&self) -> &dyn NBTStorage {
         self
     }
@@ -1000,7 +996,7 @@ impl EntityBase for ItemEntity {
                 target_actor_id: VarLong(runtime_id as i64),
                 target_runtime_id: VarULong(runtime_id),
                 item: ItemStackWrapper::from(&*item_stack),
-                position: entity.pos.load().to_f32_lossy(),
+                position: self.bedrock_pos().to_f32_lossy(),
                 velocity: entity.velocity.load().to_f32_lossy(),
                 entity_data: entity.bedrock_metadata(),
                 is_from_fishing: false,

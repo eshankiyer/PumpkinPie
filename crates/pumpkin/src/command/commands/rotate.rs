@@ -49,7 +49,6 @@ fn rotate_entity(
     // `RotateCommand` delegates to `Entity.forceSetRotation` (`RotateCommand.java:66-70`),
     // which changes only rotation and lets the normal entity update broadcast it.
     entity.force_set_rotation(yaw, is_yaw_relative, pitch, is_pitch_relative);
-    entity.send_rotation();
 }
 
 fn send_success_message(context: &CommandContext, target: &dyn EntityBase) {

@@ -183,7 +183,7 @@ impl PandaGene {
 /// * The `sitAmount`/`onBackAmount`/`rollAmount` interpolation floats are client-render-only
 ///   (`Panda.getSitAmount` and friends have no server-side caller) and are omitted.
 /// * `dropFromGiftLootTable(BuiltInLootTables.PANDA_SNEEZE)` is inlined as its datapack contents
-///   (`assets/datapacks/26_2/data/minecraft/loot_table/gameplay/panda_sneeze.json`: a slime ball
+///   (`assets/datapack/data/minecraft/loot_table/gameplay/panda_sneeze.json`: a slime ball
 ///   at weight 1 against an empty entry at weight 699, so 1/700); the `minecraft:gift` loot-table
 ///   type is not wired to entities in this codebase.
 ///

@@ -68,11 +68,6 @@ impl EntityBase for TNTEntity {
                 .store(velo.multiply(air_drag, air_drag, air_drag));
         }
 
-        if entity.velocity_dirty.swap(false, Ordering::SeqCst) {
-            entity.send_pos_rot();
-            entity.send_velocity();
-        }
-
         // FIX: Prevent fuse underflow (vanilla parity)
         let fuse = self.fuse.load(Relaxed);
 
@@ -117,6 +112,11 @@ impl EntityBase for TNTEntity {
 
     fn as_nbt_storage(&self) -> &dyn NBTStorage {
         self
+    }
+
+    // TODO: Bedrock lacks fuse metadata, ignited flag, prime sound and particles: no blink.
+    fn bedrock_y_offset(&self) -> f64 {
+        0.49
     }
 
     fn cast_any(&self) -> &dyn std::any::Any {

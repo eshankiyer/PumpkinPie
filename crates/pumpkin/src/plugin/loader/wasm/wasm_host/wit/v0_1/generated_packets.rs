@@ -798,24 +798,6 @@ pub fn serialize_java_packet(
             crate::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();
             Some(buf.into())
         }
-        ClientboundPacket::CSpawnPainting(data) => {
-            let uuid_uuid = uuid::Uuid::from_u64_pair(data.uuid.high, data.uuid.low);
-            let p = pumpkin_protocol::java::client::play::CSpawnPainting {
-                entity_id: VarInt(data.entity_id),
-                uuid: uuid_uuid,
-                title: data.title.clone(),
-                variant: VarInt(data.variant),
-                location: pumpkin_util::math::position::BlockPos::new(
-                    data.location.0,
-                    data.location.1,
-                    data.location.2,
-                ),
-                direction: data.direction.try_into().unwrap(),
-            };
-            let mut buf = Vec::new();
-            crate::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();
-            Some(buf.into())
-        }
         ClientboundPacket::CSubtitle(data) => {
             let component_subtitle = pumpkin_util::text::TextComponent::text(data.subtitle.clone());
             let p = pumpkin_protocol::java::client::play::CSubtitle {
@@ -946,19 +928,6 @@ pub fn serialize_java_packet(
         ClientboundPacket::CUpdateRecipes(data) => {
             let p = pumpkin_protocol::java::client::play::CUpdateRecipes {
                 dynamic_recipes: &[],
-            };
-            let mut buf = Vec::new();
-            crate::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();
-            Some(buf.into())
-        }
-        ClientboundPacket::CUseBed(data) => {
-            let p = pumpkin_protocol::java::client::play::CUseBed {
-                entity_id: VarInt(data.entity_id),
-                location: pumpkin_util::math::position::BlockPos::new(
-                    data.location.0,
-                    data.location.1,
-                    data.location.2,
-                ),
             };
             let mut buf = Vec::new();
             crate::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();
@@ -2224,19 +2193,6 @@ impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CSpawnEntity
     }
 }
 
-impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CSpawnPainting {
-    fn to_wit(&self) -> ClientboundPacket {
-        ClientboundPacket::CSpawnPainting(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::CSpawnPainting {
-                entity_id: self.entity_id.0.try_into().unwrap(),
-                uuid: crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::uuid::Uuid { high: self.uuid.as_u64_pair().1, low: self.uuid.as_u64_pair().0 },
-                title: self.title.to_string(),
-                variant: self.variant.0.try_into().unwrap(),
-                location: (self.location.0.x, self.location.0.y, self.location.0.z),
-                direction: self.direction.try_into().unwrap(),
-        })
-    }
-}
-
 impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CSubtitle<'_> {
     fn to_wit(&self) -> ClientboundPacket {
         ClientboundPacket::CSubtitle(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::CSubtitle {
@@ -2349,15 +2305,6 @@ impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CUpdateMobEf
                 amplifier: self.amplifier.0.try_into().unwrap(),
                 duration: self.duration.0.try_into().unwrap(),
                 flags: self.flags.try_into().unwrap(),
-        })
-    }
-}
-
-impl ToWitClientboundJava for pumpkin_protocol::java::client::play::CUseBed {
-    fn to_wit(&self) -> ClientboundPacket {
-        ClientboundPacket::CUseBed(crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::java_packets::CUseBed {
-                entity_id: self.entity_id.0.try_into().unwrap(),
-                location: (self.location.0.x, self.location.0.y, self.location.0.z),
         })
     }
 }
@@ -2641,9 +2588,6 @@ pub fn clientbound_java_any_to_wit(any: &dyn Any) -> Option<ClientboundPacket> {
     if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CSpawnEntity>() {
         return Some(p.to_wit());
     }
-    if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CSpawnPainting>() {
-        return Some(p.to_wit());
-    }
     if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CSubtitle>() {
         return Some(p.to_wit());
     }
@@ -2679,9 +2623,6 @@ pub fn clientbound_java_any_to_wit(any: &dyn Any) -> Option<ClientboundPacket> {
         return Some(p.to_wit());
     }
     if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CUpdateMobEffect>() {
-        return Some(p.to_wit());
-    }
-    if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CUseBed>() {
         return Some(p.to_wit());
     }
     if let Some(p) = any.downcast_ref::<pumpkin_protocol::java::client::play::CWorldEvent>() {

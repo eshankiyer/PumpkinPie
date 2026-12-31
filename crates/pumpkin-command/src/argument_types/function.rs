@@ -85,6 +85,7 @@ mod test {
         argument_types::argument_type::ArgumentType, source::DummySource,
         string_reader::StringReader,
     };
+    use pumpkin_data::translation;
 
     fn parse(input: &str) -> (FunctionId, usize) {
         let mut reader = StringReader::new(input);
@@ -109,5 +110,41 @@ mod test {
         assert_eq!(function.to_string(), "#my_pack:load");
         assert!(function.is_tag);
         assert_eq!(cursor, "#my_pack:load".len());
+    }
+
+    #[test]
+    fn normalizes_function_names_and_tags() {
+        for (input, expected) in [
+            ("ping", "minecraft:ping"),
+            ("#mcgrp", "#minecraft:mcgrp"),
+            (":ping", "minecraft:ping"),
+            ("#:mcgrp", "#minecraft:mcgrp"),
+            ("nores:tick", "nores:tick"),
+            ("#minecraft:tick", "#minecraft:tick"),
+            ("nores:folder/tick", "nores:folder/tick"),
+        ] {
+            let (function, cursor) = parse(input);
+            assert_eq!(function.to_string(), expected);
+            assert_eq!(cursor, input.len());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_identifiers_with_the_standard_error() {
+        for input in [
+            "bad/namespace:ping",
+            "minecraft:bad:ping",
+            "#bad/namespace:ping",
+            "#minecraft:bad:ping",
+        ] {
+            let mut reader = StringReader::new(input);
+            let error =
+                ArgumentType::<DummySource>::parse(&FunctionArgumentType, &mut reader).unwrap_err();
+            assert_eq!(
+                serde_json::to_value(error.message).unwrap()["translate"],
+                translation::java::ARGUMENT_ID_INVALID
+            );
+            assert_eq!(reader.cursor(), usize::from(input.starts_with('#')));
+        }
     }
 }

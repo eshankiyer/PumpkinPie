@@ -71,7 +71,6 @@ mod potion_brewing;
 mod recipe_remainder;
 mod recipes;
 mod registry;
-mod remap;
 mod scoreboard_slot;
 mod screen;
 mod sdk;
@@ -102,7 +101,7 @@ pub fn main() {
 
     fs::create_dir_all(OUT_DIR).expect("Failed to create output directory");
 
-    let mut build_functions: Vec<(BuilderFn, &str)> = vec![
+    let build_functions: Vec<(BuilderFn, &str)> = vec![
         (advancement::build, "advancement.rs"),
         (bedrock_biome::build, "bedrock_biome.rs"),
         (bedrock_creative::build, "bedrock_creative.rs"),
@@ -173,11 +172,14 @@ pub fn main() {
         (block_transformer::build, "block_transformer.rs"),
         (trial_spawner::build, "trial_spawner.rs"),
     ];
-    build_functions.extend(remap::build());
 
     // If any arguments are given, treat them as file-stem filters.
     // e.g. `cargo run -- chest_loot` only regenerates chest_loot.rs.
     let filters: Vec<String> = std::env::args().skip(1).collect();
+    if filters.iter().any(|f| f == "wit") {
+        wit::main();
+        return;
+    }
     let build_functions: Vec<_> = if filters.is_empty() {
         wit::main();
         sdk::main();

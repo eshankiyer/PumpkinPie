@@ -4,6 +4,7 @@ use quote::{format_ident, quote};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 
 use crate::placed_feature::{
     uniform_int_default, value_to_block_direction, value_to_block_predicate, value_to_block_state,
@@ -12,26 +13,35 @@ use crate::placed_feature::{
 };
 
 fn load_configured_features() -> BTreeMap<String, Value> {
-    let dir = std::path::Path::new(
-        "../../assets/datapacks/26_2/data/minecraft/worldgen/configured_feature",
-    );
+    let dir = Path::new("../../assets/datapack/data/minecraft/worldgen/feature");
     let mut map = BTreeMap::new();
+    collect_configured_features(dir, "", &mut map);
+    map
+}
+
+fn collect_configured_features(dir: &Path, prefix: &str, map: &mut BTreeMap<String, Value>) {
     let mut entries: Vec<_> = fs::read_dir(dir)
-        .expect("Missing worldgen/configured_feature directory")
+        .expect("Missing worldgen/feature directory")
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
         .collect();
     entries.sort_by_key(|e| e.path());
 
     for entry in entries {
         let path = entry.path();
-        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let content = fs::read_to_string(&path).expect("Failed to read configured_feature file");
-        let val: Value =
-            serde_json::from_str(&content).expect("Failed to parse configured_feature JSON");
-        map.insert(stem, val);
+        if path.is_dir() {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let nested = format!("{prefix}{name}/");
+            collect_configured_features(&path, &nested, map);
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            let stem = path.file_stem().unwrap().to_string_lossy();
+            let key = format!("{prefix}{stem}");
+            let content =
+                fs::read_to_string(&path).expect("Failed to read configured_feature file");
+            let val: Value =
+                serde_json::from_str(&content).expect("Failed to parse configured_feature JSON");
+            map.insert(key, val);
+        }
     }
-    map
 }
 
 /// Reads configured_feature files from 26.2 datapack and emits the complete `ConfiguredFeature` enum `TokenStream`.
@@ -1096,6 +1106,9 @@ pub fn value_to_configured_feature(v: &Value) -> TokenStream {
         }
         "minecraft:desert_well" => {
             quote! { ConfiguredFeature::DesertWell(crate::generation::feature::features::desert_well::DesertWellFeature) }
+        }
+        "minecraft:overlay" | "minecraft:random_neighbor_spread" => {
+            quote! { ConfiguredFeature::NoOp }
         }
         other => {
             let msg = format!("unknown configured feature type: {other}");

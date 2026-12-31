@@ -23,15 +23,15 @@ use pumpkin_world::chunk::ChunkHeightmapType;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ageable::{AgeableData, AgeableMob},
-    ai::brain::behavior::gate::GateBehavior,
-    ai::brain::behavior::look_at_target_sink::LookAtTargetSink,
-    ai::brain::behavior::move_to_target_sink::MoveToTargetSink,
-    ai::brain::behavior::random_stroll::RandomStrollFly,
-    ai::brain::behavior::set_walk_target_from_look_target::SetWalkTargetFromLookTarget,
-    ai::brain::behavior::{animal_panic::AnimalPanic, swim::Swim},
-    ai::brain::{Activity, ActivityData, Brain},
     ai::control::{flying_move_control::FlyingMoveControl, ghast_move_control::GhastMoveControl},
     ai::goal::{ghast_random_float::GhastRandomFloatAroundGoal, swim::SwimGoal, tempt::TemptGoal},
+    ai::shared_brain::behavior::gate::GateBehavior,
+    ai::shared_brain::behavior::look_at_target_sink::LookAtTargetSink,
+    ai::shared_brain::behavior::move_to_target_sink::MoveToTargetSink,
+    ai::shared_brain::behavior::random_stroll::RandomStrollFly,
+    ai::shared_brain::behavior::set_walk_target_from_look_target::SetWalkTargetFromLookTarget,
+    ai::shared_brain::behavior::{animal_panic::AnimalPanic, swim::Swim},
+    ai::shared_brain::{Activity, ActivityData, Brain},
     custom_sound::CustomSound,
     mob::{Mob, MobEntity},
     passive::animal::Animal,
@@ -143,7 +143,7 @@ impl HappyGhastEntity {
         // `HappyGhast.BRAIN_PROVIDER` and `HappyGhastAi.getActivities`
         // (`HappyGhast.java:400-409`, `HappyGhastAi.java:23-66`) give babies the shared
         // passive-flying Brain activity ladder after the adult goals are removed.
-        mob_entity.brain = Some(Self::make_brain());
+        mob_entity.shared_brain = Some(Self::make_brain());
         let happy_ghast = Self {
             mob_entity,
             ageable_data: AgeableData::default(),
@@ -876,7 +876,7 @@ impl Mob for HappyGhastEntity {
         // non-core activity after the baby Brain tick.
         if self.is_baby() {
             self.mob_entity
-                .brain
+                .shared_brain
                 .as_ref()
                 .expect("HappyGhastEntity is always constructed with a brain")
                 .set_active_activity_to_first_valid(&[Activity::Idle]);

@@ -1,72 +1,58 @@
+use std::sync::Arc;
+
 use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
 use crate::command::argument_types::entity::EntityArgumentType;
 use crate::command::context::command_context::CommandContext;
+use crate::command::context::command_source::CommandSource;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
+use crate::entity::EntityBase;
 use pumpkin_data::translation;
-use pumpkin_protocol::bedrock::server::animate::{AnimateAction, SAnimate};
-use pumpkin_protocol::codec::var_ulong::VarULong;
-use pumpkin_protocol::java::client::play::{Animation, CEntityAnimation};
-use pumpkin_util::Hand;
 use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use pumpkin_util::text::TextComponent;
 
-// Broadcasts the swing animation directly (mirrors LivingEntity::swing_hand in
-// entity/living.rs, which only ever swings the main hand) instead of adding a hand
-// parameter there -- that module has unrelated concurrent edits in flight this session.
-fn broadcast_swing(target: &dyn crate::entity::EntityBase, hand: Hand) {
-    let entity = target.get_entity();
-    let world = entity.world.load();
-    let entity_id = entity.entity_id;
-
-    let animation = match hand {
-        Hand::Right => Animation::SwingMainArm,
-        Hand::Left => Animation::SwingOffhand,
-    };
-    let je_packet = CEntityAnimation::new(entity_id.into(), animation);
-    let be_packet = SAnimate {
-        action: AnimateAction::SwingArm,
-        target_actor_runtime_id: VarULong(entity_id as u64),
-        data: 0.0,
-        swing_source: None,
-    };
-
-    world.broadcast_editioned(&je_packet, &be_packet);
-}
-
-const DESCRIPTION: &str = "Makes entities swing their hand.";
+const DESCRIPTION: &str = "Causes entities to swing their arm.";
 
 const PERMISSION: &str = "minecraft:command.swing";
 
 const ARG_TARGETS: &str = "targets";
 
-// vanilla SwingCommand.ERROR_NO_LIVING_ENTITY (commands.swing.failed.notliving), no
-// translation arguments.
 const ERROR_NO_LIVING_ENTITY: CommandErrorType<0> = CommandErrorType::new(
     translation::java::COMMANDS_SWING_FAILED_NOTLIVING,
     translation::java::COMMANDS_SWING_FAILED_NOTLIVING,
 );
 
-fn swing_targets(
-    context: &CommandContext<'_>,
-    targets: &[std::sync::Arc<dyn crate::entity::EntityBase>],
-    hand: Hand,
-) -> Result<i32, crate::command::errors::command_syntax_error::CommandSyntaxError> {
-    let mut swung = 0;
+#[derive(Clone, Copy)]
+enum HandType {
+    MainHand,
+    OffHand,
+}
+
+fn perform_swing(
+    source: &CommandSource,
+    targets: &[Arc<dyn EntityBase>],
+    hand: HandType,
+) -> CommandExecutorResult {
+    let mut living_count = 0;
+
     for target in targets {
-        if target.get_living_entity().is_some() {
-            broadcast_swing(target.as_ref(), hand);
-            swung += 1;
+        if let Some(living) = target.get_living_entity() {
+            match hand {
+                HandType::MainHand => living.swing_hand(),
+                HandType::OffHand => living.swing_off_hand(),
+            }
+            living_count += 1;
         }
     }
 
-    if swung == 0 {
+    if living_count == 0 {
         return Err(ERROR_NO_LIVING_ENTITY.create_without_context());
     }
 
-    let msg = if swung == 1 {
+    let msg = if living_count == 1 {
+        // Vanilla names the first target, living or not.
         TextComponent::translate_cross(
             translation::java::COMMANDS_SWING_SUCCESS_SINGLE,
             translation::java::COMMANDS_SWING_SUCCESS_SINGLE,
@@ -76,12 +62,22 @@ fn swing_targets(
         TextComponent::translate_cross(
             translation::java::COMMANDS_SWING_SUCCESS_MULTIPLE,
             translation::java::COMMANDS_SWING_SUCCESS_MULTIPLE,
-            [TextComponent::text(swung.to_string())],
+            [TextComponent::text(living_count.to_string())],
         )
     };
-    context.source.send_feedback(msg, true);
 
-    Ok(swung)
+    source.send_feedback(msg, true);
+
+    Ok(living_count)
+}
+
+struct TargetsExecutor(HandType);
+
+impl CommandExecutor for TargetsExecutor {
+    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
+        let targets = EntityArgumentType::get_entities(context, ARG_TARGETS)?;
+        perform_swing(context.source.as_ref(), &targets, self.0)
+    }
 }
 
 struct SelfExecutor;
@@ -89,25 +85,7 @@ struct SelfExecutor;
 impl CommandExecutor for SelfExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
         let target = context.source.entity_or_err()?;
-        swing_targets(context, &[target], Hand::Right)
-    }
-}
-
-struct TargetsMainHandExecutor;
-
-impl CommandExecutor for TargetsMainHandExecutor {
-    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        let targets = EntityArgumentType::get_entities(context, ARG_TARGETS)?;
-        swing_targets(context, &targets, Hand::Right)
-    }
-}
-
-struct TargetsOffHandExecutor;
-
-impl CommandExecutor for TargetsOffHandExecutor {
-    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
-        let targets = EntityArgumentType::get_entities(context, ARG_TARGETS)?;
-        swing_targets(context, &targets, Hand::Left)
+        perform_swing(context.source.as_ref(), &[target], HandType::MainHand)
     }
 }
 
@@ -121,12 +99,39 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
     dispatcher.register(
         command("swing", DESCRIPTION)
             .requires(PERMISSION)
-            .executes(SelfExecutor)
             .then(
                 argument(ARG_TARGETS, EntityArgumentType::Entities)
-                    .executes(TargetsMainHandExecutor)
-                    .then(literal("mainhand").executes(TargetsMainHandExecutor))
-                    .then(literal("offhand").executes(TargetsOffHandExecutor)),
-            ),
+                    .executes(TargetsExecutor(HandType::MainHand))
+                    .then(literal("mainhand").executes(TargetsExecutor(HandType::MainHand)))
+                    .then(literal("offhand").executes(TargetsExecutor(HandType::OffHand))),
+            )
+            .executes(SelfExecutor),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn parse_swing() {
+        let mut dispatcher = CommandDispatcher::new();
+        let registry = PermissionRegistry::default();
+        register(&mut dispatcher, &registry);
+
+        let source = Arc::new(CommandSource::dummy());
+
+        let result = dispatcher.parse_input("swing", &source);
+        assert!(result.errors.is_empty());
+
+        let result = dispatcher.parse_input("swing @e", &source);
+        assert!(result.errors.is_empty());
+
+        let result = dispatcher.parse_input("swing @e mainhand", &source);
+        assert!(result.errors.is_empty());
+
+        let result = dispatcher.parse_input("swing @e offhand", &source);
+        assert!(result.errors.is_empty());
+    }
 }

@@ -1393,7 +1393,7 @@ impl ToTokens for LootTableTypeStruct {
 }
 
 /// Root of the vanilla loot-table datapack directory, relative to the codegen crate.
-const LOOT_TABLE_DIR: &str = "../../assets/datapacks/26_2/data/minecraft/loot_table";
+const LOOT_TABLE_DIR: &str = "../../assets/datapack/data/minecraft/loot_table";
 
 /// Directories whose tables are generated with the full loot model
 /// ([`LootTableStruct`]): block drops, entity drops and mob equipment.

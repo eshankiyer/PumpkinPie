@@ -15,7 +15,7 @@ use super::can_replace;
 pub struct LargeDripstoneFeature;
 
 // Configuration values from
-// `assets/datapacks/26_2/data/minecraft/worldgen/configured_feature/large_dripstone.json`
+// `assets/datapack/data/minecraft/worldgen/configured_feature/large_dripstone.json`
 // (the only configured feature of this type in 26.2), mirroring the fields of vanilla
 // `LargeDripstoneConfiguration.java:11-21`. Hard-coded following the same convention as
 // `HugeRedMushroomFeature`/`HugeBrownMushroomFeature`, whose single datapack usages are

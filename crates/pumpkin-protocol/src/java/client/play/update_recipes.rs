@@ -16,7 +16,7 @@ use pumpkin_macros::java_packet;
 use pumpkin_util::version::JavaMinecraftVersion;
 
 use super::recipe_book_add::{
-    item_id_versioned, resolve_item_tag, write_ingredient_holderset, write_result_slot_display,
+    resolve_item_tag, write_ingredient_holderset, write_result_slot_display,
 };
 
 /// `ClientboundUpdateRecipesPacket`.
@@ -167,18 +167,14 @@ impl PropertySets {
     }
 }
 
-fn write_item_sets(
-    write: &mut impl Write,
-    sets: &PropertySets,
-    version: JavaMinecraftVersion,
-) -> Result<(), WritingError> {
+fn write_item_sets(write: &mut impl Write, sets: &PropertySets) -> Result<(), WritingError> {
     let entries = sets.entries();
     write.write_var_int(&VarInt(entries.len() as i32))?;
     for (key, items) in entries {
         write.write_string(key)?;
         write.write_var_int(&VarInt(items.len() as i32))?;
         for item in items {
-            write.write_var_int(&VarInt(item_id_versioned(item, version)))?;
+            write.write_var_int(&VarInt::from(item.id))?;
         }
     }
     Ok(())
@@ -196,7 +192,6 @@ impl ClientPacket for CUpdateRecipes<'_> {
         write_item_sets(
             &mut write,
             &PropertySets::collect(self.dynamic_recipes, version),
-            version,
         )?;
 
         // SingleInputSet.noRecipeCodec: list of { Ingredient contents, SlotDisplay }, in the

@@ -1527,11 +1527,11 @@ mod tests {
                 spectral_arrow::IN_GROUND,
             ),
         ] {
-            assert_eq!(abs.id.v26_2, a.id.v26_2);
-            assert_eq!(abs.id.v26_2, s.id.v26_2);
+            assert_eq!(abs.id.0, a.id.0);
+            assert_eq!(abs.id.0, s.id.0);
         }
-        assert_eq!(abstract_arrow::ID_FLAGS.id.v26_2, 8);
-        assert_eq!(abstract_arrow::PIERCE_LEVEL.id.v26_2, 9);
-        assert_eq!(abstract_arrow::IN_GROUND.id.v26_2, 10);
+        assert_eq!(abstract_arrow::ID_FLAGS.id.0, 8);
+        assert_eq!(abstract_arrow::PIERCE_LEVEL.id.0, 9);
+        assert_eq!(abstract_arrow::IN_GROUND.id.0, 10);
     }
 }

@@ -65,12 +65,10 @@ impl VehicleEntity {
         // `VehicleEntity.hurtServer` marks a damaged vehicle (`VehicleEntity.java:44-48`),
         // and `ServerEntity.sendChanges` resends its motion after the entity update
         // (`ServerEntity.java:224-228`).
-        // A push only marks the velocity dirty (`Entity.needsSync`) and is sent once per tick.
-        let pushed = self.entity.velocity_dirty.swap(false, Ordering::SeqCst);
+        // A push only marks the velocity dirty (`Entity.needsSync`); the entity tracker sends it
+        // once per tick.
         if self.entity.hurt_marked.swap(false, Ordering::Relaxed) {
             self.entity.send_velocity_forced();
-        } else if pushed {
-            self.entity.send_velocity();
         }
     }
 

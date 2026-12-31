@@ -117,6 +117,23 @@ impl Default for PlayerConfig {
     }
 }
 
+impl PlayerConfig {
+    /// Vanilla `ClientInformation.createDefault` (`ClientInformation.java:47-48`) supplies the
+    /// client settings used when no client-information packet has arrived yet.
+    pub(crate) fn create_default() -> Self {
+        Self {
+            locale: "en_us".to_string(),
+            view_distance: NonZero::new(2).unwrap_or(NonZero::<u8>::MIN),
+            chat_mode: ChatMode::Enabled,
+            chat_colors: true,
+            skin_parts: 0,
+            main_hand: Hand::Right,
+            text_filtering: false,
+            server_listing: false,
+        }
+    }
+}
+
 pub enum PacketHandlerResult {
     Stop,
     ReadyToPlay(GameProfile, PlayerConfig),
@@ -594,7 +611,25 @@ pub enum DisconnectReason {
 
 #[cfg(test)]
 mod tests {
+    use super::PlayerConfig;
+    use crate::entity::player::ChatMode;
     use crate::net::is_valid_player_name;
+    use pumpkin_util::Hand;
+
+    #[test]
+    fn create_default_matches_vanilla_client_information() {
+        // `ClientInformation.createDefault` (`ClientInformation.java:47-48`) is the source of
+        // these fallback values; PlayerConfig has no particle-status field to populate.
+        let config = PlayerConfig::create_default();
+        assert_eq!(config.locale, "en_us");
+        assert_eq!(config.view_distance.get(), 2);
+        assert!(matches!(config.chat_mode, ChatMode::Enabled));
+        assert!(config.chat_colors);
+        assert_eq!(config.skin_parts, 0);
+        assert!(matches!(config.main_hand, Hand::Right));
+        assert!(!config.text_filtering);
+        assert!(!config.server_listing);
+    }
 
     /// Test case for a standard, valid English name at max length.
     #[test]

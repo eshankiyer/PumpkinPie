@@ -1,192 +1,231 @@
-//! Port of `behavior/GateBehavior.java` and its `RunOne` specialization
-// Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-//! (`behavior/RunOne.java`), plus the weighted shuffle from `behavior/ShufflingList.java`.
-//!
-//! `GateBehavior` implements `BehaviorControl` directly in vanilla, so it does the same here:
-//! it is a combinator over child behaviors, not a `Behavior` subclass.
+use rand::Rng;
 
-use rand::RngExt;
+use super::super::BrainTick;
+use super::super::memory::{MemoryModuleId, MemoryStatus};
+use super::shuffling_list::ShufflingList;
+use super::{BehaviorControl, Status};
 
-use crate::entity::ai::brain::Brain;
-use crate::entity::ai::brain::behavior::{Behavior, BehaviorStatus};
-use crate::entity::ai::brain::memory::{MemoryKeyId, MemoryStatus};
-use crate::entity::mob::Mob;
-
-/// `GateBehavior.OrderPolicy` (`GateBehavior.java:104-117`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OrderPolicy {
     Ordered,
     Shuffled,
 }
 
-/// `GateBehavior.RunningPolicy` (`GateBehavior.java:119-140`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RunningPolicy {
-    /// Starts children in order until the first one that succeeds.
     RunOne,
-    /// Attempts to start every stopped child.
     TryAll,
 }
 
 pub struct GateBehavior {
-    entry_condition: Vec<(MemoryKeyId, MemoryStatus)>,
-    /// Union of `entry_condition` and every child's required memories
-    /// (`GateBehavior.getRequiredMemories`, `:44-53`). Precomputed so `required_memories` can
-    /// return a slice.
-    required_memories: Vec<(MemoryKeyId, MemoryStatus)>,
-    exit_erased_memories: Vec<MemoryKeyId>,
+    name: &'static str,
+    entry_condition: Box<[(MemoryModuleId, MemoryStatus)]>,
+    exit_erased_memories: Box<[MemoryModuleId]>,
     order_policy: OrderPolicy,
     running_policy: RunningPolicy,
-    /// `ShufflingList<BehaviorControl>` (`GateBehavior.java:22`): `(behavior, weight)`.
-    behaviors: Vec<(Box<dyn Behavior>, i32)>,
-    status: BehaviorStatus,
+    behaviors: ShufflingList<Box<dyn BehaviorControl>>,
+    required: Box<[MemoryModuleId]>,
+    status: Status,
 }
 
 impl GateBehavior {
     #[must_use]
     pub fn new(
-        entry_condition: Vec<(MemoryKeyId, MemoryStatus)>,
-        exit_erased_memories: Vec<MemoryKeyId>,
+        name: &'static str,
+        entry_condition: Vec<(MemoryModuleId, MemoryStatus)>,
+        exit_erased_memories: Vec<MemoryModuleId>,
         order_policy: OrderPolicy,
         running_policy: RunningPolicy,
-        behaviors: Vec<(Box<dyn Behavior>, i32)>,
+        weighted_behaviors: Vec<(Box<dyn BehaviorControl>, i32)>,
     ) -> Self {
-        let mut required_memories = entry_condition.clone();
-        for (behavior, _) in &behaviors {
-            for condition in behavior.required_memories() {
-                if !required_memories.contains(condition) {
-                    required_memories.push(*condition);
+        let mut behaviors = ShufflingList::new();
+        let mut required: Vec<MemoryModuleId> = entry_condition.iter().map(|(id, _)| *id).collect();
+        for (behavior, weight) in weighted_behaviors {
+            for id in behavior.required_memories() {
+                if !required.contains(id) {
+                    required.push(*id);
                 }
             }
+            behaviors.add(behavior, weight);
         }
         Self {
-            entry_condition,
-            required_memories,
-            exit_erased_memories,
+            name,
+            entry_condition: entry_condition.into_boxed_slice(),
+            exit_erased_memories: exit_erased_memories.into_boxed_slice(),
             order_policy,
             running_policy,
             behaviors,
-            status: BehaviorStatus::Stopped,
+            required: required.into_boxed_slice(),
+            status: Status::Stopped,
         }
     }
 
-    /// `new RunOne(weightedBehaviors)` (`RunOne.java:13-19`): no entry condition, nothing erased
-    /// on exit, `SHUFFLED` order, `RUN_ONE` policy.
-    #[must_use]
-    pub fn run_one(behaviors: Vec<(Box<dyn Behavior>, i32)>) -> Box<dyn Behavior> {
-        Box::new(Self::new(
-            Vec::new(),
-            Vec::new(),
-            OrderPolicy::Shuffled,
-            RunningPolicy::RunOne,
-            behaviors,
-        ))
-    }
-
-    /// `ShufflingList.shuffle` (`ShufflingList.java:76-80`): each entry gets a sort key of
-    /// `-nextFloat().powf(1.0 / weight)` and the list is sorted ascending by it. That is the
-    /// standard weighted-reservoir ordering -- higher weight means a key closer to -1, so it
-    /// sorts earlier and is tried first.
-    fn shuffle(&mut self) {
-        let mut rng = rand::rng();
-        let mut keyed: Vec<(f32, usize)> = (0..self.behaviors.len())
-            .map(|index| {
-                let weight = self.behaviors[index].1;
-                let roll: f32 = rng.random::<f32>();
-                #[allow(clippy::cast_precision_loss)]
-                let key = -roll.powf(1.0 / weight as f32);
-                (key, index)
-            })
-            .collect();
-        keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        let mut reordered: Vec<Option<(Box<dyn Behavior>, i32)>> =
-            self.behaviors.drain(..).map(Some).collect();
-        self.behaviors = keyed
-            .into_iter()
-            .filter_map(|(_, index)| reordered[index].take())
-            .collect();
+    pub fn pick_order<R: Rng>(&mut self, rng: &mut R) {
+        if self.order_policy == OrderPolicy::Shuffled {
+            self.behaviors.shuffle(rng);
+        }
     }
 }
 
-impl Behavior for GateBehavior {
-    fn required_memories(&self) -> &[(MemoryKeyId, MemoryStatus)] {
-        &self.required_memories
-    }
-
-    fn status(&self) -> BehaviorStatus {
+impl BehaviorControl for GateBehavior {
+    fn status(&self) -> Status {
         self.status
     }
 
-    /// `tryStart` (`GateBehavior.java:67-77`).
-    ///
-    /// Note it gates on `entry_condition` only, NOT on `required_memories` -- vanilla's
-    /// `hasRequiredMemories` here reads `this.entryCondition` (`:55-65`) even though
-    /// `getRequiredMemories` returns the wider union. The union exists purely so the brain
-    /// registers every memory the children touch.
-    fn try_start(&mut self, mob: &dyn Mob, brain: &Brain, game_time: i64) -> bool {
-        if !brain.check_memories(&self.entry_condition) {
+    fn required_memories(&self) -> &[MemoryModuleId] {
+        &self.required
+    }
+
+    fn try_start(&mut self, tick: &mut BrainTick<'_>) -> bool {
+        if !tick.brain.check_all(&self.entry_condition) {
             return false;
         }
-        self.status = BehaviorStatus::Running;
-        if matches!(self.order_policy, OrderPolicy::Shuffled) {
-            self.shuffle();
-        }
-        match self.running_policy {
-            RunningPolicy::RunOne => {
-                for (behavior, _) in &mut self.behaviors {
-                    if behavior.status() == BehaviorStatus::Stopped
-                        && behavior.try_start(mob, brain, game_time)
-                    {
-                        break;
-                    }
-                }
-            }
-            RunningPolicy::TryAll => {
-                for (behavior, _) in &mut self.behaviors {
-                    if behavior.status() == BehaviorStatus::Stopped {
-                        behavior.try_start(mob, brain, game_time);
-                    }
-                }
+        self.status = Status::Running;
+        let mut rng = tick.mob.get_random();
+        self.pick_order(&mut rng);
+        for behavior in self.behaviors.iter_mut() {
+            if behavior.status() == Status::Stopped
+                && behavior.try_start(tick)
+                && self.running_policy == RunningPolicy::RunOne
+            {
+                break;
             }
         }
         true
     }
 
-    /// `tickOrStop` (`GateBehavior.java:79-85`): the gate stops itself once no child is running.
-    fn tick_or_stop(&mut self, mob: &dyn Mob, brain: &Brain, game_time: i64) {
-        for (behavior, _) in &mut self.behaviors {
-            if behavior.status() == BehaviorStatus::Running {
-                behavior.tick_or_stop(mob, brain, game_time);
+    fn tick_or_stop(&mut self, tick: &mut BrainTick<'_>) {
+        for behavior in self.behaviors.iter_mut() {
+            if behavior.status() == Status::Running {
+                behavior.tick_or_stop(tick);
             }
         }
-        if self
+        if !self
             .behaviors
             .iter()
-            .all(|(behavior, _)| behavior.status() != BehaviorStatus::Running)
+            .any(|behavior| behavior.status() == Status::Running)
         {
-            self.do_stop(mob, brain, game_time);
+            self.do_stop(tick);
         }
     }
 
-    /// `doStop` (`GateBehavior.java:87-92`).
-    fn do_stop(&mut self, mob: &dyn Mob, brain: &Brain, game_time: i64) {
-        self.status = BehaviorStatus::Stopped;
-        for (behavior, _) in &mut self.behaviors {
-            if behavior.status() == BehaviorStatus::Running {
-                behavior.do_stop(mob, brain, game_time);
+    fn do_stop(&mut self, tick: &mut BrainTick<'_>) {
+        self.status = Status::Stopped;
+        for behavior in self.behaviors.iter_mut() {
+            if behavior.status() == Status::Running {
+                behavior.do_stop(tick);
             }
         }
-        if !self.exit_erased_memories.is_empty() {
-            let mut store = brain.memory.lock().unwrap();
-            for id in &self.exit_erased_memories {
-                store.erase_by_id(*id);
-            }
+        for id in &self.exit_erased_memories {
+            tick.brain.erase(*id);
         }
     }
 
-    fn debug_name(&self) -> &'static str {
-        "GateBehavior"
+    fn debug_string(&self) -> String {
+        let running: Vec<String> = self
+            .behaviors
+            .iter()
+            .filter(|behavior| behavior.status() == Status::Running)
+            .map(|behavior| behavior.debug_string())
+            .collect();
+        format!("{}: [{}]", self.name, running.join(", "))
+    }
+}
+
+#[must_use]
+pub fn run_one(weighted_behaviors: Vec<(Box<dyn BehaviorControl>, i32)>) -> GateBehavior {
+    run_one_with_conditions(Vec::new(), weighted_behaviors)
+}
+
+#[must_use]
+pub fn run_one_with_conditions(
+    entry_condition: Vec<(MemoryModuleId, MemoryStatus)>,
+    weighted_behaviors: Vec<(Box<dyn BehaviorControl>, i32)>,
+) -> GateBehavior {
+    GateBehavior::new(
+        "RunOne",
+        entry_condition,
+        Vec::new(),
+        OrderPolicy::Shuffled,
+        RunningPolicy::RunOne,
+        weighted_behaviors,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::super::super::memory::types;
+    use super::super::OneShot;
+    use super::*;
+
+    fn named(name: &'static str) -> (Box<dyn BehaviorControl>, i32) {
+        (
+            Box::new(OneShot::new(name, Vec::new(), |_| true)) as Box<dyn BehaviorControl>,
+            1,
+        )
+    }
+
+    fn names(gate: &GateBehavior) -> Vec<String> {
+        gate.behaviors
+            .iter()
+            .map(|behavior| behavior.debug_string())
+            .collect()
+    }
+
+    #[test]
+    fn required_memories_are_the_entry_condition_plus_the_children() {
+        let child = OneShot::new(
+            "Child",
+            vec![(types::HUNTED_RECENTLY.id(), MemoryStatus::ValueAbsent)],
+            |_| true,
+        );
+        let gate = GateBehavior::new(
+            "Gate",
+            vec![(types::ADMIRING_ITEM.id(), MemoryStatus::ValuePresent)],
+            Vec::new(),
+            OrderPolicy::Ordered,
+            RunningPolicy::TryAll,
+            vec![(Box::new(child) as Box<dyn BehaviorControl>, 1)],
+        );
+        assert_eq!(
+            gate.required_memories(),
+            &[types::ADMIRING_ITEM.id(), types::HUNTED_RECENTLY.id()]
+        );
+        assert_eq!(gate.status(), Status::Stopped);
+    }
+
+    #[test]
+    fn ordered_gates_keep_insertion_order() {
+        let mut gate = GateBehavior::new(
+            "Gate",
+            Vec::new(),
+            Vec::new(),
+            OrderPolicy::Ordered,
+            RunningPolicy::RunOne,
+            vec![named("a"), named("b"), named("c")],
+        );
+        let mut rng = StdRng::seed_from_u64(3);
+        for _ in 0..8 {
+            gate.pick_order(&mut rng);
+            assert_eq!(names(&gate), ["a", "b", "c"]);
+        }
+    }
+
+    #[test]
+    fn shuffled_gates_permute_without_losing_entries() {
+        let mut gate = run_one(vec![named("a"), named("b"), named("c")]);
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut permuted = false;
+        for _ in 0..32 {
+            gate.pick_order(&mut rng);
+            let mut order = names(&gate);
+            permuted |= order != ["a", "b", "c"];
+            order.sort();
+            assert_eq!(order, ["a", "b", "c"]);
+        }
+        assert!(permuted);
+        assert_eq!(gate.debug_string(), "RunOne: []");
     }
 }

@@ -1384,25 +1384,6 @@ interface java-packets {
     head-yaw: u8,
     data: s32,
   }
-  record c-spawn-living-entity {
-    entity-id: s32,
-    entity-uuid: uuid,
-    r-type: s32,
-    position: tuple<f64, f64, f64>,
-    yaw: u8,
-    pitch: u8,
-    head-yaw: u8,
-    velocity: string,
-    metadata: option<list<u8>>,
-  }
-  record c-spawn-painting {
-    entity-id: s32,
-    uuid: uuid,
-    title: string,
-    %variant: s32,
-    location: tuple<s32, s32, s32>,
-    direction: u8,
-  }
   record c-stop-sound {
     sound-id: option<string>,
     category: option<string>,
@@ -1534,10 +1515,6 @@ interface java-packets {
   }
   record c-update-tags-play {
     tags: list<string>,
-  }
-  record c-use-bed {
-    entity-id: s32,
-    location: tuple<s32, s32, s32>,
   }
   enum waypoint-operation {
     track,
@@ -1804,8 +1781,6 @@ interface java-packets {
     c-play-show-dialog(c-play-show-dialog),
     c-sound-effect(c-sound-effect),
     c-spawn-entity(c-spawn-entity),
-    c-spawn-living-entity(c-spawn-living-entity),
-    c-spawn-painting(c-spawn-painting),
     c-start-configuration,
     c-stop-sound(c-stop-sound),
     c-store-cookie(c-store-cookie),
@@ -1828,7 +1803,6 @@ interface java-packets {
     c-update-objectives(c-update-objectives),
     c-update-recipes(c-update-recipes),
     c-update-score(c-update-score),
-    c-use-bed(c-use-bed),
     c-waypoint(c-waypoint),
     c-world-event(c-world-event),
     status-c-ping-response(status-c-ping-response),

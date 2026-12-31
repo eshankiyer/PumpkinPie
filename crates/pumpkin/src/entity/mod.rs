@@ -35,36 +35,26 @@ use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use pumpkin_protocol::bedrock::client::{CAddActor, CSetActorMotion};
 use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
 use pumpkin_protocol::codec::var_long::VarLong;
-use pumpkin_protocol::java::client::play::{CUpdateEntityPos, CUpdateEntityPosRot};
 use pumpkin_protocol::{
     PositionFlag,
-    bedrock::client::{
-        move_actor_delta::{
-            CMoveActorDelta, MOVE_ACTOR_DELTA_FLAG_HAS_HEAD_YAW, MOVE_ACTOR_DELTA_FLAG_HAS_PITCH,
-            MOVE_ACTOR_DELTA_FLAG_HAS_X, MOVE_ACTOR_DELTA_FLAG_HAS_Y,
-            MOVE_ACTOR_DELTA_FLAG_HAS_YAW, MOVE_ACTOR_DELTA_FLAG_HAS_Z,
-            MOVE_ACTOR_DELTA_FLAG_ON_GROUND,
-        },
-        move_player::CMovePlayer,
-        set_actor_data::{
-            CSetActorData, MetadataValue, PropertySyncData, SyncedActorDataList, entity_data_flag,
-            entity_data_key,
-        },
+    bedrock::client::set_actor_data::{
+        CSetActorData, MetadataValue, PropertySyncData, SyncedActorDataList, entity_data_flag,
+        entity_data_key,
     },
     codec::var_int::VarInt,
     codec::var_ulong::VarULong,
     java::client::play::{
-        AttributeModifier as JavaAttributeModifier, CEntityPositionSync, CEntityVelocity, CHeadRot,
+        AttributeModifier as JavaAttributeModifier, CEntityPositionSync, CEntityVelocity,
         CPlayerPosition, CSetEntityLink, CSetEntityMetadata, CSetEquipment, CSetPassengers,
-        CSpawnEntity, CSpawnLivingEntity, CUpdateAttributes, CUpdateEntityRot, Metadata,
-        MetadataSerializer, Property as JavaAttributeProperty,
+        CSpawnEntity, CUpdateAttributes, Metadata, MetadataSerializer,
+        Property as JavaAttributeProperty,
     },
     ser::NetworkWriteExt,
 };
 use pumpkin_util::math::vector3::Axis;
 use pumpkin_util::math::{
     boundingbox::{BoundingBox, EntityDimensions},
-    get_section_cord,
+    get_section_cord, pack_degrees,
     position::BlockPos,
     vector2::Vector2,
     vector3::Vector3,
@@ -578,6 +568,18 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         0.0
     }
 
+    /// Bedrock network Y above the feet. Endstone `getBaseOffset`.
+    fn bedrock_y_offset(&self) -> f64 {
+        0.0
+    }
+
+    fn bedrock_pos(&self) -> Vector3<f64> {
+        self.get_entity()
+            .pos
+            .load()
+            .add_raw(0.0, self.bedrock_y_offset(), 0.0)
+    }
+
     fn get_mob(&self) -> Option<&dyn mob::Mob> {
         None
     }
@@ -859,6 +861,7 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
             .get_mob()
             .and_then(mob::Mob::mob_bedrock_identifier)
             .unwrap_or(entity.entity_type.resource_name);
+        // TODO: non-mob spawn metadata hook like `mob_bedrock_spawn_metadata` (falling block, TNT).
         let mut metadata = entity.bedrock_metadata();
         if let Some(mob) = self.get_mob()
             && let Some(mob_metadata) = mob.mob_bedrock_spawn_metadata()
@@ -869,13 +872,15 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
             target_actor_id: VarLong(runtime_id as i64),
             target_runtime_id: VarULong(runtime_id),
             actor_type: identifier.to_string(),
-            position: entity.pos.load().to_f32_lossy(),
+            position: self.bedrock_pos().to_f32_lossy(),
             velocity: entity.velocity.load().to_f32_lossy(),
             rotation: Vector2::new(entity.pitch.load(), entity.yaw.load()),
             y_head_rotation: entity.head_yaw.load(),
             y_body_rotation: entity.body_yaw.load(),
             attributes_list: Vec::new(),
             actor_data: metadata,
+            // TODO: Bedrock `climate_variant` property for pig/cow/chicken (`TemperatureVariantAnimal`)
+            // empty -> client picks its own variant.
             synced_properties: PropertySyncData {
                 int_entries_list: std::collections::HashMap::new(),
                 float_entries_list: std::collections::HashMap::new(),
@@ -890,33 +895,17 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
     fn send_java_spawn_packet(&self, client: &JavaClient) {
         let entity = self.get_entity();
         let version = client.version.load();
-        let is_mob = entity.entity_type.mob || self.get_mob().is_some();
         let metadata = self.java_spawn_metadata(version);
-        if version < JavaMinecraftVersion::V_1_19 && is_mob {
-            let spawn_packet = entity.create_spawn_living_packet(metadata.clone());
-            if let Ok(data) = client.serialize_packet(&spawn_packet) {
-                client.try_enqueue_packet(data);
-            }
-            if version >= JavaMinecraftVersion::V_1_15
-                && let Some(meta) = metadata
-            {
-                let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
-                if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
-                    client.try_enqueue_packet(meta_data);
-                }
-            }
-        } else {
-            let spawn_packet = entity.create_spawn_packet();
-            if let Ok(data) = client.serialize_packet(&spawn_packet) {
-                client.try_enqueue_packet(data);
-            }
-            if let Some(meta) = metadata
-                && (version >= JavaMinecraftVersion::V_1_9 || meta.last().copied() == Some(127))
-            {
-                let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
-                if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
-                    client.try_enqueue_packet(meta_data);
-                }
+        let spawn_packet = entity.create_spawn_packet();
+        if let Ok(data) = client.serialize_packet(&spawn_packet) {
+            client.try_enqueue_packet(data);
+        }
+        if let Some(meta) = metadata
+            && (version >= JavaMinecraftVersion::V_1_9 || meta.last().copied() == Some(127))
+        {
+            let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
+            if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
+                client.try_enqueue_packet(meta_data);
             }
         }
     }
@@ -1520,6 +1509,15 @@ fn biome_cache_start(world: &World, block_pos: BlockPos) -> (&'static Biome, Blo
         })
 }
 
+/// Position, motion and packed rotation for spawn packets.
+struct SpawnState {
+    pos: Vector3<f64>,
+    velocity: Vector3<f64>,
+    pitch: u8,
+    yaw: u8,
+    head_yaw: u8,
+}
+
 /// Represents a non-living Entity (e.g. Item, Egg, Snowball...)
 /// Vanilla `ServerEntity.sendChanges`: the motion packet goes out only when the velocity moved
 /// more than 1e-7 from the one the client was last given, or when it has just become exactly
@@ -1680,7 +1678,7 @@ pub(crate) const fn is_wind_charge_source(source_type: Option<&'static EntityTyp
 
 /// Vanilla `ServerEntity.sendChanges` (`ServerEntity.java:153-161`) forces an absolute position
 /// sync when the entity requires precise position updates, even when the delta fits in a short.
-const fn should_send_position_sync(
+pub(crate) const fn should_send_position_sync(
     requires_precise_position: bool,
     encoded: Vector3<i64>,
     teleport_delay: i32,
@@ -2203,7 +2201,7 @@ pub struct Entity {
     /// Set by `Entity.markHurt` (`Entity.java:1912-1914`) and consumed by the living tick's
     /// motion sync.
     pub hurt_marked: AtomicBool,
-    /// Determines whether the entity's velocity needs to be sent
+    /// Vanilla `needsSync`: tracker resyncs position and velocity of entities
     pub velocity_dirty: AtomicBool,
     /// Set when an Entity is to be removed but could still be referenced
     pub removed: AtomicBool,
@@ -2211,18 +2209,14 @@ pub struct Entity {
     pub last_sent_yaw: AtomicU8,
     /// The last sent pitch value (encoded as u8) for change detection
     pub last_sent_pitch: AtomicU8,
-    /// Cache for the last sent position to optimize Entity Pos update packets
+    /// Delta base of the move packets. Vanilla `ServerEntity.positionCodec`.
     pub last_sent_pos: AtomicCell<Vector3<f64>>,
     /// Vanilla `ServerEntity.lastSentMovement`: the velocity the tracking players were last
     /// given, so an unchanged one is not resent every tick.
     pub last_sent_velocity: AtomicCell<Vector3<f64>>,
-    /// Vanilla `ServerEntity.teleportDelay`: ticks since the last absolute position sync.
-    pub teleport_delay: AtomicI32,
     /// Vanilla `Entity.requiresPrecisePosition` (`Entity.java:372-378`), used by stationary
     /// Happy Ghasts to force an absolute position packet instead of a relative delta.
     requires_precise_position: AtomicBool,
-    /// Vanilla `ServerEntity.wasOnGround`: the ground flag the client was last told about.
-    pub last_sent_on_ground: AtomicBool,
     /// Cache for the last sent head yaw byte
     pub last_sent_head_yaw: AtomicU8,
     /// Persistent custom data container for plugins (matching Bukkit's `PersistentDataHolder`)
@@ -2469,9 +2463,7 @@ impl Entity {
             last_sent_head_yaw: AtomicU8::new(0),
             last_sent_pos: AtomicCell::new(position),
             last_sent_velocity: AtomicCell::new(Vector3::new(0.0, 0.0, 0.0)),
-            teleport_delay: AtomicI32::new(0),
             requires_precise_position: AtomicBool::new(false),
-            last_sent_on_ground: AtomicBool::new(false),
             custom_data: Mutex::new(NbtCompound::new()),
         }
     }
@@ -2724,6 +2716,7 @@ impl Entity {
         self.set_synced_data(tracked_data::entity::DATA_NO_GRAVITY, no_gravity);
     }
 
+    /// Vanilla `hurtMarked` path: immediate, to watchers and self.
     pub fn send_velocity(&self) {
         let velocity = self.velocity.load();
         if !velocity_needs_resend(velocity, self.last_sent_velocity.load()) {
@@ -2733,16 +2726,16 @@ impl Entity {
     }
 
     /// Vanilla `ServerEntity.sendChanges` for `Entity.needsSync` (`ServerEntity.java:173-196`):
-    /// the players tracking this entity get the motion, the entity itself does not.
+    /// the players tracking this entity get the motion, the entity itself does not. Only players
+    /// need it, because [`crate::world::entity_tracker`] syncs everything else.
     pub(crate) fn send_velocity_to_trackers(&self) {
         let velocity = self.velocity.load();
         if !velocity_needs_resend(velocity, self.last_sent_velocity.load()) {
             return;
         }
         self.last_sent_velocity.store(velocity);
-        self.world.load().broadcast_to_chunk_except_editioned(
-            self.chunk_pos.load(),
-            &[self.entity_uuid],
+        self.world.load().send_to_tracking_players_editioned(
+            self,
             &CEntityVelocity::new(self.entity_id.into(), velocity),
             &CSetActorMotion {
                 target_runtime_id: VarULong(self.entity_id as u64),
@@ -2757,16 +2750,17 @@ impl Entity {
     pub(crate) fn send_velocity_forced(&self) {
         let velocity = self.velocity.load();
         self.last_sent_velocity.store(velocity);
-        let chunk_pos = self.chunk_pos.load();
-        self.world.load().broadcast_to_chunk_editioned(
-            chunk_pos,
-            &CEntityVelocity::new(self.entity_id.into(), velocity),
-            &CSetActorMotion {
-                target_runtime_id: VarULong(self.entity_id as u64),
-                motion: Vector3::new(velocity.x as f32, velocity.y as f32, velocity.z as f32),
-                tick: VarULong(0),
-            },
-        );
+        self.world
+            .load()
+            .send_to_tracking_players_and_self_editioned(
+                self,
+                &CEntityVelocity::new(self.entity_id.into(), velocity),
+                &CSetActorMotion {
+                    target_runtime_id: VarULong(self.entity_id as u64),
+                    motion: Vector3::new(velocity.x as f32, velocity.y as f32, velocity.z as f32),
+                    tick: VarULong(0),
+                },
+            );
     }
 
     /// Vanilla `LivingEntity.SLEEPING_DIMENSIONS` (`LivingEntity.java:191`). Every living entity
@@ -2976,48 +2970,6 @@ impl Entity {
         let yaw = wrap_degrees((delta.z.atan2(delta.x) as f32).to_degrees() - 90.0);
         self.pitch.store(pitch);
         self.yaw.store(yaw);
-    }
-
-    pub fn send_rotation(&self) {
-        let yaw = self.yaw.load();
-        let pitch = self.pitch.load();
-        let chunk_pos = self.chunk_pos.load();
-
-        // Broadcast the update packet.
-
-        let yaw = (yaw * 256.0 / 360.0).rem_euclid(256.0) as u8;
-        let pitch = (pitch * 256.0 / 360.0).rem_euclid(256.0) as u8;
-
-        if yaw == self.last_sent_yaw.load(Relaxed) && pitch == self.last_sent_pitch.load(Relaxed) {
-            return;
-        }
-
-        self.last_sent_yaw.store(yaw, Relaxed);
-        self.last_sent_pitch.store(pitch, Relaxed);
-
-        self.world.load().broadcast_to_chunk(
-            chunk_pos,
-            &CUpdateEntityRot::new(
-                self.entity_id.into(),
-                yaw,
-                pitch,
-                self.on_ground.load(Relaxed),
-            ),
-        );
-
-        self.send_head_rot(yaw);
-    }
-
-    pub fn send_head_rot(&self, head_yaw: u8) {
-        let chunk_pos = self.chunk_pos.load();
-        if head_yaw == self.last_sent_head_yaw.load(Relaxed) {
-            return;
-        }
-        self.last_sent_head_yaw.store(head_yaw, Relaxed);
-
-        self.world
-            .load()
-            .broadcast_to_chunk(chunk_pos, &CHeadRot::new(self.entity_id.into(), head_yaw));
     }
 
     /// Vanilla `Entity.getDimensionChangingDelay` (`Entity.java:2630-2633`) uses the first
@@ -3484,230 +3436,6 @@ impl Entity {
         suffocating && !self.no_physics.load(Relaxed)
     }
 
-    #[expect(clippy::too_many_lines)]
-    pub fn send_pos_rot(&self) {
-        let old = self.last_sent_pos.load();
-        let new = self.pos.load();
-        let chunk_pos = self.chunk_pos.load();
-
-        // `ServerEntity.sendChanges` encodes the delta in units of 1/4096 of a block and falls
-        // back to an absolute position sync when it no longer fits in a short. Casting an
-        // out-of-range value to i16 wraps, putting the entity somewhere else on the client.
-        let encoded = Vector3::new(
-            new.x.mul_add(4096.0, -(old.x * 4096.0)) as i64,
-            new.y.mul_add(4096.0, -(old.y * 4096.0)) as i64,
-            new.z.mul_add(4096.0, -(old.z * 4096.0)) as i64,
-        );
-        // `ServerEntity.sendChanges`: an absolute sync also goes out every 400 ticks and whenever
-        // the ground flag flips, not only when the delta overflows.
-        let teleport_delay = self.teleport_delay.fetch_add(1, Relaxed) + 1;
-        let on_ground = self.on_ground.load(Relaxed);
-        // `ServerEntity.sendChanges` checks `Entity.getRequiresPrecisePosition` before the
-        // overflow, timeout, and ground-state fallbacks (`ServerEntity.java:142-160`; the
-        // getter/setter are `Entity.java:372-378`).
-        if should_send_position_sync(
-            self.get_requires_precise_position(),
-            encoded,
-            teleport_delay,
-            on_ground,
-            self.last_sent_on_ground.load(Relaxed),
-        ) {
-            self.send_position_sync(chunk_pos, new);
-            return;
-        }
-        let converted = Vector3::new(encoded.x as i16, encoded.y as i16, encoded.z as i16);
-
-        let yaw = self.yaw.load();
-
-        let pitch = self.pitch.load();
-        let yaw = (yaw * 256.0 / 360.0).rem_euclid(256.0) as u8;
-        let pitch = (pitch * 256.0 / 360.0).rem_euclid(256.0) as u8;
-
-        // Only broadcast when position or rotation has actually changed.
-        let pos_changed = converted.x != 0 || converted.y != 0 || converted.z != 0;
-        let rot_changed =
-            yaw != self.last_sent_yaw.load(Relaxed) || pitch != self.last_sent_pitch.load(Relaxed);
-
-        if !pos_changed && !rot_changed {
-            return;
-        }
-
-        self.last_sent_pos.store(new);
-        self.last_sent_yaw.store(yaw, Relaxed);
-        self.last_sent_pitch.store(pitch, Relaxed);
-
-        // Dynamically pick the most efficient packet
-        if pos_changed && rot_changed {
-            let je_packet = CUpdateEntityPosRot::new(
-                self.entity_id.into(),
-                Vector3::new(converted.x, converted.y, converted.z),
-                yaw,
-                pitch,
-                self.on_ground.load(Relaxed),
-            );
-            if self.entity_type == &EntityType::PLAYER {
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMovePlayer::new(
-                        VarULong(self.entity_id as u64),
-                        Vector3::new(new.x as f32, new.y as f32, new.z as f32),
-                        self.pitch.load(),
-                        self.yaw.load(),
-                        self.yaw.load(),
-                        CMovePlayer::MODE_NORMAL,
-                        self.on_ground.load(Relaxed),
-                        VarULong(0),
-                        0,
-                        0,
-                        VarULong(0),
-                    ),
-                );
-            } else {
-                let mut flags = MOVE_ACTOR_DELTA_FLAG_HAS_X
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_Y
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_Z
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_PITCH
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_YAW
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_HEAD_YAW;
-                if self.on_ground.load(Relaxed) {
-                    flags |= MOVE_ACTOR_DELTA_FLAG_ON_GROUND;
-                }
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMoveActorDelta::new(
-                        VarULong(self.entity_id as u64),
-                        flags,
-                        new.x as f32,
-                        new.y as f32,
-                        new.z as f32,
-                        pitch,
-                        yaw,
-                        yaw,
-                    ),
-                );
-            }
-        } else if pos_changed {
-            let je_packet = CUpdateEntityPos::new(
-                self.entity_id.into(),
-                Vector3::new(converted.x, converted.y, converted.z),
-                self.on_ground.load(Relaxed),
-            );
-            if self.entity_type == &EntityType::PLAYER {
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMovePlayer::new(
-                        VarULong(self.entity_id as u64),
-                        Vector3::new(new.x as f32, new.y as f32, new.z as f32),
-                        self.pitch.load(),
-                        self.yaw.load(),
-                        self.yaw.load(),
-                        CMovePlayer::MODE_NORMAL,
-                        self.on_ground.load(Relaxed),
-                        VarULong(0),
-                        0,
-                        0,
-                        VarULong(0),
-                    ),
-                );
-            } else {
-                let mut flags = MOVE_ACTOR_DELTA_FLAG_HAS_X
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_Y
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_Z;
-                if self.on_ground.load(Relaxed) {
-                    flags |= MOVE_ACTOR_DELTA_FLAG_ON_GROUND;
-                }
-
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMoveActorDelta::new(
-                        VarULong(self.entity_id as u64),
-                        flags,
-                        new.x as f32,
-                        new.y as f32,
-                        new.z as f32,
-                        0,
-                        0,
-                        0,
-                    ),
-                );
-            }
-        } else if rot_changed {
-            let je_packet = CUpdateEntityRot::new(
-                self.entity_id.into(),
-                yaw,
-                pitch,
-                self.on_ground.load(Relaxed),
-            );
-            if self.entity_type == &EntityType::PLAYER {
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMovePlayer::new(
-                        VarULong(self.entity_id as u64),
-                        Vector3::new(new.x as f32, new.y as f32, new.z as f32),
-                        self.pitch.load(),
-                        self.yaw.load(),
-                        self.yaw.load(),
-                        CMovePlayer::MODE_ROTATION,
-                        self.on_ground.load(Relaxed),
-                        VarULong(0),
-                        0,
-                        0,
-                        VarULong(0),
-                    ),
-                );
-            } else {
-                let mut flags = MOVE_ACTOR_DELTA_FLAG_HAS_PITCH
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_YAW
-                    | MOVE_ACTOR_DELTA_FLAG_HAS_HEAD_YAW;
-                if self.on_ground.load(Relaxed) {
-                    flags |= MOVE_ACTOR_DELTA_FLAG_ON_GROUND;
-                }
-                self.world.load().broadcast_to_chunk_editioned(
-                    chunk_pos,
-                    &je_packet,
-                    &CMoveActorDelta::new(
-                        VarULong(self.entity_id as u64),
-                        flags,
-                        new.x as f32,
-                        new.y as f32,
-                        new.z as f32,
-                        pitch,
-                        yaw,
-                        yaw,
-                    ),
-                );
-            }
-        }
-        self.send_head_rot(yaw);
-    }
-
-    pub fn send_bedrock_pos(&self) {
-        let position = self.pos.load();
-        let chunk_pos = self.chunk_pos.load();
-        let mut flags =
-            MOVE_ACTOR_DELTA_FLAG_HAS_X | MOVE_ACTOR_DELTA_FLAG_HAS_Y | MOVE_ACTOR_DELTA_FLAG_HAS_Z;
-        if self.on_ground.load(Relaxed) {
-            flags |= MOVE_ACTOR_DELTA_FLAG_ON_GROUND;
-        }
-        let packet = CMoveActorDelta::new(
-            VarULong(self.entity_id as u64),
-            flags,
-            position.x as f32,
-            position.y as f32,
-            position.z as f32,
-            0,
-            0,
-            0,
-        );
-        let world = self.world.load();
-        world.broadcast_to_chunk_bedrock(chunk_pos, &packet);
-    }
-
     pub fn update_last_pos(&self) -> Vector3<f64> {
         let pos = self.pos.load();
         let old = self.last_pos.load();
@@ -3721,120 +3449,6 @@ impl Entity {
     #[must_use]
     pub fn get_known_speed(&self) -> Vector3<f64> {
         self.movement.load()
-    }
-
-    /// Vanilla falls back to `ClientboundEntityPositionSyncPacket` whenever the delta cannot be
-    /// expressed as a short, so the client is told where the entity actually is.
-    fn send_position_sync(&self, chunk_pos: Vector2<i32>, position: Vector3<f64>) {
-        let yaw = self.yaw.load();
-        let pitch = self.pitch.load();
-        self.last_sent_pos.store(position);
-        self.teleport_delay.store(0, Relaxed);
-        self.last_sent_on_ground
-            .store(self.on_ground.load(Relaxed), Relaxed);
-        self.last_sent_yaw
-            .store((yaw * 256.0 / 360.0).rem_euclid(256.0) as u8, Relaxed);
-        self.last_sent_pitch
-            .store((pitch * 256.0 / 360.0).rem_euclid(256.0) as u8, Relaxed);
-
-        self.world.load().broadcast_to_chunk(
-            chunk_pos,
-            &CEntityPositionSync::new(
-                self.entity_id.into(),
-                position,
-                self.get_known_movement(),
-                yaw,
-                pitch,
-                self.on_ground.load(Relaxed),
-            ),
-        );
-    }
-
-    pub fn send_pos(&self) {
-        let old = self.last_sent_pos.load();
-        let new = self.pos.load();
-        let chunk_pos = self.chunk_pos.load();
-
-        // `ServerEntity.sendChanges` encodes the delta in units of 1/4096 of a block and falls
-        // back to an absolute position sync when it no longer fits in a short. Casting an
-        // out-of-range value to i16 wraps, putting the entity somewhere else on the client.
-        let encoded = Vector3::new(
-            new.x.mul_add(4096.0, -(old.x * 4096.0)) as i64,
-            new.y.mul_add(4096.0, -(old.y * 4096.0)) as i64,
-            new.z.mul_add(4096.0, -(old.z * 4096.0)) as i64,
-        );
-        // `ServerEntity.sendChanges`: an absolute sync also goes out every 400 ticks and whenever
-        // the ground flag flips, not only when the delta overflows.
-        let teleport_delay = self.teleport_delay.fetch_add(1, Relaxed) + 1;
-        let on_ground = self.on_ground.load(Relaxed);
-        // Keep the same precise-position branch for callers that send position without rotation
-        // (`ServerEntity.java:142-160`; `Entity.java:372-378`).
-        if should_send_position_sync(
-            self.get_requires_precise_position(),
-            encoded,
-            teleport_delay,
-            on_ground,
-            self.last_sent_on_ground.load(Relaxed),
-        ) {
-            self.send_position_sync(chunk_pos, new);
-            return;
-        }
-        let converted = Vector3::new(encoded.x as i16, encoded.y as i16, encoded.z as i16);
-
-        // Only broadcast when position has actually changed.
-        if converted.x == 0 && converted.y == 0 && converted.z == 0 {
-            return;
-        }
-
-        self.last_sent_pos.store(new);
-
-        let je_packet = CUpdateEntityPos::new(
-            self.entity_id.into(),
-            Vector3::new(converted.x, converted.y, converted.z),
-            self.on_ground.load(Relaxed),
-        );
-
-        if self.entity_type == &EntityType::PLAYER {
-            self.world.load().broadcast_to_chunk_editioned(
-                chunk_pos,
-                &je_packet,
-                &CMovePlayer::new(
-                    VarULong(self.entity_id as u64),
-                    Vector3::new(new.x as f32, new.y as f32, new.z as f32),
-                    self.pitch.load(),
-                    self.yaw.load(),
-                    self.yaw.load(),
-                    CMovePlayer::MODE_NORMAL,
-                    self.on_ground.load(Relaxed),
-                    VarULong(0),
-                    0,
-                    0,
-                    VarULong(0),
-                ),
-            );
-        } else {
-            let mut flags = MOVE_ACTOR_DELTA_FLAG_HAS_X
-                | MOVE_ACTOR_DELTA_FLAG_HAS_Y
-                | MOVE_ACTOR_DELTA_FLAG_HAS_Z;
-            if self.on_ground.load(Relaxed) {
-                flags |= MOVE_ACTOR_DELTA_FLAG_ON_GROUND;
-            }
-
-            self.world.load().broadcast_to_chunk_editioned(
-                chunk_pos,
-                &je_packet,
-                &CMoveActorDelta::new(
-                    VarULong(self.entity_id as u64),
-                    flags,
-                    new.x as f32,
-                    new.y as f32,
-                    new.z as f32,
-                    0,
-                    0,
-                    0,
-                ),
-            );
-        }
     }
 
     // updateWaterState() in yarn
@@ -4862,6 +4476,9 @@ impl Entity {
     pub fn set_rotation(&self, yaw: f32, pitch: f32) {
         // TODO
         self.yaw.store(yaw);
+        // Java players have no separate head-yaw packet from the client- look yaw is also head yaw.
+        // Bedrock `MovePlayer` / `MoveActorDelta` need this field, not only `yaw`.
+        self.head_yaw.store(yaw);
         self.set_pitch(pitch);
     }
 
@@ -4891,37 +4508,43 @@ impl Entity {
         self.world.load().remove_entity(self);
     }
 
+    /// Vanilla `ClientboundAddEntityPacket(entity, serverEntity)`: tracker, not live.
+    /// Players live: tracker skips `send_changes` for them.
+    fn spawn_state(&self) -> SpawnState {
+        if self.entity_type == &EntityType::PLAYER {
+            SpawnState {
+                pos: self.pos.load(),
+                velocity: self.velocity.load(),
+                pitch: pack_degrees(self.pitch.load()),
+                yaw: pack_degrees(self.yaw.load()),
+                head_yaw: pack_degrees(self.head_yaw.load()),
+            }
+        } else {
+            SpawnState {
+                pos: self.last_sent_pos.load(),
+                velocity: self.last_sent_velocity.load(),
+                pitch: self.last_sent_pitch.load(Relaxed),
+                yaw: self.last_sent_yaw.load(Relaxed),
+                head_yaw: self.last_sent_head_yaw.load(Relaxed),
+            }
+        }
+    }
+
     pub fn create_spawn_packet(&self) -> CSpawnEntity {
-        let entity_loc = self.pos.load();
-        let entity_vel = self.velocity.load();
-        CSpawnEntity::new(
+        let spawn = self.spawn_state();
+        CSpawnEntity::new_packed(
             VarInt(self.entity_id),
             self.entity_uuid,
             VarInt(i32::from(self.entity_type.id)),
-            entity_loc,
-            self.pitch.load(),
-            self.yaw.load(),
-            self.head_yaw.load(), // todo: head_yaw and yaw are swapped, find out why
+            spawn.pos,
+            spawn.pitch,
+            spawn.yaw,
+            spawn.head_yaw, // todo: head_yaw and yaw are swapped, find out why
             self.data.load(Relaxed).into(),
-            entity_vel,
+            spawn.velocity,
         )
     }
 
-    pub fn create_spawn_living_packet(&self, metadata: Option<Box<[u8]>>) -> CSpawnLivingEntity {
-        let entity_loc = self.pos.load();
-        let entity_vel = self.velocity.load();
-        CSpawnLivingEntity::new(
-            VarInt(self.entity_id),
-            self.entity_uuid,
-            VarInt(i32::from(self.entity_type.id)),
-            entity_loc,
-            self.pitch.load(),
-            self.yaw.load(),
-            self.head_yaw.load(),
-            entity_vel,
-            metadata,
-        )
-    }
     pub fn width(&self) -> f32 {
         self.entity_dimension.load().width
     }
@@ -5466,12 +5089,8 @@ impl Entity {
         tracked: pumpkin_data::tracked_data::TrackedData,
         value: T,
     ) -> bool {
-        if self.synched_data.set(tracked, value) {
-            self.send_dirty_entity_data();
-            true
-        } else {
-            false
-        }
+        // Sent by the tracker at end of tick, vanilla `sendDirtyEntityData`.
+        self.synched_data.set(tracked, value)
     }
 
     pub fn send_bedrock_actor_data(&self, bedrock_meta: &SyncedActorDataList) {
@@ -5480,6 +5099,9 @@ impl Entity {
         let mut bedrock_recipients = Vec::new();
 
         if let Some(tracked) = world.entity_tracker.get_tracked_entity(self.entity_id) {
+            if !tracked.has_bedrock_watchers() && self.entity_type != &EntityType::PLAYER {
+                return;
+            }
             for player in players.iter() {
                 if (tracked.seen_by.contains(&player.gameprofile.id)
                     || player.entity_id() == self.entity_id)
@@ -5518,18 +5140,18 @@ impl Entity {
         }
     }
 
-    pub fn send_dirty_entity_data(&self) {
-        if !self.synched_data.is_dirty() {
-            return;
-        }
-
-        let world = self.world.load();
-        let players = world.players.load();
-
+    /// The Java players that should receive entity data for this entity: everyone
+    /// tracking it, plus the entity itself when it is a player. Until the entity is
+    /// tracked, every player watching its chunk stands in for the tracker.
+    fn java_metadata_recipients<'a>(
+        &self,
+        world: &World,
+        players: &'a [Arc<Player>],
+    ) -> Vec<&'a Arc<Player>> {
         let mut java_recipients = Vec::new();
 
         if let Some(tracked) = world.entity_tracker.get_tracked_entity(self.entity_id) {
-            for player in players.iter() {
+            for player in players {
                 if (tracked.seen_by.contains(&player.gameprofile.id)
                     || player.entity_id() == self.entity_id)
                     && let ClientPlatform::Java(_) = player.client.as_ref()
@@ -5539,11 +5161,15 @@ impl Entity {
             }
         } else {
             let chunk_pos = self.chunk_pos.load();
-            for player in players.iter() {
-                if player
-                    .watched_section
-                    .load()
-                    .is_within_distance(chunk_pos.x, chunk_pos.y)
+            for player in players {
+                // A player that just changed world is in the new world's player list but
+                // not in its tracker yet, and its watched section still points at the
+                // world it left, so it has to be matched on its entity id instead.
+                if (player.entity_id() == self.entity_id
+                    || player
+                        .watched_section
+                        .load()
+                        .is_within_distance(chunk_pos.x, chunk_pos.y))
                     && let ClientPlatform::Java(_) = player.client.as_ref()
                 {
                     java_recipients.push(player);
@@ -5551,7 +5177,35 @@ impl Entity {
             }
         }
 
+        java_recipients
+    }
+
+    /// Sends the synced values that changed since the last call to this entity's
+    /// viewers, and does nothing when none did.
+    pub fn send_dirty_entity_data(&self) {
+        if !self.synched_data.is_dirty() {
+            return;
+        }
+
+        let world = self.world.load();
+        let players = world.players.load();
+
+        // Unwatched, skip the player scan.
+        if self.entity_type != &EntityType::PLAYER
+            && world
+                .entity_tracker
+                .get_tracked_entity(self.entity_id)
+                .is_some_and(|tracked| tracked.seen_by.is_empty())
+        {
+            self.synched_data.clear_dirty();
+            return;
+        }
+
+        let java_recipients = self.java_metadata_recipients(&world, &players);
+
         if java_recipients.is_empty() {
+            // Vanilla `packDirty` clears even without recipients.
+            self.synched_data.clear_dirty();
             return;
         }
 
@@ -5570,6 +5224,42 @@ impl Entity {
 
         for ((version, recipients), buf) in recipients_by_version.into_iter().zip(packed) {
             if let Some(buf) = buf {
+                let packet = CSetEntityMetadata::new(self.entity_id.into(), buf);
+                if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version)
+                {
+                    for recipient in recipients {
+                        recipient.try_enqueue_packet(packet_data.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resends every non-default synced value of this entity to its viewers, the entity
+    /// itself included when it is a player.
+    ///
+    /// Clients discard the entity data they cached whenever the entity is re-created on
+    /// their side (a respawn or a dimension change re-creates the local player, and a
+    /// spawn packet resets the entity for everyone else), so the values have to be pushed
+    /// again even though nothing became dirty on our side.
+    pub fn refresh_synced_data(&self) {
+        let world = self.world.load();
+        let players = world.players.load();
+
+        let java_recipients = self.java_metadata_recipients(&world, &players);
+
+        if java_recipients.is_empty() {
+            return;
+        }
+
+        let recipients_by_version =
+            World::collect_java_recipients_by_version(java_recipients.into_iter());
+
+        for (version, recipients) in recipients_by_version {
+            if let Some(buf) = self
+                .synched_data
+                .get_non_default_values_for_version(&version)
+            {
                 let packet = CSetEntityMetadata::new(self.entity_id.into(), buf);
                 if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version)
                 {
@@ -5763,6 +5453,7 @@ impl Entity {
         }
         // Update cache so we don't send rubberbanding deltas
         self.last_sent_pos.store(position);
+        // TODO: use `pumpkin_util::math::pack_degrees`.
         if let Some(yaw) = yaw {
             self.last_sent_yaw
                 .store((yaw * 256.0 / 360.0).rem_euclid(256.0) as u8, Relaxed);
@@ -7125,6 +6816,7 @@ impl NBTStorage for Entity {
             let yaw = rotation[0].as_f32().unwrap_or(0.0);
             let pitch = rotation[1].as_f32().unwrap_or(0.0);
             self.set_rotation(yaw, pitch);
+            // TODO: use `pumpkin_util::math::pack_degrees`.
             let yaw_byte = (yaw * 256.0 / 360.0).rem_euclid(256.0) as u8;
             let pitch_byte = (pitch * 256.0 / 360.0).rem_euclid(256.0) as u8;
             self.last_sent_yaw.store(yaw_byte, Relaxed);
@@ -7416,13 +7108,13 @@ pub fn reload_live_entity_nbt(entity: &dyn EntityBase, nbt: &NbtCompound) {
 
     load_entity_nbt(entity, nbt);
 
-    // Loading marks the new position as sent, but clients still have the old one. Displays and
-    // interactions never send their position when they tick, so it is sent right here.
+    // Loading marks the new position as sent, but clients still have the old one. The tracker
+    // sends the difference on its next pass.
     base.last_sent_pos.store(sent_pos);
     base.last_sent_yaw.store(sent_yaw, Relaxed);
     base.last_sent_pitch.store(sent_pitch, Relaxed);
     base.last_sent_head_yaw.store(sent_head_yaw, Relaxed);
-    base.send_pos_rot();
+    base.velocity_dirty.store(true, Ordering::SeqCst);
 
     let custom_name = (**base.custom_name.load()).clone();
     if let Some(name) = custom_name {
@@ -8119,9 +7811,7 @@ mod metadata_type_resolves_on_target_version_tests {
             "INT" => MetaDataType::INT,
             "INTEGER" => MetaDataType::INTEGER,
             "ITEM_STACK" => MetaDataType::ITEM_STACK,
-            "LAZY_ENTITY_REFERENCE" => MetaDataType::LAZY_ENTITY_REFERENCE,
             "LONG" => MetaDataType::LONG,
-            "NBT_COMPOUND" => MetaDataType::NBT_COMPOUND,
             "OPTIONAL_BLOCK_POS" => MetaDataType::OPTIONAL_BLOCK_POS,
             "OPTIONAL_BLOCK_STATE" => MetaDataType::OPTIONAL_BLOCK_STATE,
             "OPTIONAL_COMPONENT" => MetaDataType::OPTIONAL_COMPONENT,
@@ -8130,8 +7820,6 @@ mod metadata_type_resolves_on_target_version_tests {
             "OPTIONAL_LIVING_ENTITY_REFERENCE" => MetaDataType::OPTIONAL_LIVING_ENTITY_REFERENCE,
             "OPTIONAL_TEXT_COMPONENT" => MetaDataType::OPTIONAL_TEXT_COMPONENT,
             "OPTIONAL_UNSIGNED_INT" => MetaDataType::OPTIONAL_UNSIGNED_INT,
-            "OPTIONAL_UUID" => MetaDataType::OPTIONAL_UUID,
-            "OXIDATION_LEVEL" => MetaDataType::OXIDATION_LEVEL,
             "PAINTING_VARIANT" => MetaDataType::PAINTING_VARIANT,
             "PARTICLE" => MetaDataType::PARTICLE,
             "PARTICLE_LIST" => MetaDataType::PARTICLE_LIST,
@@ -8271,8 +7959,8 @@ mod metadata_type_resolves_on_target_version_tests {
                 }
                 continue;
             }
-            if let Some(rest) = trimmed.strip_prefix("v26_2: ")
-                && let Some(value) = rest.strip_suffix("u8,")
+            if let Some(rest) = trimmed.strip_prefix("id: TrackedId(")
+                && let Some(value) = rest.strip_suffix("u8),")
                 && let Ok(id) = value.parse::<u8>()
                 && let Some(name) = pending.take()
             {
@@ -8494,7 +8182,7 @@ mod tracked_data_replay_tests {
             .get_non_default_values_for_version(&JavaMinecraftVersion::V_26_2)
             .expect("a retained value must serialize for the client");
         // Index byte, then the type id, then the payload, then the 0xFF terminator.
-        assert_eq!(buf[0], tracked_data::slime::ID_SIZE.id.v26_2);
+        assert_eq!(buf[0], tracked_data::slime::ID_SIZE.id.0);
         assert_eq!(buf[0], 18);
         assert!(buf.len() > 3, "payload must not be empty: {buf:?}");
         assert_eq!(*buf.last().unwrap(), 255);
@@ -8529,8 +8217,8 @@ mod tracked_data_replay_tests {
             .unwrap();
         // Exactly two entries (index, type, single-byte payload each), then the terminator.
         assert_eq!(buf.len(), 7, "{buf:?}");
-        assert!(buf.contains(&tracked_data::creeper::DATA_SWELL_DIR.id.v26_2));
-        assert!(buf.contains(&tracked_data::creeper::DATA_IS_IGNITED.id.v26_2));
+        assert!(buf.contains(&tracked_data::creeper::DATA_SWELL_DIR.id.0));
+        assert!(buf.contains(&tracked_data::creeper::DATA_IS_IGNITED.id.0));
     }
 }
 

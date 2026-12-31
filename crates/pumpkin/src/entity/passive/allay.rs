@@ -3,7 +3,7 @@
 // Port of net.minecraft.world.entity.animal.allay.{Allay, AllayAi}.
 //
 // This is Stage 2 of `BRAIN_DESIGN.md`: the Allay is the first mob in this codebase driven by
-// `crate::entity::ai::brain` rather than by the Goal system, matching vanilla, where `Allay`
+// `crate::entity::ai::shared_brain` rather than by the Goal system, matching vanilla, where `Allay`
 // has no `goalSelector` entries at all and `AllayAi.getActivities()` (`AllayAi.java:57-59`)
 // supplies a CORE and an IDLE activity. The previous revision of this file carried
 // `LIKED_PLAYER` / `LIKED_NOTEBLOCK_POSITION` / `LIKED_NOTEBLOCK_COOLDOWN_TICKS` as plain
@@ -67,25 +67,25 @@ use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 use uuid::Uuid;
 
-use crate::entity::ai::brain::behavior::count_down_cooldown_ticks::CountDownCooldownTicks;
-use crate::entity::ai::brain::behavior::do_nothing::DoNothing;
-use crate::entity::ai::brain::behavior::gate::GateBehavior;
-use crate::entity::ai::brain::behavior::go_and_give_items_to_target::GoAndGiveItemsToTarget;
-use crate::entity::ai::brain::behavior::go_to_wanted_item::GoToWantedItem;
-use crate::entity::ai::brain::behavior::look_at_target_sink::LookAtTargetSink;
-use crate::entity::ai::brain::behavior::move_to_target_sink::MoveToTargetSink;
-use crate::entity::ai::brain::behavior::random_stroll::RandomStrollFly;
-use crate::entity::ai::brain::behavior::set_walk_target_from_look_target::SetWalkTargetFromLookTarget;
-use crate::entity::ai::brain::behavior::stay_close_to_target::StayCloseToTarget;
-use crate::entity::ai::brain::behavior::{animal_panic::AnimalPanic, swim::Swim};
-use crate::entity::ai::brain::memory::{
+use crate::entity::ai::control::flying_move_control::FlyingMoveControl;
+use crate::entity::ai::shared_brain::behavior::count_down_cooldown_ticks::CountDownCooldownTicks;
+use crate::entity::ai::shared_brain::behavior::do_nothing::DoNothing;
+use crate::entity::ai::shared_brain::behavior::gate::GateBehavior;
+use crate::entity::ai::shared_brain::behavior::go_and_give_items_to_target::GoAndGiveItemsToTarget;
+use crate::entity::ai::shared_brain::behavior::go_to_wanted_item::GoToWantedItem;
+use crate::entity::ai::shared_brain::behavior::look_at_target_sink::LookAtTargetSink;
+use crate::entity::ai::shared_brain::behavior::move_to_target_sink::MoveToTargetSink;
+use crate::entity::ai::shared_brain::behavior::random_stroll::RandomStrollFly;
+use crate::entity::ai::shared_brain::behavior::set_walk_target_from_look_target::SetWalkTargetFromLookTarget;
+use crate::entity::ai::shared_brain::behavior::stay_close_to_target::StayCloseToTarget;
+use crate::entity::ai::shared_brain::behavior::{animal_panic::AnimalPanic, swim::Swim};
+use crate::entity::ai::shared_brain::memory::{
     ItemPickupCooldownTicksMemory, LikedNoteblockCooldownTicksMemory, LikedNoteblockPositionMemory,
     LikedPlayerMemory, NearestVisibleWantedItemMemory, PositionTracker,
 };
-use crate::entity::ai::brain::sensor::nearest_item::NearestItemSensor;
-use crate::entity::ai::brain::sensor::nearest_living_entities::NearestLivingEntitySensor;
-use crate::entity::ai::brain::{Activity, ActivityData, Brain};
-use crate::entity::ai::control::flying_move_control::FlyingMoveControl;
+use crate::entity::ai::shared_brain::sensor::nearest_item::NearestItemSensor;
+use crate::entity::ai::shared_brain::sensor::nearest_living_entities::NearestLivingEntitySensor;
+use crate::entity::ai::shared_brain::{Activity, ActivityData, Brain};
 use crate::entity::player::Player;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
@@ -161,7 +161,7 @@ pub struct AllayEntity {
 impl AllayEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
         let mut mob_entity = MobEntity::new(entity);
-        mob_entity.brain = Some(Self::make_brain());
+        mob_entity.shared_brain = Some(Self::make_brain());
         Self::install_flight(&mob_entity);
 
         let allay = Self {
@@ -276,7 +276,7 @@ impl AllayEntity {
 
     const fn brain(&self) -> &Brain {
         self.mob_entity
-            .brain
+            .shared_brain
             .as_ref()
             .expect("AllayEntity is always constructed with a brain")
     }

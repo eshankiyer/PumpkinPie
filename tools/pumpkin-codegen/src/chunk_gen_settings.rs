@@ -542,10 +542,9 @@ impl ToTokens for MaterialRuleStruct {
     }
 }
 
-/// Reads noise_settings files from the 26.2 datapack and emits the complete chunk generation settings `TokenStream`.
+/// Reads noise_settings files from the datapack and emits the complete chunk generation settings `TokenStream`.
 pub fn build() -> TokenStream {
-    let dir =
-        std::path::Path::new("../../assets/datapacks/26_2/data/minecraft/worldgen/noise_settings");
+    let dir = std::path::Path::new("../../assets/datapack/data/minecraft/worldgen/noise_settings");
     let mut json: BTreeMap<String, GenerationSettingsStruct> = BTreeMap::new();
     let mut entries: Vec<_> = fs::read_dir(dir)
         .expect("Missing worldgen/noise_settings directory")

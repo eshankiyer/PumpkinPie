@@ -760,23 +760,43 @@ pub fn drop_loot(
     // rule off an ore drops neither its item nor its experience orbs.
     let block_drops = world.level_info.load().game_rules.block_drops;
 
-    if block_drops && let Some(loot_table) = &block.loot_table {
-        let items = loot_table.get_loot(params);
-        if !items.is_empty() {
-            let mut event = crate::plugin::block::block_drop_item::BlockDropItemEvent {
-                block_pos: *pos,
-                world: world.clone(),
-                player: None,
-                items,
-                cancelled: false,
-            };
-            if let Some(server) = world.server.upgrade() {
-                server.plugin_manager.fire_blocking(&server, &mut event);
+    // A wall variant drops through the table of its standing block (`wall_torch` ->
+    // `blocks/torch`). A datapack may replace that table; the built-in one is already
+    // resolved on the block.
+    let key = format!("minecraft:blocks/{}", block.name.replace("wall_", ""));
+    let items = if block_drops {
+        match world.get_loot_table(&key) {
+            Some(handle @ crate::world::loot::LootTableHandle::Dynamic(_)) => {
+                let seed: i64 = rand::random();
+                Some(crate::world::loot::generate_loot_from_handle(
+                    &handle, seed, &params,
+                ))
             }
-            if !event.cancelled {
-                for stack in event.items {
-                    world.drop_stack(pos, stack);
-                }
+            _ => block
+                .loot_table
+                .as_ref()
+                .map(|loot_table| loot_table.get_loot(params.clone())),
+        }
+    } else {
+        None
+    };
+
+    if let Some(items) = items
+        && !items.is_empty()
+    {
+        let mut event = crate::plugin::block::block_drop_item::BlockDropItemEvent {
+            block_pos: *pos,
+            world: world.clone(),
+            player: None,
+            items,
+            cancelled: false,
+        };
+        if let Some(server) = world.server.upgrade() {
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        if !event.cancelled {
+            for stack in event.items {
+                world.drop_stack(pos, stack);
             }
         }
     }

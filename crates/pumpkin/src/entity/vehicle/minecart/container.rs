@@ -107,16 +107,22 @@ impl MinecartInventory {
         let Some((loot_table, seed)) = loot_table else {
             return;
         };
-        let Some(table) = get_chest_loot_table(&loot_table) else {
-            *self
-                .loot_table
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((loot_table, seed));
-            return;
-        };
-
         let inventory: Arc<dyn Inventory> = self.clone();
-        fill_chest_inventory(&inventory, table, seed);
+        // Chest tables (e.g. `minecraft:chests/abandoned_mineshaft`) are only
+        // covered by the chest lookup in the generated data, so try that
+        // first; fall back to the upstream handle lookup for other tables.
+        if let Some(table) = get_chest_loot_table(&loot_table) {
+            fill_chest_inventory(&inventory, table, seed);
+            return;
+        }
+        if let Some(table) = crate::world::loot::get_loot_table(&loot_table) {
+            crate::world::loot::fill_chest_inventory_handle(&inventory, &table, seed);
+            return;
+        }
+        *self
+            .loot_table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((loot_table, seed));
     }
 }
 

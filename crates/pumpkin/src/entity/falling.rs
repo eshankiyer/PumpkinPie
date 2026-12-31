@@ -1,4 +1,5 @@
 use crossbeam::atomic::AtomicCell;
+use pumpkin_data::Block;
 use pumpkin_data::BlockDirection;
 use pumpkin_data::BlockState;
 use pumpkin_data::BlockStateId;
@@ -7,9 +8,11 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::world::WorldEvent;
-use pumpkin_data::{Block, tag, tag::Taggable};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_protocol::bedrock::client::CUpdateBlock;
+use pumpkin_protocol::java::client::play::CBlockUpdate;
 use pumpkin_util::GameMode;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::generation::structure::template::{BlockStateResolver, PaletteEntry};
@@ -320,6 +323,13 @@ impl FallingEntity {
                 current_state,
             );
             world.set_block_state(pos, final_state_id, BlockFlags::NOTIFY_ALL);
+            // block updates to watchers before the despawn, else a invisible block gap until the tick flush.
+            let placed = world.get_block_state_id(pos);
+            world.send_to_tracking_players_editioned(
+                entity,
+                &CBlockUpdate::new(*pos, i32::from(placed.as_u16()).into()),
+                &CUpdateBlock::new(*pos, BlockState::to_be_network_id(placed)),
+            );
             Self::play_land_sound(world, pos, falling_block);
             entity.remove();
 
@@ -524,11 +534,6 @@ impl EntityBase for FallingEntity {
         entity
             .velocity
             .store(velo.multiply(air_drag, air_drag, air_drag));
-
-        if entity.velocity_dirty.swap(false, Ordering::SeqCst) {
-            entity.send_pos_rot();
-            entity.send_velocity();
-        }
     }
 
     fn init_data_tracker(&self) {
@@ -566,6 +571,11 @@ impl EntityBase for FallingEntity {
 
     fn get_gravity(&self) -> f64 {
         0.04
+    }
+
+    // TODO: Bedrock spawn metadata lacks the block variant (renders grey while falling)
+    fn bedrock_y_offset(&self) -> f64 {
+        0.49
     }
 
     fn cast_any(&self) -> &dyn std::any::Any {
