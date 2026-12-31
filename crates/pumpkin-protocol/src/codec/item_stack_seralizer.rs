@@ -189,12 +189,17 @@ fn serialize_item_cost_with_id(
     Ok(())
 }
 
-fn read_component_id(read: &mut impl NetworkReadExt) -> Result<DataComponent, ReadingError> {
+fn read_component_id(
+    read: &mut impl NetworkReadExt,
+    version: JavaMinecraftVersion,
+) -> Result<DataComponent, ReadingError> {
     let id_val = read.get_var_int()?.0;
     let id_u8 = id_val
         .try_into()
         .map_err(|_| ReadingError::Message(format!("Invalid component ID: {id_val}")))?;
-    DataComponent::try_from_id(id_u8)
+    // Remap before decoding: the wire id is in the client's version, and the
+    // payload codec depends on the (native) component type.
+    DataComponent::try_from_id(remap_data_component_type_id_from_version(id_u8, version))
         .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))
 }
 
@@ -256,8 +261,9 @@ fn decode_component(
 
 fn read_length_prefixed_component(
     read: &mut impl NetworkReadExt,
+    version: JavaMinecraftVersion,
 ) -> Result<(DataComponent, Box<dyn DataComponentImpl>), ReadingError> {
-    let id = read_component_id(read)?;
+    let id = read_component_id(read, version)?;
     let byte_len = read.get_var_int()?.0;
     let byte_len: usize = byte_len
         .try_into()
@@ -414,14 +420,7 @@ impl ItemStackSerializer<'_> {
         version: &JavaMinecraftVersion,
     ) -> Result<ItemStackSerializer<'static>, ReadingError> {
         if *version >= JavaMinecraftVersion::V_1_21_5 {
-            let serializer = Self::read_length_prefixed_optional(read)?;
-            if *version < JavaMinecraftVersion::V_26_2 {
-                Ok(ItemStackSerializer(Cow::Owned(
-                    serializer.to_stack_for_version(version),
-                )))
-            } else {
-                Ok(serializer)
-            }
+            Self::read_length_prefixed_optional_with_version(read, *version)
         } else {
             Self::read_with_version(read, version)
         }
@@ -536,6 +535,13 @@ impl ItemStackSerializer<'_> {
     pub fn read_length_prefixed_optional(
         read: &mut impl NetworkReadExt,
     ) -> Result<ItemStackSerializer<'static>, ReadingError> {
+        Self::read_length_prefixed_optional_with_version(read, JavaMinecraftVersion::V_26_2)
+    }
+
+    pub fn read_length_prefixed_optional_with_version(
+        read: &mut impl NetworkReadExt,
+        version: JavaMinecraftVersion,
+    ) -> Result<ItemStackSerializer<'static>, ReadingError> {
         const MAX_COMPONENTS: i32 = 256;
 
         let item_count = read.get_var_int()?;
@@ -568,12 +574,12 @@ impl ItemStackSerializer<'_> {
         let mut patch = Vec::with_capacity(total_components as usize);
 
         for _ in 0..num_to_add {
-            let (id, component_impl) = read_length_prefixed_component(read)?;
+            let (id, component_impl) = read_length_prefixed_component(read, version)?;
             patch.push((id, Some(component_impl)));
         }
 
         for _ in 0..num_to_remove {
-            patch.push((read_component_id(read)?, None));
+            patch.push((read_component_id(read, version)?, None));
         }
 
         let item_id_u16 = item_id
@@ -584,7 +590,8 @@ impl ItemStackSerializer<'_> {
         Ok(ItemStackSerializer(Cow::Owned(
             ItemStack::new_with_component(
                 item_count_u8,
-                Item::from_id(item_id_u16).unwrap_or(&Item::AIR),
+                Item::from_id(remap_item_id_from_version(item_id_u16, version))
+                    .unwrap_or(&Item::AIR),
                 patch,
             ),
         )))
@@ -713,25 +720,6 @@ impl ItemStackSerializer<'_> {
     #[must_use]
     pub fn to_stack(self) -> ItemStack {
         self.0.into_owned()
-    }
-
-    #[must_use]
-    pub fn to_stack_for_version(self, version: &JavaMinecraftVersion) -> ItemStack {
-        let mut stack = self.0.into_owned();
-        if *version < JavaMinecraftVersion::V_26_2 {
-            stack.item = Item::from_id(remap_item_id_from_version(stack.item.id, *version))
-                .unwrap_or(&Item::AIR);
-            let mut patch = Vec::new();
-            for (id, data) in stack.patch {
-                if let Some(native_id) = DataComponent::try_from_id(
-                    remap_data_component_type_id_from_version(id.to_id(), *version),
-                ) {
-                    patch.push((native_id, data));
-                }
-            }
-            stack.patch = patch;
-        }
-        stack
     }
 }
 
@@ -1201,6 +1189,49 @@ mod tests {
         assert_eq!(cursor.get_var_int().unwrap().0, 1);
         // SalmonSize: native 87 -> 26.1 id 86.
         assert_eq!(cursor.get_var_int().unwrap().0, 86);
+    }
+
+    #[test]
+    fn read_untrusted_length_prefixed_remaps_26_1_ids_before_decoding() {
+        // A 26.1 client writes a salmon bucket (wire id 1021, native 1048)
+        // with a `lock` component (wire id 78, native 79). Decoding the wire
+        // id as a native id would treat it as `sulfur_cube_content`, whose
+        // payload codec rejects the lock compound, so the stack must be
+        // remapped before the component payload is decoded.
+        use pumpkin_data::data_component_impl::LockImpl;
+        use pumpkin_nbt::compound::NbtCompound;
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![(
+                DataComponent::Lock,
+                Some(
+                    LockImpl {
+                        predicate: NbtCompound::new(),
+                    }
+                    .to_dyn(),
+                ),
+            )],
+        );
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(stack))
+            .write_length_prefixed_with_version(&mut out, &JavaMinecraftVersion::V_26_1)
+            .unwrap();
+        let mut cursor = Cursor::new(out.clone());
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1021); // salmon bucket in 26.1
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 0);
+        assert_eq!(cursor.get_var_int().unwrap().0, 78); // lock in 26.1
+
+        let read = ItemStackSerializer::read_untrusted_with_version(
+            &mut Cursor::new(out),
+            &JavaMinecraftVersion::V_26_1,
+        )
+        .unwrap()
+        .to_stack();
+        assert_eq!(read.item.id, Item::SALMON_BUCKET.id);
+        assert!(read.patch.iter().any(|(id, _)| *id == DataComponent::Lock));
     }
 
     #[test]
