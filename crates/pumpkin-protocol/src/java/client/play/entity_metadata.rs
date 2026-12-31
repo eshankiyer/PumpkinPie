@@ -632,8 +632,13 @@ mod tests {
             MetaDataType::CAT_SOUND_VARIANT.id(JavaMinecraftVersion::V_26_2),
             22
         );
-        // Versions without a per-version table resolve to -1 as well.
-        assert_eq!(MetaDataType::INT.id(JavaMinecraftVersion::V_1_20), -1);
+        // Versions without a per-version table still get the core serializers
+        // whose id is identical in every tabled version (e.g. INT is 1 in
+        // 1.21 through 26.2), while types whose id varies resolve to -1 so
+        // `Metadata::write` skips them instead of guessing an id.
+        assert_eq!(MetaDataType::INT.id(JavaMinecraftVersion::V_1_20), 1);
+        assert_eq!(MetaDataType::BYTE.id(JavaMinecraftVersion::V_1_20), 0);
+        assert_eq!(MetaDataType::POSE.id(JavaMinecraftVersion::V_1_20), -1);
     }
 
     #[test]
