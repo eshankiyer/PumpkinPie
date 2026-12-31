@@ -1,4 +1,6 @@
 use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_type_id_remap::remap_data_component_type_id_from_version;
+use pumpkin_data::item_id_remap::remap_item_id_from_version;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::packet::clientbound::play::MERCHANT_OFFERS;
 use pumpkin_macros::java_packet;
@@ -266,11 +268,11 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
         let mut offers = Vec::with_capacity(offers_count);
         for _ in 0..offers_count {
             let (base_cost_a, output, cost_b) = if *version >= JavaMinecraftVersion::V_1_20_5 {
-                let base_cost_a = read_item_cost(bytebuf)?;
+                let base_cost_a = read_item_cost(bytebuf, version)?;
                 let output = ItemStackSerializer::read_with_version(bytebuf, version)?;
                 let has_cost_b = bytebuf.get_bool()?;
                 let cost_b = if has_cost_b {
-                    Some(read_item_cost(bytebuf)?)
+                    Some(read_item_cost(bytebuf, version)?)
                 } else {
                     None
                 };
@@ -338,15 +340,22 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
     }
 }
 
-fn read_item_cost(bytebuf: &mut &[u8]) -> Result<ItemStackSerializer<'static>, ReadingError> {
+fn read_item_cost(
+    bytebuf: &mut &[u8],
+    version: &JavaMinecraftVersion,
+) -> Result<ItemStackSerializer<'static>, ReadingError> {
     const MAX_COMPONENTS: i32 = 256;
 
     // Vanilla `MerchantOffer.createFromStream` delegates these fields to the ItemCost codec
     // (`MerchantOffer.java:251-254`); the packet then continues with the result and optional
     // second cost (`ClientboundMerchantOffersPacket.java:31-37`).
+    // Wire ids are in the client's version: remap before decoding, as the
+    // other versioned item-stack reads do, so pre-26.2 ids are not taken
+    // for native 26.2 ids.
     let item_id = bytebuf.get_var_int()?.0;
     let item_id = u16::try_from(item_id)
         .map_err(|_| ReadingError::Message("Invalid item cost item id".into()))?;
+    let item_id = remap_item_id_from_version(item_id, *version);
     let count = bytebuf.get_var_int()?.0;
     let count =
         u8::try_from(count).map_err(|_| ReadingError::Message("Invalid item cost count".into()))?;
@@ -362,7 +371,11 @@ fn read_item_cost(bytebuf: &mut &[u8]) -> Result<ItemStackSerializer<'static>, R
         let component_id = bytebuf.get_var_int()?.0;
         let component_id = u32::try_from(component_id)
             .map_err(|_| ReadingError::Message("Invalid item cost component id".into()))?;
-        let component_id = DataComponent::try_from_id(component_id as u8).ok_or_else(|| {
+        let component_id = DataComponent::try_from_id(remap_data_component_type_id_from_version(
+            component_id as u8,
+            *version,
+        ))
+        .ok_or_else(|| {
             ReadingError::Message(format!("Unknown item cost component ID: {component_id}"))
         })?;
         patch.push((component_id, Some(deserialize(component_id, bytebuf)?)));
@@ -381,8 +394,8 @@ mod tests {
     use pumpkin_data::{
         data_component::DataComponent,
         data_component_impl::{
-            DataComponentImpl, DyedColorImpl, ItemNameImpl, MapIdImpl, SuspiciousStewEffect,
-            SuspiciousStewEffectsImpl,
+            DataComponentImpl, DyedColorImpl, ItemNameImpl, MapIdImpl, SalmonSizeImpl,
+            SuspiciousStewEffect, SuspiciousStewEffectsImpl,
         },
         item::Item,
         item_stack::ItemStack,
@@ -460,6 +473,48 @@ mod tests {
             read_back.offers[0].base_cost_a.0.patch[0].0,
             DataComponent::ItemName
         ));
+    }
+
+    #[test]
+    fn merchant_item_cost_read_remaps_26_1_ids_back_to_native() {
+        // A 26.1 client writes a salmon bucket (wire id 1021, native 1048)
+        // with a `salmon_size` component (wire id 86, native 87). Decoding
+        // those wire ids as native ids would give the wrong item and
+        // component, so `read_item_cost` must remap before decoding.
+        let mut trade = offer();
+        trade.base_cost_a = ItemStackSerializer(Cow::Owned(ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![(
+                DataComponent::SalmonSize,
+                Some(
+                    SalmonSizeImpl {
+                        value: Cow::Borrowed("large"),
+                    }
+                    .to_dyn(),
+                ),
+            )],
+        )));
+        let version = JavaMinecraftVersion::V_26_1;
+        let packet = CMerchantOffers::new(VarInt(1), vec![trade], VarInt(1), VarInt(0), true, true);
+        let mut bytes = Vec::new();
+        packet.write_packet_data(&mut bytes, &version).unwrap();
+
+        let read_back =
+            <CMerchantOffers as crate::ServerPacket>::read(&mut bytes.as_slice(), &version)
+                .unwrap();
+        assert_eq!(
+            read_back.offers[0].base_cost_a.0.item.id,
+            Item::SALMON_BUCKET.id
+        );
+        assert!(
+            read_back.offers[0]
+                .base_cost_a
+                .0
+                .patch
+                .iter()
+                .any(|(id, _)| { *id == DataComponent::SalmonSize })
+        );
     }
 
     #[test]
