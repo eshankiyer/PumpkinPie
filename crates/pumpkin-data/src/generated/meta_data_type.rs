@@ -579,7 +579,22 @@ impl MetaDataType {
             pumpkin_util::version::JavaMinecraftVersion::V_1_21_11 => self.v1_21_11,
             pumpkin_util::version::JavaMinecraftVersion::V_26_1 => self.v26_1,
             pumpkin_util::version::JavaMinecraftVersion::V_26_2 => self.v26_2,
-            _ => -1i32,
+            _ => {
+                if self.v1_21 == self.v1_21_2
+                    && self.v1_21 == self.v1_21_4
+                    && self.v1_21 == self.v1_21_5
+                    && self.v1_21 == self.v1_21_6
+                    && self.v1_21 == self.v1_21_7
+                    && self.v1_21 == self.v1_21_9
+                    && self.v1_21 == self.v1_21_11
+                    && self.v1_21 == self.v26_1
+                    && self.v1_21 == self.v26_2
+                {
+                    self.v1_21
+                } else {
+                    -1i32
+                }
+            }
         }
     }
 }

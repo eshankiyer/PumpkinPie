@@ -61,6 +61,22 @@ pub fn build() -> TokenStream {
 
     let mut structure = TokenStream::new();
     let mut to_id_arms = TokenStream::new();
+    // For versions without a table (e.g. pre-1.21 clients), only types whose id is
+    // identical in every tabled version can be reported safely: those are the core
+    // serializers registered first in every version. Types that vary or were
+    // introduced later keep the `-1` "skip" sentinel instead of guessing an id.
+    let mut fallback_check = TokenStream::new();
+    let first_field = assets
+        .first()
+        .map(|(ver, _)| ver.to_field_ident())
+        .expect("at least one meta_data_type asset");
+    for (ver, _) in assets.iter().skip(1) {
+        let field_ident = ver.to_field_ident();
+        fallback_check.extend(quote! {
+            && self.#first_field == self.#field_ident
+        });
+    }
+    fallback_check = quote! { self.#first_field #fallback_check };
     for (ver, _) in &assets {
         let field_ident = ver.to_field_ident();
         structure.extend(quote! {
@@ -120,7 +136,13 @@ pub fn build() -> TokenStream {
             pub const fn id(&self, version: pumpkin_util::version::JavaMinecraftVersion) -> i32 {
                 match version {
                     #to_id_arms
-                    _ => -1i32,
+                    _ => {
+                        if #fallback_check {
+                            self.#first_field
+                        } else {
+                            -1i32
+                        }
+                    }
                 }
             }
         }

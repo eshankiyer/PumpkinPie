@@ -268,11 +268,11 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
         let mut offers = Vec::with_capacity(offers_count);
         for _ in 0..offers_count {
             let (base_cost_a, output, cost_b) = if *version >= JavaMinecraftVersion::V_1_20_5 {
-                let base_cost_a = read_item_cost(bytebuf, version)?;
+                let base_cost_a = read_item_cost(bytebuf, *version)?;
                 let output = ItemStackSerializer::read_with_version(bytebuf, version)?;
                 let has_cost_b = bytebuf.get_bool()?;
                 let cost_b = if has_cost_b {
-                    Some(read_item_cost(bytebuf, version)?)
+                    Some(read_item_cost(bytebuf, *version)?)
                 } else {
                     None
                 };
@@ -342,7 +342,7 @@ impl<'a> crate::ServerPacket<'a> for CMerchantOffers {
 
 fn read_item_cost(
     bytebuf: &mut &[u8],
-    version: &JavaMinecraftVersion,
+    version: JavaMinecraftVersion,
 ) -> Result<ItemStackSerializer<'static>, ReadingError> {
     const MAX_COMPONENTS: i32 = 256;
 
@@ -355,7 +355,7 @@ fn read_item_cost(
     let item_id = bytebuf.get_var_int()?.0;
     let item_id = u16::try_from(item_id)
         .map_err(|_| ReadingError::Message("Invalid item cost item id".into()))?;
-    let item_id = remap_item_id_from_version(item_id, *version);
+    let item_id = remap_item_id_from_version(item_id, version);
     let count = bytebuf.get_var_int()?.0;
     let count =
         u8::try_from(count).map_err(|_| ReadingError::Message("Invalid item cost count".into()))?;
@@ -373,7 +373,7 @@ fn read_item_cost(
             .map_err(|_| ReadingError::Message("Invalid item cost component id".into()))?;
         let component_id = DataComponent::try_from_id(remap_data_component_type_id_from_version(
             component_id as u8,
-            *version,
+            version,
         ))
         .ok_or_else(|| {
             ReadingError::Message(format!("Unknown item cost component ID: {component_id}"))

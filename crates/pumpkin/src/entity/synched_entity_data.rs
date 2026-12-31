@@ -326,6 +326,19 @@ mod test {
         );
     }
 
+    /// Versions without a `meta_data_type` table (pre-1.21) still get the core
+    /// serializers whose id is identical in every tabled version, while types
+    /// whose id varies across versions are skipped (`-1`) rather than guessed.
+    #[test]
+    fn untabled_versions_keep_stable_core_ids_only() {
+        use pumpkin_data::meta_data_type::MetaDataType;
+
+        assert_eq!(MetaDataType::BYTE.id(JavaMinecraftVersion::V_1_20_5), 0);
+        assert_eq!(MetaDataType::INT.id(JavaMinecraftVersion::V_1_20_5), 1);
+        assert_eq!(MetaDataType::POSE.id(JavaMinecraftVersion::V_1_20_5), -1);
+        assert_eq!(MetaDataType::BYTE.id(JavaMinecraftVersion::V_26_2), 0);
+    }
+
     /// A value still at the default the client assumes is not sent.
     #[test]
     fn default_values_are_not_serialized() {
