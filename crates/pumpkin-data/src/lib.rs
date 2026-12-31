@@ -124,6 +124,11 @@ pub mod data_component_impl;
 #[path = "generated/attributes.rs"]
 pub mod attributes;
 
+#[cfg(feature = "attributes")]
+#[rustfmt::skip]
+#[path = "generated/attribute_id_remap.rs"]
+pub mod attribute_id_remap;
+
 #[cfg(feature = "tracked_data")]
 #[rustfmt::skip]
 #[path = "generated/tracked_data.rs"]
