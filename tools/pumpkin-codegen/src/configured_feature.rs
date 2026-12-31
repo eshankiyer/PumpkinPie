@@ -4,7 +4,7 @@ use quote::{format_ident, quote};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::placed_feature::{
     uniform_int_default, value_to_block_direction, value_to_block_predicate, value_to_block_state,
@@ -12,16 +12,43 @@ use crate::placed_feature::{
     value_to_int_provider_or,
 };
 
+/// Candidate locations for the configured-feature JSON files, in preference order.
+///
+/// Upstream renamed `worldgen/configured_feature` to `worldgen/feature` (26.3+),
+/// but this fork still ships the 26.2 datapack under `worldgen/configured_feature`.
+/// Accept either so regeneration works against both layouts.
+const CONFIGURED_FEATURE_DIRS: &[&str] = &[
+    "../../assets/datapack/data/minecraft/worldgen/feature",
+    "../../assets/datapack/data/minecraft/worldgen/configured_feature",
+];
+
+fn pick_configured_features_dir<'a>(
+    candidates: &[&'a str],
+    is_dir: impl Fn(&Path) -> bool,
+) -> Option<&'a str> {
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| is_dir(Path::new(candidate)))
+}
+
+fn configured_features_dir() -> PathBuf {
+    pick_configured_features_dir(CONFIGURED_FEATURE_DIRS, Path::is_dir)
+        .map(Path::new)
+        .map(Path::to_path_buf)
+        .expect("Missing worldgen/feature or worldgen/configured_feature directory")
+}
+
 fn load_configured_features() -> BTreeMap<String, Value> {
-    let dir = Path::new("../../assets/datapack/data/minecraft/worldgen/feature");
+    let dir = configured_features_dir();
     let mut map = BTreeMap::new();
-    collect_configured_features(dir, "", &mut map);
+    collect_configured_features(&dir, "", &mut map);
     map
 }
 
 fn collect_configured_features(dir: &Path, prefix: &str, map: &mut BTreeMap<String, Value>) {
     let mut entries: Vec<_> = fs::read_dir(dir)
-        .expect("Missing worldgen/feature directory")
+        .expect("Missing configured feature directory")
         .flatten()
         .collect();
     entries.sort_by_key(|e| e.path());
@@ -1993,5 +2020,56 @@ fn value_to_placement_modifier_cf(v: &Value) -> TokenStream {
             quote! { PlacementModifier::EnvironmentScan(EnvironmentScanPlacementModifier { direction_of_search: #dir, target_condition: #tc, allowed_search_condition: #asc, max_steps: #steps }) }
         }
         _ => quote! { PlacementModifier::Biome(BiomePlacementModifier) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CONFIGURED_FEATURE_DIRS, configured_features_dir, pick_configured_features_dir};
+
+    #[test]
+    fn prefers_upstream_feature_dir_when_both_exist() {
+        assert_eq!(
+            pick_configured_features_dir(CONFIGURED_FEATURE_DIRS, |_| true),
+            Some(CONFIGURED_FEATURE_DIRS[0])
+        );
+    }
+
+    #[test]
+    fn falls_back_to_configured_feature_dir() {
+        // Only the fork's 26.2 layout exists.
+        assert_eq!(
+            pick_configured_features_dir(CONFIGURED_FEATURE_DIRS, |path| {
+                path.ends_with("worldgen/configured_feature")
+            }),
+            Some(CONFIGURED_FEATURE_DIRS[1])
+        );
+    }
+
+    #[test]
+    fn no_configured_features_dir_when_neither_exists() {
+        assert_eq!(
+            pick_configured_features_dir(CONFIGURED_FEATURE_DIRS, |_| false),
+            None
+        );
+    }
+
+    #[test]
+    fn resolved_configured_features_dir_exists_and_contains_json() {
+        let dir = configured_features_dir();
+        assert!(
+            dir.is_dir(),
+            "resolved dir does not exist: {}",
+            dir.display()
+        );
+        let has_json = std::fs::read_dir(&dir)
+            .expect("failed to read resolved configured feature dir")
+            .flatten()
+            .any(|entry| entry.path().extension().is_some_and(|ext| ext == "json"));
+        assert!(
+            has_json,
+            "resolved dir contains no JSON files: {}",
+            dir.display()
+        );
     }
 }
