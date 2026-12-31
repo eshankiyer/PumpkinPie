@@ -106,6 +106,16 @@ pub mod smithing;
 #[path = "generated/data_component.rs"]
 pub mod data_component;
 
+#[cfg(feature = "item")]
+#[rustfmt::skip]
+#[path = "generated/item_id_remap.rs"]
+pub mod item_id_remap;
+
+#[cfg(feature = "data_component")]
+#[rustfmt::skip]
+#[path = "generated/data_component_type_id_remap.rs"]
+pub mod data_component_type_id_remap;
+
 #[cfg(feature = "data_component")]
 pub mod data_component_impl;
 

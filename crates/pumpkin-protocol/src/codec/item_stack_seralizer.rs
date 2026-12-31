@@ -5,7 +5,12 @@ use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
     CustomDataImpl, CustomNameImpl, DataComponentImpl, ItemNameImpl,
 };
+use pumpkin_data::data_component_type_id_remap::{
+    data_component_exists_in_version, remap_data_component_type_id_for_version,
+    remap_data_component_type_id_from_version,
+};
 use pumpkin_data::item::Item;
+use pumpkin_data::item_id_remap::{remap_item_id_for_version, remap_item_id_from_version};
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_util::text::TextComponent;
@@ -17,10 +22,19 @@ use std::io::Cursor;
 pub struct ItemStackSerializer<'a>(pub Cow<'a, ItemStack>);
 
 fn item_component_counts(stack: &ItemStack) -> (u8, u8) {
+    item_component_counts_for_version(stack, JavaMinecraftVersion::V_26_2)
+}
+
+/// Component counts for `version`, skipping components that do not exist
+/// in that version (e.g. `SulfurCubeContent` for 26.1 clients).
+fn item_component_counts_for_version(stack: &ItemStack, version: JavaMinecraftVersion) -> (u8, u8) {
     let mut to_add = 0u8;
     let mut to_remove = 0u8;
 
-    for (_, data) in &stack.patch {
+    for (id, data) in &stack.patch {
+        if !data_component_exists_in_version(id.to_id(), version) {
+            continue;
+        }
         if data.is_none() {
             to_remove += 1;
         } else {
@@ -408,7 +422,7 @@ impl ItemStackSerializer<'_> {
 
     pub fn read_template0(
         read: &mut impl NetworkReadExt,
-        _version: &JavaMinecraftVersion,
+        version: &JavaMinecraftVersion,
     ) -> Result<ItemStackSerializer<'static>, ReadingError> {
         const MAX_COMPONENTS: i32 = 256;
 
@@ -419,6 +433,9 @@ impl ItemStackSerializer<'_> {
             .0
             .try_into()
             .map_err(|_| ReadingError::Message("Invalid item id!".into()))?;
+        // Template0 is only used for >= 26.1; translate 26.1 ids back to
+        // native 26.2 ids (identity for 26.2 and any other version).
+        let item_id_u16 = remap_item_id_from_version(item_id_u16, *version);
         let item = Item::from_id(item_id_u16).unwrap_or(&Item::AIR);
 
         let num_to_add = read.get_var_int()?.0;
@@ -442,8 +459,11 @@ impl ItemStackSerializer<'_> {
 
         for _ in 0..num_to_add {
             let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
+            let id = DataComponent::try_from_id(remap_data_component_type_id_from_version(
+                id_val as u8,
+                *version,
+            ))
+            .ok_or_else(|| ReadingError::Message(format!("Unknown component ID: {id_val}")))?;
 
             let component_impl = if id == DataComponent::CustomData {
                 CustomDataImpl::deserialize(read)?.to_dyn()
@@ -455,8 +475,11 @@ impl ItemStackSerializer<'_> {
 
         for _ in 0..num_to_remove {
             let id_val = read.get_var_int()?.0;
-            let id = DataComponent::try_from_id(id_val as u8)
-                .ok_or_else(|| ReadingError::Message("Unknown component ID".into()))?;
+            let id = DataComponent::try_from_id(remap_data_component_type_id_from_version(
+                id_val as u8,
+                *version,
+            ))
+            .ok_or_else(|| ReadingError::Message("Unknown component ID".into()))?;
             patch.push((id, None));
         }
 
@@ -607,29 +630,39 @@ impl ItemStackSerializer<'_> {
     pub fn write_template0(
         &self,
         write: &mut impl NetworkWriteExt,
-        _version: &JavaMinecraftVersion,
+        version: &JavaMinecraftVersion,
     ) -> Result<(), WritingError> {
         if self.0.is_empty() {
             return Err(WritingError::Message(
                 "Can't write empty item stack template".into(),
             ));
         }
-        let (to_add, to_remove) = item_component_counts(self.0.as_ref());
-        write.put_var_int(&VarInt::from(self.0.item.id))?;
+        // Template0 is only used for >= 26.1; remap native 26.2 ids for
+        // 26.1 clients (identity for 26.2 and any other version).
+        let item_id = remap_item_id_for_version(self.0.item.id, *version);
+        let (to_add, to_remove) = item_component_counts_for_version(self.0.as_ref(), *version);
+        write.put_var_int(&VarInt::from(item_id))?;
         write.put_var_int(&VarInt::from(self.0.item_count))?;
         write.put_var_int(&VarInt::from(to_add))?;
         write.put_var_int(&VarInt::from(to_remove))?;
 
         for (id, data) in &self.0.patch {
             if let Some(data) = data {
-                write.put_var_int(&VarInt(i32::from(id.to_id())))?;
+                if !data_component_exists_in_version(id.to_id(), *version) {
+                    continue;
+                }
+                write.put_var_int(&VarInt(i32::from(
+                    remap_data_component_type_id_for_version(id.to_id(), *version),
+                )))?;
                 serialize(*id, data.as_ref(), write)?;
             }
         }
 
         for (id, data) in &self.0.patch {
-            if data.is_none() {
-                write.put_var_int(&VarInt(i32::from(id.to_id())))?;
+            if data.is_none() && data_component_exists_in_version(id.to_id(), *version) {
+                write.put_var_int(&VarInt(i32::from(
+                    remap_data_component_type_id_for_version(id.to_id(), *version),
+                )))?;
             }
         }
 
@@ -918,5 +951,91 @@ mod tests {
                 u32::from(DataComponent::SalmonSize.to_id())
             );
         }
+    }
+
+    fn write_salmon_bucket_template(version: JavaMinecraftVersion) -> Vec<u8> {
+        let size = SalmonSizeImpl {
+            value: Cow::Borrowed("large"),
+        };
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![
+                (DataComponent::SalmonSize, Some(size.to_dyn())),
+                (DataComponent::MaxStackSize, None),
+            ],
+        );
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(stack))
+            .write_template0(&mut out, &version)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn template0_remaps_item_and_component_ids_for_26_1() {
+        let mut cursor = Cursor::new(write_salmon_bucket_template(JavaMinecraftVersion::V_26_1));
+        // Salmon bucket: native 26.2 id 1048 -> 26.1 id 1021.
+        assert_eq!(cursor.get_var_int().unwrap().0, 1021);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        // SalmonSize: native 87 -> 26.1 id 86.
+        assert_eq!(cursor.get_var_int().unwrap().0, 86);
+    }
+
+    #[test]
+    fn template0_keeps_native_ids_for_26_2() {
+        let mut cursor = Cursor::new(write_salmon_bucket_template(JavaMinecraftVersion::V_26_2));
+        assert_eq!(cursor.get_var_int().unwrap().0, 1048);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 87);
+    }
+
+    #[test]
+    fn template0_filters_components_new_in_26_2_for_26_1() {
+        // SulfurCubeContent (id 78) does not exist in 26.1: a removal of it
+        // must be dropped, not written with a native id a 26.1 client
+        // would decode as a different component.
+        let stack = ItemStack::new_with_component(
+            1,
+            &Item::SALMON_BUCKET,
+            vec![
+                (DataComponent::SulfurCubeContent, None),
+                (DataComponent::MaxStackSize, None),
+            ],
+        );
+        let mut out = Vec::new();
+        ItemStackSerializer(Cow::Owned(stack))
+            .write_template0(&mut out, &JavaMinecraftVersion::V_26_1)
+            .unwrap();
+        let mut cursor = Cursor::new(out);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1021);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(cursor.get_var_int().unwrap().0, 0);
+        assert_eq!(cursor.get_var_int().unwrap().0, 1);
+        assert_eq!(
+            cursor.get_var_int().unwrap().0,
+            i32::from(DataComponent::MaxStackSize.to_id())
+        );
+    }
+
+    #[test]
+    fn template0_read_remaps_26_1_ids_back_to_native() {
+        let bytes = write_salmon_bucket_template(JavaMinecraftVersion::V_26_1);
+        let read = ItemStackSerializer::read_template0(
+            &mut Cursor::new(bytes),
+            &JavaMinecraftVersion::V_26_1,
+        )
+        .unwrap()
+        .to_stack();
+        assert_eq!(read.item.id, Item::SALMON_BUCKET.id);
+        assert!(
+            read.patch
+                .iter()
+                .any(|(id, _)| *id == DataComponent::SalmonSize)
+        );
     }
 }
