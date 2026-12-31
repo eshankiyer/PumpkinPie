@@ -47,8 +47,11 @@ fn rotate_entity(
 ) {
     let entity = target.get_entity();
     // `RotateCommand` delegates to `Entity.forceSetRotation` (`RotateCommand.java:66-70`),
-    // which changes only rotation and lets the normal entity update broadcast it.
+    // which changes only rotation. Broadcast it immediately: the entity tracker's
+    // `update_all` skips players, so a player target would otherwise keep its old
+    // facing for viewers until its next client rotation packet overwrites the value.
     entity.force_set_rotation(yaw, is_yaw_relative, pitch, is_pitch_relative);
+    entity.send_rotation();
 }
 
 fn send_success_message(context: &CommandContext, target: &dyn EntityBase) {

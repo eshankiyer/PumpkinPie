@@ -44,9 +44,9 @@ use pumpkin_protocol::{
     codec::var_int::VarInt,
     codec::var_ulong::VarULong,
     java::client::play::{
-        AttributeModifier as JavaAttributeModifier, CEntityPositionSync, CEntityVelocity,
+        AttributeModifier as JavaAttributeModifier, CEntityPositionSync, CEntityVelocity, CHeadRot,
         CPlayerPosition, CSetEntityLink, CSetEntityMetadata, CSetEquipment, CSetPassengers,
-        CSpawnEntity, CUpdateAttributes, Metadata, MetadataSerializer,
+        CSpawnEntity, CUpdateAttributes, CUpdateEntityRot, Metadata, MetadataSerializer,
         Property as JavaAttributeProperty,
     },
     ser::NetworkWriteExt,
@@ -1994,6 +1994,23 @@ fn forced_rotation(
         x_rot
     };
     (yaw, pitch.clamp(-90.0, 90.0))
+}
+
+/// Whether `send_rotation` must send the rotation packet and/or the head-yaw packet,
+/// given the packed values and the values last sent to tracking players.
+#[must_use]
+const fn rotation_updates_needed(
+    yaw: u8,
+    pitch: u8,
+    head_yaw: u8,
+    last_sent_yaw: u8,
+    last_sent_pitch: u8,
+    last_sent_head_yaw: u8,
+) -> (bool, bool) {
+    (
+        yaw != last_sent_yaw || pitch != last_sent_pitch,
+        head_yaw != last_sent_head_yaw,
+    )
 }
 
 /// Vanilla `Entity.absSnapTo` clamps absolute teleport coordinates before updating the entity
@@ -4497,6 +4514,45 @@ impl Entity {
         self.yaw.store(yaw);
         self.head_yaw.store(yaw);
         self.set_pitch(pitch);
+    }
+
+    /// Broadcasts the current packed rotation and head yaw to the players tracking
+    /// this entity, skipping either packet when its packed value was already sent.
+    /// Updating `last_sent_*` here keeps the entity tracker's `send_changes` from
+    /// re-sending the same rotation, and covers players, whom `update_all` skips.
+    pub fn send_rotation(&self) {
+        let yaw = pack_degrees(self.yaw.load());
+        let pitch = pack_degrees(self.pitch.load());
+        let head_yaw = pack_degrees(self.head_yaw.load());
+        let (send_rot, send_head) = rotation_updates_needed(
+            yaw,
+            pitch,
+            head_yaw,
+            self.last_sent_yaw.load(Relaxed),
+            self.last_sent_pitch.load(Relaxed),
+            self.last_sent_head_yaw.load(Relaxed),
+        );
+        if !send_rot && !send_head {
+            return;
+        }
+        let world = self.world.load();
+        if send_rot {
+            self.last_sent_yaw.store(yaw, Relaxed);
+            self.last_sent_pitch.store(pitch, Relaxed);
+            world.send_to_tracking_players(
+                self,
+                &CUpdateEntityRot::new(
+                    VarInt(self.entity_id),
+                    yaw,
+                    pitch,
+                    self.on_ground.load(Relaxed),
+                ),
+            );
+        }
+        if send_head {
+            self.last_sent_head_yaw.store(head_yaw, Relaxed);
+            world.send_to_tracking_players(self, &CHeadRot::new(VarInt(self.entity_id), head_yaw));
+        }
     }
 
     pub fn set_pitch(&self, pitch: f32) {
@@ -7357,7 +7413,7 @@ mod piston_movement_tests {
 
 #[cfg(test)]
 mod forced_rotation_tests {
-    use super::forced_rotation;
+    use super::{forced_rotation, rotation_updates_needed};
 
     #[test]
     fn relative_rotation_adds_yaw_and_clamps_pitch() {
@@ -7370,6 +7426,30 @@ mod forced_rotation_tests {
         assert_eq!(
             forced_rotation(170.0, 25.0, false, 80.0, -200.0, false),
             (25.0, -90.0)
+        );
+    }
+
+    #[test]
+    fn rotation_updates_needed_tracks_yaw_pitch_and_head_yaw() {
+        // Unchanged packed rotation sends neither packet.
+        assert_eq!(
+            rotation_updates_needed(10, 20, 10, 10, 20, 10),
+            (false, false)
+        );
+        // A yaw change (head yaw follows yaw) sends both packets.
+        assert_eq!(
+            rotation_updates_needed(11, 20, 11, 10, 20, 10),
+            (true, true)
+        );
+        // A pitch-only change sends the rotation packet only.
+        assert_eq!(
+            rotation_updates_needed(10, 21, 10, 10, 20, 10),
+            (true, false)
+        );
+        // A head-yaw-only change sends the head packet only.
+        assert_eq!(
+            rotation_updates_needed(10, 20, 11, 10, 20, 10),
+            (false, true)
         );
     }
 }
