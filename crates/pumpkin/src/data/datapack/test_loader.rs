@@ -141,7 +141,7 @@ pub fn to_registry_entry(entry_id: String, instance: &TestInstance) -> RegistryE
 
     RegistryEntryData {
         entry_id,
-        data: Some(Nbt::from(nbt).write().to_vec().into_boxed_slice()),
+        data: Some(Nbt::from(nbt).write_unnamed().to_vec().into_boxed_slice()),
     }
 }
 
@@ -291,6 +291,30 @@ mod tests {
         assert_eq!(instance.required_successes, 1);
         assert!(!instance.sky_access);
         assert_eq!(instance.padding, 0);
+    }
+
+    #[test]
+    fn registry_entries_are_unnamed_network_nbt() {
+        let mut registry = TestInstanceRegistry::new();
+        assert!(load_embedded_test_instances(&mut registry) > 0);
+
+        for (id, instance) in &registry {
+            let entry = to_registry_entry(id.clone(), instance);
+            let data = entry.data.expect("entry data");
+            let mut cursor = std::io::Cursor::new(&data[..]);
+            let mut reader = pumpkin_nbt::deserializer::NbtReadHelperJava::new(
+                pumpkin_nbt::deserializer::NbtStreamReader(&mut cursor),
+            );
+            let nbt = Nbt::read_unnamed(&mut reader)
+                .expect("network NBT")
+                .root_tag;
+            assert_eq!(
+                nbt.get_string("type"),
+                Some(instance.instance_type.serialized_name())
+            );
+            // Bytes left over would shift every entry after this one.
+            assert_eq!(cursor.position(), data.len() as u64);
+        }
     }
 
     #[test]
