@@ -28,6 +28,13 @@ use crate::entity::{
     player::Player,
 };
 
+/// Vanilla `PigSoundVariants.pickRandomSoundVariant` (`PigSoundVariants.java`): a uniform pick
+/// over the whole `pig_sound_variant` registry, which holds exactly the three entries in
+/// [`PigSoundVariant::ALL`]. Called from `Pig.finalizeSpawn` (`Pig.java:315`).
+fn pick_random_sound_variant<R: rand::RngExt>(rng: &mut R) -> PigSoundVariant {
+    PigSoundVariant::ALL[rng.random_range(0..PigSoundVariant::ALL.len())]
+}
+
 const PIG_FOOD: &[&Item] = &[
     &Item::CARROT,
     &Item::POTATO,
@@ -191,6 +198,20 @@ impl super::animal::Animal for PigEntity {
 }
 
 impl Mob for PigEntity {
+    /// Vanilla `Pig.finalizeSpawn` (`Pig.java:315`): freshly spawned pigs get a random sound
+    /// variant. The `Classic` default in `new` is only a pre-spawn placeholder (e.g. for pigs
+    /// loaded from NBT, whose stored variant overwrites it); without this, `Big` and `Mini`
+    /// would be unreachable on natural spawn.
+    fn finalize_spawn(
+        &self,
+        _world: &Arc<crate::world::World>,
+        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
+    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
+        self.set_sound_variant(pick_random_sound_variant(&mut rand::rng()));
+        self.mob_entity.finalize_spawn_base();
+        group_data
+    }
+
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
@@ -428,5 +449,29 @@ impl ItemSteerable for PigEntity {
 
     fn as_any(&self) -> &dyn std::any::Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::{SeedableRng, rngs::StdRng};
+
+    /// Vanilla `PigSoundVariants.pickRandomSoundVariant` picks uniformly over all three
+    /// registered variants, so a spawn must be able to land on each of them - not only on
+    /// the `Classic` default used before `finalizeSpawn` runs.
+    #[test]
+    fn pick_random_sound_variant_reaches_every_variant() {
+        let mut rng = StdRng::seed_from_u64(0x5a17);
+        let mut seen = [false; 3];
+        for _ in 0..300 {
+            let variant = pick_random_sound_variant(&mut rng);
+            assert!(PigSoundVariant::ALL.contains(&variant));
+            seen[variant as usize] = true;
+        }
+        assert!(
+            seen.iter().all(|&reached| reached),
+            "expected all three sound variants to be reachable, got {seen:?}"
+        );
     }
 }
