@@ -45,6 +45,15 @@ const TEMPT_ITEMS: &[&Item] = &[
 /// variant while a fresh spawn gets rolled.
 const VARIANT_UNSET: u8 = 0xFF;
 
+/// Ambient sound for a stored `sound_variant` id, resolving an unknown id to the
+/// `Classic` default exactly as the `CustomSound` impls do. Pure so the
+/// variant/baby mapping can be unit-tested without constructing a `ChickenEntity`.
+fn ambient_sound_for(sound_variant_id: u8, is_baby: bool) -> Sound {
+    ChickenSoundVariant::from_id(sound_variant_id)
+        .unwrap_or_default()
+        .ambient_sound(is_baby)
+}
+
 /// Vanilla registry ids of the `minecraft:chicken_variant` entries
 /// (`data/minecraft/chicken_variant/{cold,temperate,warm}.json`; identical ordering in
 /// Pumpkin's generated `registry.rs`): cold = 0, temperate = 1, warm = 2. This is the value
@@ -273,14 +282,13 @@ impl Mob for ChickenEntity {
         }
     }
 
-    /// Vanilla `Chicken.getAmbientSound` via `getSoundSet` (Chicken.java:104-106,163). Only the
-    /// classic sound variant is modelled, so this is the classic adult/baby set.
+    /// Vanilla `Chicken.getAmbientSound` via `getSoundSet` (Chicken.java:104-106,156-158):
+    /// the stored sound variant's ambient sound, not always `Classic`.
     fn get_ambient_sound(&self) -> Option<Sound> {
-        Some(if self.is_baby() {
-            Sound::EntityBabyChickenAmbient
-        } else {
-            Sound::EntityChickenAmbient
-        })
+        Some(ambient_sound_for(
+            self.sound_variant.load(Ordering::Relaxed),
+            self.is_baby(),
+        ))
     }
 
     /// Vanilla `Chicken.playStepSound` (Chicken.java:171-173): the sound set's step sound at
@@ -436,5 +444,33 @@ impl Mob for ChickenEntity {
             item_stack,
             sound_variant.ambient_sound(self.is_baby()),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Vanilla `Chicken.getAmbientSound` resolves through `getSoundSet()`: adult
+    /// `Picky` chickens use the picky ambient sound (not the classic one), babies
+    /// of every variant use the baby ambient sound, and an unknown stored id
+    /// falls back to `Classic`.
+    #[test]
+    fn ambient_sound_for_is_variant_aware() {
+        assert_eq!(
+            ambient_sound_for(ChickenSoundVariant::Classic.id(), false),
+            Sound::EntityChickenAmbient
+        );
+        assert_eq!(
+            ambient_sound_for(ChickenSoundVariant::Picky.id(), false),
+            Sound::EntityChickenPickyAmbient
+        );
+        for variant in ChickenSoundVariant::ALL {
+            assert_eq!(
+                ambient_sound_for(variant.id(), true),
+                Sound::EntityBabyChickenAmbient
+            );
+        }
+        assert_eq!(ambient_sound_for(99, false), Sound::EntityChickenAmbient);
     }
 }
