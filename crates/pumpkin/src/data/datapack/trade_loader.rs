@@ -166,13 +166,30 @@ pub struct TradeTagDefinition {
 #[must_use]
 pub fn parse_trade_modifier(modifiers: &[Value]) -> DynamicTradeModifier {
     for modifier in modifiers {
-        let Some(func) = modifier.get("type").and_then(Value::as_str) else {
+        // `given_item_modifiers` are loot item functions (`VillagerTrade.java`:
+        // `LootItemFunctions.ROOT_CODEC`), dispatched on the `"function"` key in
+        // vanilla datapacks, not `"type"`. Accept `"type"` as a fallback for
+        // legacy datapacks written against the old key.
+        let Some(func) = modifier
+            .get("function")
+            .or_else(|| modifier.get("type"))
+            .and_then(Value::as_str)
+        else {
             continue;
         };
         match func {
             "minecraft:enchant_randomly" => return DynamicTradeModifier::EnchantRandomly,
             "minecraft:enchant_with_levels" => {
+                // `levels` is a `NumberProvider`: a bare number (constant), a
+                // `{"type": "minecraft:constant", "value": n}` object, or a
+                // `{"type": "minecraft:uniform", "min": .., "max": ..}` object.
                 let (min, max) = modifier.get("levels").map_or((5, 19), |levels| {
+                    if let Some(value) = levels.as_f64() {
+                        return (value as i32, value as i32);
+                    }
+                    if let Some(value) = levels.get("value").and_then(Value::as_f64) {
+                        return (value as i32, value as i32);
+                    }
                     let min = levels.get("min").and_then(Value::as_f64).unwrap_or(5.0) as i32;
                     let max = levels.get("max").and_then(Value::as_f64).unwrap_or(19.0) as i32;
                     (min, max)
@@ -795,6 +812,52 @@ mod tests {
         assert_eq!(
             trade.allowed_types,
             vec![VillagerType::Desert, VillagerType::Taiga]
+        );
+    }
+
+    #[test]
+    fn parse_vanilla_enchant_with_levels_function() {
+        // Verbatim `given_item_modifiers` from vanilla 26.2
+        // `data/minecraft/villager_trade/wandering_trader/emerald_enchanted_iron_pickaxe.json`:
+        // loot item functions are dispatched on `"function"`, not `"type"`.
+        let modifiers: Vec<Value> = serde_json::from_str(
+            r##"[
+                {
+                    "function": "minecraft:enchant_with_levels",
+                    "include_additional_cost_component": true,
+                    "levels": { "type": "minecraft:uniform", "max": 19.0, "min": 5.0 },
+                    "options": "#minecraft:on_traded_equipment"
+                },
+                {
+                    "function": "minecraft:filtered",
+                    "item_filter": {
+                        "items": "minecraft:iron_pickaxe",
+                        "predicates": { "minecraft:enchantments": [{}] }
+                    },
+                    "on_fail": { "function": "minecraft:discard" }
+                }
+            ]"##,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_trade_modifier(&modifiers),
+            DynamicTradeModifier::EnchantWithLevels { min: 5, max: 19 }
+        );
+    }
+
+    #[test]
+    fn parse_vanilla_set_potion_function() {
+        // Verbatim `given_item_modifiers` from vanilla 26.2
+        // `data/minecraft/villager_trade/wandering_trader/emerald_long_invisibility_potion.json`.
+        let modifiers: Vec<Value> = serde_json::from_str(
+            r#"[
+                { "function": "minecraft:set_potion", "id": "minecraft:long_invisibility" }
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_trade_modifier(&modifiers),
+            DynamicTradeModifier::Potion("minecraft:long_invisibility".to_string())
         );
     }
 }
