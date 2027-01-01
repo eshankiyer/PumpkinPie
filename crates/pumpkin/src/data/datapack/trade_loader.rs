@@ -409,6 +409,15 @@ impl TradeRegistry {
             }
         }
 
+        // A set whose trades all resolve to nothing is no usable set at all:
+        // returning `Some` with an empty `trades` list would shadow the
+        // callers' built-in fallback and silently empty that tier. Treat it
+        // as missing so callers fall back (and candidate lookups in
+        // `get_*_trade_set` can still try the next key).
+        if trades.is_empty() {
+            return None;
+        }
+
         Some(DynamicVillagerTradeSet {
             trades,
             amount: set_def.amount.round() as i32,
@@ -699,6 +708,75 @@ mod tests {
         assert_eq!(resolved.trades[0].wants.count, 7);
         assert_eq!(resolved.trades[0].gives.item.id, Item::IRON_LEGGINGS.id);
         assert_eq!(resolved.trades[0].max_uses, 12);
+    }
+
+    /// A trade set whose referenced trades all miss (unknown ids / tags)
+    /// resolves to no usable trades, so it must be reported as missing
+    /// (`None`) rather than `Some` with an empty list -- otherwise callers
+    /// skip their built-in fallback and the tier silently gets no offers.
+    #[test]
+    fn trade_set_with_no_resolvable_trades_is_missing() {
+        let mut reg = TradeRegistry::new();
+        reg.trade_sets.insert(
+            "minecraft:wandering_trader/buying".to_string(),
+            TradeSetDefinition {
+                amount: 2.0,
+                trades: TradesReference::Multiple(vec![
+                    "minecraft:missing/trade".to_string(),
+                    "#minecraft:missing/tag".to_string(),
+                ]),
+                random_sequence: None,
+            },
+        );
+
+        assert!(
+            reg.resolve_trade_set("minecraft:wandering_trader/buying")
+                .is_none()
+        );
+        assert!(reg.get_wandering_trader_trade_set("buying").is_none());
+    }
+
+    /// Missing entries are skipped, but a set with at least one resolvable
+    /// trade still resolves with just those trades.
+    #[test]
+    fn trade_set_with_some_resolvable_trades_still_resolves() {
+        let mut reg = TradeRegistry::new();
+        reg.trade_sets.insert(
+            "minecraft:wandering_trader/buying".to_string(),
+            TradeSetDefinition {
+                amount: 2.0,
+                trades: TradesReference::Multiple(vec![
+                    "minecraft:missing/trade".to_string(),
+                    "minecraft:wandering_trader/emerald".to_string(),
+                ]),
+                random_sequence: None,
+            },
+        );
+        reg.trades.insert(
+            "minecraft:wandering_trader/emerald".to_string(),
+            VillagerTradeDefinition {
+                wants: TradeItemDefinition {
+                    id: "minecraft:emerald".to_string(),
+                    count: Some(1.0),
+                },
+                additional_wants: None,
+                gives: TradeItemDefinition {
+                    id: "minecraft:apple".to_string(),
+                    count: Some(1.0),
+                },
+                max_uses: Some(12.0),
+                xp: Some(2.0),
+                reputation_discount: Some(0.05),
+                given_item_modifiers: Vec::new(),
+                merchant_predicate: None,
+            },
+        );
+
+        let resolved = reg
+            .resolve_trade_set("minecraft:wandering_trader/buying")
+            .unwrap();
+        assert_eq!(resolved.amount, 2);
+        assert_eq!(resolved.trades.len(), 1);
     }
 
     #[test]

@@ -60,6 +60,19 @@ const DEFAULT_DESPAWN_DELAY: i32 = 0;
 /// pickaxe) is replaced by another one. Item modifiers (the long invisibility potion, the
 /// enchanted pickaxe, ...) are applied by the shared villager `build_trade_offer`.
 ///
+/// A datapack trade set takes precedence over the built-in one, but only
+/// when it actually resolved to usable trades: a `Some` with an empty
+/// `trades` list (e.g. every referenced trade id/tag missed) must fall
+/// back to the built-in set instead of emptying the tier.
+fn select_wandering_trader_trade_set(
+    datapack: Option<DynamicVillagerTradeSet>,
+    built_in: pumpkin_data::villager::VillagerTradeSet,
+) -> DynamicVillagerTradeSet {
+    datapack
+        .filter(|trade_set| !trade_set.trades.is_empty())
+        .unwrap_or_else(|| DynamicVillagerTradeSet::from(built_in))
+}
+
 /// A datapack trade set takes precedence over the built-in one.
 fn roll_wandering_trader_offers(
     rng: &mut impl rand::Rng,
@@ -73,9 +86,10 @@ fn roll_wandering_trader_offers(
         ("uncommon", WANDERING_TRADER_TRADE_SET_UNCOMMON),
         ("common", WANDERING_TRADER_TRADE_SET_COMMON),
     ] {
-        let trade_set = datapacks
-            .and_then(|datapacks| datapacks.get_wandering_trader_trade_set(tier))
-            .unwrap_or_else(|| DynamicVillagerTradeSet::from(built_in));
+        let trade_set = select_wandering_trader_trade_set(
+            datapacks.and_then(|datapacks| datapacks.get_wandering_trader_trade_set(tier)),
+            built_in,
+        );
         let mut remaining_trades = trade_set.trades;
         let mut added = 0;
         while added < trade_set.amount && !remaining_trades.is_empty() {
@@ -996,9 +1010,9 @@ impl Mob for WanderingTraderEntity {
 mod tests {
     use super::{
         AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, is_too_far_away, roll_wandering_trader_offers,
-        trading_player_matches,
+        select_wandering_trader_trade_set, trading_player_matches,
     };
-    use crate::data::datapack::trade_loader::DynamicVillagerTrade;
+    use crate::data::datapack::trade_loader::{DynamicVillagerTrade, DynamicVillagerTradeSet};
     use crate::entity::passive::villager::build_trade_offer;
     use pumpkin_data::data_component_impl::{EnchantmentsImpl, PotionContentsImpl};
     use pumpkin_data::entity::EntityType;
@@ -1128,6 +1142,39 @@ mod tests {
                     .all(|offer| gives_from(&WANDERING_TRADER_TRADE_SET_COMMON, offer))
             );
         }
+    }
+
+    /// A datapack trade set with zero usable trades must fall back to the
+    /// built-in set, just like a missing one; a non-empty datapack set wins.
+    #[test]
+    fn empty_datapack_trade_set_falls_back_to_built_in() {
+        let missing = select_wandering_trader_trade_set(None, WANDERING_TRADER_TRADE_SET_BUYING);
+        assert_eq!(missing.amount, WANDERING_TRADER_TRADE_SET_BUYING.amount);
+        assert_eq!(
+            missing.trades.len(),
+            WANDERING_TRADER_TRADE_SET_BUYING.trades.len()
+        );
+
+        let empty = DynamicVillagerTradeSet {
+            trades: Vec::new(),
+            amount: 99,
+        };
+        let fallen_back =
+            select_wandering_trader_trade_set(Some(empty), WANDERING_TRADER_TRADE_SET_BUYING);
+        assert_eq!(fallen_back.amount, WANDERING_TRADER_TRADE_SET_BUYING.amount);
+        assert_eq!(
+            fallen_back.trades.len(),
+            WANDERING_TRADER_TRADE_SET_BUYING.trades.len()
+        );
+
+        let datapack = DynamicVillagerTradeSet::from(WANDERING_TRADER_TRADE_SET_COMMON);
+        let chosen =
+            select_wandering_trader_trade_set(Some(datapack), WANDERING_TRADER_TRADE_SET_BUYING);
+        assert_eq!(chosen.amount, WANDERING_TRADER_TRADE_SET_COMMON.amount);
+        assert_eq!(
+            chosen.trades.len(),
+            WANDERING_TRADER_TRADE_SET_COMMON.trades.len()
+        );
     }
 
     /// `WanderingTrader.despawnDelay` is initialised to 0 and stays there until the
