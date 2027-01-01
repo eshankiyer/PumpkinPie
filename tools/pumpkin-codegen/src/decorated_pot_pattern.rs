@@ -112,3 +112,52 @@ pub fn build() -> TokenStream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::build;
+
+    #[test]
+    fn build_generates_all_vanilla_patterns_from_assets() {
+        // Regression test: the input directory under
+        // assets/datapack/data/minecraft/decorated_pot_pattern must be
+        // present, otherwise `build` panics and the committed generated
+        // file cannot be regenerated.
+        let generated = build().to_string();
+        let expected = [
+            "angler",
+            "archer",
+            "arms_up",
+            "blade",
+            "brewer",
+            "burn",
+            "danger",
+            "explorer",
+            "flow",
+            "friend",
+            "guster",
+            "heart",
+            "heartbreak",
+            "howl",
+            "miner",
+            "mourner",
+            "plenty",
+            "prize",
+            "scrape",
+            "sheaf",
+            "shelter",
+            "skull",
+            "snort",
+        ];
+        for name in expected {
+            assert!(
+                generated.contains(&format!("minecraft:{name}_pottery_pattern")),
+                "missing asset_id for {name}"
+            );
+        }
+        assert_eq!(
+            generated.matches("_pottery_pattern").count(),
+            expected.len()
+        );
+    }
+}
