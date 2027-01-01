@@ -881,6 +881,42 @@ mod tests {
         assert_round_trip(EntityDataImpl { nbt: Some(nbt) }, EntityDataImpl::read_data);
     }
 
+    /// `TypedEntityData.codec` rejects a compound with no `id`, a non-string `id`, or an
+    /// `id` naming no known entity type, instead of persisting it for later use.
+    #[test]
+    fn entity_data_requires_a_valid_id() {
+        let with_id = |id: NbtTag| {
+            let mut nbt = NbtCompound::new();
+            nbt.put("id", id);
+            nbt.put_string("CustomName", "test".to_string());
+            NbtTag::Compound(nbt)
+        };
+
+        assert!(
+            EntityDataImpl::read_data(&with_id(NbtTag::String("minecraft:iron_golem".into())))
+                .is_some()
+        );
+        assert!(EntityDataImpl::read_data(&with_id(NbtTag::String("iron_golem".into()))).is_some());
+
+        let mut no_id = NbtCompound::new();
+        no_id.put_string("CustomName", "test".to_string());
+        assert!(EntityDataImpl::read_data(&NbtTag::Compound(no_id)).is_none());
+        assert!(EntityDataImpl::read_data(&with_id(NbtTag::Int(42))).is_none());
+        #[cfg(feature = "entity")]
+        {
+            assert!(
+                EntityDataImpl::read_data(&with_id(NbtTag::String(
+                    "minecraft:not_an_entity".into()
+                )))
+                .is_none()
+            );
+            assert!(
+                EntityDataImpl::read_data(&with_id(NbtTag::String("other:iron_golem".into())))
+                    .is_none()
+            );
+        }
+    }
+
     #[test]
     fn tool_round_trip() {
         assert_round_trip(

@@ -32,13 +32,22 @@ pub struct EntityDataImpl {
 }
 impl EntityDataImpl {
     pub fn read_data(tag: &NbtTag) -> Option<Self> {
-        if let NbtTag::Compound(c) = tag {
-            Some(Self {
-                nbt: Some(c.clone()),
-            })
-        } else {
-            None
+        let NbtTag::Compound(c) = tag else {
+            return None;
+        };
+        // `TypedEntityData.codec(EntityType.CODEC)` (`TypedEntityData.java:47-52`) errors
+        // when the compound has no `id` and parses it through the entity-type codec, so a
+        // compound without a string `id` naming a known entity type is not a valid value.
+        let id = c.get_string("id")?;
+        #[cfg(feature = "entity")]
+        if crate::entity::EntityType::from_name(id).is_none() {
+            return None;
         }
+        #[cfg(not(feature = "entity"))]
+        let _ = id;
+        Some(Self {
+            nbt: Some(c.clone()),
+        })
     }
 }
 impl DataComponentImpl for EntityDataImpl {
