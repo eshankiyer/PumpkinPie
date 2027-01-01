@@ -12,7 +12,10 @@ fn read_component(tag: &NbtTag) -> Option<TextComponent> {
         NbtTag::String(value) => Some(TextComponent::text(value.to_string())),
         NbtTag::Compound(compound) => {
             let component = compound.get("raw").unwrap_or(tag);
-            Some(TextComponent::from_nbt(component))
+            match component {
+                NbtTag::String(value) => Some(TextComponent::text(value.to_string())),
+                _ => Some(TextComponent::from_nbt(component)),
+            }
         }
         _ => None,
     }
@@ -24,8 +27,13 @@ fn read_text(tag: &NbtTag) -> Option<String> {
     read_component(tag).map(TextComponent::get_text)
 }
 
+/// Writes a `Filterable<String>` (writable-book pages, written-book title):
+/// vanilla's `Filterable.codec(Codec.string(..))` requires `raw` to be a
+/// string tag, e.g. `{raw: "A Partner"}`, not a text-component compound.
 fn text_tag(value: &str) -> NbtTag {
-    text_component_tag(&TextComponent::text(value.to_string()))
+    let mut compound = NbtCompound::new();
+    compound.put_string("raw", value.to_string());
+    NbtTag::Compound(compound)
 }
 
 fn text_component_tag(component: &TextComponent) -> NbtTag {
@@ -211,6 +219,70 @@ mod tests {
         let tag = compound(&[("pages", raw_list(&["hello"]))]);
         let content = WritableBookContentImpl::read_data(&tag).unwrap();
         assert_eq!(content.pages, ["hello"]);
+    }
+
+    #[test]
+    fn writable_book_writes_pages_as_string_raw() {
+        let content = WritableBookContentImpl {
+            pages: vec!["hello".to_string()],
+        };
+        let tag = content.write_data();
+        let written_compound = match &tag {
+            NbtTag::Compound(c) => c,
+            _ => panic!("expected a compound"),
+        };
+        let page = match written_compound.get("pages") {
+            Some(NbtTag::List(pages)) => &pages[0],
+            other => panic!("expected pages list, got {other:?}"),
+        };
+        let page_compound = match page {
+            NbtTag::Compound(c) => c,
+            other => panic!("expected page compound, got {other:?}"),
+        };
+        assert_eq!(
+            page_compound.get("raw"),
+            Some(&NbtTag::String("hello".into()))
+        );
+        assert_eq!(
+            WritableBookContentImpl::read_data(&tag).unwrap().pages,
+            ["hello"]
+        );
+    }
+
+    #[test]
+    fn written_book_writes_title_as_string_raw_and_pages_as_component_raw() {
+        let content = WrittenBookContentImpl {
+            title: "Title".to_string(),
+            author: "Author".to_string(),
+            pages: vec![TextComponent::text("one")],
+            generation: 0,
+        };
+        let tag = content.write_data();
+        let written_compound = match &tag {
+            NbtTag::Compound(c) => c,
+            _ => panic!("expected a compound"),
+        };
+        let title_compound = match written_compound.get("title") {
+            Some(NbtTag::Compound(c)) => c,
+            other => panic!("expected title compound, got {other:?}"),
+        };
+        assert_eq!(
+            title_compound.get("raw"),
+            Some(&NbtTag::String("Title".into()))
+        );
+        let page = match written_compound.get("pages") {
+            Some(NbtTag::List(pages)) => &pages[0],
+            other => panic!("expected pages list, got {other:?}"),
+        };
+        let page_compound = match page {
+            NbtTag::Compound(c) => c,
+            other => panic!("expected page compound, got {other:?}"),
+        };
+        assert!(matches!(
+            page_compound.get("raw"),
+            Some(NbtTag::Compound(_))
+        ));
+        assert_eq!(WrittenBookContentImpl::read_data(&tag).unwrap(), content);
     }
 
     #[test]
