@@ -223,13 +223,17 @@ impl Mob for ZombifiedPiglinEntity {
         Some(self)
     }
 
-    /// Vanilla `ZombifiedPiglin.isPreventingPlayerRest` (`ZombifiedPiglin.java:240-242`):
-    /// only an angry piglin targeting this player, or angry under universal anger, blocks sleep.
-    fn is_preventing_player_rest(&self, player_uuid: uuid::Uuid, universal_anger: bool) -> bool {
-        self.get_persistent_anger_target().map_or_else(
-            || universal_anger && self.is_angry(),
-            |angry_at| angry_at == player_uuid,
-        )
+    /// Vanilla `ZombifiedPiglin.isPreventingPlayerRest` (`ZombifiedPiglin.java:240-242`)
+    /// delegates to `NeutralMob.isAngryAt`, which returns false when `!canAttack(entity)`
+    /// (e.g. an invulnerable player or Peaceful), before the universal-anger and
+    /// specific-grudge checks. `universal_anger` is read from the world by
+    /// `is_angry_at`, the same source the caller passes it from.
+    fn is_preventing_player_rest(&self, player_uuid: uuid::Uuid, _universal_anger: bool) -> bool {
+        let world = self.get_entity().world.load();
+        let Some(player) = world.get_player_by_uuid(player_uuid) else {
+            return false;
+        };
+        self.is_angry_at(player.as_ref(), &world)
     }
 
     /// Vanilla `ZombifiedPiglin.getAmbientSound` (`ZombifiedPiglin.java:224-227`).
@@ -278,5 +282,49 @@ impl Mob for ZombifiedPiglinEntity {
         if let Some(target) = target {
             self.maybe_alert_others(&target);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_data::entity::EntityType;
+    use pumpkin_util::{Difficulty, math::vector3::Vector3};
+
+    use super::ZombifiedPiglinEntity;
+    use crate::entity::Entity;
+    use crate::entity::mob::Mob;
+    use crate::entity::mob::neutral::NeutralMob;
+    use crate::world::test_support::{test_player, test_server};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_grudge_does_not_block_sleep_when_the_player_cannot_be_attacked() {
+        let (_directory, _server, world) = test_server().await;
+        let player = test_player(&world, "Steve").await;
+        let piglin = ZombifiedPiglinEntity::new(Entity::new(
+            world.clone(),
+            Vector3::new(0.5, 64.0, 0.5),
+            &EntityType::ZOMBIFIED_PIGLIN,
+        ));
+        piglin.set_persistent_anger_target(Some(player.gameprofile.id));
+
+        // Attackable: the specific grudge blocks sleep.
+        assert!(piglin.is_preventing_player_rest(player.gameprofile.id, false));
+
+        // Invulnerable: `canAttack` is false, so the grudge no longer blocks sleep.
+        player
+            .abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .invulnerable = true;
+        assert!(!piglin.is_preventing_player_rest(player.gameprofile.id, false));
+        player
+            .abilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .invulnerable = false;
+
+        // Peaceful: `canAttack` is false for players, so the grudge no longer blocks sleep.
+        world.set_difficulty(Difficulty::Peaceful);
+        assert!(!piglin.is_preventing_player_rest(player.gameprofile.id, false));
     }
 }
