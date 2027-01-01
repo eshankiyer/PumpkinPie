@@ -527,14 +527,14 @@ impl Explosion {
             let knockback_power =
                 (1.0 - distance) * exposure * knockback_multiplier * (1.0 - knockback_resistance);
             let knockback = direction * knockback_power;
-            // Vanilla `ServerExplosion.hurtEntities`: creative flyers get no knockback.
-            // `on_explosion_hit` is still called unconditionally, as in vanilla.
-            if !entity_base
-                .get_player()
-                .is_some_and(|player| player.is_creative() && player.is_flying())
-            {
-                entity.add_velocity(knockback);
-            }
+            // Vanilla `ServerExplosion.hurtEntities` pushes every entity
+            // unconditionally; the creative-and-flying check only gates
+            // `hitPlayers`, which is used solely for the
+            // `ClientboundExplodePacket` knockback record. This fork sends
+            // `CExplosion` with knockback `None` (see
+            // `World::send_explosion_effect`), so this server-side push is
+            // the only knockback mechanism and must not be gated on it.
+            entity.add_velocity(knockback);
             entity_base.on_explosion_hit(self.source_type);
         }
     }
