@@ -4396,6 +4396,13 @@ impl World {
                 .init_client(client);
         }
 
+        // Vanilla `PlayerList.sendLevelInfo` (`PlayerList.java:650`) sends
+        // `clockManager().createFullSyncPacket()` here. The player missed
+        // every periodic `send_game_time_sync` broadcast while in another
+        // dimension, so without this full sync their sky stays at the time
+        // they left with until the next `/time`, sleep, or relog.
+        player.send_time(self);
+
         // TODO: World spawn (compass stuff)
 
         if let ClientPlatform::Java(client) = player.client.as_ref()

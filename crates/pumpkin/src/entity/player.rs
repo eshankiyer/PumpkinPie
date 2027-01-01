@@ -24,7 +24,6 @@ use pumpkin_inventory::merchant::merchant_screen_handler::MerchantScreenHandler;
 use pumpkin_inventory::player::ender_chest_inventory::EnderChestInventory;
 use pumpkin_protocol::RawPacket;
 use pumpkin_protocol::bedrock::client::play_status::CPlayStatus;
-use pumpkin_protocol::bedrock::client::set_time::CSetTime;
 use pumpkin_protocol::bedrock::client::update_abilities::{Ability, CUpdateAbilities};
 use pumpkin_protocol::bedrock::client::{
     CommandPermissionLevel, PlayerPermissionLevel, SerializedAbilitiesData,
@@ -281,8 +280,8 @@ use pumpkin_protocol::java::client::play::{
     CSetCamera, CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem,
     CSetExperience, CSetHealth, CSetPlayerInventory, CSetSelectedSlot, CSoundEffect, CStopSound,
     CSubtitle, CSystemChatMessage, CTabList, CTitleAnimation, CTitleText, CUnloadChunk,
-    CUpdateMobEffect, CUpdateTime, GameEvent, MapIcon, MapPatch, PlayerAction, PlayerInfoFlags,
-    PlayerSpawnData, PreviousMessage, RecipeBookEntry, Statistic,
+    CUpdateMobEffect, GameEvent, MapIcon, MapPatch, PlayerAction, PlayerInfoFlags, PlayerSpawnData,
+    PreviousMessage, RecipeBookEntry, Statistic,
 };
 use pumpkin_protocol::java::server::play::{
     SClickSlot, SContainerButtonClick, SRenameItem, SSetBeacon, SlotActionType,
@@ -5090,31 +5089,7 @@ impl Player {
                 .level_time
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some((custom_time, relative)) = self.per_player_time.load() {
-                let time_of_day = if relative {
-                    (l_world.time_of_day as u64 + custom_time) as i64
-                } else {
-                    custom_time as i64
-                };
-                let paused = l_world.paused || !advance_time;
-                let rate = if paused { 0.0 } else { l_world.rate };
-                (
-                    CUpdateTime::new_clock(
-                        l_world.world_age,
-                        0,
-                        time_of_day,
-                        l_world.partial_tick,
-                        rate,
-                    ),
-                    CSetTime::new(time_of_day as _),
-                )
-            } else {
-                let (total_ticks, partial_tick, rate) = l_world.pack_network_state(advance_time);
-                (
-                    CUpdateTime::new_clock(l_world.world_age, 0, total_ticks, partial_tick, rate),
-                    CSetTime::new(l_world.query_daytime() as _),
-                )
-            }
+            l_world.full_sync_packet(advance_time, self.per_player_time.load())
         };
 
         self.client

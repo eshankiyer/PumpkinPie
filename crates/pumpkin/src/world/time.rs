@@ -147,6 +147,44 @@ impl LevelTime {
         );
     }
 
+    /// Vanilla `ServerClockManager.createFullSyncPacket`
+    /// (`ServerClockManager.java:129`): a `CUpdateTime` carrying the current
+    /// state of every clock — Pumpkin tracks only clock 0 — plus the game
+    /// time, and the matching Bedrock `CSetTime`.
+    ///
+    /// One-off only. `send_game_time_sync` deliberately sends an empty clock
+    /// list every 20 ticks, because re-sending a snapshot there rewinds the
+    /// client's `clockManager` and can freeze `getGameTime()` across two
+    /// piston animation ticks. A player (re)entering a world, though, missed
+    /// every broadcast while away, so `World::send_world_info` must send
+    /// this full sync or their sky stays at the time they left with.
+    #[must_use]
+    pub fn full_sync_packet(
+        &self,
+        advance_time: bool,
+        per_player_time: Option<(u64, bool)>,
+    ) -> (CUpdateTime, CSetTime) {
+        if let Some((custom_time, relative)) = per_player_time {
+            let time_of_day = if relative {
+                (self.time_of_day as u64 + custom_time) as i64
+            } else {
+                custom_time as i64
+            };
+            let paused = self.paused || !advance_time;
+            let rate = if paused { 0.0 } else { self.rate };
+            (
+                CUpdateTime::new_clock(self.world_age, 0, time_of_day, self.partial_tick, rate),
+                CSetTime::new(time_of_day as _),
+            )
+        } else {
+            let (total_ticks, partial_tick, rate) = self.pack_network_state(advance_time);
+            (
+                CUpdateTime::new_clock(self.world_age, 0, total_ticks, partial_tick, rate),
+                CSetTime::new(self.query_daytime() as _),
+            )
+        }
+    }
+
     /// Vanilla `ClientboundSetTimePacket(overworld.getGameTime(), Map.of())`.
     /// Clock entries would rewind `clockManager` and can freeze client
     /// `getGameTime()` across two piston animation ticks.
@@ -328,5 +366,52 @@ mod tests {
 
         time.add_time(-2000);
         assert_eq!(time.time_of_day, 0);
+    }
+
+    /// A player entering a world must get a full clock sync, not the empty
+    /// `clock_updates` list `send_game_time_sync` sends periodically: they
+    /// missed every broadcast while away, so an empty list leaves their sky
+    /// at the time they left with.
+    #[test]
+    fn full_sync_packet_carries_the_current_clock_state() {
+        let mut time = LevelTime::with_time_of_day(36_001);
+        time.load_from(36_001, 12_345);
+        time.partial_tick = 0.5;
+        time.set_rate(1.5);
+
+        let (java, bedrock) = time.full_sync_packet(true, None);
+
+        assert_eq!(java.game_time, 12_345);
+        assert_eq!(java.clock_updates, vec![(0, 36_001, 0.5, 1.5)]);
+        // Bedrock carries the day time only.
+        assert_eq!(bedrock.time.0, 36_001 % 24_000);
+    }
+
+    #[test]
+    fn full_sync_packet_zeroes_rate_when_frozen() {
+        let mut time = LevelTime::with_time_of_day(1_000);
+        time.set_rate(2.0);
+
+        let (java, _) = time.full_sync_packet(false, None);
+        assert_eq!(java.clock_updates, vec![(0, 1_000, 0.0, 0.0)]);
+
+        time.set_paused(true);
+        let (java, _) = time.full_sync_packet(true, None);
+        assert_eq!(java.clock_updates, vec![(0, 1_000, 0.0, 0.0)]);
+    }
+
+    #[test]
+    fn full_sync_packet_honours_per_player_time() {
+        let mut time = LevelTime::with_time_of_day(1_000);
+        time.load_from(1_000, 42);
+
+        let (java, bedrock) = time.full_sync_packet(true, Some((500, true)));
+        assert_eq!(java.clock_updates, vec![(0, 1_500, 0.0, 1.0)]);
+        assert_eq!(bedrock.time.0, 1_500);
+
+        let (java, bedrock) = time.full_sync_packet(true, Some((7_000, false)));
+        assert_eq!(java.game_time, 42);
+        assert_eq!(java.clock_updates, vec![(0, 7_000, 0.0, 1.0)]);
+        assert_eq!(bedrock.time.0, 7_000);
     }
 }
