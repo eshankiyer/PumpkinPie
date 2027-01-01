@@ -254,6 +254,15 @@ impl Mob for CowEntity {
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         if item_stack.item.id == Item::BUCKET.id && !self.is_baby() {
+            // Vanilla `AbstractCow.mobInteract` (AbstractCow.java:90-100) plays
+            // `SoundEvents.COW_MILK` before filling the bucket.
+            let entity = self.get_entity();
+            let world = entity.world.load();
+            world.play_sound(
+                Sound::EntityCowMilk,
+                pumpkin_data::sound::SoundCategory::Neutral,
+                &entity.pos.load(),
+            );
             super::goat::fill_bucket_with_milk(player, item_stack);
             return true;
         }
