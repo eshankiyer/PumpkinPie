@@ -115,6 +115,23 @@ pub fn explosion_damage_amount(double_radius: f64, distance_ratio: f64, exposure
     f64::midpoint(p * p, p).mul_add(7.0 * double_radius, 1.0) as f32
 }
 
+/// Whether an explosion must not knock a player back.
+///
+/// Vanilla `ServerExplosion.hurtEntities` (`ServerExplosion.java:200-204`) calls
+/// `entity.push(knockback)` for every entity, but only records players in
+/// `hitPlayers` when `!player.isCreative() || !player.getAbilities().flying`.
+/// `Entity.push` only sets `needsSync` (`Entity.java:1905-1909`), and
+/// `ServerEntity` sends that motion to tracking players, not to the player
+/// itself (`ServerEntity.java:177-196`), so a creative flyer is not thrown
+/// around. Pumpkin's `Entity::add_velocity` is not such a push: it goes
+/// through `send_velocity_forced`, which sends motion to tracking players
+/// *and self*, so applying it to a creative flyer would throw their client.
+/// Gate the `add_velocity` call on this predicate instead.
+#[must_use]
+const fn explosion_knockback_exempt(is_creative: bool, is_flying: bool) -> bool {
+    is_creative && is_flying
+}
+
 /// Default explosion damage calculator implementing vanilla standard explosion rules.
 pub struct DefaultExplosionDamageCalculator;
 
@@ -527,14 +544,14 @@ impl Explosion {
             let knockback_power =
                 (1.0 - distance) * exposure * knockback_multiplier * (1.0 - knockback_resistance);
             let knockback = direction * knockback_power;
-            // Vanilla `ServerExplosion.hurtEntities` pushes every entity
-            // unconditionally; the creative-and-flying check only gates
-            // `hitPlayers`, which is used solely for the
-            // `ClientboundExplodePacket` knockback record. This fork sends
-            // `CExplosion` with knockback `None` (see
-            // `World::send_explosion_effect`), so this server-side push is
-            // the only knockback mechanism and must not be gated on it.
-            entity.add_velocity(knockback);
+            // Vanilla `ServerExplosion.hurtEntities`: creative flyers get no
+            // knockback. `on_explosion_hit` is still called unconditionally,
+            // as in vanilla.
+            if !entity_base.get_player().is_some_and(|player| {
+                explosion_knockback_exempt(player.is_creative(), player.is_flying())
+            }) {
+                entity.add_velocity(knockback);
+            }
             entity_base.on_explosion_hit(self.source_type);
         }
     }
@@ -725,6 +742,7 @@ impl Explosion {
 mod tests {
     use super::{
         BlockInteraction, Explosion, SimpleExplosionDamageCalculator, explosion_damage_amount,
+        explosion_knockback_exempt,
     };
     use pumpkin_data::Block;
     use pumpkin_util::math::vector3::Vector3;
@@ -778,6 +796,17 @@ mod tests {
             BlockInteraction::DestroyWithDecay
         );
         assert!(explosion.creates_fire);
+    }
+
+    /// `ServerExplosion.java:203`: only a creative *and* flying player is
+    /// exempt from explosion knockback; creative on foot, survival flying
+    /// (e.g. elytra) and non-players still get pushed.
+    #[test]
+    fn only_creative_flyers_are_exempt_from_explosion_knockback() {
+        assert!(explosion_knockback_exempt(true, true));
+        assert!(!explosion_knockback_exempt(true, false));
+        assert!(!explosion_knockback_exempt(false, true));
+        assert!(!explosion_knockback_exempt(false, false));
     }
 
     #[test]
