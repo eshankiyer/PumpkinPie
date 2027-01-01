@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use dashmap::DashMap;
+use dashmap::{DashMap, DashSet};
 
 use super::{StructureTemplate, structure_template::TemplateError};
 
@@ -32,6 +32,11 @@ fn canonicalize(name: &str) -> String {
 pub struct TemplateCache {
     cache: DashMap<String, Arc<StructureTemplate>>,
     dynamic_templates: DashMap<String, Arc<[u8]>>,
+    /// Keys inserted via [`TemplateCache::insert`] (structure-block SAVE).
+    ///
+    /// These live only in `cache` and must survive `clear_dynamic`, which
+    /// only drops templates sourced from `dynamic_templates` (datapacks).
+    runtime_templates: DashSet<String>,
 }
 
 impl Default for TemplateCache {
@@ -47,6 +52,7 @@ impl TemplateCache {
         Self {
             cache: DashMap::new(),
             dynamic_templates: DashMap::new(),
+            runtime_templates: DashSet::new(),
         }
     }
 
@@ -54,13 +60,33 @@ impl TemplateCache {
     pub fn register_template(&self, name: &str, bytes: Arc<[u8]>) {
         let key = canonicalize(name);
         self.dynamic_templates.insert(key.clone(), bytes);
-        self.cache.remove(&key);
+        // A runtime-captured template (structure-block SAVE) shadows a
+        // datapack template of the same name, as vanilla's generated
+        // directory source precedes the resource-manager source.
+        if !self.runtime_templates.contains(&key) {
+            self.cache.remove(&key);
+        }
     }
 
     /// Clears all dynamically registered templates (e.g. during datapack reload).
+    ///
+    /// Only entries sourced from `dynamic_templates` are evicted from the
+    /// cache. Templates inserted at runtime via [`TemplateCache::insert`]
+    /// (structure-block SAVE, including the `save_to_disk=false` redstone
+    /// path, which exists only in memory) and lazily loaded embedded
+    /// templates are preserved, so a `/reload` does not make a saved
+    /// template unfindable until it is re-SAVEd.
     pub fn clear_dynamic(&self) {
+        for key in self
+            .dynamic_templates
+            .iter()
+            .map(|entry| entry.key().clone())
+        {
+            if !self.runtime_templates.contains(&key) {
+                self.cache.remove(&key);
+            }
+        }
         self.dynamic_templates.clear();
-        self.cache.clear();
     }
 
     /// Gets a template by `name`, loading it from embedded resources if not cached.
@@ -85,12 +111,16 @@ impl TemplateCache {
     /// Used to make a runtime-captured (structure block SAVE) template immediately
     /// available to LOAD without a filesystem round-trip.
     pub fn insert(&self, name: &str, template: Arc<StructureTemplate>) {
-        self.cache.insert(canonicalize(name), template);
+        let key = canonicalize(name);
+        self.cache.insert(key.clone(), template);
+        self.runtime_templates.insert(key);
     }
 
     /// Removes a cached template by name.
     pub fn remove(&self, name: &str) {
-        self.cache.remove(&canonicalize(name));
+        let key = canonicalize(name);
+        self.cache.remove(&key);
+        self.runtime_templates.remove(&key);
     }
 
     /// Gets a template by name, returning an error if loading fails.
@@ -147,6 +177,7 @@ impl TemplateCache {
     /// Clears all cached templates.
     pub fn clear(&self) {
         self.cache.clear();
+        self.runtime_templates.clear();
     }
 
     /// Loads raw template bytes from embedded resources.
@@ -228,5 +259,50 @@ mod tests {
         cache.insert("pack:house", Arc::clone(&template));
         assert!(cache.get("pack:house").is_some());
         assert!(cache.get("house").is_none());
+    }
+
+    /// A datapack reload must not wipe structure-block SAVEd templates:
+    /// `insert()` entries exist only in the cache, so `clear_dynamic`
+    /// (called from `load_all` on `/reload`) must preserve them while
+    /// still dropping templates sourced from `dynamic_templates`.
+    #[test]
+    fn clear_dynamic_preserves_saved_templates_but_drops_datapack_templates() {
+        let cache = TemplateCache::new();
+
+        let saved = Arc::new(StructureTemplate::default());
+        cache.insert("saved_house", Arc::clone(&saved));
+
+        let dynamic = StructureTemplate::default();
+        let bytes = dynamic.to_nbt_bytes().unwrap();
+        cache.register_template("test:datapack_house", Arc::from(bytes.into_boxed_slice()));
+        assert!(cache.get("test:datapack_house").is_some());
+
+        cache.clear_dynamic();
+
+        assert!(Arc::ptr_eq(&cache.get("saved_house").unwrap(), &saved));
+        assert!(Arc::ptr_eq(
+            &cache.get("minecraft:saved_house").unwrap(),
+            &saved
+        ));
+        assert!(cache.get("test:datapack_house").is_none());
+    }
+
+    /// A runtime SAVE shadows a datapack template of the same name
+    /// across a reload, matching vanilla's generated-dir-first lookup.
+    #[test]
+    fn clear_dynamic_preserves_saved_template_shadowing_a_datapack_template() {
+        let cache = TemplateCache::new();
+
+        let dynamic = StructureTemplate::default();
+        let bytes = dynamic.to_nbt_bytes().unwrap();
+        cache.register_template("test:house", Arc::from(bytes.into_boxed_slice()));
+        assert!(cache.get("test:house").is_some());
+
+        let saved = Arc::new(StructureTemplate::default());
+        cache.insert("test:house", Arc::clone(&saved));
+
+        cache.clear_dynamic();
+
+        assert!(Arc::ptr_eq(&cache.get("test:house").unwrap(), &saved));
     }
 }
