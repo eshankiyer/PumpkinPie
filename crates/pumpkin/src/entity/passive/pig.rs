@@ -35,6 +35,15 @@ fn pick_random_sound_variant<R: rand::RngExt>(rng: &mut R) -> PigSoundVariant {
     PigSoundVariant::ALL[rng.random_range(0..PigSoundVariant::ALL.len())]
 }
 
+/// Ambient sound for a stored `sound_variant` id, resolving an unknown id to the
+/// `Classic` default exactly as the `CustomSound` impls do. Pure so the
+/// variant/baby mapping can be unit-tested without constructing a `PigEntity`.
+fn ambient_sound_for(sound_variant_id: u8, is_baby: bool) -> Sound {
+    PigSoundVariant::from_id(sound_variant_id)
+        .unwrap_or_default()
+        .ambient_sound(is_baby)
+}
+
 const PIG_FOOD: &[&Item] = &[
     &Item::CARROT,
     &Item::POTATO,
@@ -355,6 +364,16 @@ impl Mob for PigEntity {
             .on_lightning_strike(caller, lightning);
     }
 
+    /// Vanilla `Pig.getAmbientSound` (`Pig.java:140-142`): `getSoundSet().ambientSound()`,
+    /// i.e. the pig's stored sound variant, not always `Classic`. Without this override
+    /// the `Mob` default returns `None` and `tick_ambient_sound` never plays an idle sound.
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        Some(ambient_sound_for(
+            self.sound_variant.load(Ordering::Relaxed),
+            self.is_baby(),
+        ))
+    }
+
     /// `Pig.playStepSound` (`Pig.java:145-148`).
     fn get_step_sound(&self) -> Option<Sound> {
         use crate::entity::ageable::AgeableMob;
@@ -456,6 +475,32 @@ impl ItemSteerable for PigEntity {
 mod tests {
     use super::*;
     use rand::{SeedableRng, rngs::StdRng};
+
+    /// Vanilla `Pig.getAmbientSound` resolves through `getSoundSet()`: each sound
+    /// variant has its own adult ambient sound, babies all use the baby ambient
+    /// sound, and an unknown stored id falls back to `Classic`.
+    #[test]
+    fn ambient_sound_for_is_variant_aware() {
+        assert_eq!(
+            ambient_sound_for(PigSoundVariant::Big.id(), false),
+            Sound::EntityPigBigAmbient
+        );
+        assert_eq!(
+            ambient_sound_for(PigSoundVariant::Classic.id(), false),
+            Sound::EntityPigAmbient
+        );
+        assert_eq!(
+            ambient_sound_for(PigSoundVariant::Mini.id(), false),
+            Sound::EntityPigMiniAmbient
+        );
+        for variant in PigSoundVariant::ALL {
+            assert_eq!(
+                ambient_sound_for(variant.id(), true),
+                Sound::EntityBabyPigAmbient
+            );
+        }
+        assert_eq!(ambient_sound_for(99, false), Sound::EntityPigAmbient);
+    }
 
     /// Vanilla `PigSoundVariants.pickRandomSoundVariant` picks uniformly over all three
     /// registered variants, so a spawn must be able to land on each of them - not only on
