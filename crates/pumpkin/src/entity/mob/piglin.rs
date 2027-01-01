@@ -43,9 +43,11 @@ use pumpkin_data::{
     attributes::Attributes,
     damage::DamageType,
     data_component_impl::{BlocksAttacksImpl, EquipmentSlot, KineticWeaponImpl},
+    effect::StatusEffect,
     entity::EntityType,
     item::Item,
     item_stack::ItemStack,
+    potion::Effect,
     sound::Sound,
     tracked_data,
 };
@@ -1368,12 +1370,31 @@ impl Mob for PiglinEntity {
             // `Piglin.finishConversion` (`Piglin.java:283-288`).
             self.cancel_admiring();
             self.drop_inventory();
-            zombification::convert_to(
+            // `prepare_conversion`/`complete_conversion` instead of `convert_to`: the
+            // baby state must be set on the replacement before it spawns (vanilla
+            // `ConversionType.convertCommon` keeps it), which `convert_to` gives no
+            // handle to do. The nausea `convert_to` added is reproduced here.
+            let was_baby = self.is_baby();
+            let converted = zombification::prepare_conversion(
                 &self.mob_entity,
                 &EntityType::ZOMBIFIED_PIGLIN,
-                true,
                 ZombifiedPiglinEntity::new,
             );
+            if let Some(new_living) = converted.get_living_entity() {
+                new_living.add_effect(Effect {
+                    effect_type: &StatusEffect::NAUSEA,
+                    duration: 200,
+                    amplifier: 0,
+                    ambient: false,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
+            }
+            if was_baby && let Some(mob) = converted.get_mob() {
+                mob.spawn_as_baby();
+            }
+            zombification::complete_conversion(&self.mob_entity, &converted);
         }
     }
 }

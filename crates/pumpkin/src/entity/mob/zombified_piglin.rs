@@ -7,8 +7,10 @@ use pumpkin_data::{
     attributes::Attributes,
     entity::EntityType,
     sound::{Sound, SoundCategory},
+    tracked_data,
 };
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::boundingbox::{BoundingBox, EntityDimensions};
 use rand::RngExt;
 
 use crate::entity::{
@@ -39,12 +41,28 @@ const FIRST_ANGER_SOUND_DELAY_MAX_TICKS: i32 = 20;
 const ALERT_INTERVAL_MIN_TICKS: i32 = 4 * 20;
 const ALERT_INTERVAL_MAX_TICKS: i32 = 6 * 20;
 
+/// Vanilla `Zombie.java:72-75`: `SPEED_MODIFIER_BABY`, `ADD_MULTIPLIED_BASE` x0.5 while baby.
+const SPEED_MODIFIER_BABY_ID: &str = "minecraft:baby";
+const SPEED_MODIFIER_BABY_AMOUNT: f64 = 0.5;
+
+/// Vanilla `ZombifiedPiglin.java:60-62`: `BABY_DIMENSIONS`, 0.49 x 0.98, eye height 0.78.
+const BABY_DIMENSIONS: EntityDimensions = EntityDimensions {
+    width: 0.49,
+    height: 0.98,
+    eye_height: 0.78,
+    fixed: false,
+};
+
 pub struct ZombifiedPiglinEntity {
     pub mob_entity: MobEntity,
     neutral_data: NeutralData,
     play_first_anger_sound_in: AtomicI32,
     ticks_until_next_alert: AtomicI32,
     speed_boosted: AtomicBool,
+    /// Vanilla `Zombie::isBaby` (`Zombie.java:173-176`): a permanent synced flag, never
+    /// aged up. `Entity::age` cannot stand in for it -- it is a tick counter, not a
+    /// breeding age, and nothing ever increments it for this mob.
+    is_baby: AtomicBool,
 }
 
 impl ZombifiedPiglinEntity {
@@ -56,6 +74,7 @@ impl ZombifiedPiglinEntity {
             play_first_anger_sound_in: AtomicI32::new(0),
             ticks_until_next_alert: AtomicI32::new(0),
             speed_boosted: AtomicBool::new(false),
+            is_baby: AtomicBool::new(false),
         };
         let mob_arc = Arc::new(piglin);
         let mob_weak: Weak<dyn Mob> = {
@@ -103,13 +122,57 @@ impl ZombifiedPiglinEntity {
         mob_arc
     }
 
+    /// Vanilla `Zombie::isBaby` (`Zombie.java:173-176`).
+    #[must_use]
+    pub fn is_baby(&self) -> bool {
+        self.is_baby.load(Relaxed)
+    }
+
+    /// Vanilla `Zombie::setBaby` (`Zombie.java:187-197`) together with the
+    /// `onSyncedDataUpdated` reaction to `DATA_BABY_ID` (`Zombie.java:199-206`): publishes
+    /// the synced flag, swaps the `minecraft:baby` movement-speed modifier and resizes the
+    /// hitbox. Babyhood is permanent, so this never ages back up.
+    pub fn set_baby(&self, baby: bool) {
+        self.mob_entity
+            .set_baby_flag(&self.is_baby, tracked_data::zombie::DATA_BABY_ID, baby);
+        let living = &self.mob_entity.living_entity;
+        let entity = &living.entity;
+        living.update_attribute(&Attributes::MOVEMENT_SPEED, |instance| {
+            instance.remove_modifier(SPEED_MODIFIER_BABY_ID);
+            if baby {
+                instance.add_or_update_transient_modifier(Modifier {
+                    id: SPEED_MODIFIER_BABY_ID.to_string(),
+                    amount: SPEED_MODIFIER_BABY_AMOUNT,
+                    operation: ModifierOperation::MultiplyBase,
+                });
+            }
+        });
+        send_attribute_updates_for_living(living, vec![Attributes::MOVEMENT_SPEED]);
+
+        let dimensions = if baby {
+            BABY_DIMENSIONS
+        } else {
+            EntityDimensions::new(
+                entity.entity_type.dimension[0],
+                entity.entity_type.dimension[1],
+                entity.entity_type.eye_height,
+            )
+        };
+        entity.base_dimension.store(dimensions);
+        entity.entity_dimension.store(dimensions);
+        let pos = entity.pos.load();
+        entity
+            .bounding_box
+            .store(BoundingBox::new_from_pos(pos.x, pos.y, pos.z, &dimensions));
+    }
+
     /// Vanilla `ZombifiedPiglin.java:98-108`: a transient +0.05 movement speed modifier held
     /// exactly while angry. A baby never gains it.
     fn update_attacking_speed(&self) {
         let living = &self.mob_entity.living_entity;
 
         if self.is_angry() {
-            if living.entity.age.load(Relaxed) >= 0 && !self.speed_boosted.swap(true, Relaxed) {
+            if !self.is_baby() && !self.speed_boosted.swap(true, Relaxed) {
                 living.update_attribute(&Attributes::MOVEMENT_SPEED, |inst| {
                     inst.add_or_replace_modifier(Modifier {
                         id: SPEED_MODIFIER_ATTACKING_ID.to_string(),
@@ -202,10 +265,14 @@ impl NeutralMob for ZombifiedPiglinEntity {
 impl NBTStorage for ZombifiedPiglinEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.write_anger_nbt(nbt);
+        // `Zombie::addAdditionalSaveData` (`Zombie.java:399-405`).
+        nbt.put_bool("IsBaby", self.is_baby());
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.read_anger_nbt(nbt);
+        // `Zombie::readAdditionalSaveData` (`Zombie.java:407-419`).
+        self.set_baby(nbt.get_bool("IsBaby").unwrap_or(false));
     }
 }
 
@@ -215,7 +282,7 @@ impl Mob for ZombifiedPiglinEntity {
     }
 
     fn spawn_as_baby(&self) -> bool {
-        self.mob_entity.set_baby_by_age();
+        self.set_baby(true);
         true
     }
 
@@ -291,9 +358,9 @@ mod tests {
     use pumpkin_util::{Difficulty, math::vector3::Vector3};
 
     use super::ZombifiedPiglinEntity;
-    use crate::entity::Entity;
     use crate::entity::mob::Mob;
     use crate::entity::mob::neutral::NeutralMob;
+    use crate::entity::{Entity, NBTStorage};
     use crate::world::test_support::{test_player, test_server};
 
     #[tokio::test(flavor = "multi_thread")]
@@ -326,5 +393,53 @@ mod tests {
         // Peaceful: `canAttack` is false for players, so the grudge no longer blocks sleep.
         world.set_difficulty(Difficulty::Peaceful);
         assert!(!piglin.is_preventing_player_rest(player.gameprofile.id, false));
+    }
+
+    /// Babyhood is a permanent `Zombie`-style flag, not an age: `spawn_as_baby` must
+    /// shrink the hitbox and survive an NBT round-trip, and an adult must not be baby.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spawn_as_baby_sets_a_permanent_baby_flag_and_nbt() {
+        let (_directory, _server, world) = test_server().await;
+        let make = |world: &std::sync::Arc<crate::world::World>| {
+            ZombifiedPiglinEntity::new(Entity::new(
+                world.clone(),
+                Vector3::new(0.5, 64.0, 0.5),
+                &EntityType::ZOMBIFIED_PIGLIN,
+            ))
+        };
+
+        let adult = make(&world);
+        assert!(!adult.is_baby());
+
+        let baby = make(&world);
+        assert!(baby.spawn_as_baby());
+        assert!(baby.is_baby());
+        assert_eq!(
+            baby.mob_entity
+                .living_entity
+                .entity
+                .entity_dimension
+                .load()
+                .height,
+            0.98
+        );
+
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        NBTStorage::write_nbt(&*baby, &mut nbt);
+        assert_eq!(nbt.get_bool("IsBaby"), Some(true));
+
+        let loaded = make(&world);
+        loaded.read_nbt_non_mut(&nbt);
+        assert!(loaded.is_baby());
+        assert_eq!(
+            loaded
+                .mob_entity
+                .living_entity
+                .entity
+                .entity_dimension
+                .load()
+                .height,
+            0.98
+        );
     }
 }
