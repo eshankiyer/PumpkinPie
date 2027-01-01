@@ -2751,9 +2751,12 @@ impl DataComponentCodec<Self> for EntityDataImpl {
             .ok()
             .and_then(EntityType::from_raw)
             .ok_or_else(|| ReadingError::Message(format!("Unknown entity type id {type_id}")))?;
-        let mut nbt = match tag {
-            Some(NbtTag::Compound(c)) => c,
-            _ => pumpkin_nbt::compound::NbtCompound::new(),
+        // `ByteBufCodecs.COMPOUND_TAG` rejects a null (END) tag and any
+        // non-compound tag; do not silently substitute an empty compound.
+        let Some(NbtTag::Compound(mut nbt)) = tag else {
+            return Err(ReadingError::Message(
+                "entity_data must be a compound".into(),
+            ));
         };
         nbt.put_string("id", format!("minecraft:{}", entity_type.resource_name));
         Ok(Self { nbt: Some(nbt) })
@@ -3909,6 +3912,17 @@ mod tests {
         let nbt = read_back.nbt.unwrap();
         assert_eq!(nbt.get_string("id"), Some("minecraft:bee"));
         assert_eq!(nbt.get_bool("HasNectar"), Some(true));
+    }
+
+    /// `ByteBufCodecs.COMPOUND_TAG` rejects a null (END) tag and any
+    /// non-compound tag instead of substituting an empty compound.
+    #[test]
+    fn entity_data_rejects_absent_and_non_compound_tags() {
+        use pumpkin_data::data_component_impl::EntityDataImpl;
+        // Bee (type 11) followed by an END tag: absent entity data.
+        assert!(EntityDataImpl::deserialize(&mut [11, 0x00].as_slice()).is_err());
+        // Bee followed by a Byte tag (id 1, value 42): not a compound.
+        assert!(EntityDataImpl::deserialize(&mut [11, 0x01, 42].as_slice()).is_err());
     }
 
     #[test]
