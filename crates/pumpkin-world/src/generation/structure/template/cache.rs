@@ -261,7 +261,7 @@ mod tests {
         assert!(cache.get("house").is_none());
     }
 
-    /// A datapack reload must not wipe structure-block SAVEd templates:
+    /// A datapack reload must not wipe structure-block `SAVEd` templates:
     /// `insert()` entries exist only in the cache, so `clear_dynamic`
     /// (called from `load_all` on `/reload`) must preserve them while
     /// still dropping templates sourced from `dynamic_templates`.

@@ -560,7 +560,9 @@ mod tests {
             match inherited_variant(&mut rng, PigVariant::Cold, PigVariant::Warm) {
                 PigVariant::Cold => seen_self = true,
                 PigVariant::Warm => seen_mate = true,
-                other => panic!("inherited variant {other:?} is neither parent"),
+                other @ PigVariant::Temperate => {
+                    panic!("inherited variant {other:?} is neither parent")
+                }
             }
         }
         assert!(seen_self && seen_mate, "both parents must be reachable");

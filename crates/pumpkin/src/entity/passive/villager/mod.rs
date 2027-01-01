@@ -3693,12 +3693,12 @@ mod tests {
         // built-in fallback (the pre-merge behaviour).
         let selected = select_villager_trade_set(Some(empty_datapack), Some(built_in)).unwrap();
         assert_eq!(selected.amount, 2);
-        assert!(!selected.trades.is_empty());
+        assert_ne!(selected.trades.len(), 0);
 
         // A missing datapack set falls back the same way.
         let selected =
             select_villager_trade_set(None, VillagerProfession::Librarian.trade_set(1)).unwrap();
-        assert!(!selected.trades.is_empty());
+        assert_ne!(selected.trades.len(), 0);
 
         // A datapack set with usable trades still takes precedence.
         let datapack = DynamicVillagerTradeSet {
