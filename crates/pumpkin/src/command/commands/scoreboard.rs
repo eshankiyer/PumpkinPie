@@ -202,7 +202,11 @@ impl PlayersEnableExecutor {
         }
 
         let enabled_count = enabled_holders.len() as i32;
-        let msg = if let [holder] = enabled_holders.as_slice() {
+        // Vanilla branches on the total number of targets and reports that
+        // total for multiple targets; only the return value counts newly
+        // unlocked scores.
+        let msg = if holders.len() == 1 {
+            let holder = &holders[0];
             TextComponent::translate_cross(
                 translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_SINGLE,
                 translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_SINGLE,
@@ -214,7 +218,7 @@ impl PlayersEnableExecutor {
                 translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_MULTIPLE,
                 [
                     objective_display_name,
-                    TextComponent::text(enabled_count.to_string()),
+                    TextComponent::text(holders.len().to_string()),
                 ],
             )
         };
@@ -1830,7 +1834,8 @@ mod tests {
             feedback["translate"],
             translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_MULTIPLE
         );
-        assert_eq!(feedback["with"][1]["text"], "2");
+        // Message reports the total number of targets, not newly unlocked.
+        assert_eq!(feedback["with"][1]["text"], "3");
         for (name, value) in [("enabled", 7), ("locked", 5), ("new", 0)] {
             let score = scoreboard.get_score(name, "test").unwrap();
             assert_eq!(score.value.0, value);
@@ -1846,11 +1851,13 @@ mod tests {
             PlayersEnableExecutor::enable(&mut scoreboard, &NoTarget, &holders, "test").unwrap();
         assert_eq!(count, 1);
         let feedback = serde_json::to_value(feedback).unwrap();
+        // One newly unlocked holder among three targets still uses the
+        // multiple-target message with the total target count.
         assert_eq!(
             feedback["translate"],
-            translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_SINGLE
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_ENABLE_SUCCESS_MULTIPLE
         );
-        assert_eq!(feedback["with"][1]["text"], "only_new");
+        assert_eq!(feedback["with"][1]["text"], "3");
     }
 
     #[test]
