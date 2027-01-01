@@ -811,6 +811,13 @@ impl PlayersOperationExecutor {
         sources: &[ResolvedScoreHolder],
         source_objective: &str,
     ) -> CommandExecutorResult {
+        // Swap writes both scores, so a read-only source must fail before
+        // either score changes, like vanilla's `ScoreAccess.set` throwing
+        // "Cannot modify read-only score" for the source. Other operations
+        // only read the source and may use a read-only objective.
+        if operation == ScoreboardOperation::Swap {
+            ObjectiveArgumentType::writable_objective_or_error(scoreboard, source_objective)?;
+        }
         let mut result: i32 = 0;
         for holder in holders {
             if scoreboard
@@ -1928,6 +1935,56 @@ mod tests {
         assert_eq!(scoreboard.get_score_value("a", "test"), Some(2));
         assert_eq!(scoreboard.get_score_value("b", "test"), Some(6));
         assert_eq!(scoreboard.get_score_value("source1", "test"), Some(9));
+    }
+
+    #[test]
+    fn swap_rejects_a_read_only_source_without_writing_either_score() {
+        let mut scoreboard = Scoreboard::new();
+        scoreboard.add_objective(ScoreboardObjective::new(
+            "target",
+            TextComponent::text("Target"),
+            RenderType::Integer,
+            None,
+            "dummy",
+        ));
+        scoreboard.add_objective(ScoreboardObjective::new(
+            "source",
+            TextComponent::text("Source"),
+            RenderType::Integer,
+            None,
+            "health",
+        ));
+        scoreboard.set_score_value(&NoTarget, "target", "target", 7);
+        scoreboard.set_score_value(&NoTarget, "source", "source", 3);
+
+        let error = PlayersOperationExecutor::apply(
+            &mut scoreboard,
+            &NoTarget,
+            &[holder("target")],
+            "target",
+            ScoreboardOperation::Swap,
+            &[holder("source")],
+            "source",
+        )
+        .unwrap_err();
+        assert!(error.is(&OBJECTIVE_READ_ONLY_ERROR));
+        assert_eq!(scoreboard.get_score_value("target", "target"), Some(7));
+        assert_eq!(scoreboard.get_score_value("source", "source"), Some(3));
+
+        // Reading a read-only source is still allowed for non-swap operations.
+        let result = PlayersOperationExecutor::apply(
+            &mut scoreboard,
+            &NoTarget,
+            &[holder("target")],
+            "target",
+            ScoreboardOperation::Assign,
+            &[holder("source")],
+            "source",
+        )
+        .unwrap();
+        assert_eq!(result, 3);
+        assert_eq!(scoreboard.get_score_value("target", "target"), Some(3));
+        assert_eq!(scoreboard.get_score_value("source", "source"), Some(3));
     }
 
     #[test]
