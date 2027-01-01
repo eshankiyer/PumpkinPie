@@ -32,12 +32,16 @@ use crate::entity::{
             active_target::ActiveTargetGoal, chase_player::ChasePlayerGoal,
             look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
             melee_attack::MeleeAttackGoal, pick_up_block::PickUpBlockGoal,
-            place_block::PlaceBlockGoal, revenge::RevengeGoal, swim::SwimGoal,
+            place_block::PlaceBlockGoal, reset_universal_anger::ResetUniversalAngerGoal,
+            revenge::RevengeGoal, swim::SwimGoal,
             teleport_towards_player::TeleportTowardsPlayerGoal, wander_around::WanderAroundGoal,
         },
         pathfinder::node::PathType,
     },
-    mob::{Mob, MobEntity},
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
     player::Player,
 };
 use crate::world::loot::LootContextParameters;
@@ -101,8 +105,10 @@ fn decode_carried_block_state(compound: &NbtCompound) -> Option<BlockStateId> {
 
 pub struct EndermanEntity {
     pub mob_entity: MobEntity,
+    neutral_data: NeutralData,
     carried_block: AtomicCell<Option<BlockStateId>>,
-    angry: AtomicBool,
+    /// Synced CREEPY flag, the open-mouth pose. Anger lives in `NeutralMob`.
+    creepy: AtomicBool,
     provoked: AtomicBool,
     speed_boosted: AtomicBool,
     target_change_time: AtomicI32,
@@ -113,8 +119,9 @@ impl EndermanEntity {
         let mob_entity = MobEntity::new(entity);
         let entity = Self {
             mob_entity,
+            neutral_data: NeutralData::default(),
             carried_block: AtomicCell::new(None),
-            angry: AtomicBool::new(false),
+            creepy: AtomicBool::new(false),
             provoked: AtomicBool::new(false),
             speed_boosted: AtomicBool::new(false),
             target_change_time: AtomicI32::new(0),
@@ -169,16 +176,7 @@ impl EndermanEntity {
                 3,
                 ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::ENDERMITE, true),
             );
-
-            // Vanilla priority 4, `ResetUniversalAngerTargetGoal(this, false)` (EnderMan.java:105):
-            // re-targets any nearby player while "universally angry" (a targetless grudge gated
-            // behind the `universal_anger` game rule). Not ported here: Enderman has no
-            // `PersistentAnger`/`NeutralMob`-equivalent state in this codebase (unlike Wolf,
-            // `ZombifiedPiglin`, `PolarBear`), and `ResetUniversalAngerTargetGoal` is a no-op
-            // without one (`mob.persistent_anger()` returns `None`). Enderman's
-            // `set_target`/`is_angry` (an `AtomicBool` gating `TeleportTowardsPlayerGoal`, see
-            // `is_player_staring`'s caller) is a different, already-working concept from
-            // vanilla's per-player `persistentAngerTarget` grudge and isn't a substitute.
+            target_selector.add_goal(4, ResetUniversalAngerGoal::new(false));
         };
 
         mob_arc
@@ -329,7 +327,7 @@ impl EndermanEntity {
         );
 
         if is_some {
-            self.set_angry(true);
+            self.set_creepy(true);
             // Use attribute modifier instead of direct speed arithmetic
             if !self.speed_boosted.swap(true, Ordering::Relaxed) {
                 let living = &self.mob_entity.living_entity;
@@ -349,7 +347,7 @@ impl EndermanEntity {
                 );
             }
         } else {
-            self.set_angry(false);
+            self.set_creepy(false);
             self.set_provoked(false);
             if self.speed_boosted.swap(false, Ordering::Relaxed) {
                 let living = &self.mob_entity.living_entity;
@@ -366,16 +364,16 @@ impl EndermanEntity {
         }
     }
 
-    pub fn set_angry(&self, angry: bool) {
-        self.angry.store(angry, Ordering::Relaxed);
+    pub fn set_creepy(&self, creepy: bool) {
+        self.creepy.store(creepy, Ordering::Relaxed);
         self.mob_entity
             .living_entity
             .entity
-            .set_synced_data(pumpkin_data::tracked_data::enderman::CREEPY, angry);
+            .set_synced_data(pumpkin_data::tracked_data::enderman::CREEPY, creepy);
     }
 
-    pub fn is_angry(&self) -> bool {
-        self.angry.load(Ordering::Relaxed)
+    pub fn is_creepy(&self) -> bool {
+        self.creepy.load(Ordering::Relaxed)
     }
 
     pub fn set_provoked(&self, provoked: bool) {
@@ -458,6 +456,12 @@ impl EndermanEntity {
     }
 }
 
+impl NeutralMob for EndermanEntity {
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
+    }
+}
+
 impl NBTStorage for EndermanEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.mob_entity.living_entity.write_nbt(nbt);
@@ -479,6 +483,7 @@ impl NBTStorage for EndermanEntity {
 
             nbt.put_compound("carriedBlockState", block_state_compound);
         }
+        self.write_anger_nbt(nbt);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
@@ -488,10 +493,15 @@ impl NBTStorage for EndermanEntity {
             .and_then(decode_carried_block_state)
             .filter(|block_state| !BlockState::from_id(*block_state).is_air());
         self.set_carried_block(carried_block);
+        self.read_anger_nbt(nbt);
     }
 }
 
 impl Mob for EndermanEntity {
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

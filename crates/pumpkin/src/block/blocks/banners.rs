@@ -123,7 +123,7 @@ impl BlockBehaviour for BannerBlock {
         let state_id = args.world.get_block_state_id(args.position);
         if !can_survive(args.world.as_ref(), args.block, state_id, args.position) {
             args.world
-                .break_block(args.position, None, BlockFlags::empty());
+                .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
         }
     }
 

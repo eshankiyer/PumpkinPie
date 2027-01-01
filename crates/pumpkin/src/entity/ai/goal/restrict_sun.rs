@@ -10,16 +10,9 @@
 //! Registered at priority 2 for all skeleton variants (`AbstractSkeleton.java:76`); pumpkin has
 //! no other `RestrictSunGoal` registrant.
 
-use std::sync::atomic::Ordering::Relaxed;
-
-use pumpkin_data::data_component_impl::EquipmentSlot;
-
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::{NavigationKind, Navigator};
-use crate::entity::mob::Mob;
-
-/// `Level.isBrightOutside` (`Level.java:384-386`): `skyDarken < 4`.
-const BRIGHT_OUTSIDE_SKY_DARKEN: u8 = 4;
+use crate::entity::mob::{Mob, sun_burn};
 
 pub struct RestrictSunGoal;
 
@@ -33,6 +26,12 @@ impl RestrictSunGoal {
     const fn has_ground_navigation(navigator: &Navigator) -> bool {
         matches!(navigator.navigation_kind(), NavigationKind::Ground)
     }
+
+    /// Bright outside and unprotected: `Level.isBrightOutside()` and no item in the mob's
+    /// sun-protection slot (HEAD for skeletons, as vanilla checks HEAD).
+    fn is_exposed(mob: &dyn Mob) -> bool {
+        mob.get_entity().world.load().is_bright_outside() && !sun_burn::is_protected(mob)
+    }
 }
 
 impl Default for RestrictSunGoal {
@@ -45,30 +44,22 @@ impl Goal for RestrictSunGoal {
     /// Vanilla `canUse` (`RestrictSunGoal.java:16-18`):
     /// `level().isBrightOutside() && getItemBySlot(HEAD).isEmpty() && hasGroundPathNavigation(mob)`.
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
-        let mob_entity = mob.get_mob_entity();
-        let living = &mob_entity.living_entity;
-        let entity = &living.entity;
-
-        let world = entity.world.load();
-        // Fixed-time dimensions never have daylight cycles; treat them as not bright so
-        // sun-restriction never engages there (matches FleeSunGoal's reading).
-        if world.dimension.fixed_time.is_some()
-            || world.sky_darken.load(Relaxed) >= BRIGHT_OUTSIDE_SKY_DARKEN
-        {
+        if !Self::is_exposed(mob) {
             return false;
         }
 
-        if let Ok(equipment) = living.entity_equipment.try_lock()
-            && !equipment.get(&EquipmentSlot::HEAD).is_empty()
-        {
-            return false;
-        }
-
-        let navigator = mob_entity
+        let navigator = mob
+            .get_mob_entity()
             .navigator
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self::has_ground_navigation(&navigator)
+    }
+
+    /// Vanilla `RestrictSunGoal` has no `canContinueToUse` override; `Goal` defaults it to
+    /// `canUse()`.
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        self.can_start(mob)
     }
 
     /// Vanilla `start` (`RestrictSunGoal.java:21-25`): `pathNavigation.setAvoidSun(true)`.

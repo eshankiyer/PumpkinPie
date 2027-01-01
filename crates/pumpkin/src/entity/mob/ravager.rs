@@ -89,7 +89,7 @@ impl RavagerEntity {
             // Ravager.java:81: `HurtByTargetGoal(this, Raider.class).setAlertOthers()`.
             target_selector.add_goal(
                 2,
-                Box::new(RevengeGoal::new(true).exclude_raiders().alert_others()),
+                Box::new(RevengeGoal::new(true).exclude_raiders().alerting_others()),
             );
             target_selector.add_goal(
                 3,

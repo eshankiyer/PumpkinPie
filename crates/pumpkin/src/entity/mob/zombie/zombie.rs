@@ -205,6 +205,10 @@ impl Mob for ZombieEntity {
         &self.entity.mob_entity
     }
 
+    fn spawn_as_baby(&self) -> bool {
+        self.entity.spawn_as_baby()
+    }
+
     /// `Zombie.getStepSound` (`Zombie.java:365-367`), played by `Zombie.playStepSound` at volume
     /// `0.15F` and pitch `1.0F` (`Zombie.java:370-372`) -- the `Mob` defaults.
     fn get_step_sound(&self) -> Option<Sound> {

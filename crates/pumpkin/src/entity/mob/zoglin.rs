@@ -3,18 +3,21 @@ use std::sync::{Arc, Weak};
 
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::boundingbox::EntityDimensions;
 
 use crate::entity::{
-    Entity, NBTStorage,
+    Entity, EntityBase, NBTStorage,
     ai::goal::{
         active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal,
         look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, revenge::RevengeGoal,
         swim::SwimGoal, wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
+    mob::{Mob, MobEntity, hoglin_gore},
 };
+use crate::world::World;
 
 /// `Zoglin#finalizeSpawn`: a fifth of newly spawned zoglins are babies.
 const BABY_SPAWN_CHANCE: f32 = 0.2;
@@ -23,15 +26,24 @@ const BABY_ATTACK_DAMAGE: f64 = 0.5;
 
 pub struct ZoglinEntity {
     pub mob_entity: MobEntity,
-    baby: AtomicBool,
+    pub is_baby: AtomicBool,
 }
 
 impl ZoglinEntity {
+    pub const XP_REWARD: u32 = 5;
+
+    pub const BABY_DIMENSIONS: EntityDimensions = EntityDimensions {
+        width: 0.75,
+        height: 0.85,
+        eye_height: 0.625,
+        fixed: false,
+    };
+
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
         let zoglin = Self {
             mob_entity,
-            baby: AtomicBool::new(false),
+            is_baby: AtomicBool::new(false),
         };
         let mob_arc = Arc::new(zoglin);
         let mob_weak: Weak<dyn Mob> = {
@@ -68,46 +80,31 @@ impl ZoglinEntity {
             );
         };
 
-        // Vanilla rolls this in `finalizeSpawn`; Pumpkin has no separate finalize step, and
-        // `read_nbt_non_mut` overwrites the result for zoglins restored from disk.
-        if rand::random::<f32>() < BABY_SPAWN_CHANCE {
-            mob_arc.set_baby(true);
-        }
-
         mob_arc
     }
 
     #[must_use]
     pub fn is_baby(&self) -> bool {
-        self.baby.load(Ordering::Relaxed)
+        self.is_baby.load(Ordering::Relaxed)
     }
 
-    /// `Zoglin#setBaby`. Vanilla only ever lowers `ATTACK_DAMAGE`, because a zoglin is
-    /// created as an adult and never grows up; Pumpkin rolls the baby state before NBT is
-    /// read back, so the adult base value is restored here as well.
+    /// Vanilla `Zoglin.setBaby`; growing up keeps the lowered attack damage, as in vanilla.
+    /// Setting the state a zoglin already has is a no-op.
     pub fn set_baby(&self, baby: bool) {
-        if self.baby.swap(baby, Ordering::Relaxed) == baby {
+        if self.is_baby() == baby {
             return;
         }
-
-        let entity = &self.mob_entity.living_entity.entity;
-        let attack_damage = if baby {
-            BABY_ATTACK_DAMAGE
-        } else {
-            entity
-                .entity_type
-                .attributes
-                .iter()
-                .find(|(attribute, _)| attribute.id == Attributes::ATTACK_DAMAGE.id)
-                .map_or(BABY_ATTACK_DAMAGE, |(_, base)| *base)
-        };
         self.mob_entity
-            .living_entity
-            .update_attribute(&Attributes::ATTACK_DAMAGE, |instance| {
-                instance.base_value = attack_damage;
-            });
-
-        entity.set_synced_data(tracked_data::zoglin::BABY_ID, baby);
+            .set_baby_flag(&self.is_baby, tracked_data::zoglin::DATA_BABY_ID, baby);
+        let living = &self.mob_entity.living_entity;
+        living.entity.entity_dimension.store(if baby {
+            Self::BABY_DIMENSIONS
+        } else {
+            Entity::type_dimensions(living.entity.entity_type)
+        });
+        if baby {
+            living.set_attribute_base(&Attributes::ATTACK_DAMAGE, BABY_ATTACK_DAMAGE);
+        }
     }
 }
 
@@ -126,6 +123,23 @@ impl Mob for ZoglinEntity {
         &self.mob_entity
     }
 
+    fn finalize_spawn(
+        &self,
+        _world: &Arc<World>,
+        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
+    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
+        if rand::random::<f32>() < BABY_SPAWN_CHANCE {
+            self.set_baby(true);
+        }
+        self.mob_entity.finalize_spawn_base();
+        group_data
+    }
+
+    fn spawn_as_baby(&self) -> bool {
+        self.set_baby(true);
+        true
+    }
+
     fn mob_init_data_tracker(&self) {
         if self.is_baby() {
             self.mob_entity
@@ -133,6 +147,20 @@ impl Mob for ZoglinEntity {
                 .entity
                 .set_synced_data(tracked_data::zoglin::BABY_ID, true);
         }
+    }
+
+    /// Vanilla `Zoglin.doHurtTarget`.
+    fn try_attack(&self, target: &dyn EntityBase) -> bool {
+        if target.get_living_entity().is_none() {
+            return false;
+        }
+        let entity = &self.mob_entity.living_entity.entity;
+        entity.world.load().play_sound(
+            Sound::EntityZoglinAttack,
+            SoundCategory::Hostile,
+            &entity.pos.load(),
+        );
+        hoglin_gore::try_gore_attack(&self.mob_entity, self.is_baby(), target)
     }
 }
 

@@ -84,7 +84,14 @@ fn check_level_version(data: &NbtCompound) -> Result<(), WorldInfoError> {
 /// supported `DataVersion`/`version` pair, so a corrupt current file falls through to the
 /// `level.dat_old` backup instead of being accepted.
 fn read_validated_level_dat(path: &Path) -> Result<NbtCompound, WorldInfoError> {
-    let root = read_gzip_compound_tag(File::open(path)?)
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Err(WorldInfoError::InfoNotFound);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let root = read_gzip_compound_tag(file)
         .map_err(|e| WorldInfoError::DeserializationError(e.to_string()))?;
     let Some(data) = root.get_compound(LEVEL_DATA_TAG) else {
         error!("The level.dat file has no {LEVEL_DATA_TAG} compound and is therefore corrupt");
@@ -771,6 +778,8 @@ impl WorldInfoWriter for AnvilLevelInfo {
         let _write_guard = WRITE_WORLD_INFO_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        fs::create_dir_all(level_folder)?;
+
         let start = SystemTime::now();
         let since_the_epoch = start.duration_since(UNIX_EPOCH).unwrap_or_default();
         let mut level_data = info.clone();
@@ -840,7 +849,6 @@ impl WorldInfoWriter for AnvilLevelInfo {
             }
             return Err(error.into());
         }
-
         let data_version = level_data.data_version;
 
         // ── Write data/minecraft/*.dat files ─────────────────────────────────
@@ -966,6 +974,7 @@ mod test {
     use pumpkin_util::{Difficulty, world_seed::Seed};
     use std::{
         fs::{self, File},
+        io::ErrorKind,
         path::Path,
         sync::{Arc, LazyLock, Mutex},
     };
@@ -1051,6 +1060,44 @@ mod test {
         let data = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap();
 
         assert_eq!(data.world_gen_settings.seed, seed);
+    }
+
+    #[test]
+    fn creates_missing_world_directory_when_writing() {
+        let temp_dir = TempDir::new().unwrap();
+        let level_folder = temp_dir.path().join("world");
+
+        AnvilLevelInfo
+            .write_world_info(&LevelData::default(Seed(42)), &level_folder)
+            .unwrap();
+
+        assert!(level_folder.join(LEVEL_DAT_FILE_NAME).is_file());
+        assert!(!level_folder.join("level.dat_new").exists());
+    }
+
+    #[test]
+    fn reports_missing_level_dat_as_info_not_found() {
+        let temp_dir = TempDir::new().unwrap();
+
+        let error = AnvilLevelInfo.read_world_info(temp_dir.path()).unwrap_err();
+
+        assert!(matches!(error, WorldInfoError::InfoNotFound));
+    }
+
+    #[test]
+    fn reports_writer_io_errors_as_io_errors() {
+        let temp_dir = TempDir::new().unwrap();
+        let level_folder = temp_dir.path().join("world");
+        File::create(&level_folder).unwrap();
+
+        let error = AnvilLevelInfo
+            .write_world_info(&LevelData::default(Seed(42)), &level_folder)
+            .unwrap_err();
+
+        let WorldInfoError::IoError(error) = error else {
+            panic!("expected writer I/O error");
+        };
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
     }
 
     #[test]

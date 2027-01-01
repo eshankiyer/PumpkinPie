@@ -163,7 +163,7 @@ impl DrownedEntity {
             // `RevengeGoal` here has no equivalent of vanilla's "ignore damage from own type" /
             // "also alert this other type" parameters, so it only alerts other `Drowned`
             // (matching `ZombieEntityBase`'s existing same-type-only alert simplification).
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
+            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alerting_others()));
             target_selector.add_goal(
                 2,
                 Box::new(ActiveTargetGoal::new(
@@ -268,6 +268,10 @@ impl Mob for DrownedEntity {
     /// volume `0.15F` and pitch `1.0F` -- the `Mob` defaults.
     fn get_step_sound(&self) -> Option<Sound> {
         Some(Sound::EntityDrownedStep)
+    }
+
+    fn spawn_as_baby(&self) -> bool {
+        self.entity.spawn_as_baby()
     }
 
     /// `Zombie::getBaseExperienceReward` (`Zombie.java:178-185`).

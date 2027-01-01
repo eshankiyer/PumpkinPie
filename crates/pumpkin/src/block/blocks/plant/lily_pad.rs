@@ -20,7 +20,7 @@ impl BlockBehaviour for LilyPadBlock {
             .has_tag(&tag::EntityType::C_BOATS)
         {
             args.world
-                .break_block(args.position, None, BlockFlags::empty());
+                .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
         }
     }
 

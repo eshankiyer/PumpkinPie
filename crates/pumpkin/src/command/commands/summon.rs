@@ -19,6 +19,7 @@ use crate::command::context::command_context::CommandContext;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
+use crate::entity::mob::spawn::finalize_spawn;
 use crate::entity::r#type::from_type;
 use crate::entity::{EntityBase, load_entity_nbt};
 use crate::world::World;
@@ -127,6 +128,10 @@ impl CommandExecutor for SummonExecutor {
 
         let name = summoned[0].0.get_display_name();
         for (entity, vehicle) in summoned {
+            // Vanilla only finalizes the spawn when no NBT argument was given.
+            if !self.has_nbt {
+                finalize_spawn(&entity, world, None);
+            }
             world.spawn_entity(entity.clone());
             // Clients must know both entities before the passenger link. A plugin can have
             // cancelled either spawn.

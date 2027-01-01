@@ -275,10 +275,10 @@ pub(crate) fn apply_potion(stack: &mut ItemStack, potion_name: &str) {
 /// `explorer_map` resolves `ExplorationMap` destinations, which need the merchant's world.
 pub(crate) fn build_trade_offer(
     rng: &mut impl rand::Rng,
-    trade: &pumpkin_data::villager::VillagerTrade,
+    trade: &crate::data::datapack::trade_loader::DynamicVillagerTrade,
     explorer_map: impl FnOnce(&str) -> Option<ItemStack>,
 ) -> Option<pumpkin_protocol::java::client::play::MerchantOffer> {
-    use pumpkin_data::villager::VillagerTradeModifier;
+    use crate::data::datapack::trade_loader::DynamicTradeModifier;
     use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
     use rand::seq::IndexedRandom;
     use std::borrow::Cow;
@@ -290,13 +290,14 @@ pub(crate) fn build_trade_offer(
         .as_ref()
         .map(|b| ItemStack::new(b.count as u8, b.item));
 
-    match trade.modifier {
-        VillagerTradeModifier::None => {}
-        VillagerTradeModifier::EnchantRandomly => {
+    match &trade.modifier {
+        DynamicTradeModifier::None => {}
+        DynamicTradeModifier::EnchantRandomly => {
             (base_cost_a, output, cost_b) = enchanted_book_offer_items(rng)?;
         }
-        VillagerTradeModifier::EnchantWithLevels { min, max } => {
-            let (enchanted, additional_cost) = enchant_trade_item(rng, trade.gives.item, min, max)?;
+        DynamicTradeModifier::EnchantWithLevels { min, max } => {
+            let (enchanted, additional_cost) =
+                enchant_trade_item(rng, trade.gives.item, *min, *max)?;
             output = enchanted;
             let count = i32::from(base_cost_a.item_count)
                 .saturating_add(additional_cost)
@@ -306,18 +307,18 @@ pub(crate) fn build_trade_offer(
             }
             base_cost_a.set_count(count as u8);
         }
-        VillagerTradeModifier::ExplorationMap { destination } => {
+        DynamicTradeModifier::ExplorationMap { destination } => {
             output = explorer_map(destination)?;
         }
-        VillagerTradeModifier::RandomDyes => apply_random_dye(rng, &mut output),
-        VillagerTradeModifier::RandomPotion => {
+        DynamicTradeModifier::RandomDyes => apply_random_dye(rng, &mut output),
+        DynamicTradeModifier::RandomPotion => {
             let potion_name = pumpkin_data::tag::Potion::MINECRAFT_TRADEABLE
                 .0
                 .choose(rng)?;
             apply_potion(&mut output, potion_name);
         }
-        VillagerTradeModifier::SuspiciousStew => apply_random_stew_effect(rng, &mut output),
-        VillagerTradeModifier::Potion(potion) => apply_potion(&mut output, potion),
+        DynamicTradeModifier::SuspiciousStew => apply_random_stew_effect(rng, &mut output),
+        DynamicTradeModifier::Potion(potion) => apply_potion(&mut output, potion),
     }
 
     Some(pumpkin_protocol::java::client::play::MerchantOffer {
@@ -797,6 +798,7 @@ impl VillagerEntity {
     }
 
     pub fn add_trades(&self, profession: VillagerProfession, level: i32) {
+        use crate::data::datapack::trade_loader::DynamicVillagerTradeSet;
         use rand::{RngExt, SeedableRng, rngs::StdRng};
 
         let villager_type = self
@@ -809,9 +811,26 @@ impl VillagerEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(trade_set) = profession.trade_set(level) {
+        let trade_set = self
+            .get_entity()
+            .world
+            .load()
+            .server
+            .upgrade()
+            .and_then(|server| {
+                server
+                    .datapack_manager
+                    .get_villager_trade_set(profession.to_name(), level)
+            })
+            .or_else(|| {
+                profession
+                    .trade_set(level)
+                    .map(DynamicVillagerTradeSet::from)
+            });
+
+        if let Some(trade_set) = trade_set {
             let mut rng = StdRng::from_rng(&mut rand::rng());
-            let mut remaining_trades = trade_set.trades.iter().collect::<Vec<_>>();
+            let mut remaining_trades = trade_set.trades.clone();
             let mut added = 0;
             while added < trade_set.amount && !remaining_trades.is_empty() {
                 let index = rng.random_range(0..remaining_trades.len());
@@ -820,7 +839,7 @@ impl VillagerEntity {
                 {
                     continue;
                 }
-                let Some(offer) = build_trade_offer(&mut rng, trade, |destination| {
+                let Some(offer) = build_trade_offer(&mut rng, &trade, |destination| {
                     self.create_explorer_map(destination)
                 }) else {
                     continue;

@@ -1034,31 +1034,19 @@ fn nbt_tag_to_json(tag: &pumpkin_nbt::tag::NbtTag) -> serde_json::Value {
 }
 
 impl TextComponentBase {
-    /// Converts this component to a human-readable string for console output.
+    /// Converts this component to a human-readable string for console and RCON output.
+    ///
+    /// Translations use the Java key, and the Bedrock key only when the Java key has no text.
     ///
     /// # Returns
     /// A formatted string ready for console output.
     #[must_use]
     pub fn to_pretty_console(self) -> String {
-        self.to_pretty_console_inner(&Style::default(), false)
-    }
-
-    /// Converts this component to a human-readable string for Java-facing
-    /// console and RCON output.
-    ///
-    /// Unlike [`Self::to_pretty_console`], translation keys prefer the Java
-    /// key (`translate`), falling back to `bedrock_translate` only when the
-    /// Java key has no translation.
-    ///
-    /// # Returns
-    /// A formatted string ready for console output.
-    #[must_use]
-    pub fn to_java_console(self) -> String {
-        self.to_pretty_console_inner(&Style::default(), true)
+        self.to_pretty_console_inner(&Style::default())
     }
 
     #[expect(clippy::wrong_self_convention)]
-    fn to_pretty_console_inner(self, current_styles: &Style, prefer_java: bool) -> String {
+    fn to_pretty_console_inner(self, current_styles: &Style) -> String {
         fn osc8_link(url: &str, text: &str) -> String {
             format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
         }
@@ -1105,21 +1093,14 @@ impl TextComponentBase {
                 bedrock_translate,
                 with,
             } => {
-                let key: &str = if prefer_java {
-                    let namespaced = format!("minecraft:{translate}");
-                    if get_translation(&namespaced, Locale::EnUs) == namespaced {
-                        bedrock_translate
-                            .as_deref()
-                            .unwrap_or_else(|| translate.as_ref())
-                    } else {
-                        translate.as_ref()
+                let namespaced = format!("minecraft:{translate}");
+                let key = match bedrock_translate {
+                    Some(bedrock) if get_translation(&namespaced, Locale::EnUs) == namespaced => {
+                        format!("minecraft:{bedrock}")
                     }
-                } else {
-                    bedrock_translate
-                        .as_deref()
-                        .unwrap_or_else(|| translate.as_ref())
+                    _ => namespaced,
                 };
-                translation_to_pretty(format!("minecraft:{key}"), Locale::EnUs, with)
+                translation_to_pretty(key, Locale::EnUs, with)
             }
             TextContent::EntityNames {
                 selector,
@@ -1157,7 +1138,7 @@ impl TextComponentBase {
         }
 
         for child in self.extra {
-            text += &*child.to_pretty_console_inner(&style, prefer_java);
+            text += &*child.to_pretty_console_inner(&style);
         }
         text
     }
@@ -1704,16 +1685,6 @@ impl TextComponent {
     pub fn to_pretty_console(self) -> String {
         self.0.to_pretty_console()
     }
-
-    /// Converts this component to a pretty console string preferring Java
-    /// translation keys, for console and RCON feedback.
-    ///
-    /// # Returns
-    /// A formatted string ready for console output.
-    #[must_use]
-    pub fn to_java_console(self) -> String {
-        self.0.to_java_console()
-    }
 }
 
 impl TextComponent {
@@ -2215,7 +2186,11 @@ pub enum TextContent {
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod test {
     use crate::text::click::ClickEvent;
-    use crate::text::{TextComponent, color::NamedColor, hover::HoverEvent};
+    use crate::text::{
+        TextComponent,
+        color::{Color, NamedColor},
+        hover::HoverEvent,
+    };
     use crate::version::JavaMinecraftVersion;
     use std::borrow::Cow;
 
@@ -2415,8 +2390,7 @@ mod test {
     }
 
     /// Console and RCON feedback is Java-facing, so a cross-platform
-    /// component must render with its Java key there, while the
-    /// Bedrock-preferring `to_pretty_console` path stays unchanged.
+    /// component must render with its Java key there, nested arguments included.
     #[test]
     fn java_console_prefers_java_translation_key() {
         #[allow(deprecated)]
@@ -2427,7 +2401,61 @@ mod test {
                 [],
             )
         };
-        assert_eq!(make().to_java_console(), "Set the weather to clear");
-        assert_eq!(make().to_pretty_console(), "Changing to clear weather");
+        assert_eq!(make().to_pretty_console(), "Set the weather to clear");
+        #[allow(deprecated)]
+        let nested = TextComponent::translate_cross(
+            "commands.scoreboard.players.get.success",
+            "commands.scoreboard.players.get.success",
+            [
+                make(),
+                TextComponent::text("7"),
+                TextComponent::text("test"),
+            ],
+        );
+        assert_eq!(
+            nested.to_pretty_console(),
+            "Set the weather to clear has 7 test"
+        );
+        // Without Java text the Bedrock translation is used.
+        #[allow(deprecated)]
+        let bedrock_only =
+            TextComponent::translate_cross("no.such.java.key", "commands.weather.clear", []);
+        assert_eq!(
+            bedrock_only.to_pretty_console(),
+            "Changing to clear weather"
+        );
+    }
+
+    #[test]
+    fn styled_components_parse_from_nbt() {
+        let mut styled = pumpkin_nbt::compound::NbtCompound::new();
+        styled.put_string("text", "hi".to_string());
+        styled.put_string("color", "red".to_string());
+        let component = TextComponent::from_nbt(&pumpkin_nbt::tag::NbtTag::Compound(styled));
+        assert_eq!(component.0.style.color, Some(Color::Named(NamedColor::Red)));
+        assert_eq!(component.get_text(), "hi");
+    }
+}
+
+#[cfg(test)]
+mod custom_name_nbt_tests {
+    use super::TextComponent;
+    use pumpkin_nbt::tag::NbtTag;
+
+    #[test]
+    fn plain_string_tag_is_literal_text() {
+        let tag = NbtTag::String("Bob".into());
+        let component = TextComponent::from_nbt(&tag);
+        assert_eq!(component.get_text(), "Bob");
+    }
+
+    #[test]
+    fn plain_text_round_trips_as_string_tag() {
+        let tag = TextComponent::text("Bob")
+            .0
+            // Latest version in this tree is V_26_2 (upstream's V_26_3 does
+            // not exist here); the >= 1.20.3 string-tag rule is identical.
+            .to_nbt_tag_for_version(&crate::version::JavaMinecraftVersion::V_26_2);
+        assert!(matches!(tag, NbtTag::String(ref s) if &**s == "Bob"));
     }
 }

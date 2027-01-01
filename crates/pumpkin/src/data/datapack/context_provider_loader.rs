@@ -44,6 +44,36 @@ pub fn json_value_to_nbt(value: &Value) -> NbtTag {
     }
 }
 
+/// Loads all embedded context int and float providers into their respective registries.
+pub fn load_embedded_context_providers(
+    int_registry: &mut ContextProviderRegistry,
+    float_registry: &mut ContextProviderRegistry,
+) -> (usize, usize) {
+    let int_before = int_registry.len();
+    for &id in pumpkin_data::context_provider::all_context_int_provider_names() {
+        if let Some(content) = pumpkin_data::context_provider::get_context_int_provider_json(id)
+            && let Ok(val) = serde_json::from_str::<Value>(content)
+        {
+            let tag = json_value_to_nbt(&val);
+            int_registry.insert(id.to_string(), tag);
+        }
+    }
+    let int_count = int_registry.len() - int_before;
+
+    let float_before = float_registry.len();
+    for &id in pumpkin_data::context_provider::all_context_float_provider_names() {
+        if let Some(content) = pumpkin_data::context_provider::get_context_float_provider_json(id)
+            && let Ok(val) = serde_json::from_str::<Value>(content)
+        {
+            let tag = json_value_to_nbt(&val);
+            float_registry.insert(id.to_string(), tag);
+        }
+    }
+    let float_count = float_registry.len() - float_before;
+
+    (int_count, float_count)
+}
+
 pub fn load_context_providers_from_dir(
     namespace: &str,
     provider_dir: &Path,
@@ -161,5 +191,19 @@ mod tests {
         assert_eq!(compound.get_int("min"), Some(1));
         assert_eq!(compound.get_int("max"), Some(10));
         assert!(!registry.contains_key("custom:broken"));
+    }
+
+    #[test]
+    fn loads_embedded_context_providers() {
+        let mut int_reg = HashMap::new();
+        let mut float_reg = HashMap::new();
+        let (ints, floats) = load_embedded_context_providers(&mut int_reg, &mut float_reg);
+        // 26.2 ships none of these; the first ones arrive with the 26.3 data.
+        let int_names = pumpkin_data::context_provider::all_context_int_provider_names();
+        let float_names = pumpkin_data::context_provider::all_context_float_provider_names();
+        assert_eq!(ints, int_names.len());
+        assert_eq!(floats, float_names.len());
+        assert!(int_names.iter().all(|name| int_reg.contains_key(*name)));
+        assert!(float_names.iter().all(|name| float_reg.contains_key(*name)));
     }
 }

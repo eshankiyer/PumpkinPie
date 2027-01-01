@@ -22,6 +22,7 @@ use pumpkin_data::dimension::Dimension;
 use pumpkin_data::entity::EntityStatus;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 use pumpkin_data::{Block, BlockDirection};
@@ -95,7 +96,6 @@ pub mod marker;
 pub mod mob;
 pub mod ominous_item_spawner;
 pub mod passive;
-pub mod persistent_anger;
 pub mod player;
 pub mod projectile;
 pub mod projectile_deflection;
@@ -402,6 +402,7 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
         }
     }
     fn set_variant_name(&self, _name: &str) {}
+    fn set_sound_variant_name(&self, _name: &str) {}
 
     fn teleport(
         &self,
@@ -894,15 +895,12 @@ pub trait EntityBase: Send + Sync + NBTStorage + std::any::Any {
 
     fn send_java_spawn_packet(&self, client: &JavaClient) {
         let entity = self.get_entity();
-        let version = client.version.load();
-        let metadata = self.java_spawn_metadata(version);
+        let metadata = self.java_spawn_metadata(CURRENT_MC_VERSION);
         let spawn_packet = entity.create_spawn_packet();
         if let Ok(data) = client.serialize_packet(&spawn_packet) {
             client.try_enqueue_packet(data);
         }
-        if let Some(meta) = metadata
-            && (version >= JavaMinecraftVersion::V_1_9 || meta.last().copied() == Some(127))
-        {
+        if let Some(meta) = metadata {
             let meta_packet = CSetEntityMetadata::new(entity.entity_id.into(), meta);
             if let Ok(meta_data) = client.serialize_packet(&meta_packet) {
                 client.try_enqueue_packet(meta_data);
@@ -2373,12 +2371,7 @@ impl Entity {
         let start_block_pos = BlockPos::new(floor_x, floor_y, floor_z);
         let (start_biome, start_biome_pos) = biome_cache_start(&world, start_block_pos);
 
-        let bounding_box_size = EntityDimensions {
-            width: entity_type.dimension[0],
-            height: entity_type.dimension[1],
-            eye_height: entity_type.eye_height,
-            fixed: false,
-        };
+        let bounding_box_size = Self::type_dimensions(entity_type);
 
         Self {
             entity_id,
@@ -2585,6 +2578,17 @@ impl Entity {
         }
 
         metadata
+    }
+
+    /// The type's default size, vanilla `EntityType.getDimensions`.
+    #[must_use]
+    pub const fn type_dimensions(entity_type: &EntityType) -> EntityDimensions {
+        EntityDimensions {
+            width: entity_type.dimension[0],
+            height: entity_type.dimension[1],
+            eye_height: entity_type.eye_height,
+            fixed: false,
+        }
     }
 
     /// Sets the entity's age in ticks.
@@ -6802,10 +6806,17 @@ impl NBTStorage for Entity {
             nbt.put_bool("HasVisualFire", true);
         }
         nbt.put_int("TicksFrozen", self.frozen_ticks.load(Relaxed));
-        if let Some(custom_name) = &**self.custom_name.load()
-            && let Ok(name_json) = pumpkin_util::serde_json::to_string(custom_name)
-        {
-            nbt.put_string("CustomName", name_json);
+        if let Some(custom_name) = &**self.custom_name.load() {
+            let mut tag = custom_name.to_nbt_tag_for_version(&CURRENT_MC_VERSION);
+            // A literal string starting with '{' would read back as legacy JSON, so keep it a compound.
+            if let NbtTag::String(text) = &tag
+                && text.starts_with('{')
+            {
+                let mut literal = NbtCompound::new();
+                literal.put_string("text", text.to_string());
+                tag = NbtTag::Compound(literal);
+            }
+            nbt.put("CustomName", tag);
         }
         nbt.put_bool("CustomNameVisible", self.custom_name_visible.load(Relaxed));
         if self.entity_type.mob {
@@ -6880,6 +6891,8 @@ impl NBTStorage for Entity {
             self.head_yaw.store(yaw);
             self.last_sent_head_yaw.store(yaw_byte, Relaxed);
         }
+        // `Entity.load` reads these with `getXOr` defaults, so a missing key
+        // resets the field rather than leaving the previous value.
         self.fire_ticks
             .store(i32::from(nbt.get_short("Fire").unwrap_or(0)), Relaxed);
         self.on_ground
@@ -6893,12 +6906,20 @@ impl NBTStorage for Entity {
         self.frozen_ticks
             .store(nbt.get_int("TicksFrozen").unwrap_or(0), Relaxed);
         self.set_glowing_tag(nbt.get_bool("Glowing").unwrap_or(false));
-        // A tag without a name clears it (`Entity.load`).
-        self.custom_name.store(Arc::new(
-            nbt.get("CustomName").and_then(read_text_component),
-        ));
-        self.custom_name_visible
-            .store(nbt.get_bool("CustomNameVisible").unwrap_or(false), Relaxed);
+        // A tag without a name clears it (`Entity.load`); a present name goes
+        // through `set_custom_name` so the synced tracked data is updated.
+        // `read_text_component` handles a plain string, a compound or a list,
+        // including legacy JSON strings in older saves.
+        if let Some(component) = nbt.get("CustomName").and_then(read_text_component) {
+            self.set_custom_name(component);
+        } else {
+            self.custom_name.store(Arc::new(None));
+            self.set_synced_data(
+                tracked_data::entity::DATA_CUSTOM_NAME,
+                None::<TextComponent>,
+            );
+        }
+        self.set_custom_name_visible(nbt.get_bool("CustomNameVisible").unwrap_or(false));
 
         if self.entity_type.mob {
             self.persistence_required.store(

@@ -4,7 +4,9 @@ use std::sync::{
 };
 
 use pumpkin_data::damage::DamageType;
+use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_nbt::compound::NbtCompound;
@@ -326,6 +328,12 @@ impl Mob for HoglinEntity {
         &self.mob_entity
     }
 
+    fn spawn_as_baby(&self) -> bool {
+        // Fork baby model: negative age + shared baby flag, no `is_baby` field.
+        self.mob_entity.set_baby_by_age();
+        true
+    }
+
     /// `HoglinAi.wasHurtBy` (`HoglinAi.java:184-193`), reached from vanilla
     /// `Hoglin.hurtServer` (`Hoglin.java:120-128`) after a successful hurt carrying a
     /// living attacker.
@@ -385,10 +393,7 @@ impl Mob for HoglinEntity {
         }
 
         // L199: `Sensor.isEntityAttackable` ≈ `Mob.can_attack`.
-        if !source
-            .get_living_entity()
-            .is_some_and(|source| self.can_attack(source))
-        {
+        if !self.can_attack(source) {
             return;
         }
 
@@ -416,7 +421,7 @@ impl Mob for HoglinEntity {
             &entity.pos.load(),
         );
         self.on_hit_target(target);
-        hoglin_gore::try_gore_attack(self, target)
+        hoglin_gore::try_gore_attack(&self.mob_entity, !self.is_adult(), target)
     }
 
     /// `Hoglin.getAmbientSound` (`Hoglin.java:331-333`) delegates straight to
@@ -451,12 +456,32 @@ impl Mob for HoglinEntity {
                 &self.mob_entity,
                 Sound::EntityHoglinConvertedToZombified,
             );
-            zombification::convert_to(
+            // `prepare_conversion`/`complete_conversion` instead of `convert_to`:
+            // the baby state must be set on the replacement before it spawns
+            // (vanilla `ConversionType.SINGLE` keeps it), which `convert_to`
+            // gives no handle to do. The nausea `convert_to` added is
+            // reproduced here.
+            let was_baby = !self.is_adult();
+            let converted = zombification::prepare_conversion(
                 &self.mob_entity,
                 &EntityType::ZOGLIN,
-                true,
                 ZoglinEntity::new,
             );
+            if let Some(new_living) = converted.get_living_entity() {
+                new_living.add_effect(Effect {
+                    effect_type: &StatusEffect::NAUSEA,
+                    duration: 200,
+                    amplifier: 0,
+                    ambient: false,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
+            }
+            if was_baby && let Some(mob) = converted.get_mob() {
+                mob.spawn_as_baby();
+            }
+            zombification::complete_conversion(&self.mob_entity, &converted);
             return;
         }
 

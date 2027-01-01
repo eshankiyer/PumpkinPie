@@ -57,6 +57,7 @@ use crate::entity::projectile::projectile_owner_id;
 use crate::entity::r#type::from_type;
 use crate::entity::vehicle::boat::BoatEntity;
 use crate::entity::vehicle::chest_boat::ChestBoatEntity;
+use crate::world::scoreboard::Scoreboard;
 use crate::world::stopwatches::Stopwatches;
 use pumpkin_data::biome::Biome;
 use pumpkin_data::tag::{self, RegistryKey};
@@ -76,11 +77,6 @@ const PERMISSION: &str = "minecraft:command.execute";
 
 static ERROR_INVALID_DIMENSION: CommandErrorType<1> =
     CommandErrorType::new("argument.dimension.invalid", "argument.dimension.invalid");
-
-static ERROR_OBJECTIVE_NOT_FOUND: CommandErrorType<1> = CommandErrorType::new(
-    translation::java::ARGUMENTS_OBJECTIVE_NOTFOUND,
-    translation::java::ARGUMENTS_OBJECTIVE_NOTFOUND,
-);
 
 static ERROR_CONDITIONAL_FAILED: CommandErrorType<0> = CommandErrorType::new(
     translation::java::COMMANDS_EXECUTE_CONDITIONAL_FAIL,
@@ -424,12 +420,23 @@ fn check_biome(context: &CommandContext) -> Result<Condition, CommandSyntaxError
     ))
 }
 
+fn get_score_value(
+    scoreboard: &Scoreboard,
+    holder: &str,
+    objective: &str,
+) -> Result<Option<i32>, CommandSyntaxError> {
+    ObjectiveArgumentType::objective_or_error(scoreboard, objective)?;
+    Ok(scoreboard
+        .get_score(holder, objective)
+        .map(|score| score.value.0))
+}
+
 fn get_score(
     context: &CommandContext,
     holder: &str,
     objective: &str,
 ) -> Result<Option<i32>, CommandSyntaxError> {
-    let holder = ScoreHolderArgumentType::get_name(context, holder)?;
+    let holder = ScoreHolderArgumentType::get_score_holder(context, holder)?.name;
     let objective = ObjectiveArgumentType::get(context, objective)?;
     let scoreboard = context
         .source
@@ -437,13 +444,7 @@ fn get_score(
         .scoreboard
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !scoreboard.get_objectives().contains_key(objective) {
-        return Err(ERROR_OBJECTIVE_NOT_FOUND
-            .create_without_context(TextComponent::text(objective.to_string())));
-    }
-    Ok(scoreboard
-        .get_score(&holder, objective)
-        .map(|score| score.value.0))
+    get_score_value(&scoreboard, &holder, objective)
 }
 
 fn check_score_range(context: &CommandContext) -> Result<Condition, CommandSyntaxError> {
@@ -1102,11 +1103,17 @@ fn set_redirects_to_execute(tree: &mut Tree, parent: NodeId, execute_id: Command
 
 #[cfg(test)]
 mod tests {
-    use super::{Condition, add_conditions, function_condition_matches};
+    use super::{Condition, add_conditions, function_condition_matches, get_score_value, register};
     use crate::command::argument_builder::command;
     use crate::command::argument_builder::{ArgumentBuilder, literal};
     use crate::command::context::command_source::CommandSource;
     use crate::command::node::dispatcher::CommandDispatcher;
+    use crate::world::scoreboard::{NoTarget, Scoreboard, ScoreboardObjective};
+    use pumpkin_data::translation;
+    use pumpkin_protocol::java::client::play::RenderType;
+    use pumpkin_util::permission::PermissionRegistry;
+    use pumpkin_util::text::TextComponent;
+    use std::sync::Arc;
 
     #[test]
     fn a_condition_ends_the_command_with_its_count() {
@@ -1165,5 +1172,83 @@ mod tests {
         assert!(!function_condition_matches(0, true));
         assert!(function_condition_matches(0, false));
         assert!(!function_condition_matches(1, false));
+    }
+
+    #[test]
+    fn score_lookup_distinguishes_missing_objectives_and_scores() {
+        let mut scoreboard = Scoreboard::new();
+        let error = get_score_value(&scoreboard, "#target", "missing").unwrap_err();
+        let message = serde_json::to_value(error.message).unwrap();
+        assert_eq!(
+            message["translate"],
+            translation::java::ARGUMENTS_OBJECTIVE_NOTFOUND
+        );
+        assert_eq!(message["with"][0]["text"], "missing");
+
+        for criterion in ["dummy", "health"] {
+            scoreboard.add_objective(ScoreboardObjective::new(
+                criterion,
+                TextComponent::text(criterion),
+                RenderType::Integer,
+                None,
+                criterion,
+            ));
+            assert_eq!(
+                get_score_value(&scoreboard, "#target", criterion).unwrap(),
+                None
+            );
+            assert!(scoreboard.get_score("#target", criterion).is_none());
+            for value in [0, -7, i32::MAX] {
+                scoreboard.set_score_value(&NoTarget, "#target", criterion, value);
+                assert_eq!(
+                    get_score_value(&scoreboard, "#target", criterion).unwrap(),
+                    Some(value)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn add_conditionals_accept_single_score_holders() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for condition in ["if", "unless"] {
+            for holder in ["Fake", "#temp", "$x", "@s", "@e[limit=1]"] {
+                for comparison in [
+                    "matches 1..",
+                    "= @s other",
+                    "< @e[limit=1] other",
+                    "<= $reference other",
+                    "> #reference other",
+                    ">= Fake other",
+                ] {
+                    let input = format!("execute {condition} score {holder} test {comparison}");
+                    let result = dispatcher.parse_input(&input, &source);
+                    assert!(result.errors.is_empty(), "{input}: {:?}", result.errors);
+                    assert_eq!(result.reader.remaining_length(), 0, "{input}");
+                    assert!(result.context.build(&input).command.is_some(), "{input}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn add_conditionals_reject_multiple_holder_selectors() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for condition in ["if", "unless"] {
+            for arguments in [
+                "@a test matches 1",
+                "@e test matches 1",
+                "Fake test = @a other",
+                "@s test >= @e other",
+            ] {
+                let input = format!("execute {condition} score {arguments}");
+                let result = dispatcher.parse_input(&input, &source);
+                assert!(!result.errors.is_empty(), "{input}");
+            }
+        }
     }
 }

@@ -42,7 +42,7 @@ impl JavaClient {
             let content = WrittenBookContentImpl {
                 title,
                 author: player.gameprofile.name.clone(),
-                pages,
+                pages: pages.into_iter().map(TextComponent::text).collect(),
                 generation: 0,
             };
             written_book

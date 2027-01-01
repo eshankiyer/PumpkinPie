@@ -46,7 +46,8 @@ use crate::item::items::bucket::{
 use crate::item::items::honeycomb::try_wax_block;
 use crate::item::items::ignite::ignition::Ignition;
 use crate::item::items::minecart::MinecartItem;
-use crate::item::items::spawn_egg::apply_entity_variant;
+use crate::item::items::spawn_egg::prepare_egg_mob;
+use crate::plugin::api::events::entity::creature_spawn::CreatureSpawnReason;
 use crate::world::World;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 
@@ -752,20 +753,24 @@ impl DispenserBlock {
     }
 
     fn dispense_tnt(ctx: &DispenseContext<'_>, item: &mut ItemStack) {
-        const TNT_POWER: f32 = 4.0;
-        const TNT_FUSE: u32 = 80;
+        // Vanilla keeps the item and plays the fail click when TNT is disabled.
+        if !ctx.world.level_info.load().game_rules.tnt_explodes {
+            Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserFail);
+            return;
+        }
 
         let _ = item.split(1);
-        let spawn_pos = Self::target_position(ctx).to_f64();
+        let target = Self::target_position(ctx);
 
-        let entity = Entity::new(ctx.world.clone(), spawn_pos, &EntityType::TNT);
-        let tnt = Arc::new(TNTEntity::primed(entity, TNT_POWER, TNT_FUSE));
+        let tnt = TNTEntity::primed(ctx.world, &target, TNTEntity::DEFAULT_FUSE);
+        let spawn_pos = tnt.get_entity().pos.load();
         ctx.world.spawn_entity(tnt);
         ctx.world
             .play_sound(Sound::EntityTntPrimed, SoundCategory::Blocks, &spawn_pos);
-
         ctx.world
-            .sync_world_event(WorldEvent::SoundDispenserDispense, *ctx.position, 0);
+            .emit_game_event(GameEvent::EntityPlace.name(), target.to_centered_f64());
+
+        Self::play_dispense_effects(ctx, WorldEvent::SoundDispenserDispense);
     }
 
     /// Vanilla `WindChargeItem`. `asProjectile` spreads the launch direction per-axis via
@@ -824,15 +829,21 @@ impl DispenserBlock {
             return;
         };
 
-        let _ = item.split(1);
         let spawn_pos = Self::target_position(ctx).to_f64();
 
         let mob = from_type(entity_type, spawn_pos, ctx.world, Uuid::new_v4());
         let yaw = wrap_degrees(rng().random::<f32>() * 360.0) % 360.0;
         mob.get_entity().set_rotation(yaw, 0.0);
-        apply_entity_variant(item, mob.as_ref());
+        // A dispenser has no acting player, matching vanilla's null `user` for this source.
+        prepare_egg_mob(item, &mob, ctx.world, None);
 
-        ctx.world.spawn_entity(mob);
+        // Vanilla SpawnEggItemBehavior keeps the egg when nothing spawned.
+        if ctx
+            .world
+            .spawn_creature(mob, CreatureSpawnReason::DispenseEgg, None)
+        {
+            item.decrement(1);
+        }
 
         ctx.world
             .sync_world_event(WorldEvent::SoundDispenserDispense, *ctx.position, 0);
@@ -1085,17 +1096,7 @@ impl DispenserBlock {
         let front_block = ctx.world.get_block(&front);
 
         let ignited = if front_block == &Block::TNT {
-            // TntBlock.java:83-96: prime only spawns the entity; the dispenser removes the
-            // successfully primed block from its target position.
-            let primed = TNTBlock::prime(ctx.world, &front);
-            if primed {
-                ctx.world.set_block_state(
-                    &front,
-                    Block::AIR.default_state.id,
-                    BlockFlags::NOTIFY_ALL,
-                );
-            }
-            primed
+            TNTBlock::prime(ctx.world, &front)
         } else {
             Ignition::ignite_block(
                 |world: Arc<World>, pos: BlockPos, new_state_id: BlockStateId| {

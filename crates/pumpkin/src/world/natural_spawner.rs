@@ -1,5 +1,6 @@
 use crate::block::PathComputationType;
 use crate::entity::EntityBase;
+use crate::entity::mob::spawn::finalize_spawn;
 use crate::entity::passive::polar_bear::PolarBearEntity;
 use crate::entity::passive::tropical_fish::TropicalFishEntity;
 use crate::entity::r#type::{
@@ -81,7 +82,7 @@ fn finalize_natural_spawn(entity: &Arc<dyn EntityBase>, group_size: i32) {
         // `NaturalSpawner` calls `finalizeSpawn` before incrementing groupSize
         // (`NaturalSpawner.java:198-210`); Polar Bear's override passes the group data to
         // `AgeableMob.finalizeSpawn` (`PolarBear.java:244-251`).
-        polar_bear.finalize_spawn(group_size);
+        polar_bear.finalize_group_spawn(group_size);
     }
 }
 
@@ -667,6 +668,7 @@ pub fn spawn_mobs_for_chunk_generation(
         let mut schooling_leader: Option<Arc<dyn EntityBase>> = None;
         let mut group_size = 0;
 
+        let mut group_data = None;
         for _ in 0..count {
             let mut success = false;
 
@@ -724,6 +726,7 @@ pub fn spawn_mobs_for_chunk_generation(
                     entity
                         .get_entity()
                         .set_rotation(rand::random::<f32>() * 360., 0.);
+                    group_data = finalize_spawn(&entity, world, group_data);
                     finalize_natural_spawn(&entity, group_size);
                     group_size += 1;
                     initialize_schooling_spawn(&entity, &mut schooling_leader, group_size, true);
@@ -828,6 +831,7 @@ pub fn spawn_category_for_position(
         let mut current_spawner = None;
         let mut schooling_leader: Option<Arc<dyn EntityBase>> = None;
         let mut group_size = 0;
+        let mut group_data = None;
 
         'spawn_loop: while inc < random_group_size {
             new_x += rng().random_range(0..6) - rng().random_range(0..6);
@@ -904,6 +908,7 @@ pub fn spawn_category_for_position(
             entity
                 .get_entity()
                 .set_rotation(rng().random::<f32>() * 360., 0.);
+            group_data = finalize_spawn(&entity, world, group_data);
             finalize_natural_spawn(&entity, group_size);
             let entity_uuid = entity.get_entity().entity_uuid;
 

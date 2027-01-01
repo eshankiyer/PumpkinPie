@@ -30,16 +30,24 @@ use crate::entity::{
     ageable::{AgeableData, AgeableMob},
     ai::control::flying_move_control::FlyingMoveControl,
     ai::goal::{
-        Controls, Goal, active_target::ActiveTargetGoal, breed::BreedGoal,
-        follow_parent::FollowParentGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal,
-        reset_universal_anger_target::ResetUniversalAngerTargetGoal, revenge::RevengeGoal,
-        swim::SwimGoal, wander_around::WanderAroundGoal,
+        Controls, Goal,
+        active_target::{ActiveTargetGoal, TargetCondition},
+        breed::BreedGoal,
+        follow_parent::FollowParentGoal,
+        look_around::RandomLookAroundGoal,
+        look_at_entity::LookAtEntityGoal,
+        melee_attack::MeleeAttackGoal,
+        reset_universal_anger::ResetUniversalAngerGoal,
+        revenge::RevengeGoal,
+        swim::SwimGoal,
+        wander_around::WanderAroundGoal,
     },
     ai::pathfinder::{NavigatorGoal, node::PathType},
-    mob::{Mob, MobEntity},
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
     passive::animal::Animal,
-    persistent_anger::PersistentAnger,
     player::Player,
 };
 use crate::world::World;
@@ -105,6 +113,19 @@ const fn is_tired_of_looking_for_nectar(ticks_without_nectar: i32) -> bool {
 /// Represents a Bee, a neutral flying mob that can pollinate crops and sting attackers.
 ///
 /// Wiki: <https://minecraft.wiki/w/Bee>
+fn is_angry(mob: &dyn Mob) -> bool {
+    mob.as_neutral().is_some_and(NeutralMob::is_angry)
+}
+
+/// Angry and still holding its stinger.
+fn can_sting(mob: &dyn Mob) -> bool {
+    is_angry(mob)
+        && !mob
+            .cast_any()
+            .downcast_ref::<BeeEntity>()
+            .is_some_and(BeeEntity::has_stung)
+}
+
 pub struct BeeEntity {
     pub mob_entity: MobEntity,
     /// `Bee.DATA_FLAGS_ID`.
@@ -138,7 +159,7 @@ pub struct BeeEntity {
     /// `AgeableMob` state: `Bee extends Animal` (`Bee.java:96`), so bees age and breed.
     ageable_data: AgeableData,
     /// `Bee implements NeutralMob` (`Bee.java:96`): `angerEndTime`/`persistentAngerTarget`.
-    pub persistent_anger: PersistentAnger,
+    pub neutral_data: NeutralData,
 }
 
 impl BeeEntity {
@@ -191,7 +212,7 @@ impl BeeEntity {
             hive_blacklist: StdMutex::new(Vec::new()),
             tick_count: AtomicI32::new(0),
             ageable_data: AgeableData::default(),
-            persistent_anger: PersistentAnger::default(),
+            neutral_data: NeutralData::default(),
         };
         let mob_arc = Arc::new(bee);
         let bee_weak = Arc::downgrade(&mob_arc);
@@ -199,7 +220,6 @@ impl BeeEntity {
             let mob_arc: Arc<dyn Mob> = mob_arc.clone();
             Arc::downgrade(&mob_arc)
         };
-        let mob_weak_target = mob_weak.clone();
 
         {
             let mut goal_selector = mob_arc
@@ -231,44 +251,37 @@ impl BeeEntity {
             );
             goal_selector.add_goal(6, Box::new(RandomLookAroundGoal::default()));
 
-            let mut target_selector = mob_arc.mob_entity.target_selector.lock().unwrap();
-            // `new Bee.BeeHurtByOtherGoal(this).setAlertOthers()` (`Bee.java:192`).
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
-            // `new Bee.BeeBecomeAngryTargetGoal(this)` (`Bee.java:193`), which is
-            // `NearestAttackableTargetGoal<Player>(bee, Player.class, 10, true, false,
-            // bee::isAngryAt)` (`Bee.java:714-717`). The predicate only sees the candidate, so
-            // it closes over a weak handle back to this bee to consult its own
-            // `PersistentAnger` - the shape `polar_bear.rs:85-118` established.
-            let angry_weak = mob_weak_target.clone();
-            target_selector.add_goal(
-                2,
-                Box::new(ActiveTargetGoal::new(
-                    &mob_arc.mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(
-                        move |target: &crate::entity::living::LivingEntity, world: &World| {
-                            let Some(mob) = angry_weak.upgrade() else {
-                                return false;
-                            };
-                            let Some(anger) = mob.persistent_anger() else {
-                                return false;
-                            };
-                            if anger.is_angry_at(target.entity.entity_uuid) {
-                                return true;
-                            }
-                            let universal_anger =
-                                world.level_info.load().game_rules.universal_anger;
-                            anger.is_angry_at_all_players(universal_anger)
-                        },
+            {
+                let mut target_selector = mob_arc
+                    .mob_entity
+                    .target_selector
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+                // `new Bee.BeeHurtByOtherGoal(this).setAlertOthers()` (`Bee.java:192`).
+                target_selector.add_goal(
+                    1,
+                    Box::new(
+                        RevengeGoal::new(true)
+                            .alerting_others()
+                            .alerting_in_sight()
+                            .continuing_while(is_angry),
                     ),
-                )),
-            );
-            // `new ResetUniversalAngerTargetGoal<>(this, true)` (`Bee.java:194`).
-            target_selector.add_goal(3, ResetUniversalAngerTargetGoal::new(true));
-        };
+                );
+                // `new Bee.BeeBecomeAngryTargetGoal(this)` (`Bee.java:193`), which is
+                // `NearestAttackableTargetGoal<Player>(bee, Player.class, 10, true, false,
+                // bee::isAngryAt)` (`Bee.java:714-717`); `TargetCondition::AngryAt` consults the
+                // bee's `NeutralData` (`is_angry_at` / `is_angry_at_all_players`).
+                target_selector.add_goal(
+                    2,
+                    ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true)
+                        .when(TargetCondition::AngryAt)
+                        .gated_by(can_sting),
+                );
+                // `new ResetUniversalAngerTargetGoal<>(this, true)` (`Bee.java:194`).
+                target_selector.add_goal(3, ResetUniversalAngerGoal::new(true));
+            }
+        }
 
         mob_arc
     }
@@ -523,8 +536,8 @@ fn attracts_bees(block: &Block, state: &BlockState) -> bool {
 
 /// `Bee.BeeAttackGoal`: a `MeleeAttackGoal` that stops once the bee has stung.
 ///
-/// `canUse`/`canContinueToUse` also require `isAngry()` (`Bee.java:705`/`710`), now backed by
-/// `PersistentAnger`.
+/// `canUse`/`canContinueToUse` also require `isAngry()` (`Bee.java:705`/`710`), backed by
+/// `NeutralData` via `NeutralMob::is_angry`.
 pub struct BeeAttackGoal {
     bee: Weak<BeeEntity>,
     melee: MeleeAttackGoal,
@@ -542,7 +555,7 @@ impl BeeAttackGoal {
     fn can_sting(&self) -> bool {
         self.bee
             .upgrade()
-            .is_some_and(|bee| !bee.has_stung() && bee.persistent_anger.is_angry())
+            .is_some_and(|bee| !bee.has_stung() && NeutralMob::is_angry(bee.as_ref()))
     }
 }
 
@@ -1124,15 +1137,7 @@ impl NBTStorage for BeeEntity {
         self.mob_entity.living_entity.write_nbt(nbt);
         self.write_ageable_nbt(nbt);
         self.write_animal_nbt(nbt);
-        self.persistent_anger.write_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.write_anger_nbt(nbt);
         if let Some(hive_pos) = self.hive_pos.load() {
             nbt.put("hive_pos", block_pos_to_nbt(hive_pos));
         }
@@ -1159,15 +1164,7 @@ impl NBTStorage for BeeEntity {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.read_ageable_nbt(nbt);
         self.read_animal_nbt(nbt);
-        self.persistent_anger.read_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.read_anger_nbt(nbt);
         // Store the flag bits directly: the entity has no viewers yet during load, so the
         // byte is published by `mob_init_data_tracker` instead of broadcast from here.
         let mut flags = 0u8;
@@ -1191,6 +1188,22 @@ impl NBTStorage for BeeEntity {
     }
 }
 
+impl NeutralMob for BeeEntity {
+    /// `Bee.customServerAiStep` runs the anger update itself, from `mob_tick`.
+    fn updates_anger_in_ai_step(&self) -> bool {
+        true
+    }
+
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
+    }
+
+    /// Bees calm down once the target is gone, unlike the other neutral mobs.
+    fn stays_angry_with_target(&self) -> bool {
+        false
+    }
+}
+
 impl Mob for BeeEntity {
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
@@ -1209,12 +1222,12 @@ impl Mob for BeeEntity {
         }
     }
 
-    fn get_bee(&self) -> Option<&Self> {
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
         Some(self)
     }
 
-    fn persistent_anger(&self) -> Option<&PersistentAnger> {
-        Some(&self.persistent_anger)
+    fn get_bee(&self) -> Option<&Self> {
+        Some(self)
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
@@ -1301,9 +1314,8 @@ impl Mob for BeeEntity {
         }
 
         self.set_has_stung(true);
-        // `Bee.doHurtTarget` calls `stopBeingAngry`.
-        self.persistent_anger.stop_being_angry();
-        self.set_mob_target(None);
+        // `Bee.doHurtTarget` calls `stopBeingAngry` (also clears the mob target).
+        NeutralMob::stop_being_angry(self);
         let entity = &self.mob_entity.living_entity.entity;
         entity.world.load().play_sound(
             Sound::EntityBeeSting,
@@ -1319,17 +1331,7 @@ impl Mob for BeeEntity {
             return;
         }
 
-        self.persistent_anger.tick();
-        // Simplified `NeutralMob.updatePersistentAnger(level, true)`, the same shape
-        // `polar_bear.rs` uses: adopt whatever target the revenge goal set as the anger
-        // target and (re)start the timer.
-        if let Some(target) = self.mob_entity.get_target() {
-            let target_uuid = target.get_entity().entity_uuid;
-            if !self.persistent_anger.is_angry_at(target_uuid) {
-                self.persistent_anger.set_angry_at(Some(target_uuid));
-                self.persistent_anger.start_timer();
-            }
-        }
+        self.update_persistent_anger();
 
         if self.stay_out_of_hive_countdown.load(Relaxed) > 0 {
             self.stay_out_of_hive_countdown.fetch_sub(1, Relaxed);
@@ -1409,11 +1411,8 @@ fn state_id_with_age(block: &Block, age: u8) -> Option<BlockStateId> {
 }
 
 /// `Bee.BaseBeeGoal.canUse`/`canContinueToUse`'s shared `!Bee.this.isAngry()` gate.
-///
-/// Backed by `PersistentAnger` (`entity/persistent_anger.rs`), Pumpkin's `NeutralMob`
-/// equivalent, so this is now vanilla's `isAngry()` rather than a target-presence stand-in.
 fn bee_is_angry(bee: &BeeEntity) -> bool {
-    bee.persistent_anger.is_angry()
+    NeutralMob::is_angry(bee)
 }
 
 /// `BeeGrowCropGoal.tick`'s per-block max age, which vanilla reads off each block class

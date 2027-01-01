@@ -3,7 +3,7 @@ use pumpkin_data::damage::DamageType;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
-use crate::entity::{EntityBase, mob::hoglin::HoglinEntity};
+use crate::entity::{EntityBase, mob::MobEntity};
 
 /// `HoglinBase.hurtAndThrowTarget` damage roll: adults deal `base/2 + rand(0..base)`,
 /// babies deal flat `base` damage.
@@ -55,15 +55,14 @@ pub fn gore_knockback_vector(
     Some((rx * horizontal_scale, vertical_scale, rz * horizontal_scale))
 }
 
-/// Vanilla `HoglinBase.hurtAndThrowTarget`/`throwTarget`.
+/// Vanilla `HoglinBase.hurtAndThrowTarget`/`throwTarget`, shared by hoglins and zoglins.
 ///
 /// Replaces the generic `MobEntity::try_attack` damage/knockback path with the
 /// randomized-damage, resistance-adjusted-knockback gore attack. Babies use the
 /// same roll (which collapses to flat `base_attack_damage`) but never throw
 /// (`if (!body.isBaby()) throwTarget(...)`).
-pub fn try_gore_attack(hoglin: &HoglinEntity, target: &dyn EntityBase) -> bool {
-    let is_baby = !hoglin.is_adult();
-    let living = &hoglin.mob_entity.living_entity;
+pub fn try_gore_attack(mob: &MobEntity, is_baby: bool, target: &dyn EntityBase) -> bool {
+    let living = &mob.living_entity;
 
     let base_attack_damage = living.get_attribute_value(&Attributes::ATTACK_DAMAGE) as f32;
     let rand_int = if base_attack_damage as i32 > 0 {

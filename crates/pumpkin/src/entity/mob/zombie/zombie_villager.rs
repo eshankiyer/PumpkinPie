@@ -210,6 +210,11 @@ impl ZombieVillagerEntity {
             .store(conversion_time, Ordering::Relaxed);
     }
 
+    #[must_use]
+    pub fn is_baby(&self) -> bool {
+        self.mob_entity.is_baby()
+    }
+
     fn start_converting(&self, starter: Option<Uuid>, ticks: i32) {
         *self
             .conversion_starter
@@ -488,6 +493,10 @@ impl NBTStorage for ZombieVillagerEntity {
 impl Mob for ZombieVillagerEntity {
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity.mob_entity
+    }
+
+    fn spawn_as_baby(&self) -> bool {
+        self.mob_entity.spawn_as_baby()
     }
 
     /// `ZombieVillager.removeWhenFarAway` (`ZombieVillager.java:187-189`): a zombie villager

@@ -11,15 +11,19 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::particle::Particle;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::wolf_sound_variant::WolfSoundVariant;
+use pumpkin_data::wolf_variant::WolfVariant;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
 use crate::block::entities::sign::DyeColor;
+use crate::entity::custom_sound::CustomSound;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ageable::{AgeableData, AgeableMob},
+    ai::behavior::neutral::apply_targets,
     ai::goal::{
         active_target::ActiveTargetGoal, avoid_entity::AvoidEntityGoal, beg::BegGoal,
         breed::BreedGoal, escape_danger::EscapeDangerGoal, follow_owner::FollowOwnerGoal,
@@ -27,15 +31,15 @@ use crate::entity::{
         look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal,
         non_tame_random_target::NonTameRandomTargetGoal,
         owner_hurt_by_target::OwnerHurtByTargetGoal, owner_hurt_target::OwnerHurtTargetGoal,
-        reset_universal_anger_target::ResetUniversalAngerTargetGoal, revenge::RevengeGoal,
-        sit::SitGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
+        revenge::RevengeGoal, sit::SitGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
     passive::animal::Animal,
-    persistent_anger::PersistentAnger,
     player::Player,
 };
-use crate::world::World;
 
 // Vanilla Wolf.java: `private static final DyeColor DEFAULT_COLLAR_COLOR = DyeColor.RED;`
 const DEFAULT_COLLAR_COLOR: u8 = DyeColor::Red as u8;
@@ -67,8 +71,9 @@ fn shake_particle_count(shake_anim: f32) -> i32 {
 pub struct WolfEntity {
     pub mob_entity: MobEntity,
     pub variant: AtomicU8,
+    pub sound_variant: AtomicU8,
     collar_color: AtomicU8,
-    pub persistent_anger: PersistentAnger,
+    pub neutral_data: NeutralData,
     // Vanilla Wolf.java shake/wet animation state (`isWet`/`isShaking`/`shakeAnim`). The
     // render-only companions (`interestedAngle`, `getTailAngle`, `getWetShade`, ...) are
     // deliberately not ported: they're pure client-side lerp values nothing server-side
@@ -86,9 +91,10 @@ impl WolfEntity {
         let mob_entity = MobEntity::new(entity);
         let wolf = Self {
             mob_entity,
-            variant: AtomicU8::new(3), // Default to pale
+            variant: AtomicU8::new(WolfVariant::Pale.id()),
+            sound_variant: AtomicU8::new(WolfSoundVariant::Classic as u8),
             collar_color: AtomicU8::new(DEFAULT_COLLAR_COLOR),
-            persistent_anger: PersistentAnger::default(),
+            neutral_data: NeutralData::default(),
             is_wet: AtomicBool::new(false),
             is_shaking: AtomicBool::new(false),
             shake_anim: AtomicU32::new(0),
@@ -136,38 +142,11 @@ impl WolfEntity {
             target_selector.add_goal(1, OwnerHurtByTargetGoal::new());
             target_selector.add_goal(2, OwnerHurtTargetGoal::new());
             // `Wolf.java:143` calls `setAlertOthers` on this revenge goal.
-            target_selector.add_goal(3, Box::new(RevengeGoal::new(true).alert_others()));
+            target_selector.add_goal(3, Box::new(RevengeGoal::new(true).alerting_others()));
 
-            // Vanilla priority 4: `NearestAttackableTargetGoal<Player>(..., this::isAngryAt)`.
-            // The predicate only sees the candidate, not the mob, so it closes over a weak
-            // handle back to this wolf to consult its own `PersistentAnger` state.
-            let angry_weak = mob_weak.clone();
-            target_selector.add_goal(
-                4,
-                Box::new(ActiveTargetGoal::new(
-                    &mob_arc.mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(
-                        move |target: &crate::entity::living::LivingEntity, world: &World| {
-                            let Some(mob) = angry_weak.upgrade() else {
-                                return false;
-                            };
-                            let Some(anger) = mob.persistent_anger() else {
-                                return false;
-                            };
-                            if anger.is_angry_at(target.entity.entity_uuid) {
-                                return true;
-                            }
-                            let universal_anger =
-                                world.level_info.load().game_rules.universal_anger;
-                            anger.is_angry_at_all_players(universal_anger)
-                        },
-                    ),
-                )),
-            );
+            // Vanilla priorities 4 and 8: a player only while holding a grudge, plus the
+            // universal-anger reset.
+            apply_targets(&mut target_selector, &mob_arc.mob_entity, 4, 8, true);
 
             target_selector.add_goal(
                 5,
@@ -195,11 +174,28 @@ impl WolfEntity {
                     ActiveTargetGoal::with_default(&mob_arc.mob_entity, skeleton_type, false),
                 );
             }
-
-            target_selector.add_goal(8, ResetUniversalAngerTargetGoal::new(true));
         };
 
         mob_arc
+    }
+
+    pub fn set_variant(&self, variant: WolfVariant) {
+        self.variant.store(variant.id(), Ordering::Relaxed);
+        let entity = self.get_entity();
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::wolf::WOLF_VARIANT_ID,
+            VarInt(variant.id() as i32),
+        );
+    }
+
+    pub fn set_sound_variant(&self, sound_variant: WolfSoundVariant) {
+        self.sound_variant
+            .store(sound_variant as u8, Ordering::Relaxed);
+        let entity = self.get_entity();
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::wolf::DATA_SOUND_VARIANT_ID,
+            VarInt(sound_variant as u8 as i32),
+        );
     }
 
     /// Vanilla `TamableAnimal` flag byte: bit 0 sitting, bit 2 tame.
@@ -334,6 +330,32 @@ impl Animal for WolfEntity {
     }
 }
 
+impl WolfEntity {
+    fn sound_variant(&self) -> WolfSoundVariant {
+        WolfSoundVariant::from_id(self.sound_variant.load(Ordering::Relaxed)).unwrap_or_default()
+    }
+
+    fn ambient_sound(&self) -> Sound {
+        self.sound_variant().ambient_sound(self.is_baby())
+    }
+}
+
+impl CustomSound for WolfEntity {
+    fn death_sound(&self) -> Option<Sound> {
+        Some(self.sound_variant().death_sound(self.is_baby()))
+    }
+
+    fn hurt_sound(&self) -> Option<Sound> {
+        Some(self.sound_variant().hurt_sound(self.is_baby()))
+    }
+}
+
+impl NeutralMob for WolfEntity {
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
+    }
+}
+
 impl NBTStorage for WolfEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.mob_entity.living_entity.write_nbt(nbt);
@@ -344,62 +366,37 @@ impl NBTStorage for WolfEntity {
             "CollarColor",
             self.collar_color.load(Ordering::Relaxed) as i8,
         );
-        let variant_str = match self.variant.load(Ordering::Relaxed) {
-            0 => "minecraft:ashen",
-            1 => "minecraft:black",
-            2 => "minecraft:chestnut",
-            4 => "minecraft:rusty",
-            5 => "minecraft:snowy",
-            6 => "minecraft:spotted",
-            7 => "minecraft:striped",
-            8 => "minecraft:woods",
-            _ => "minecraft:pale",
-        };
+        let variant_id = self.variant.load(Ordering::Relaxed);
+        let variant_str = WolfVariant::all()
+            .get(variant_id as usize)
+            .map_or("minecraft:pale", WolfVariant::asset_id);
         nbt.put_string("variant", variant_str.to_string());
+        nbt.put_string(
+            "sound_variant",
+            format!("minecraft:{}", self.sound_variant().to_name()),
+        );
         nbt.put_bool("Sitting", self.mob_entity.is_ordered_to_sit());
         if let Some(owner) = self.mob_entity.owner.load() {
             nbt.put_uuid("Owner", owner);
         }
-        self.persistent_anger.write_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.write_anger_nbt(nbt);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.read_ageable_nbt(nbt);
         self.read_animal_nbt(nbt);
-        self.persistent_anger.read_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.read_anger_nbt(nbt);
         if let Some(variant_str) = nbt.get_string("variant") {
-            let variant = match variant_str
-                .strip_prefix("minecraft:")
-                .unwrap_or(variant_str)
-            {
-                "ashen" => 0,
-                "black" => 1,
-                "chestnut" => 2,
-                "rusty" => 4,
-                "snowy" => 5,
-                "spotted" => 6,
-                "striped" => 7,
-                "woods" => 8,
-                _ => 3,
-            };
+            let variant =
+                WolfVariant::from_name(variant_str).map_or(WolfVariant::Pale.id(), |v| v.id());
             self.variant.store(variant, Ordering::Relaxed);
+        }
+        if let Some(sound_str) = nbt.get_string("sound_variant")
+            && let Some(sound_variant) = WolfSoundVariant::from_name(sound_str)
+        {
+            self.sound_variant
+                .store(sound_variant as u8, Ordering::Relaxed);
         }
         if let Some(color) = nbt.get_byte("CollarColor") {
             self.collar_color.store(color as u8, Ordering::Relaxed);
@@ -418,6 +415,14 @@ impl NBTStorage for WolfEntity {
 impl Mob for WolfEntity {
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
+        Some(self)
+    }
+
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
+        Some(self)
     }
 
     fn as_animal(&self) -> Option<&dyn Animal> {
@@ -446,33 +451,7 @@ impl Mob for WolfEntity {
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        self.persistent_anger.tick();
-
-        // Simplified `NeutralMob::updatePersistentAnger(level, true)`: whenever this wolf
-        // currently has a live target (set by e.g. `RevengeGoal`/`OwnerHurtByTargetGoal`),
-        // adopt it as the anger target and (re)start the timer. Vanilla additionally
-        // re-resolves a persisted target reference across entity reloads and clears anger
-        // early for creative/spectator/peaceful targets; Pumpkin's `PersistentAnger::tick`
-        // already handles timer expiry on its own.
-        let current_target = self
-            .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(target) = current_target {
-            let target_uuid = target.get_entity().entity_uuid;
-            if !self.persistent_anger.is_angry_at(target_uuid) {
-                self.persistent_anger.set_angry_at(Some(target_uuid));
-                self.persistent_anger.start_timer();
-            }
-        }
-
         self.tick_shake_animation();
-    }
-
-    fn persistent_anger(&self) -> Option<&PersistentAnger> {
-        Some(&self.persistent_anger)
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
@@ -515,7 +494,7 @@ impl Mob for WolfEntity {
                 // first; if that does not consume the action, the owner toggles sitting, which
                 // also stops navigation and clears the attack target.
                 let parent_interaction =
-                    self.animal_interact(player, item_stack, Sound::EntityWolfAmbient);
+                    self.animal_interact(player, item_stack, self.ambient_sound());
                 if !parent_interaction && owned_by_player {
                     self.mob_entity
                         .set_ordered_to_sit(!self.mob_entity.is_ordered_to_sit());
@@ -531,12 +510,12 @@ impl Mob for WolfEntity {
                 return parent_interaction;
             }
             // Wolf.java:505: a same-colour collar dye falls through to `super.mobInteract`.
-            return self.animal_interact(player, item_stack, Sound::EntityWolfAmbient);
+            return self.animal_interact(player, item_stack, self.ambient_sound());
         }
 
         // Wolf.java:499: an angry wolf cannot be tamed with a bone.
-        if item_stack.item.id != Item::BONE.id || self.persistent_anger.is_angry() {
-            return self.animal_interact(player, item_stack, Sound::EntityWolfAmbient);
+        if item_stack.item.id != Item::BONE.id || self.is_angry() {
+            return self.animal_interact(player, item_stack, self.ambient_sound());
         }
 
         item_stack.decrement_unless_creative(player.gamemode.load(), 1);
@@ -611,18 +590,14 @@ impl Mob for WolfEntity {
     }
 
     fn mob_set_variant_name(&self, name: &str) {
-        let variant = match name.strip_prefix("minecraft:").unwrap_or(name) {
-            "ashen" => 0,
-            "black" => 1,
-            "chestnut" => 2,
-            "rusty" => 4,
-            "snowy" => 5,
-            "spotted" => 6,
-            "striped" => 7,
-            "woods" => 8,
-            _ => 3,
-        };
+        let variant = WolfVariant::from_name(name).map_or(WolfVariant::Pale.id(), |v| v.id());
         self.variant.store(variant, Ordering::Relaxed);
+    }
+
+    fn mob_set_sound_variant_name(&self, name: &str) {
+        if let Some(v) = WolfSoundVariant::from_name(name) {
+            self.set_sound_variant(v);
+        }
     }
 
     fn mob_init_data_tracker(&self) {
@@ -634,6 +609,10 @@ impl Mob for WolfEntity {
         entity.set_synced_data(
             pumpkin_data::tracked_data::wolf::WOLF_VARIANT_ID,
             VarInt(self.variant.load(Ordering::Relaxed) as i32),
+        );
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::wolf::DATA_SOUND_VARIANT_ID,
+            VarInt(self.sound_variant.load(Ordering::Relaxed) as i32),
         );
         entity.set_synced_data(
             pumpkin_data::tracked_data::wolf::COLLAR_COLOR,

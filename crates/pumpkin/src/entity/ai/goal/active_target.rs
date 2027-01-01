@@ -1,10 +1,14 @@
 // Legacy invariant checks retained for vanilla behavior; migrate these paths before removing this allow.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{Controls, Goal, to_goal_ticks};
+
+use crate::entity::ageable::AgeableMob;
+use crate::entity::ai::goal::revenge::MobFilter;
 use crate::entity::ai::goal::track_target::TrackTargetGoal;
 use crate::entity::ai::target_predicate::TargetPredicate;
 use crate::entity::living::LivingEntity;
 use crate::entity::mob::Mob;
+use crate::entity::mob::neutral::{NeutralMob, find_by_uuid};
 use crate::entity::{EntityBase, mob::MobEntity};
 use crate::world::World;
 use pumpkin_data::attributes::Attributes;
@@ -12,8 +16,59 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 use std::sync::Arc;
+use uuid::Uuid;
 
 const DEFAULT_RECIPROCAL_CHANCE: i32 = 10;
+
+/// Extra gate on top of the target predicate, for mobs that pick targets conditionally.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum TargetCondition {
+    #[default]
+    Always,
+    /// Only what the mob holds a grudge against. Neutral mobs.
+    AngryAt,
+    /// Nothing at all in daylight. Spiders.
+    NoDaylight,
+    /// Nothing at all while the mob is a baby. (Polar bears hunting foxes)
+    Adult,
+}
+
+impl TargetCondition {
+    /// Checked once per search attempt.
+    fn allows_search(self, mob: &dyn Mob) -> bool {
+        match self {
+            Self::NoDaylight => !mob.get_mob_entity().is_in_daylight(),
+            // A calm mob matches nobody: skip the search. Grudge check first, it is lock-free.
+            Self::AngryAt => mob.as_neutral().is_some_and(|neutral| {
+                neutral.get_persistent_anger_target().is_some() || neutral.is_angry()
+            }),
+            Self::Adult => !mob.as_ageable().is_some_and(AgeableMob::is_baby),
+            Self::Always => true,
+        }
+    }
+
+    /// Fixed candidate the grudge points at. Replaces the area search.
+    /// Universal anger has no such target and still searches.
+    fn grudge_target(self, mob: &dyn Mob) -> Option<Uuid> {
+        match self {
+            Self::AngryAt => mob
+                .as_neutral()
+                .and_then(NeutralMob::get_persistent_anger_target),
+            Self::Always | Self::NoDaylight | Self::Adult => None,
+        }
+    }
+
+    /// Checked per candidate during the search.
+    /// The grudge target is already filtered by the search.
+    fn allows_target(self, mob: &dyn Mob, target: &dyn EntityBase, world: &World) -> bool {
+        match self {
+            Self::AngryAt => mob
+                .as_neutral()
+                .is_some_and(|neutral| neutral.is_angry_at(target, world)),
+            Self::Always | Self::NoDaylight | Self::Adult => true,
+        }
+    }
+}
 
 pub struct ActiveTargetGoal {
     track_target_goal: TrackTargetGoal,
@@ -23,6 +78,8 @@ pub struct ActiveTargetGoal {
     target_types: Option<&'static [&'static EntityType]>,
     target_predicate: TargetPredicate,
     follow_distance_multiplier: f64,
+    condition: TargetCondition,
+    gate: Option<MobFilter>,
 }
 
 impl ActiveTargetGoal {
@@ -55,6 +112,8 @@ impl ActiveTargetGoal {
             target_types: None,
             target_predicate,
             follow_distance_multiplier: 1.0,
+            condition: TargetCondition::Always,
+            gate: None,
         }
     }
 
@@ -87,7 +146,23 @@ impl ActiveTargetGoal {
             target_types: Some(target_types),
             target_predicate,
             follow_distance_multiplier: 1.0,
+            condition: TargetCondition::Always,
+            gate: None,
         }
+    }
+
+    /// Chains onto any of the constructors, including the boxed ones.
+    #[must_use]
+    pub fn when(mut self: Box<Self>, condition: TargetCondition) -> Box<Self> {
+        self.condition = condition;
+        self
+    }
+
+    /// Extra condition for starting and for continuing, e.g. an angry, unspent bee.
+    #[must_use]
+    pub fn gated_by(mut self: Box<Self>, gate: MobFilter) -> Box<Self> {
+        self.gate = Some(gate);
+        self
     }
 
     #[must_use]
@@ -121,6 +196,8 @@ impl ActiveTargetGoal {
             target_types: None,
             target_predicate,
             follow_distance_multiplier: 1.0,
+            condition: TargetCondition::Always,
+            gate: None,
         })
     }
 
@@ -149,6 +226,8 @@ impl ActiveTargetGoal {
             target_types: None,
             target_predicate,
             follow_distance_multiplier: 1.0,
+            condition: TargetCondition::Always,
+            gate: None,
         })
     }
 
@@ -183,6 +262,8 @@ impl ActiveTargetGoal {
             target_types: Some(target_types),
             target_predicate,
             follow_distance_multiplier: 1.0,
+            condition: TargetCondition::Always,
+            gate: None,
         })
     }
 
@@ -226,30 +307,56 @@ impl ActiveTargetGoal {
         // the nearest *valid* target. Testing only the nearest candidate would make a single
         // invalid entity (for example an invulnerable creative player) hide every target behind it.
         // Candidates are gathered first, sorted by distance and tested in order.
+        let predicate = &self.target_predicate;
+        let condition = self.condition;
+        let target_types = self.target_types;
+        let target_type = self.target_type;
         let sort_by_distance = |a: &Vector3<f64>, b: &Vector3<f64>| {
             a.squared_distance_to_vec(&search_pos)
                 .partial_cmp(&b.squared_distance_to_vec(&search_pos))
                 .unwrap()
         };
 
-        self.target =
-            if self.target_types.is_none() && self.target_type == Some(&EntityType::PLAYER) {
+        // A fixed grudge target replaces the area search (upstream `TargetCondition::AngryAt`).
+        // Same range rule as the area search: follow range from the eye. The type check covers
+        // both the fork's multi-type list and the single type.
+        // `None` here means "no grudge target", not "grudge target rejected": a rejected
+        // grudge candidate must not fall through to the area search.
+        let grudge_search = condition.grudge_target(mob).map(|uuid| {
+            find_by_uuid(&world, uuid).filter(|candidate| {
+                let entity = candidate.get_entity();
+                let matches_type = match (target_types, target_type) {
+                    (Some(target_types), _) => target_types.contains(&entity.entity_type),
+                    (None, Some(target_type)) => entity.entity_type == target_type,
+                    (None, None) => true,
+                };
+                matches_type
+                    && entity.pos.load().squared_distance_to_vec(&search_pos)
+                        <= follow_range * follow_range
+                    && predicate.test(&world, Some(mob), candidate.as_ref())
+                    && condition.allows_target(mob, candidate.as_ref(), &world)
+            })
+        });
+
+        self.target = match grudge_search {
+            Some(grudge) => grudge,
+            None if target_types.is_none() && target_type == Some(&EntityType::PLAYER) => {
                 let mut candidates = world.get_nearby_players(search_pos, follow_range);
                 candidates.sort_by(|a, b| {
                     sort_by_distance(&a.get_entity().pos.load(), &b.get_entity().pos.load())
                 });
                 let mut result = None;
                 for player in candidates {
-                    if self
-                        .target_predicate
-                        .test(&world, Some(mob), player.as_ref())
+                    if predicate.test(&world, Some(mob), player.as_ref())
+                        && condition.allows_target(mob, player.as_ref(), &world)
                     {
                         result = Some(player as Arc<dyn EntityBase>);
                         break;
                     }
                 }
                 result
-            } else {
+            }
+            None => {
                 // Vanilla `getTargetSearchArea` inflates the mob's bounding box before
                 // `findTarget` queries entities in that area (`NearestAttackableTargetGoal.java:58-60,66-72`).
                 let search_box = mob_entity
@@ -261,7 +368,7 @@ impl ActiveTargetGoal {
                 let mut candidates: Vec<Arc<dyn EntityBase>> = world
                     .get_all_at_box(&search_box)
                     .into_iter()
-                    .filter(|entity| match (self.target_types, self.target_type) {
+                    .filter(|entity| match (target_types, target_type) {
                         (Some(target_types), _) => {
                             target_types.contains(&entity.get_entity().entity_type)
                         }
@@ -275,24 +382,30 @@ impl ActiveTargetGoal {
                 });
                 let mut result = None;
                 for entity in candidates {
-                    if self
-                        .target_predicate
-                        .test(&world, Some(mob), entity.as_ref())
+                    if predicate.test(&world, Some(mob), entity.as_ref())
+                        && condition.allows_target(mob, entity.as_ref(), &world)
                     {
                         result = Some(entity);
                         break;
                     }
                 }
                 result
-            };
+            }
+        };
     }
 }
 
 impl Goal for ActiveTargetGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        if self.gate.is_some_and(|gate| !gate(mob)) {
+            return false;
+        }
         if self.reciprocal_chance > 0
             && mob.get_random().random_range(0..self.reciprocal_chance) != 0
         {
+            return false;
+        }
+        if !self.condition.allows_search(mob) {
             return false;
         }
         self.find_closest_target(mob);
@@ -300,6 +413,11 @@ impl Goal for ActiveTargetGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        if self.gate.is_some_and(|gate| !gate(mob)) {
+            self.target = None;
+            return false;
+        }
+        // Like vanilla TargetGoal.canContinueToUse, the condition only gates the search.
         self.track_target_goal.should_continue(mob)
     }
 

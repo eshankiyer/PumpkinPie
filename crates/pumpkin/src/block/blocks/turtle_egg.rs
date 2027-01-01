@@ -70,7 +70,7 @@ impl BlockBehaviour for TurtleEggBlock {
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
         if !can_place_at(args.world.as_ref(), args.position) {
             args.world
-                .break_block(args.position, None, BlockFlags::empty());
+                .break_block(args.position, None, BlockFlags::NOTIFY_ALL);
         }
     }
 
@@ -270,7 +270,12 @@ fn decrease_eggs(
             i32::from(state.id.as_u16()),
         );
     } else {
-        world.break_block(position, None, BlockFlags::SKIP_DROPS);
+        // Vanilla `destroyBlock(pos, false)`: flag 3 = `NOTIFY_ALL`, without drops.
+        world.break_block(
+            position,
+            None,
+            BlockFlags::NOTIFY_ALL | BlockFlags::SKIP_DROPS,
+        );
     }
 }
 

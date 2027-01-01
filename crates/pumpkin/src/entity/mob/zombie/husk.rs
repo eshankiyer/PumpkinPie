@@ -112,6 +112,10 @@ impl Mob for HuskEntity {
         Some(Sound::EntityHuskStep)
     }
 
+    fn spawn_as_baby(&self) -> bool {
+        self.entity.spawn_as_baby()
+    }
+
     /// `Zombie::getBaseExperienceReward` (`Zombie.java:178-185`).
     fn get_base_experience_reward(&self) -> u32 {
         self.entity.base_experience_reward()

@@ -202,7 +202,8 @@ fn write_gzip_compound_atomic(path: &Path, compound: NbtCompound) -> Result<(), 
         };
         match write_atomic(path, &temp_path, &mut write) {
             Ok(()) => return Ok(()),
-            Err(WorldInfoError::IoError(std::io::ErrorKind::AlreadyExists)) => {}
+            Err(WorldInfoError::IoError(error))
+                if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
     }

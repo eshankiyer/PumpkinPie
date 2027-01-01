@@ -4,6 +4,7 @@ use std::sync::{
 };
 
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
@@ -11,17 +12,24 @@ use pumpkin_nbt::compound::NbtCompound;
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ageable::{AgeableData, AgeableMob},
+    ai::behavior::neutral::apply_targets,
     ai::goal::{
-        active_target::ActiveTargetGoal, escape_danger::EscapeDangerGoal,
-        follow_parent::FollowParentGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, polar_bear_attack_players::PolarBearAttackPlayersGoal,
+        active_target::{ActiveTargetGoal, TargetCondition},
+        escape_danger::EscapeDangerGoal,
+        follow_parent::FollowParentGoal,
+        look_around::RandomLookAroundGoal,
+        look_at_entity::LookAtEntityGoal,
+        polar_bear_attack_players::PolarBearAttackPlayersGoal,
         polar_bear_hurt_by_target::PolarBearHurtByTargetGoal,
         polar_bear_melee_attack::PolarBearMeleeAttackGoal,
-        reset_universal_anger_target::ResetUniversalAngerTargetGoal, swim::SwimGoal,
+        swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
-    persistent_anger::PersistentAnger,
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
+    passive::animal::Animal,
 };
 use crate::world::World;
 use pumpkin_util::math::boundingbox::EntityDimensions;
@@ -31,7 +39,6 @@ use pumpkin_util::math::boundingbox::EntityDimensions;
 /// Wiki: <https://minecraft.wiki/w/Polar_Bear>
 pub struct PolarBearEntity {
     pub mob_entity: MobEntity,
-    pub persistent_anger: PersistentAnger,
     /// Vanilla `AgeableMob` state inherited by `PolarBear`.
     pub ageable_data: AgeableData,
     /// Vanilla `PolarBear.DATA_STANDING_ID`: server-driven rearing-up state that the client
@@ -39,6 +46,7 @@ pub struct PolarBearEntity {
     is_standing: AtomicBool,
     /// Vanilla `PolarBear.warningSoundTicks`.
     warning_sound_ticks: AtomicI32,
+    pub neutral_data: NeutralData,
 }
 
 impl PolarBearEntity {
@@ -46,10 +54,10 @@ impl PolarBearEntity {
         let mob_entity = MobEntity::new(entity);
         let polar_bear = Self {
             mob_entity,
-            persistent_anger: PersistentAnger::default(),
             ageable_data: AgeableData::default(),
             is_standing: AtomicBool::new(false),
             warning_sound_ticks: AtomicI32::new(0),
+            neutral_data: NeutralData::default(),
         };
         let mob_arc = Arc::new(polar_bear);
         let mob_weak: Weak<dyn Mob> = {
@@ -86,41 +94,13 @@ impl PolarBearEntity {
             // Vanilla priority 2: an adult with a cub nearby attacks players on sight.
             target_selector.add_goal(2, PolarBearAttackPlayersGoal::new(&mob_arc.mob_entity));
 
-            // Vanilla priority 3: `NearestAttackableTargetGoal<Player>(..., this::isAngryAt)`.
-            // The predicate only sees the candidate, not the mob, so it closes over a weak
-            // handle back to this bear to consult its own `PersistentAnger` state.
-            let angry_weak = mob_weak.clone();
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    &mob_arc.mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(
-                        move |target: &crate::entity::living::LivingEntity, world: &World| {
-                            let Some(mob) = angry_weak.upgrade() else {
-                                return false;
-                            };
-                            let Some(anger) = mob.persistent_anger() else {
-                                return false;
-                            };
-                            if anger.is_angry_at(target.entity.entity_uuid) {
-                                return true;
-                            }
-                            let universal_anger =
-                                world.level_info.load().game_rules.universal_anger;
-                            anger.is_angry_at_all_players(universal_anger)
-                        },
-                    ),
-                )),
-            );
+            // Vanilla priorities 3 and 5: a player only while holding a grudge, plus the
+            // universal-anger reset.
+            apply_targets(&mut target_selector, &mob_arc.mob_entity, 3, 5, false);
 
-            // Vanilla priority 4: `(target, level) -> !this.isBaby()`. The predicate ignores
-            // the candidate fox and tests this bear's own age, so it closes over a weak
-            // handle back to the bear rather than reading `target`.
-            let baby_weak = mob_weak.clone();
+            // Vanilla priority 4: `NearestAttackableTargetGoal<Fox>(..., !this.isBaby())`.
+            // Upstream's `TargetCondition::Adult` gate, keeping the fork's
+            // `check_can_navigate` (`true` in vanilla) that `with_default` would drop.
             target_selector.add_goal(
                 4,
                 Box::new(ActiveTargetGoal::new(
@@ -129,18 +109,10 @@ impl PolarBearEntity {
                     10,
                     true,
                     true,
-                    Some(
-                        move |_target: &crate::entity::living::LivingEntity, _world: &World| {
-                            let Some(mob) = baby_weak.upgrade() else {
-                                return false;
-                            };
-                            mob.get_entity().age.load(Relaxed) >= 0
-                        },
-                    ),
-                )),
+                    Some(|_: &crate::entity::living::LivingEntity, _: &World| true),
+                ))
+                .when(TargetCondition::Adult),
             );
-
-            target_selector.add_goal(5, ResetUniversalAngerTargetGoal::new(false));
         };
 
         mob_arc
@@ -175,7 +147,7 @@ impl PolarBearEntity {
     /// Vanilla `PolarBear.finalizeSpawn` supplies `AgeableMobGroupData(1.0F)`, so the first
     /// group member is adult and every later member is a baby (`PolarBear.java:244-251`,
     /// `AgeableMob.java:47-62`).
-    pub fn finalize_spawn(&self, group_size: i32) {
+    pub fn finalize_group_spawn(&self, group_size: i32) {
         if should_spawn_as_baby(group_size) {
             self.set_baby(true);
         }
@@ -202,33 +174,45 @@ impl NBTStorage for PolarBearEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.mob_entity.living_entity.write_nbt(nbt);
         self.write_ageable_nbt(nbt);
-        self.persistent_anger.write_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.write_anger_nbt(nbt);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.read_ageable_nbt(nbt);
-        self.persistent_anger.read_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.read_anger_nbt(nbt);
+    }
+}
+
+impl Animal for PolarBearEntity {
+    fn is_food(&self, _item_stack: &ItemStack) -> bool {
+        false
+    }
+
+    fn as_ageable_mob(&self) -> Option<&dyn AgeableMob> {
+        Some(self)
+    }
+}
+
+impl NeutralMob for PolarBearEntity {
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
     }
 }
 
 impl Mob for PolarBearEntity {
+    fn as_ageable(&self) -> Option<&dyn AgeableMob> {
+        Some(self)
+    }
+
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -256,35 +240,13 @@ impl Mob for PolarBearEntity {
         Some(Sound::EntityPolarBearStep)
     }
 
-    fn persistent_anger(&self) -> Option<&PersistentAnger> {
-        Some(&self.persistent_anger)
-    }
-
     fn mob_tick(&self, _caller: &dyn EntityBase) {
         self.ageable_ai_step();
-        self.persistent_anger.tick();
 
         // Vanilla `PolarBear::tick`: `if (warningSoundTicks > 0) warningSoundTicks--;`.
         let ticks = self.warning_sound_ticks.load(Relaxed);
         if ticks > 0 {
             self.warning_sound_ticks.store(ticks - 1, Relaxed);
-        }
-
-        // Simplified `NeutralMob::updatePersistentAnger(level, true)`: whenever this bear
-        // currently has a live target (set by e.g. `PolarBearHurtByTargetGoal`), adopt it as
-        // the anger target and (re)start the timer, mirroring `WolfEntity::mob_tick`.
-        let current_target = self
-            .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(target) = current_target {
-            let target_uuid = target.get_entity().entity_uuid;
-            if !self.persistent_anger.is_angry_at(target_uuid) {
-                self.persistent_anger.set_angry_at(Some(target_uuid));
-                self.persistent_anger.start_timer();
-            }
         }
     }
 }

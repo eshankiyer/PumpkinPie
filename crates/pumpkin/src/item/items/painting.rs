@@ -4,9 +4,7 @@ use std::sync::atomic::Ordering;
 use crate::block::registry::BlockActionResult;
 use crate::entity::Entity;
 use crate::entity::EntityBase;
-use crate::entity::decoration::painting::{
-    PAINTING_VARIANTS, PLACEABLE_VARIANTS, PaintingEntity, PaintingVariantInfo,
-};
+use crate::entity::decoration::painting::PaintingEntity;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::server::Server;
@@ -17,6 +15,7 @@ use pumpkin_data::entity::EntityType;
 use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::painting_variant::PaintingVariant;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockState};
 use pumpkin_util::math::boundingbox::BoundingBox;
@@ -33,33 +32,22 @@ impl ItemMetadata for PaintingItem {
     }
 }
 
-/// The placeable variants, resolved once against the dimension table.
-fn placeable_variants() -> impl Iterator<Item = &'static PaintingVariantInfo> {
-    PAINTING_VARIANTS
-        .iter()
-        .filter(|variant| PLACEABLE_VARIANTS.contains(&variant.name))
-}
-
-/// Resolves a painting variant id from a `PAINTING_VARIANT` component; a bare id is the
-/// `minecraft:` namespace, as with any vanilla `Identifier`.
-fn variant_by_name(id: &str) -> Option<&'static PaintingVariantInfo> {
-    PAINTING_VARIANTS
-        .iter()
-        .find(|variant| variant.name == id || variant.name.strip_prefix("minecraft:") == Some(id))
-}
-
-/// `HangingEntity.survives` (`HangingEntity.java:81-92`) for a painting of `width` x
-/// `height` blocks hung on the `facing` face of `anchor`, evaluated before any entity is
+/// `HangingEntity.survives` (`HangingEntity.java:81-92`) for a painting of
+/// `variant` hung on the `facing` face of `anchor`, evaluated before any entity is
 /// constructed so that `Painting.create` can test every variant cheaply.
 fn painting_survives(
     world: &World,
     anchor: BlockPos,
     facing: BlockDirection,
-    width: i32,
-    height: i32,
+    variant: PaintingVariant,
     border: &crate::world::border::Worldborder,
 ) -> bool {
-    let pop_box = PaintingEntity::calculate_bounding_box(anchor, facing, width, height);
+    let pop_box = PaintingEntity::calculate_bounding_box(
+        anchor,
+        facing,
+        variant.width() as i32,
+        variant.height() as i32,
+    );
 
     // `HangingEntity.hasLevelCollision` (`HangingEntity.java:107-110`): no block
     // collision and no world-border collision.
@@ -133,6 +121,11 @@ fn painting_survives(
     })
 }
 
+/// `Painting.variantArea` (`Painting.java:122-124`).
+const fn variant_area(variant: PaintingVariant) -> u32 {
+    variant.width() * variant.height()
+}
+
 impl ItemBehaviour for PaintingItem {
     /// `HangingEntityItem.useOn` (`HangingEntityItem.java:34-77`) with
     /// `Painting.create` (`Painting.java:93-120`).
@@ -168,26 +161,15 @@ impl ItemBehaviour for PaintingItem {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // `Painting.create`: keep the placeable variants that survive here, then the
         // largest of those by area, then pick one at random.
-        let mut candidates: Vec<&PaintingVariantInfo> = placeable_variants()
-            .filter(|variant| {
-                painting_survives(
-                    &world,
-                    anchor,
-                    face,
-                    variant.width_quads,
-                    variant.height_quads,
-                    &border,
-                )
-            })
-            .collect();
-        let Some(largest_area) = candidates
+        let mut candidates: Vec<PaintingVariant> = PaintingVariant::all_placeable()
             .iter()
-            .map(|variant| variant.width_quads * variant.height_quads)
-            .max()
-        else {
+            .copied()
+            .filter(|&variant| painting_survives(&world, anchor, face, variant, &border))
+            .collect();
+        let Some(largest_area) = candidates.iter().copied().map(variant_area).max() else {
             return BlockActionResult::Consume;
         };
-        candidates.retain(|variant| variant.width_quads * variant.height_quads == largest_area);
+        candidates.retain(|&variant| variant_area(variant) == largest_area);
         let Some(&random_choice) = candidates.choose(&mut rand::rng()) else {
             return BlockActionResult::Consume;
         };
@@ -197,18 +179,9 @@ impl ItemBehaviour for PaintingItem {
         // `HangingEntityItem.useOn` re-checks `survives()` for that variant.
         let chosen = item
             .get_data_component::<PaintingVariantImpl>()
-            .and_then(|component| variant_by_name(&component.value))
+            .and_then(|component| PaintingVariant::from_name(&component.value))
             .unwrap_or(random_choice);
-        if !std::ptr::eq(chosen, random_choice)
-            && !painting_survives(
-                &world,
-                anchor,
-                face,
-                chosen.width_quads,
-                chosen.height_quads,
-                &border,
-            )
-        {
+        if chosen != random_choice && !painting_survives(&world, anchor, face, chosen, &border) {
             return BlockActionResult::Consume;
         }
         drop(border);
@@ -223,7 +196,7 @@ impl ItemBehaviour for PaintingItem {
             &EntityType::PAINTING,
         );
         let painting = PaintingEntity::new(entity);
-        painting.set_placement(anchor, face, chosen.name);
+        painting.set_placement(anchor, face, chosen);
 
         // `Painting.playPlacementSound` (`Painting.java:181-184`).
         let position = painting.get_entity().pos.load();
@@ -251,41 +224,15 @@ impl ItemBehaviour for PaintingItem {
 mod tests {
     use super::*;
 
-    fn area(variant: &PaintingVariantInfo) -> i32 {
-        variant.width_quads * variant.height_quads
-    }
-
-    #[test]
-    fn component_variant_ids_resolve_with_or_without_namespace() {
-        assert_eq!(
-            variant_by_name("minecraft:kebab").map(|v| v.name),
-            Some("minecraft:kebab")
-        );
-        assert_eq!(
-            variant_by_name("kebab").map(|v| v.name),
-            Some("minecraft:kebab")
-        );
-        assert!(variant_by_name("nope").is_none());
-    }
-
-    #[test]
-    fn every_placeable_variant_has_dimensions() {
-        assert_eq!(placeable_variants().count(), PLACEABLE_VARIANTS.len());
-    }
-
     /// `Painting.create` keeps only the largest-area survivors (`Painting.java:110-111`).
     #[test]
     fn largest_area_filter_keeps_only_the_biggest_variants() {
-        let mut candidates: Vec<&PaintingVariantInfo> = placeable_variants().collect();
-        let largest = candidates.iter().copied().map(area).max().unwrap();
-        candidates.retain(|variant| area(variant) == largest);
+        let mut candidates = PaintingVariant::all_placeable().to_vec();
+        let largest = candidates.iter().copied().map(variant_area).max().unwrap();
+        candidates.retain(|&variant| variant_area(variant) == largest);
         assert_eq!(largest, 16);
-        assert!(candidates.iter().all(|variant| area(variant) == 16));
-        assert!(
-            candidates
-                .iter()
-                .any(|variant| variant.name == "minecraft:pointer")
-        );
+        assert!(candidates.contains(&PaintingVariant::Pointer));
+        assert!(!candidates.contains(&PaintingVariant::Kebab));
     }
 
     /// `Painting.calculateBoundingBox` (`Painting.java:152-165`): depth along the facing

@@ -14,6 +14,10 @@ use pumpkin_data::item::{Item, JavaToBedrockItemMapping};
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::potion::Potion;
 use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::villager::{
+    WANDERING_TRADER_TRADE_SET_BUYING, WANDERING_TRADER_TRADE_SET_COMMON,
+    WANDERING_TRADER_TRADE_SET_UNCOMMON,
+};
 use pumpkin_inventory::SimpleInventory;
 use pumpkin_inventory::merchant::merchant_screen_handler::MerchantScreenHandler;
 use pumpkin_inventory::screen_handler::{
@@ -27,6 +31,7 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_util::text::TextComponent;
 
+use crate::data::datapack::{DatapackManager, trade_loader::DynamicVillagerTradeSet};
 use crate::entity::passive::villager::build_trade_offer;
 use crate::entity::player::Player;
 use crate::entity::{
@@ -54,28 +59,30 @@ const DEFAULT_DESPAWN_DELAY: i32 = 0;
 /// were built, so a trade whose `getOffer` fails (e.g. no enchantment rolled for the iron
 /// pickaxe) is replaced by another one. Item modifiers (the long invisibility potion, the
 /// enchanted pickaxe, ...) are applied by the shared villager `build_trade_offer`.
+///
+/// A datapack trade set takes precedence over the built-in one.
 fn roll_wandering_trader_offers(
     rng: &mut impl rand::Rng,
+    datapacks: Option<&DatapackManager>,
 ) -> Vec<pumpkin_protocol::java::client::play::MerchantOffer> {
-    use pumpkin_data::villager::{
-        WANDERING_TRADER_TRADE_SET_BUYING, WANDERING_TRADER_TRADE_SET_COMMON,
-        WANDERING_TRADER_TRADE_SET_UNCOMMON,
-    };
     use rand::RngExt;
 
     let mut offers = Vec::new();
-    for trade_set in [
-        WANDERING_TRADER_TRADE_SET_BUYING,
-        WANDERING_TRADER_TRADE_SET_UNCOMMON,
-        WANDERING_TRADER_TRADE_SET_COMMON,
+    for (tier, built_in) in [
+        ("buying", WANDERING_TRADER_TRADE_SET_BUYING),
+        ("uncommon", WANDERING_TRADER_TRADE_SET_UNCOMMON),
+        ("common", WANDERING_TRADER_TRADE_SET_COMMON),
     ] {
-        let mut remaining_trades = trade_set.trades.iter().collect::<Vec<_>>();
+        let trade_set = datapacks
+            .and_then(|datapacks| datapacks.get_wandering_trader_trade_set(tier))
+            .unwrap_or_else(|| DynamicVillagerTradeSet::from(built_in));
+        let mut remaining_trades = trade_set.trades;
         let mut added = 0;
         while added < trade_set.amount && !remaining_trades.is_empty() {
             let trade = remaining_trades.remove(rng.random_range(0..remaining_trades.len()));
             // No wandering trader trade uses an explorer map (`VillagerTrades.java`), and the
             // trader has no structure lookup for one, so such a trade yields no offer.
-            if let Some(offer) = build_trade_offer(rng, trade, |_| None) {
+            if let Some(offer) = build_trade_offer(rng, &trade, |_| None) {
                 offers.push(offer);
                 added += 1;
             }
@@ -252,7 +259,11 @@ impl WanderingTraderEntity {
             .offers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        offers.extend(roll_wandering_trader_offers(&mut rand::rng()));
+        let server = self.get_entity().world.load().server.upgrade();
+        offers.extend(roll_wandering_trader_offers(
+            &mut rand::rng(),
+            server.as_ref().map(|server| &*server.datapack_manager),
+        ));
     }
 
     pub fn open_trading_screen(&self, player: &Arc<Player>) {
@@ -987,6 +998,7 @@ mod tests {
         AVOIDED, DEFAULT_DESPAWN_DELAY, TraderDrink, is_too_far_away, roll_wandering_trader_offers,
         trading_player_matches,
     };
+    use crate::data::datapack::trade_loader::DynamicVillagerTrade;
     use crate::entity::passive::villager::build_trade_offer;
     use pumpkin_data::data_component_impl::{EnchantmentsImpl, PotionContentsImpl};
     use pumpkin_data::entity::EntityType;
@@ -1044,7 +1056,10 @@ mod tests {
             .iter()
             .find(|trade| trade.gives.item == &Item::POTION)
             .unwrap();
-        let offer = build_trade_offer(&mut rand::rng(), trade, |_| None).unwrap();
+        let offer = build_trade_offer(&mut rand::rng(), &DynamicVillagerTrade::from(trade), |_| {
+            None
+        })
+        .unwrap();
         let contents = offer
             .output
             .0
@@ -1064,7 +1079,11 @@ mod tests {
             .find(|trade| trade.gives.item == &Item::IRON_PICKAXE)
             .unwrap();
         for _ in 0..32 {
-            let Some(offer) = build_trade_offer(&mut rand::rng(), trade, |_| None) else {
+            let Some(offer) =
+                build_trade_offer(&mut rand::rng(), &DynamicVillagerTrade::from(trade), |_| {
+                    None
+                })
+            else {
                 continue;
             };
             let enchantments = offer
@@ -1083,7 +1102,7 @@ mod tests {
     #[test]
     fn rolled_offers_fill_every_trade_set_in_order() {
         for _ in 0..32 {
-            let offers = roll_wandering_trader_offers(&mut rand::rng());
+            let offers = roll_wandering_trader_offers(&mut rand::rng(), None);
             let buying = WANDERING_TRADER_TRADE_SET_BUYING.amount as usize;
             let uncommon = WANDERING_TRADER_TRADE_SET_UNCOMMON.amount as usize;
             let common = WANDERING_TRADER_TRADE_SET_COMMON.amount as usize;

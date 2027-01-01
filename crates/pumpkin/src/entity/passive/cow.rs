@@ -3,9 +3,12 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+use pumpkin_data::cow_sound_variant::CowSoundVariant;
+use pumpkin_data::cow_variant::CowVariant;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::Sound;
 use pumpkin_data::{entity::EntityType, item::Item};
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
 use pumpkin_util::math::boundingbox::EntityDimensions;
 use rand::RngExt;
@@ -18,69 +21,46 @@ use crate::entity::{
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal, swim::SwimGoal,
         tempt::TemptGoal, wander_around::WanderAroundGoal,
     },
+    custom_sound::CustomSound,
     mob::{Mob, MobEntity},
     passive::animal::Animal,
     player::Player,
 };
 use crate::world::World;
-use pumpkin_nbt::compound::NbtCompound;
 
 const TEMPT_ITEMS: &[&Item] = &[&Item::WHEAT];
-
-/// Sentinel meaning "no variant rolled yet" -- `mob_init_data_tracker` rolls a biome-based
-/// variant the same way `SheepEntity`'s `COLOR_UNSET` does (sheep.rs:48-63): NBT restore runs
-/// before `init_data_tracker` (entity/mod.rs:4916-4921), so a loaded cow keeps its stored
-/// variant while a fresh spawn gets rolled.
-const VARIANT_UNSET: u8 = 0xFF;
-
-/// Vanilla registry ids of the `minecraft:cow_variant` entries (`CowVariants.java`, data files
-/// `data/minecraft/cow_variant/{cold,temperate,warm}.json`; identical ordering in Pumpkin's
-/// generated `registry.rs`): cold = 0, temperate = 1, warm = 2. This is the value vanilla
-/// syncs through `DATA_VARIANT_ID` (Cow.java:33) and stores under the `variant` NBT key via
-/// `VariantUtils.writeVariant`/`readVariant` (VariantUtils.java:26-32, Cow.java:57,66).
-mod cow_variant {
-    pub const COLD: u8 = 0;
-    pub const TEMPERATE: u8 = 1;
-    pub const WARM: u8 = 2;
-
-    pub const fn name(id: u8) -> &'static str {
-        match id {
-            COLD => "minecraft:cold",
-            WARM => "minecraft:warm",
-            _ => "minecraft:temperate",
-        }
-    }
-
-    /// Inverse of [`name`] for the keys vanilla actually writes; unknown ids fall back to
-    /// temperate exactly like a missing/default entry.
-    pub fn from_name(name: &str) -> Option<u8> {
-        match name.strip_prefix("minecraft:").unwrap_or(name) {
-            "cold" => Some(COLD),
-            "warm" => Some(WARM),
-            "temperate" => Some(TEMPERATE),
-            _ => None,
-        }
-    }
-}
 
 /// Represents a Cow, a common passive mob that provides milk, leather, and beef.
 ///
 /// Wiki: <https://minecraft.wiki/w/Cow>
 pub struct CowEntity {
     pub mob_entity: MobEntity,
-    /// Vanilla `DATA_VARIANT_ID` (Cow.java:33): the registry id of the cow's
-    /// [`cow_variant`] entry, synced to clients so they pick the model/texture.
-    pub variant: AtomicU8,
     pub ageable_data: crate::entity::ageable::AgeableData,
+    /// Vanilla `DATA_VARIANT_ID` (Cow.java:33): the registry id of the cow's
+    /// [`CowVariant`] entry, synced to clients so they pick the model/texture.
+    pub variant: AtomicU8,
+    /// Vanilla `DATA_SOUND_VARIANT_ID` (Cow.java:34-36): the registry id of the cow's
+    /// [`CowSoundVariant`] entry, synced to clients so they pick the sound set.
+    pub sound_variant: AtomicU8,
 }
 
 impl CowEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
+        // Vanilla `Cow.finalizeSpawn` (Cow.java:76-82) selects the variant from the
+        // spawn biome; `get_biome` returns `None` outside loaded chunks, in which
+        // case fall back to the default temperate variant.
+        let world = entity.world.load();
+        let variant = world
+            .get_biome(&entity.block_pos.load())
+            .map_or(CowVariant::Temperate, |biome| {
+                CowVariant::select_for_biome(biome.registry_id)
+            });
         let mob_entity = MobEntity::new(entity);
         let cow = Self {
             mob_entity,
-            variant: AtomicU8::new(VARIANT_UNSET),
             ageable_data: crate::entity::ageable::AgeableData::default(),
+            variant: AtomicU8::new(variant.id()),
+            sound_variant: AtomicU8::new(CowSoundVariant::Classic as u8),
         };
         let mob_arc = Arc::new(cow);
         let mob_weak: Weak<dyn Mob> = {
@@ -96,14 +76,14 @@ impl CowEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(1, EscapeDangerGoal::new(2.0));
+            goal_selector.add_goal(1, EscapeDangerGoal::new(1.4));
             goal_selector.add_goal(2, BreedGoal::new(1.0));
             goal_selector.add_goal(3, Box::new(TemptGoal::new(1.25, TEMPT_ITEMS, false)));
             goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.25)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::new_water_avoiding(1.0)));
             goal_selector.add_goal(
                 6,
-                LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 6.0),
+                LookAtEntityGoal::with_default(mob_weak.clone(), &EntityType::PLAYER, 6.0),
             );
             goal_selector.add_goal(7, Box::new(RandomLookAroundGoal::default()));
         };
@@ -111,53 +91,58 @@ impl CowEntity {
         mob_arc
     }
 
-    pub fn get_variant(&self) -> u8 {
-        let variant = self.variant.load(Ordering::Relaxed);
-        if variant == VARIANT_UNSET {
-            cow_variant::TEMPERATE
-        } else {
-            variant
-        }
+    pub fn get_variant(&self) -> CowVariant {
+        CowVariant::from_id(self.variant.load(Ordering::Relaxed)).unwrap_or_default()
     }
 
-    /// Stores the variant and syncs `DATA_VARIANT_ID` (Cow.java:90-92), the way
-    /// `CatEntity::set_variant` does for cats.
-    pub fn set_variant(&self, variant: u8) {
-        self.variant.store(variant, Ordering::Relaxed);
-        self.mob_entity.living_entity.entity.set_synced_data(
-            pumpkin_data::tracked_data::cow::VARIANT,
-            VarInt(i32::from(self.get_variant())),
+    pub fn set_variant(&self, variant: CowVariant) {
+        self.variant.store(variant.id(), Ordering::Relaxed);
+        let entity = self.get_entity();
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::cow::DATA_VARIANT_ID,
+            VarInt(variant.id() as i32),
         );
     }
 
-    /// Vanilla `Cow.finalizeSpawn`'s `VariantUtils.selectVariantToSpawn` over
-    /// `Registries.COW_VARIANT` (Cow.java:85): `cold.json`'s priority-1 selector gates on
-    /// `#minecraft:spawns_cold_variant_farm_animals`, `warm.json`'s on
-    /// `#minecraft:spawns_warm_variant_farm_animals`, and temperate is the unconditional
-    /// priority-0 fallback. The two tags are disjoint in vanilla data, so a positive test of
-    /// each in order reproduces `PriorityProvider.pick`; an unresolved biome is in neither,
-    /// which selects temperate.
-    fn select_spawn_variant(biome: Option<&'static pumpkin_data::biome::Biome>) -> u8 {
-        use pumpkin_data::tag::Taggable;
-        let has = |t: &'static pumpkin_data::tag::Tag| biome.is_some_and(|b| b.has_tag(t));
-        if has(&pumpkin_data::tag::WorldgenBiome::MINECRAFT_SPAWNS_WARM_VARIANT_FARM_ANIMALS) {
-            cow_variant::WARM
-        } else if has(&pumpkin_data::tag::WorldgenBiome::MINECRAFT_SPAWNS_COLD_VARIANT_FARM_ANIMALS)
-        {
-            cow_variant::COLD
-        } else {
-            cow_variant::TEMPERATE
-        }
+    pub fn get_sound_variant(&self) -> CowSoundVariant {
+        CowSoundVariant::from_id(self.sound_variant.load(Ordering::Relaxed)).unwrap_or_default()
+    }
+
+    pub fn set_sound_variant(&self, sound_variant: CowSoundVariant) {
+        self.sound_variant
+            .store(sound_variant as u8, Ordering::Relaxed);
+        let entity = self.get_entity();
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::cow::DATA_SOUND_VARIANT_ID,
+            VarInt(sound_variant as u8 as i32),
+        );
     }
 }
 
-impl crate::entity::ageable::AgeableMob for CowEntity {
-    fn get_ageable_data(&self) -> &crate::entity::ageable::AgeableData {
-        &self.ageable_data
+impl CustomSound for CowEntity {
+    fn death_sound(&self) -> Option<Sound> {
+        let is_baby = self.is_baby();
+        let sound_variant = CowSoundVariant::from_id(self.sound_variant.load(Ordering::Relaxed))
+            .unwrap_or_default();
+        Some(sound_variant.death_sound(is_baby))
     }
 
+    fn hurt_sound(&self) -> Option<Sound> {
+        let is_baby = self.is_baby();
+        let sound_variant = CowSoundVariant::from_id(self.sound_variant.load(Ordering::Relaxed))
+            .unwrap_or_default();
+        Some(sound_variant.hurt_sound(is_baby))
+    }
+}
+
+impl AgeableMob for CowEntity {
     fn baby_dimensions(&self) -> Option<EntityDimensions> {
+        // Vanilla `Cow.BABY_DIMENSIONS` (Cow.java:42-45).
         Some(EntityDimensions::new(0.45, 0.7, 0.69))
+    }
+
+    fn get_ageable_data(&self) -> &crate::entity::ageable::AgeableData {
+        &self.ageable_data
     }
 }
 
@@ -166,24 +151,34 @@ impl NBTStorage for CowEntity {
         self.mob_entity.living_entity.write_nbt(nbt);
         self.write_ageable_nbt(nbt);
         self.write_animal_nbt(nbt);
-        // `VariantUtils.writeVariant` (VariantUtils.java:26-28, Cow.java:57): the variant
-        // resource key under the `variant` key. The pre-roll sentinel normalizes to
-        // temperate, the registry default `define`d in the constructor (Cow.java:49) --
-        // same unavoidable-default reasoning as sheep.rs:57-63.
-        nbt.put_string("variant", cow_variant::name(self.get_variant()).to_string());
+        // Vanilla `Cow.addAdditionalSaveData` (Cow.java:54-62): the variant via
+        // `VariantUtils.writeVariant` (namespaced string under `variant`) and the
+        // sound variant under `sound_variant`.
+        nbt.put_string(
+            "variant",
+            format!("minecraft:{}", self.get_variant().to_name()),
+        );
+        nbt.put_string(
+            "sound_variant",
+            format!("minecraft:{}", self.get_sound_variant().to_name()),
+        );
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
         self.mob_entity.living_entity.read_nbt_non_mut(nbt);
         self.read_ageable_nbt(nbt);
         self.read_animal_nbt(nbt);
-        // `VariantUtils.readVariant` (VariantUtils.java:30-32, Cow.java:66): an absent or
-        // unknown id leaves the sentinel so `mob_init_data_tracker` still rolls a
-        // biome-based variant for legacy saves that never stored one.
+        // `new()` already rolled a biome-based variant; a stored tag wins over
+        // that roll, matching vanilla `readAdditionalSaveData` (Cow.java:64-72).
         if let Some(name) = nbt.get_string("variant")
-            && let Some(variant) = cow_variant::from_name(name)
+            && let Some(variant) = CowVariant::from_name(name)
         {
-            self.variant.store(variant, Ordering::Relaxed);
+            self.set_variant(variant);
+        }
+        if let Some(name) = nbt.get_string("sound_variant")
+            && let Some(sound_variant) = CowSoundVariant::from_name(name)
+        {
+            self.set_sound_variant(sound_variant);
         }
     }
 }
@@ -207,45 +202,64 @@ impl Mob for CowEntity {
         &self.mob_entity
     }
 
-    fn as_animal(&self) -> Option<&dyn super::animal::Animal> {
+    fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
         Some(self)
     }
 
-    /// Vanilla `Cow.setVariant` accepts any registered cow variant key (Cow.java:90-92); the
-    /// spawn-egg data-component path resolves names through this hook.
+    fn as_animal(&self) -> Option<&dyn Animal> {
+        Some(self)
+    }
+
+    /// Vanilla `Cow.getAmbientSound` (Cow.java:120-122) via `getSoundSet`.
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        Some(self.get_sound_variant().ambient_sound(self.is_baby()))
+    }
+
+    /// Vanilla `AbstractCow.playStepSound` (AbstractCow.java:121-123) via `getSoundSet`.
+    fn get_step_sound(&self) -> Option<Sound> {
+        Some(self.get_sound_variant().step_sound(self.is_baby()))
+    }
+
+    /// Vanilla `Cow.applyImplicitComponent(COW_VARIANT)` (Cow.java:130-133).
     fn mob_set_variant_name(&self, name: &str) {
-        if let Some(variant) = cow_variant::from_name(name) {
-            self.variant.store(variant, Ordering::Relaxed);
+        if let Some(variant) = CowVariant::from_name(name) {
+            self.set_variant(variant);
         }
     }
 
-    /// Sends the tracked variant (Cow.java:33, defined to temperate at Cow.java:49) and the
-    /// baby flag, rolling a biome-based variant first for fresh spawns (`Cow.finalizeSpawn`,
-    /// Cow.java:85). This override replaces `Mob::mob_init_data_tracker`'s default body, so
-    /// the `BABY_ID` send from mob/mod.rs:2276-2294 is replicated here exactly like
-    /// sheep.rs:378-404 does.
+    /// Vanilla `Cow.applyImplicitComponent(COW_SOUND_VARIANT)` (Cow.java:134-137).
+    fn mob_set_sound_variant_name(&self, name: &str) {
+        if let Some(sound_variant) = CowSoundVariant::from_name(name) {
+            self.set_sound_variant(sound_variant);
+        }
+    }
+
     fn mob_init_data_tracker(&self) {
-        let entity = &self.mob_entity.living_entity.entity;
-
-        if self.variant.load(Ordering::Relaxed) == VARIANT_UNSET {
-            let world = entity.world.load();
-            let pos = entity.block_pos.load();
-            let variant = Self::select_spawn_variant(world.get_biome(&pos));
-            self.variant.store(variant, Ordering::Relaxed);
+        let entity = self.get_entity();
+        if self.is_baby() {
+            entity.set_synced_data(pumpkin_data::tracked_data::cow::DATA_BABY_ID, true);
         }
-
         entity.set_synced_data(
-            pumpkin_data::tracked_data::cow::VARIANT,
-            VarInt(i32::from(self.get_variant())),
+            pumpkin_data::tracked_data::cow::DATA_VARIANT_ID,
+            VarInt(self.variant.load(Ordering::Relaxed) as i32),
         );
-
-        if entity.age.load(Ordering::Relaxed) < 0 {
-            entity.set_synced_data(pumpkin_data::tracked_data::ageable_mob::DATA_BABY_ID, true);
-        }
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::cow::DATA_SOUND_VARIANT_ID,
+            VarInt(self.sound_variant.load(Ordering::Relaxed) as i32),
+        );
     }
 
-    /// Vanilla `Cow.getBreedOffspring` (Cow.java:75): the calf takes one of its parents'
-    /// variants at random.
+    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
+        if item_stack.item.id == Item::BUCKET.id && !self.is_baby() {
+            super::goat::fill_bucket_with_milk(player, item_stack);
+            return true;
+        }
+
+        self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
+    }
+
+    /// Vanilla `Cow.getBreedOffspring` (Cow.java:68-77): the calf inherits one
+    /// parent's variant, chosen at random.
     fn create_offspring(
         &self,
         mate: &dyn EntityBase,
@@ -259,35 +273,17 @@ impl Mob for CowEntity {
             uuid::Uuid::new_v4(),
         );
 
-        if let Some(mate_cow) = mate.cast_any().downcast_ref::<Self>() {
-            let picked = if rand::rng().random_bool(0.5) {
+        if let Some(baby_cow) = baby.cast_any().downcast_ref::<Self>()
+            && let Some(mate_cow) = mate.cast_any().downcast_ref::<Self>()
+        {
+            let variant = if rand::rng().random_bool(0.5) {
                 self.get_variant()
             } else {
                 mate_cow.get_variant()
             };
-            if let Some(calf) = baby.cast_any().downcast_ref::<Self>() {
-                calf.variant.store(picked, Ordering::Relaxed);
-            }
+            baby_cow.set_variant(variant);
         }
 
         Some(baby)
-    }
-
-    fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        // `AbstractCow.mobInteract` (`AbstractCow.java:90-100`): an empty bucket on a
-        // non-baby cow becomes a milk bucket via `ItemUtils.createFilledResult`; anything else
-        // falls through to `Animal.mobInteract`.
-        if item_stack.get_item() == &Item::BUCKET && !self.is_baby() {
-            let entity = &self.mob_entity.living_entity.entity;
-            let world = entity.world.load();
-            world.play_sound(
-                Sound::EntityCowMilk,
-                pumpkin_data::sound::SoundCategory::Neutral,
-                &entity.pos.load(),
-            );
-            super::goat::fill_bucket_with_milk(player, item_stack);
-            return true;
-        }
-        self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
     }
 }

@@ -17,9 +17,7 @@ use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 /// the dark.
 #[must_use]
 pub fn pathfinding_cost_from_light_levels(world: &World, pos: &BlockPos) -> f32 {
-    let brightness = f32::from(world.get_max_local_raw_brightness(pos)) / 15.0;
-    let curved = brightness / 3.0f32.mul_add(-brightness, 4.0);
-    (1.0 - curved).mul_add(world.dimension.ambient_light, curved) - 0.5
+    world.get_light_level_dependent_magic_value(pos) - 0.5
 }
 
 /// `Animal.getWalkTargetValue` (`Animal.java:92-94`).

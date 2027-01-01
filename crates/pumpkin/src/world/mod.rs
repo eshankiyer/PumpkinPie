@@ -4,6 +4,7 @@ use crate::block::entities::BlockEntity;
 use dashmap::DashMap;
 use pumpkin_data::chunk::Biome;
 use pumpkin_data::item::{BedrockItem, BedrockItemVersion};
+use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_protocol::bedrock::client::item_registry::{CItemRegistry, ItemData};
 use pumpkin_protocol::bedrock::client::level_event::{CLevelEvent, LevelEvent};
 use pumpkin_protocol::bedrock::client::{
@@ -22,6 +23,7 @@ use std::{
 use tracing::{debug, error, info, trace, warn};
 
 mod active_chunks;
+pub mod brightness;
 pub mod chunker;
 #[cfg(test)]
 mod entity_storage_tests;
@@ -1142,6 +1144,14 @@ impl World {
             _ => {}
         }
         self.level_info.store(Arc::new(new_info));
+        if *rule == GameRule::AdvanceTime {
+            let level_time = self
+                .level_time
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            level_time.send_time(self);
+        }
     }
 
     pub fn add_synced_block_event(&self, pos: BlockPos, r#type: u8, data: u8) {
@@ -1192,6 +1202,9 @@ impl World {
         }
     }
 
+    /// Keyed by encode version: always `CURRENT_MC_VERSION`, older clients are converted
+    /// per connection on enqueue by the multiversion plugin.
+    // TODO: collapse to a plain recipient list with a single serialize.
     pub(crate) fn collect_java_recipients_by_version<'a>(
         players: impl Iterator<Item = &'a Arc<Player>>,
     ) -> BTreeMap<JavaMinecraftVersion, Vec<&'a JavaClient>> {
@@ -1200,7 +1213,7 @@ impl World {
         for player in players {
             if let ClientPlatform::Java(java_client) = player.client.as_ref() {
                 recipients_by_version
-                    .entry(java_client.version.load())
+                    .entry(CURRENT_MC_VERSION)
                     .or_default()
                     .push(java_client);
             }
@@ -1216,7 +1229,7 @@ impl World {
             BTreeMap::new();
         for client in recipients {
             recipients_by_version
-                .entry(client.version.load())
+                .entry(CURRENT_MC_VERSION)
                 .or_default()
                 .push(client);
         }
@@ -2167,12 +2180,15 @@ impl World {
 
     #[expect(clippy::too_many_lines)]
     pub fn tick_environment(self: &Arc<Self>) {
-        let (world_age, time_of_day, autosave_due) = {
+        let (time_of_day, autosave_due) = {
             let mut level_time = self
                 .level_time
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let advance_time = self.level_info.load().game_rules.advance_time;
+            // Vanilla `ServerLevel.tickTime`. Periodic `CUpdateTime` is
+            // `forceGameTimeSynchronization` in `Server::tick_worlds`, *before*
+            // this increment.
             level_time.tick(advance_time);
 
             // Auto-save logic
@@ -2207,7 +2223,7 @@ impl World {
                     self.level.level_channel.notify();
                 }
             }
-            (level_time.world_age, level_time.time_of_day, autosave_due)
+            (level_time.time_of_day, autosave_due)
         };
 
         for position in self.level.sleeping_entity_chunks() {
@@ -2280,13 +2296,6 @@ impl World {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 weather.reset_weather_cycle(self);
             }
-        } else if world_age % 20 == 0 {
-            let level_time = self
-                .level_time
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            level_time.send_time(self);
         }
 
         let time_of_day = self
@@ -3238,6 +3247,23 @@ impl World {
             .is_raided_at(position)
     }
 
+    /// Vanilla `MinecraftServer.forceGameTimeSynchronization`.
+    ///
+    /// Broadcasts current overworld `getGameTime()` with an empty clock map.
+    /// Must run before [`crate::world::time::LevelTime::tick`]: the client
+    /// already advanced to this number in `ClientLevel.tickTime()`. Sending the
+    /// post-increment value, or a clock snapshot, makes `getGameTime()` hold
+    /// for two client ticks, so `Entity.limitPistonMovement` does not reset
+    /// `pistonDeltas` and clips the second honey/piston step at ±0.51.
+    pub fn force_game_time_synchronization(&self, server: &Server) {
+        let level_time = self
+            .level_time
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        level_time.send_game_time_sync(server);
+    }
+
     pub fn get_time_of_day(&self) -> i64 {
         self.level_time
             .lock()
@@ -3976,9 +4002,7 @@ impl World {
                 }
             }
             let packet = pumpkin_protocol::java::client::play::CUpdateTagsPlay::new(&tags);
-            if let Ok(packet_data) = JavaClient::serialize_packet_for_version(&packet, version) {
-                client.send_packet_now(packet_data).await;
-            }
+            client.send_packet(&packet).await;
         }
 
         let (position, yaw, pitch) = if player.has_played_before.load(Ordering::Relaxed) {
@@ -5646,9 +5670,25 @@ impl World {
             new_entities.push(entity.clone());
             new_entities
         });
+        self.add_pending_riders(&entity);
     }
 
-    pub fn spawn_entity(self: &Arc<Self>, entity: Arc<dyn EntityBase>) {
+    /// Adds the riders a mob queued while being finalized (vanilla `addFreshEntityWithPassengers`).
+    fn add_pending_riders(&self, vehicle: &Arc<dyn EntityBase>) {
+        let Some(mob) = vehicle.get_mob() else {
+            return;
+        };
+        for rider in mob.get_mob_entity().take_pending_riders() {
+            rider.init_data_tracker();
+            self.add_entity_silent(rider.clone());
+            vehicle.get_entity().add_passenger(vehicle.clone(), rider);
+        }
+    }
+
+    /// Returns `false` when a plugin cancels the [`EntitySpawnEvent`].
+    ///
+    /// [`EntitySpawnEvent`]: crate::plugin::api::events::entity::entity_spawn::EntitySpawnEvent
+    pub fn spawn_entity(self: &Arc<Self>, entity: Arc<dyn EntityBase>) -> bool {
         let mut event = crate::plugin::api::events::entity::entity_spawn::EntitySpawnEvent::new(
             entity.get_entity().entity_id,
             entity.get_entity().entity_type.id.to_string(),
@@ -5659,7 +5699,7 @@ impl World {
             server.plugin_manager.fire_blocking(&server, &mut event);
         }
         if event.cancelled {
-            return;
+            return false;
         }
 
         entity.init_data_tracker();
@@ -5675,6 +5715,34 @@ impl World {
         // Spawn packet, tracked data and equipment reach watchers through the entity tracker
         // pairing (`ServerEntity.sendPairingData`) inside `add_entity_silent`.
         self.add_entity_silent(entity);
+        true
+    }
+
+    /// Fires [`CreatureSpawnEvent`], then spawns the entity; `false` if either event is cancelled.
+    ///
+    /// [`CreatureSpawnEvent`]: crate::plugin::api::events::entity::creature_spawn::CreatureSpawnEvent
+    pub fn spawn_creature(
+        self: &Arc<Self>,
+        entity: Arc<dyn EntityBase>,
+        reason: crate::plugin::api::events::entity::creature_spawn::CreatureSpawnReason,
+        player: Option<Arc<Player>>,
+    ) -> bool {
+        let base = entity.get_entity();
+        let mut event = crate::plugin::api::events::entity::creature_spawn::CreatureSpawnEvent::new(
+            base.entity_id,
+            base.entity_type.resource_name.to_string(),
+            base.pos.load(),
+            self.clone(),
+            reason,
+            player,
+        );
+        if let Some(server) = self.server.upgrade() {
+            server.plugin_manager.fire_blocking(&server, &mut event);
+        }
+        if event.cancelled {
+            return false;
+        }
+        self.spawn_entity(entity)
     }
 
     /// Makes entities read from a loaded chunk live: vanilla
@@ -5733,6 +5801,7 @@ impl World {
             new_entities.push(entity.clone());
             new_entities
         });
+        self.add_pending_riders(&entity);
     }
 
     pub fn remove_entity(&self, entity: &dyn EntityBase) {
@@ -6029,8 +6098,8 @@ impl World {
                             relative.x as usize,
                             relative.y,
                             relative.z as usize,
-                            expected_state,
                             block_state_id,
+                            |current| current == expected_state,
                         )
                     },
                 )?;
@@ -6681,8 +6750,11 @@ impl World {
 
     #[must_use]
     pub fn get_effective_sky_brightness(&self, pos: &BlockPos) -> i32 {
-        let sky_light = self.get_sky_light_level(pos) as i32;
-        sky_light - self.get_sky_darken()
+        self.effective_sky_brightness_from(self.get_sky_light_level(pos))
+    }
+
+    fn effective_sky_brightness_from(&self, sky_light: u8) -> i32 {
+        i32::from(sky_light) - self.get_sky_darken()
     }
 
     #[must_use]
@@ -6725,6 +6797,20 @@ impl World {
         self.get_raw_brightness(pos, self.sky_darken.load(Relaxed))
     }
 
+    /// local brightness through the dimension curve.
+    #[must_use]
+    pub fn get_light_level_dependent_magic_value(&self, pos: &BlockPos) -> f32 {
+        self.light_level_dependent_magic_value_with_sky(pos, self.get_sky_light_level(pos))
+    }
+
+    /// [`Self::get_light_level_dependent_magic_value`] for a sky light the caller already read.
+    #[must_use]
+    pub fn light_level_dependent_magic_value_with_sky(&self, pos: &BlockPos, sky_light: u8) -> f32 {
+        let sky_light = sky_light.saturating_sub(self.get_sky_darken() as u8);
+        let block_light = self.get_block_light_level(pos).unwrap_or(0);
+        brightness::light_level_curve(sky_light.max(block_light), self.dimension.ambient_light)
+    }
+
     pub fn get_block_light_level(&self, position: &BlockPos) -> Option<u8> {
         self.level
             .light_engine
@@ -6743,15 +6829,21 @@ impl World {
     /// (not day/night darkened) sky light against the maximum light level.
     #[must_use]
     pub fn can_see_sky(&self, position: &BlockPos) -> bool {
-        // Out of range lookups report full sky light, so reject them here
-        // rather than letting a position below or above the world claim to
-        // see the sky.
-        if position.0.y < self.dimension.min_y
-            || position.0.y >= self.dimension.min_y + self.dimension.height
-        {
-            return false;
-        }
-        self.get_sky_light_level(position) >= MAX_LIGHT_LEVEL
+        self.is_within_build_height(position)
+            && self.get_sky_light_level(position) >= MAX_LIGHT_LEVEL
+    }
+
+    /// [`Self::can_see_sky`] for a sky light the caller already read.
+    #[must_use]
+    pub const fn can_see_sky_with_light(&self, position: &BlockPos, sky_light: u8) -> bool {
+        self.is_within_build_height(position) && sky_light >= MAX_LIGHT_LEVEL
+    }
+
+    /// Out of range lookups report full sky light, so a position below or above the world must
+    /// not claim to see the sky.
+    const fn is_within_build_height(&self, position: &BlockPos) -> bool {
+        position.0.y >= self.dimension.min_y
+            && position.0.y < self.dimension.min_y + self.dimension.height
     }
 
     #[must_use]

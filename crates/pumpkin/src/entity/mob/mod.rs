@@ -20,8 +20,10 @@ use crate::entity::predicate::EntityPredicate;
 use crate::entity::r#type::from_type;
 use crate::item::items::name_tag::NameTagItem;
 use crate::item::items::spawn_egg::apply_entity_variant;
+use crate::plugin::api::events::entity::creature_spawn::CreatureSpawnReason;
 use crate::server::Server;
 use crate::world::World;
+use crate::world::brightness::DAYLIGHT_BRIGHTNESS;
 use crate::world::game_event::{GameEventContext, emit_game_event};
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::attributes::Attributes;
@@ -123,6 +125,7 @@ pub mod hoglin;
 pub mod hoglin_gore;
 pub mod illusioner;
 pub mod magma_cube;
+pub mod neutral;
 pub mod phantom;
 pub mod piglin;
 pub mod piglin_ai;
@@ -134,8 +137,10 @@ pub mod shulker;
 pub mod silverfish;
 pub mod skeleton;
 pub mod slime;
+pub mod spawn;
 pub mod spider;
 pub mod sulfur_cube;
+pub mod sun_burn;
 pub mod vex;
 pub mod vindicator;
 pub mod warden;
@@ -252,6 +257,7 @@ pub struct MobEntity {
     pub breeder: AtomicCell<Option<Uuid>>,
     pub owner: AtomicCell<Option<Uuid>>,
     pub ordered_to_sit: AtomicBool,
+    pending_riders: std::sync::Mutex<Vec<Arc<dyn EntityBase>>>,
     mob_flags: AtomicU8,
     /// Vanilla `Mob.ambientSoundTime` (Mob.java:127): counted up in `Mob.baseTick`
     /// (Mob.java:283-292) and reset to `-getAmbientSoundInterval()` by
@@ -404,6 +410,7 @@ impl MobEntity {
             breeder: AtomicCell::new(None),
             owner: AtomicCell::new(None),
             ordered_to_sit: AtomicBool::new(false),
+            pending_riders: std::sync::Mutex::new(Vec::new()),
             mob_flags: AtomicU8::new(0),
             ambient_sound_time: AtomicI32::new(-DEFAULT_AMBIENT_SOUND_INTERVAL),
         }
@@ -787,9 +794,8 @@ impl MobEntity {
     }
 
     pub fn read_mob_nbt(&self, nbt: &NbtCompound) {
-        if let Some(no_ai) = nbt.get_bool("NoAI") {
-            self.set_no_ai(no_ai);
-        }
+        // Vanilla getBooleanOr: `/data remove ... NoAI` turns the AI back on.
+        self.set_no_ai(nbt.get_bool("NoAI").unwrap_or(false));
         if let Some(left_handed) = nbt.get_bool("LeftHanded") {
             self.set_left_handed(left_handed);
         }
@@ -1297,46 +1303,14 @@ impl MobEntity {
         base_box.expand(attack_range, 0.0, attack_range)
     }
 
-    fn is_sun_burn_tick(&self, brightness: f32) -> bool {
+    /// Brightness at the mob's eye (sky and block light) reaches daylight.
+    pub fn is_in_daylight(&self) -> bool {
         let entity = &self.living_entity.entity;
-
-        let world_arc = entity.world.load();
-        let world = world_arc.as_ref();
-
-        // `Mob.isSunBurnTick` reads `MONSTERS_BURN` at the mob's position (`Mob.java:505`).
-        if !world.monsters_burn(&entity.block_pos.load()) {
-            return false;
-        }
-
-        if brightness <= 0.5 {
-            return false;
-        }
-
-        let pos = entity.pos.load();
-        let block_pos = BlockPos::floored(pos.x, pos.y, pos.z);
-        let head_pos = BlockPos::floored(pos.x, entity.bounding_box.load().max.y, pos.z);
-        let is_in_rain = world.is_raining_at(&block_pos) || world.is_raining_at(&head_pos);
-        let is_in_non_burnable = entity.touching_water.load(Relaxed)
-            || is_in_rain
-            || entity.is_in_powder_snow()
-            || entity.was_in_powder_snow.load(Relaxed);
-
-        if is_in_non_burnable {
-            return false;
-        }
-
-        let eye_block_pos = BlockPos::floored(pos.x, entity.get_eye_y(), pos.z);
-        if !world.can_see_sky(&eye_block_pos) {
-            return false;
-        }
-
-        let mut rng = rand::rng();
-        rng.random::<f32>() * 30.0 < (brightness - 0.4) * 2.0
-    }
-
-    fn apply_sun_burn(&self) {
-        let entity = &self.living_entity.entity;
-        entity.set_on_fire_for(8.0);
+        entity
+            .world
+            .load()
+            .get_light_level_dependent_magic_value(&entity.get_eye_pos().to_block_pos())
+            >= DAYLIGHT_BRIGHTNESS
     }
 
     pub fn mob_interact(
@@ -1905,71 +1879,16 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    /// Whether daylight burns this mob. Default: entity tag `burn_in_daylight`.
+    fn burns_in_daylight(&self) -> bool {
+        self.get_entity()
+            .entity_type
+            .has_tag(&tag::EntityType::MINECRAFT_BURN_IN_DAYLIGHT)
+    }
+
     /// Vanilla `Mob.sunProtectionSlot`; zombie horses use their body slot.
     fn sun_protection_slot(&self) -> EquipmentSlot {
         EquipmentSlot::HEAD
-    }
-
-    /// Vanilla `Mob.burnUndead`, called after `LivingEntity.aiStep`.
-    fn tick_sun_burn(&self) {
-        let mob_entity = self.get_mob_entity();
-        let living = &mob_entity.living_entity;
-        let entity = &living.entity;
-        if living.dead.load(Relaxed)
-            || living.health.load() <= 0.0
-            || entity.is_removed()
-            || !entity
-                .entity_type
-                .has_tag(&tag::EntityType::MINECRAFT_BURN_IN_DAYLIGHT)
-            || !mob_entity
-                .is_sun_burn_tick(self.light_level_dependent_magic_value(&entity.world.load()))
-        {
-            return;
-        }
-        if living.dead.load(Relaxed) || living.health.load() <= 0.0 || entity.is_removed() {
-            return;
-        }
-
-        let slot = self.sun_protection_slot();
-        let mut stack = {
-            let equipment = living
-                .entity_equipment
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            equipment.get(&slot)
-        };
-        if living.dead.load(Relaxed) || living.health.load() <= 0.0 || entity.is_removed() {
-            return;
-        }
-        if !stack.is_empty() {
-            let broken_item = stack.clone();
-            if stack.is_damageable() && !stack.is_unbreakable() && rand::random_range(0..2) != 0 {
-                let new_damage = stack.get_damage() + 1;
-                let broken = stack
-                    .get_max_damage()
-                    .is_some_and(|max_damage| new_damage >= max_damage);
-                if broken {
-                    stack = ItemStack::EMPTY.clone();
-                } else {
-                    stack.set_damage(new_damage);
-                }
-                let updated_stack = stack.clone();
-                if broken {
-                    // Vanilla `Mob.burnUndead` invokes `LivingEntity.onEquippedItemBroken`
-                    // before clearing the slot (`Mob.java:485-496`; `LivingEntity.java:3845-3848`).
-                    living.on_equipped_item_broken(&broken_item, &slot);
-                }
-                living
-                    .entity_equipment
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .put(&slot, stack);
-                living.send_equipment_changes(&[(slot, updated_stack)]);
-            }
-            return;
-        }
-
-        mob_entity.apply_sun_burn();
     }
 
     /// Vanilla `Mob.updateControlFlags`: a mob riding another controlling mob gives up its
@@ -2515,14 +2434,8 @@ pub trait Mob: EntityBase + Send + Sync {
     ///
     /// Species with a blanket "never target this" rule (Iron Golem's player-created and creeper
     /// exclusions) override it and call [`mob_can_attack`] for vanilla's `super.canAttack`.
-    fn can_attack(&self, target: &LivingEntity) -> bool {
+    fn can_attack(&self, target: &dyn EntityBase) -> bool {
         mob_can_attack(self, target)
-    }
-
-    /// Exposes this mob's `NeutralMob`-equivalent grudge state (Wolf, `ZombifiedPiglin`),
-    /// if it has one, for shared goals (`ActiveTargetGoal`'s angry-at-player predicate).
-    fn persistent_anger(&self) -> Option<&crate::entity::persistent_anger::PersistentAnger> {
-        None
     }
 
     fn get_mob_gravity(&self) -> f64 {
@@ -2549,6 +2462,14 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    /// turns the mob into a baby. False when it has no baby form.
+    fn spawn_as_baby(&self) -> bool {
+        self.as_ageable().is_some_and(|ageable| {
+            ageable.set_baby(true);
+            true
+        })
+    }
+
     fn as_custom_sound(&self) -> Option<&dyn crate::entity::custom_sound::CustomSound> {
         None
     }
@@ -2568,12 +2489,29 @@ pub trait Mob: EntityBase + Send + Sync {
         None
     }
 
+    /// Must return `Some(self)` for every `NeutralMob` implementor. Not compiler-enforced.
+    fn as_neutral(&self) -> Option<&dyn neutral::NeutralMob> {
+        None
+    }
+
     fn as_iron_golem(&self) -> Option<&crate::entity::passive::iron_golem::IronGolemEntity> {
         None
     }
 
     fn as_crossbow_attack_mob(&self) -> Option<&dyn crossbow_attack_mob::CrossbowAttackMob> {
         None
+    }
+
+    /// Vanilla `Mob.finalizeSpawn`, run before the mob enters the world on spawns that
+    /// vanilla finalizes. Overrides call `finalize_spawn_base` first. Riders queued with
+    /// `add_pending_rider` are added by the world together with the mob.
+    fn finalize_spawn(
+        &self,
+        _world: &Arc<World>,
+        group_data: Option<spawn::SpawnGroupData>,
+    ) -> Option<spawn::SpawnGroupData> {
+        self.get_mob_entity().finalize_spawn_base();
+        group_data
     }
 
     /// Runs after navigation and before the movement controls, where vanilla ticks a mob's brain.
@@ -2589,8 +2527,7 @@ pub trait Mob: EntityBase + Send + Sync {
         if !EntityPredicate::ExceptCreativeOrSpectator.test(target.get_entity()) {
             return None;
         }
-        let living = target.get_living_entity()?;
-        self.can_attack(living).then_some(target)
+        self.can_attack(target.as_ref()).then_some(target)
     }
 
     /// Set or clear the mob's target. Override to add side effects when targeting changes.
@@ -2652,13 +2589,16 @@ pub trait Mob: EntityBase + Send + Sync {
         };
 
         offspring.get_entity().set_age(-24000);
-        apply_entity_variant(item_stack, offspring.as_ref());
-        // `SpawnEggItem.spawnOffspringFromSpawnEgg` applies the egg's components (custom name,
-        // custom data) to the baby before adding it (`SpawnEggItem.java:171`).
-        offspring
-            .get_entity()
-            .apply_components_from_item_stack(item_stack);
-        world.spawn_entity(offspring.clone());
+        // `SpawnEggItem.spawnOffspringFromSpawnEgg` applies the egg's components to the baby
+        // before adding it (`SpawnEggItem.java:171`).
+        apply_entity_variant(item_stack, offspring.as_ref(), Some(player));
+        if !world.spawn_creature(
+            offspring.clone(),
+            CreatureSpawnReason::SpawnerEgg,
+            Some(player.clone()),
+        ) {
+            return false;
+        }
         self.on_offspring_spawned_from_egg(player, offspring.as_ref());
         item_stack.decrement_unless_creative(player.gamemode.load(), 1);
         emit_game_event(
@@ -2982,6 +2922,7 @@ pub trait Mob: EntityBase + Send + Sync {
     }
 
     fn mob_set_variant_name(&self, _name: &str) {}
+    fn mob_set_sound_variant_name(&self, _name: &str) {}
 
     /// Vanilla `Entity.getTypeName` override point (e.g. `Villager.getTypeName` returns the
     /// profession's name). `None` keeps the `entity.minecraft.<type>` default.
@@ -3380,6 +3321,10 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         self.mob_set_variant_name(name);
     }
 
+    fn set_sound_variant_name(&self, name: &str) {
+        self.mob_set_sound_variant_name(name);
+    }
+
     #[allow(clippy::too_many_lines)]
     fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         let mob_entity = self.get_mob_entity();
@@ -3462,7 +3407,12 @@ impl<T: Mob + Send + 'static> EntityBase for T {
         if no_physics {
             entity.no_physics.store(false, Relaxed);
         }
-        self.tick_sun_burn();
+        sun_burn::tick(self);
+        if let Some(neutral) = self.as_neutral()
+            && !neutral.updates_anger_in_ai_step()
+        {
+            neutral.update_persistent_anger();
+        }
         self.mob_try_pick_up_items();
         mob_entity.reset_schooling_if_isolated(self.get_random().random_range(0..200));
         self.post_tick();
@@ -3747,11 +3697,12 @@ pub fn illager_considers_entity_as_ally(this: &dyn EntityBase, other: &dyn Entit
 ///
 /// The latter is `TamableAnimal.canAttack`; the rest is `LivingEntity.canAttack`. A free function so
 /// that overrides of [`Mob::can_attack`] can reach the base rule.
-pub fn mob_can_attack<M: Mob + ?Sized>(mob: &M, target: &LivingEntity) -> bool {
-    if target.entity.entity_type == &EntityType::GHAST {
+pub fn mob_can_attack<M: Mob + ?Sized>(mob: &M, target: &dyn EntityBase) -> bool {
+    let target_entity = target.get_entity();
+    if target_entity.entity_type == &EntityType::GHAST {
         return false;
     }
-    if mob.is_tamed() && mob.get_owner_uuid() == Some(target.entity.entity_uuid) {
+    if mob.is_tamed() && mob.get_owner_uuid() == Some(target_entity.entity_uuid) {
         return false;
     }
     mob.get_mob_entity().living_entity.can_attack(target)

@@ -8,7 +8,7 @@ use pumpkin_data::{entity::EntityType, world::WorldEvent};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::{boundingbox::BoundingBox, position::BlockPos, vector3::Vector3};
 
-use crate::{block::entities::BlockEntity, world::World};
+use crate::{block::entities::BlockEntity, entity::mob::spawn::finalize_spawn, world::World};
 
 /// The tunable fields of a `BaseSpawner` (BaseSpawner.java:53-59), split from
 /// the mutable delay so both the spawner block entity and the spawner minecart
@@ -349,6 +349,9 @@ pub(crate) fn base_spawner_server_tick(
             continue;
         }
 
+        // TODO: support SpawnData NBT (`entity` tag, custom_spawn_rules, equipment). Until then the
+        // spawn data is only an id, which is when vanilla finalizes the mob.
+        finalize_spawn(&entity, world, None);
         world.spawn_entity(entity.clone());
         // `BaseSpawner.serverTick` (`BaseSpawner.java:169-177`) invokes `Mob.spawnAnim` after
         // the entity has been added to the level.

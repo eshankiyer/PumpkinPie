@@ -1,339 +1,23 @@
 use core::f32;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::entity::{Entity, EntityBase, NBTStorage, living::LivingEntity};
-use arc_swap::ArcSwap;
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::BlockDirection;
 use pumpkin_data::damage::DamageType;
+use pumpkin_data::item::Item;
+use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::painting_variant::PaintingVariant;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_protocol::codec::var_int::VarInt;
-use pumpkin_protocol::java::client::play::{CSpawnEntity, Metadata};
+use pumpkin_protocol::java::client::play::CSpawnEntity;
+use pumpkin_util::GameMode;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
-
-/// Painting variant information (width and height in quads / 16px units)
-/// Based on vanilla PaintingVariants.java (MC 1.26.2)
-pub struct PaintingVariantInfo {
-    pub name: &'static str,
-    pub width_quads: i32,
-    pub height_quads: i32,
-}
-
-/// All vanilla painting variants with their dimensions
-/// Source: net.minecraft.world.entity.decoration.painting.PaintingVariants (MC 1.26.2)
-pub const PAINTING_VARIANTS: &[PaintingVariantInfo] = &[
-    PaintingVariantInfo {
-        name: "minecraft:kebab",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:aztec",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:alban",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:aztec2",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:bomb",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:plant",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:wasteland",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:pool",
-        width_quads: 2,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:courbet",
-        width_quads: 2,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:sea",
-        width_quads: 2,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:sunset",
-        width_quads: 2,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:creebet",
-        width_quads: 2,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:wanderer",
-        width_quads: 1,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:graham",
-        width_quads: 1,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:match",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:bust",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:stage",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:void",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:skull_and_roses",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:wither",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:fighters",
-        width_quads: 4,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:pointer",
-        width_quads: 4,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:pigscene",
-        width_quads: 4,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:burning_skull",
-        width_quads: 4,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:skeleton",
-        width_quads: 4,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:earth",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:wind",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:water",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:fire",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:donkey_kong",
-        width_quads: 4,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:baroque",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:humble",
-        width_quads: 2,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:meditative",
-        width_quads: 1,
-        height_quads: 1,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:prairie_ride",
-        width_quads: 1,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:unpacked",
-        width_quads: 4,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:backyard",
-        width_quads: 3,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:bouquet",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:cavebird",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:changing",
-        width_quads: 4,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:cotan",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:endboss",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:fern",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:finding",
-        width_quads: 4,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:lowmist",
-        width_quads: 4,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:orb",
-        width_quads: 4,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:owlemons",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:passage",
-        width_quads: 4,
-        height_quads: 2,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:pond",
-        width_quads: 3,
-        height_quads: 4,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:sunflowers",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:tides",
-        width_quads: 3,
-        height_quads: 3,
-    },
-    PaintingVariantInfo {
-        name: "minecraft:dennis",
-        width_quads: 3,
-        height_quads: 3,
-    },
-];
-
-/// Placeable painting variants (from pumpkin-data tag.rs - `MINECRAFT_PLACEABLE`)
-/// All variants except: earth, wind, water, fire
-pub const PLACEABLE_VARIANTS: &[&str] = &[
-    "minecraft:kebab",
-    "minecraft:aztec",
-    "minecraft:alban",
-    "minecraft:aztec2",
-    "minecraft:bomb",
-    "minecraft:plant",
-    "minecraft:wasteland",
-    "minecraft:pool",
-    "minecraft:courbet",
-    "minecraft:sea",
-    "minecraft:sunset",
-    "minecraft:creebet",
-    "minecraft:wanderer",
-    "minecraft:graham",
-    "minecraft:match",
-    "minecraft:bust",
-    "minecraft:stage",
-    "minecraft:void",
-    "minecraft:skull_and_roses",
-    "minecraft:wither",
-    "minecraft:fighters",
-    "minecraft:pointer",
-    "minecraft:pigscene",
-    "minecraft:burning_skull",
-    "minecraft:skeleton",
-    "minecraft:donkey_kong",
-    "minecraft:baroque",
-    "minecraft:humble",
-    "minecraft:meditative",
-    "minecraft:prairie_ride",
-    "minecraft:unpacked",
-    "minecraft:backyard",
-    "minecraft:bouquet",
-    "minecraft:cavebird",
-    "minecraft:changing",
-    "minecraft:cotan",
-    "minecraft:endboss",
-    "minecraft:fern",
-    "minecraft:finding",
-    "minecraft:lowmist",
-    "minecraft:orb",
-    "minecraft:owlemons",
-    "minecraft:passage",
-    "minecraft:pond",
-    "minecraft:sunflowers",
-    "minecraft:tides",
-    "minecraft:dennis",
-];
 
 /// The world stores a painting facing as a horizontal value: 0 south, 1 west,
 /// 2 north, 3 east (`Direction.get2DDataValue`). The entity data, and the spawn
@@ -375,8 +59,7 @@ const fn facing_to_horizontal(direction: BlockDirection) -> u8 {
 
 pub struct PaintingEntity {
     entity: Entity,
-    /// The painting variant (registry name like "kebab", "aztec", etc.)
-    variant: ArcSwap<String>,
+    variant_id: AtomicU32,
     /// `BlockAttachedEntity.pos` (`BlockAttachedEntity.java:25`): the block the painting
     /// hangs on the face of. This is not `Entity::block_pos`, which floors the bounding
     /// box centre and therefore names a different block for even-sized paintings.
@@ -391,7 +74,8 @@ impl PaintingEntity {
         let anchor = entity.block_pos.load();
         Self {
             entity,
-            variant: ArcSwap::new(std::sync::Arc::new("minecraft:kebab".to_string())),
+            // `Painting.defineSynchedData` starts from `VariantUtils.getAny`.
+            variant_id: AtomicU32::new(PaintingVariant::Alban.id()),
             anchor: AtomicCell::new(anchor),
         }
     }
@@ -462,9 +146,14 @@ impl PaintingEntity {
     /// variant and direction together fix the bounding box, and
     /// `HangingEntity.recalculateBoundingBox` (`HangingEntity.java:70-77`) then moves the
     /// entity to its centre.
-    pub fn set_placement(&self, anchor: BlockPos, facing: BlockDirection, variant: &str) {
+    pub fn set_placement(
+        &self,
+        anchor: BlockPos,
+        facing: BlockDirection,
+        variant: PaintingVariant,
+    ) {
         self.anchor.store(anchor);
-        self.set_variant_with_dimensions(variant);
+        self.set_variant(variant);
         // `HangingEntity.setDirection` (`HangingEntity.java:60-67`): the spawn packet's
         // data field carries the 3D direction id and the yaw is `get2DDataValue() * 90`.
         self.entity
@@ -477,8 +166,12 @@ impl PaintingEntity {
             _ => 0.0,
         };
         self.entity.set_rotation(yaw, 0.0);
-        let (width, height) = self.get_current_dimensions();
-        let bounding_box = Self::calculate_bounding_box(anchor, facing, width, height);
+        let bounding_box = Self::calculate_bounding_box(
+            anchor,
+            facing,
+            variant.width() as i32,
+            variant.height() as i32,
+        );
         let centre = Vector3::new(
             f64::midpoint(bounding_box.min.x, bounding_box.max.x),
             f64::midpoint(bounding_box.min.y, bounding_box.max.y),
@@ -488,59 +181,62 @@ impl PaintingEntity {
         self.entity.bounding_box.store(bounding_box);
     }
 
-    pub fn get_variant(&self) -> String {
-        self.variant.load().to_string()
-    }
-
-    pub fn set_variant(&self, variant: String) {
-        self.variant.store(std::sync::Arc::new(variant));
-    }
-
-    /// Get the dimensions of a painting variant in quads
     #[must_use]
-    pub fn get_variant_dimensions(variant: &str) -> Option<(i32, i32)> {
-        PAINTING_VARIANTS
-            .iter()
-            .find(|v| v.name == variant)
-            .map(|v| (v.width_quads, v.height_quads))
+    pub fn variant(&self) -> PaintingVariant {
+        PaintingVariant::all()
+            .get(self.variant_id.load(Ordering::Relaxed) as usize)
+            .copied()
+            .unwrap_or(PaintingVariant::Alban)
     }
 
-    /// Get the dimensions of the current variant in quads
-    pub fn get_current_dimensions(&self) -> (i32, i32) {
-        let variant = self.get_variant();
-        Self::get_variant_dimensions(&variant).unwrap_or((1, 1))
+    /// Sets the variant together with the entity size it implies.
+    pub fn set_variant(&self, variant: PaintingVariant) {
+        self.variant_id.store(variant.id(), Ordering::Relaxed);
+        // `PaintingVariant.width()`/`height()` are already in blocks
+        // (`Painting.java:161-163` feeds them straight into `AABB.ofSize`).
+        let dimensions = pumpkin_util::math::boundingbox::EntityDimensions {
+            width: variant.width() as f32,
+            height: variant.height() as f32,
+            eye_height: 0.0,
+            fixed: false,
+        };
+        self.entity.base_dimension.store(dimensions);
+        self.entity.entity_dimension.store(dimensions);
+        self.sync_variant();
     }
 
-    /// Pick a random placeable variant
-    /// This is a simplified selection that doesn't check fit - it just picks
-    /// a random variant that can be placed.
-    #[must_use]
-    pub fn pick_random_variant() -> String {
-        use rand::seq::IndexedRandom;
-        let mut rng = rand::rng();
-        PLACEABLE_VARIANTS
-            .choose(&mut rng)
-            .map_or_else(|| "minecraft:kebab".to_string(), ToString::to_string)
+    /// `PaintingVariant.STREAM_CODEC` is `ByteBufCodecs.holder`, which writes a registry
+    /// reference as its id plus one and keeps 0 for an inline variant.
+    const fn holder_id(variant: PaintingVariant) -> VarInt {
+        VarInt(variant.id() as i32 + 1)
     }
 
-    /// Set the variant and optionally update the entity dimensions.
-    /// Painting dimensions in pixels are: `width_quads` * 16, `height_quads` * 16
-    pub fn set_variant_with_dimensions(&self, variant: &str) {
-        self.set_variant(variant.to_string());
-        if let Some((width_quads, height_quads)) = Self::get_variant_dimensions(variant) {
-            // `PaintingVariant.width()`/`height()` are already in blocks
-            // (`Painting.java:161-163` feeds them straight into `AABB.ofSize`).
-            let width = width_quads as f32;
-            let height = height_quads as f32;
+    fn sync_variant(&self) {
+        self.entity.set_synced_data(
+            tracked_data::painting::DATA_PAINTING_VARIANT_ID,
+            Self::holder_id(self.variant()),
+        );
+    }
 
-            let dimensions = pumpkin_util::math::boundingbox::EntityDimensions {
-                width,
-                height,
-                eye_height: 0.0,
-                fixed: false,
-            };
-            self.entity.base_dimension.store(dimensions);
-            self.entity.entity_dimension.store(dimensions);
+    /// `Painting.dropItem` (`Painting.java:172-179`).
+    fn drop_item(&self, caused_by: Option<&dyn EntityBase>) {
+        let world = self.entity.world.load();
+        if !world.level_info.load().game_rules.entity_drops {
+            return;
+        }
+        world.play_sound(
+            Sound::EntityPaintingBreak,
+            SoundCategory::Blocks,
+            &self.entity.pos.load(),
+        );
+        let has_infinite_materials = caused_by
+            .and_then(EntityBase::get_player)
+            .is_some_and(|player| player.gamemode.load() == GameMode::Creative);
+        if !has_infinite_materials {
+            world.drop_stack(
+                &self.entity.block_pos.load(),
+                ItemStack::new(1, &Item::PAINTING),
+            );
         }
     }
 }
@@ -549,7 +245,7 @@ impl NBTStorage for PaintingEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.entity.write_nbt(nbt);
         nbt.put_byte("facing", facing_to_horizontal(self.facing()) as i8);
-        nbt.put_string("variant", self.get_variant());
+        nbt.put_string("variant", format!("minecraft:{}", self.variant().to_name()));
         // `BlockAttachedEntity.addAdditionalSaveData` (`BlockAttachedEntity.java:119-121`).
         let anchor = self.anchor.load();
         nbt.put(
@@ -576,11 +272,13 @@ impl NBTStorage for PaintingEntity {
         };
         let variant = nbt
             .get_string("variant")
-            .map_or_else(|| self.get_variant(), ToString::to_string);
+            .or_else(|| nbt.get_string("Motive"))
+            .and_then(PaintingVariant::from_name)
+            .unwrap_or_else(|| self.variant());
         // `Painting.readAdditionalSaveData` (`Painting.java:143-150`) ends in `setDirection`,
         // which derives the rotation, box and position again.
         let facing = facing_from_nbt(nbt, self.entity.pos.load());
-        self.set_placement(anchor, facing, &variant);
+        self.set_placement(anchor, facing, variant);
     }
 }
 
@@ -597,28 +295,50 @@ impl EntityBase for PaintingEntity {
         true
     }
 
+    fn can_hit(&self) -> bool {
+        self.entity.is_alive()
+    }
+
     fn init_data_tracker(&self) {
-        let entity = self.get_entity();
-        entity.send_meta_data(
-            &[Metadata::new(
-                tracked_data::painting::PAINTING_VARIANT_ID,
-                self.get_variant(),
-            )],
-            None,
-        );
+        self.sync_variant();
+    }
+
+    fn set_variant_name(&self, name: &str) {
+        if let Some(variant) = PaintingVariant::from_name(name) {
+            self.set_placement(self.anchor(), self.facing(), variant);
+        }
     }
 
     fn damage_with_context(
         &self,
         _caller: &dyn EntityBase,
         _amount: f32,
-        _damage_type: DamageType,
+        damage_type: DamageType,
         _position: Option<Vector3<f64>>,
-        _source: Option<&dyn EntityBase>,
-        _cause: Option<&dyn EntityBase>,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
     ) -> bool {
-        // TODO
-        self.entity.remove();
+        // `BlockAttachedEntity.hurtServer` (`BlockAttachedEntity.java:74-90`).
+        if self.entity.is_invulnerable_to(&damage_type) {
+            return false;
+        }
+        let causer = cause.or(source);
+        if causer.is_some_and(|causer| causer.get_mob().is_some())
+            && !self
+                .entity
+                .world
+                .load()
+                .level_info
+                .load()
+                .game_rules
+                .mob_griefing
+        {
+            return false;
+        }
+        if !self.entity.is_removed() {
+            self.entity.remove();
+            self.drop_item(causer);
+        }
         true
     }
 
@@ -731,5 +451,44 @@ mod tests {
     fn out_of_range_values_wrap_into_horizontal_directions() {
         assert!(facing_from_horizontal(4).is_horizontal());
         assert!(facing_from_horizontal(255).is_horizontal());
+    }
+
+    #[test]
+    fn variant_is_sent_as_a_holder_id() {
+        assert_eq!(PaintingEntity::holder_id(PaintingVariant::Alban).0, 1);
+        assert_eq!(
+            PaintingVariant::from_name("minecraft:kebab"),
+            Some(PaintingVariant::Kebab)
+        );
+        assert_eq!(
+            PaintingVariant::from_name("kebab"),
+            Some(PaintingVariant::Kebab)
+        );
+        assert_eq!(PaintingVariant::from_name("invalid"), None);
+    }
+
+    #[test]
+    fn bounding_box_centre_follows_the_size_and_facing() {
+        // The wall block is (10, 64, 20); the painting hangs in the block in front of it.
+        let centre = |anchor, facing, width, height| {
+            let b = PaintingEntity::calculate_bounding_box(anchor, facing, width, height);
+            Vector3::new(
+                f64::midpoint(b.min.x, b.max.x),
+                f64::midpoint(b.min.y, b.max.y),
+                f64::midpoint(b.min.z, b.max.z),
+            )
+        };
+        let north = BlockPos::new(10, 64, 19);
+        for (width, height, x, y) in [
+            (1, 1, 10.5, 64.5),
+            (2, 1, 10.0, 64.5),
+            (2, 2, 10.0, 65.0),
+            (4, 4, 10.0, 65.0),
+        ] {
+            let pos = centre(north, BlockDirection::North, width, height);
+            assert_eq!(pos, Vector3::new(x, y, 19.96875), "{width}x{height}");
+        }
+        let south = centre(BlockPos::new(10, 64, 21), BlockDirection::South, 1, 1);
+        assert_eq!(south, Vector3::new(10.5, 64.5, 21.03125));
     }
 }

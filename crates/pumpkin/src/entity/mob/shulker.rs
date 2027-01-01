@@ -117,7 +117,7 @@ impl ShulkerEntity {
                 Box::new(
                     RevengeGoal::new(true)
                         .ignoring(|entity_type| entity_type == &EntityType::SHULKER)
-                        .alert_others(),
+                        .alerting_others(),
                 ),
             );
             target_selector.add_goal(

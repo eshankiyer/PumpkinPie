@@ -286,7 +286,7 @@ impl RabbitEntity {
 
                 let mut target_selector = self.mob_entity.target_selector.lock().unwrap();
                 // `Rabbit.java:372` calls `setAlertOthers` on this revenge goal.
-                target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
+                target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alerting_others()));
                 target_selector.add_goal(
                     2,
                     ActiveTargetGoal::with_default(&self.mob_entity, &EntityType::PLAYER, true),

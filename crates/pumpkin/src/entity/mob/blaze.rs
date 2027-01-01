@@ -68,7 +68,7 @@ impl BlazeEntity {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             // `Blaze.java:50` calls `setAlertOthers` on this revenge goal.
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
+            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alerting_others()));
 
             goal_selector.add_goal(
                 4,
@@ -175,9 +175,7 @@ impl Mob for BlazeEntity {
             .clone();
         if let Some(target) = target
             && target.get_entity().get_eye_y() > entity.get_eye_y() + self.allowed_height_offset()
-            && target
-                .get_living_entity()
-                .is_some_and(|target| self.can_attack(target))
+            && self.can_attack(target.as_ref())
         {
             let velocity = entity.velocity.load();
             entity.add_velocity(Vector3::new(0.0, (0.3 - velocity.y) * 0.3, 0.0));

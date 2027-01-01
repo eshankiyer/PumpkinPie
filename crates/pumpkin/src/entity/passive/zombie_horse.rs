@@ -210,6 +210,10 @@ impl Mob for ZombieHorseEntity {
         &self.mob_entity
     }
 
+    fn sun_protection_slot(&self) -> pumpkin_data::data_component_impl::EquipmentSlot {
+        pumpkin_data::data_component_impl::EquipmentSlot::BODY
+    }
+
     fn as_animal(&self) -> Option<&dyn Animal> {
         Some(self)
     }

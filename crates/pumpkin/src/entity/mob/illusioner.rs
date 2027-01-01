@@ -106,7 +106,7 @@ impl IllusionerEntity {
             // `Illusioner.java:74` calls `setAlertOthers` after excluding `Raider` attackers.
             target_selector.add_goal(
                 1,
-                Box::new(RevengeGoal::new(true).exclude_raiders().alert_others()),
+                Box::new(RevengeGoal::new(true).exclude_raiders().alerting_others()),
             );
             target_selector.add_goal(
                 1,

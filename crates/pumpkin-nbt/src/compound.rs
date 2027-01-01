@@ -205,6 +205,18 @@ impl NbtCompound {
         );
     }
 
+    /// Copies `other`'s tags into this compound, merging nested compounds (vanilla `CompoundTag.merge`).
+    pub fn merge(&mut self, other: &Self) {
+        for (name, tag) in &other.child_tags {
+            match (tag, self.child_tags.get_mut(name)) {
+                (NbtTag::Compound(from), Some(NbtTag::Compound(into))) => into.merge(from),
+                _ => {
+                    self.child_tags.insert(name.clone(), tag.clone());
+                }
+            }
+        }
+    }
+
     /// Returns the named number as a byte, or `None` if the tag is absent or not a number.
     /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
@@ -233,6 +245,13 @@ impl NbtCompound {
         self.get(name).and_then(super::tag::NbtTag::as_i16)
     }
 
+    /// Returns any named numeric value as a short
+    #[must_use]
+    pub fn get_numeric_short(&self, name: &str) -> Option<i16> {
+        self.get(name)
+            .and_then(super::tag::NbtTag::as_numeric_short)
+    }
+
     /// Returns the named number as an integer, or `None` if the tag is absent or not a number.
     /// Every numeric tag is converted, as `TagValueInput.getNumericTag` does.
     #[must_use]
@@ -252,6 +271,13 @@ impl NbtCompound {
     #[must_use]
     pub fn get_float(&self, name: &str) -> Option<f32> {
         self.get(name).and_then(super::tag::NbtTag::as_f32)
+    }
+
+    /// Returns any named numeric value as a float
+    #[must_use]
+    pub fn get_numeric_float(&self, name: &str) -> Option<f32> {
+        self.get(name)
+            .and_then(super::tag::NbtTag::as_numeric_float)
     }
 
     /// Returns the named number as a double, or `None` if the tag is absent or not a number.

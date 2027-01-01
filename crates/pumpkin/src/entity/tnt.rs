@@ -1,44 +1,95 @@
 use super::{Entity, EntityBase, NBTStorage, living::LivingEntity};
 use crate::server::Server;
+use crate::world::World;
 use core::f32;
+use crossbeam::atomic::AtomicCell;
 use pumpkin_data::Block;
+use pumpkin_data::entity::EntityType;
+use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_protocol::codec::var_int::VarInt;
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 use std::{
     f64::consts::TAU,
-    sync::atomic::{
-        AtomicU32,
-        Ordering::{self, Relaxed},
+    sync::{
+        Arc,
+        atomic::{
+            AtomicU32,
+            Ordering::{self, Relaxed},
+        },
     },
 };
 
+// TODO: `owner` (igniter, projectile owner or explosion source): NBT, kill credit, damage source.
+// TODO: `block_state` NBT tag and `usedPortal` damage calculator.
 pub struct TNTEntity {
     entity: Entity,
-    power: f32,
+    power: AtomicCell<f32>,
     fuse: AtomicU32,
 }
 
 impl TNTEntity {
+    /// Vanilla `PrimedTnt.DEFAULT_FUSE_TIME`.
+    pub const DEFAULT_FUSE: u32 = 80;
+    /// Vanilla `PrimedTnt.DEFAULT_EXPLOSION_POWER`.
+    pub const DEFAULT_POWER: f32 = 4.0;
+
     pub const fn new(entity: Entity, power: f32, fuse: u32) -> Self {
         Self {
             entity,
-            power,
+            power: AtomicCell::new(power),
             fuse: AtomicU32::new(fuse),
         }
     }
 
-    /// `PrimedTnt(Level, double, double, double, LivingEntity)`: freshly lit TNT hops in a random
-    /// direction. Summoned or loaded TNT keeps the motion it came with.
-    pub fn primed(entity: Entity, power: f32, fuse: u32) -> Self {
-        let angle = rand::random::<f64>() * TAU;
+    /// Vanilla primed-TNT constructor: block centre plus the random launch impulse.
+    /// Only freshly primed TNT hops this way; summoned or loaded TNT keeps the motion
+    /// it came with (`new` applies no impulse).
+    pub fn primed(world: &Arc<World>, position: &BlockPos, fuse: u32) -> Arc<Self> {
+        let pos = Vector3::new(
+            f64::from(position.0.x) + 0.5,
+            f64::from(position.0.y),
+            f64::from(position.0.z) + 0.5,
+        );
+        let entity = Entity::new(world.clone(), pos, &EntityType::TNT);
+        let rot = rand::random::<f64>() * TAU;
         entity
             .velocity
-            .store(Vector3::new(-angle.sin() * 0.02, 0.2, -angle.cos() * 0.02));
-        Self::new(entity, power, fuse)
+            .store(Vector3::new(-rot.sin() * 0.02, 0.2, -rot.cos() * 0.02));
+        Arc::new(Self::new(entity, Self::DEFAULT_POWER, fuse))
+    }
+
+    /// Vanilla `PrimedTnt.getRandomShortFuse`.
+    #[must_use]
+    pub fn random_short_fuse(fuse: u32) -> u32 {
+        rand::random_range(0..(fuse / 4).max(1)) + fuse / 8
     }
 }
 
-impl NBTStorage for TNTEntity {}
+impl NBTStorage for TNTEntity {
+    /// Vanilla `PrimedTnt.addAdditionalSaveData`. Without it a chunk reload resets a
+    /// nearly-detonated fuse and the TNT explodes late.
+    fn write_nbt(&self, nbt: &mut NbtCompound) {
+        nbt.put_short("fuse", self.fuse.load(Relaxed) as i16);
+        let power = self.power.load();
+        if (power - Self::DEFAULT_POWER).abs() > f32::EPSILON {
+            nbt.put_float("explosion_power", power);
+        }
+    }
+
+    /// Vanilla `PrimedTnt.readAdditionalSaveData`.
+    fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
+        let fuse = nbt
+            .get_numeric_short("fuse")
+            .map_or(Self::DEFAULT_FUSE, |fuse| fuse.max(0) as u32);
+        self.fuse.store(fuse, Relaxed);
+        self.power.store(
+            nbt.get_numeric_float("explosion_power")
+                .unwrap_or(Self::DEFAULT_POWER)
+                .clamp(0.0, 128.0),
+        );
+    }
+}
 
 impl EntityBase for TNTEntity {
     fn is_pickable(&self) -> bool {
@@ -54,35 +105,44 @@ impl EntityBase for TNTEntity {
         entity.move_entity(caller, velo);
         entity.tick_block_collisions(caller);
 
-        // Read back what actually happened instead of reusing the pre-move
-        // value: `move_entity` clamps on collision, and an explosion may have
-        // pushed us while we were moving above
-        let velo = entity.velocity.load();
-        if entity.on_ground.load(Ordering::Relaxed) {
-            entity.velocity.store(velo.multiply(0.7, -0.5, 0.7));
+        // Read back what actually happened instead of reusing the pre-move value:
+        // `move_entity` clamps on collision, and an explosion may have pushed us while we
+        // were moving above. Air drag applies every tick, the ground factors on top of it.
+        // `PrimedTnt.tick` uses the inherited `Entity.getAirDrag` (`Entity.java:1529-1531`).
+        let air_drag = entity.get_air_drag();
+        let velo = entity
+            .velocity
+            .load()
+            .multiply(air_drag, air_drag, air_drag);
+        let velo = if entity.on_ground.load(Ordering::Relaxed) {
+            velo.multiply(0.7, -0.5, 0.7)
         } else {
-            // `PrimedTnt.tick` uses the inherited `Entity.getAirDrag` (`Entity.java:1529-1531`).
-            let air_drag = entity.get_air_drag();
-            entity
-                .velocity
-                .store(velo.multiply(air_drag, air_drag, air_drag));
-        }
+            velo
+        };
+        entity.velocity.store(velo);
 
-        // FIX: Prevent fuse underflow (vanilla parity)
-        let fuse = self.fuse.load(Relaxed);
+        // Vanilla `setFuse` every tick; the tracker picks it up through `is_dirty`.
+        let fuse = self.fuse.load(Relaxed).saturating_sub(1);
+        self.fuse.store(fuse, Relaxed);
+        entity.set_synced_data(
+            pumpkin_data::tracked_data::tnt::FUSE_ID,
+            VarInt(fuse as i32),
+        );
 
-        if fuse <= 1 {
-            // TNT explodes now
-            self.entity.remove();
-            let world = self.entity.world.load_full();
-            let pos = self.entity.pos.load();
-            let power = self.power;
+        if fuse == 0 {
+            entity.remove();
+            let world = entity.world.load_full();
             if world.level_info.load().game_rules.tnt_explodes {
-                world.explode(pos, power, crate::world::ExplosionInteraction::Tnt);
+                // Vanilla `PrimedTnt.explode`: `getY(0.0625)`.
+                let pos = entity.pos.load();
+                let y = f64::from(entity.entity_type.dimension[1]).mul_add(0.0625, pos.y);
+                world.explode(
+                    Vector3::new(pos.x, y, pos.z),
+                    self.power.load(),
+                    crate::world::ExplosionInteraction::Tnt,
+                );
             }
         } else {
-            // Safe decrement
-            self.fuse.store(fuse - 1, Relaxed);
             entity.update_fluid_state(caller);
         }
     }
@@ -114,7 +174,7 @@ impl EntityBase for TNTEntity {
         self
     }
 
-    // TODO: Bedrock lacks fuse metadata, ignited flag, prime sound and particles: no blink.
+    // TODO: currently Bedrock has no fuse metadata, so the TNT doesn't blink.
     fn bedrock_y_offset(&self) -> f64 {
         0.49
     }

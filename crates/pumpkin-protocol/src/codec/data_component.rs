@@ -2630,8 +2630,7 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
         seq.write_var_int(&VarInt(self.generation))?;
         seq.write_var_int(&VarInt::from(self.pages.len() as i32))?;
         for page in &self.pages {
-            let comp = pumpkin_util::text::TextComponent::text(page.clone());
-            seq.write_slice(&comp.encode_for_version(&JavaMinecraftVersion::V_26_2))?;
+            seq.write_slice(&page.encode_for_version(&JavaMinecraftVersion::V_26_2))?;
             seq.write_bool(false)?;
         }
         seq.write_bool(true)
@@ -2657,7 +2656,7 @@ impl DataComponentCodec<Self> for WrittenBookContentImpl {
             if seq.get_bool()? {
                 let _ = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
             }
-            pages.push(comp.get_text());
+            pages.push(comp);
         }
         let _resolved = seq.get_bool()?;
         Ok(Self {
@@ -2725,19 +2724,39 @@ impl DataComponentCodec<Self> for DebugStickStateImpl {
     }
 }
 
-// `TypedEntityData.streamCodec` needs the entity type and data, which `EntityDataImpl` does
-// not keep, so it errors instead of sending a made-up entity type with empty data.
+// `TypedEntityData.streamCodec`: the entity type's registry id, then the tag without its
+// `id`. `EntityDataImpl` keeps the tag (with `id`) in its NBT, so a value with no `id`
+// errors instead of sending a made-up entity type with empty data.
 impl DataComponentCodec<Self> for EntityDataImpl {
-    fn serialize(&self, _seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
-        Err(WritingError::Message(
-            "entity_data not yet implemented".into(),
-        ))
+    fn serialize(&self, seq: &mut impl NetworkWriteExt) -> Result<(), WritingError> {
+        let mut nbt = self.nbt.clone().unwrap_or_default();
+        // Vanilla TypedEntityData always carries its type, there is no fallback.
+        let id = nbt
+            .get_string("id")
+            .ok_or_else(|| WritingError::Message("entity_data has no 'id'".into()))?;
+        let type_id = EntityType::from_name(id.strip_prefix("minecraft:").unwrap_or(id))
+            .map(|entity_type| i32::from(entity_type.id))
+            .ok_or_else(|| WritingError::Message(format!("Unknown entity type {id}")))?;
+        nbt.child_tags.remove("id");
+        seq.write_var_int(&VarInt(type_id))?;
+        seq.write_nbt(NbtTag::Compound(nbt))
     }
 
-    fn deserialize(_seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        Err(ReadingError::Message(
-            "entity_data not yet implemented".into(),
-        ))
+    fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
+        let type_id = seq.get_var_int()?.0;
+        let tag = seq.get_nbt_with_version(&JavaMinecraftVersion::V_26_2)?;
+        // Vanilla's TypedEntityData keeps the type apart from the tag.
+        //Pumpkin keeps it as "id" in the NBT.
+        let entity_type = u16::try_from(type_id)
+            .ok()
+            .and_then(EntityType::from_raw)
+            .ok_or_else(|| ReadingError::Message(format!("Unknown entity type id {type_id}")))?;
+        let mut nbt = match tag {
+            Some(NbtTag::Compound(c)) => c,
+            _ => pumpkin_nbt::compound::NbtCompound::new(),
+        };
+        nbt.put_string("id", format!("minecraft:{}", entity_type.resource_name));
+        Ok(Self { nbt: Some(nbt) })
     }
 }
 
@@ -2946,11 +2965,11 @@ impl DataComponentCodec<Self> for ProfileImpl {
     }
 
     fn deserialize(seq: &mut impl NetworkReadExt) -> Result<Self, ReadingError> {
-        let is_full_profile = seq.get_bool()?;
+        let full_profile = seq.get_bool()?;
         let mut name = None;
         let mut id = None;
         let mut properties = Vec::new();
-        if is_full_profile {
+        if full_profile {
             let uuid = seq.get_uuid()?;
             let u = uuid.as_u128();
             id = Some([
@@ -3288,9 +3307,10 @@ impl DataComponentCodec<Self> for BreakSoundImpl {
 #[cfg(test)]
 mod tests {
     use super::{
-        BaseColorImpl, DataComponentCodec, LodestoneTarget, LodestoneTrackerImpl, RecipesImpl,
-        SuspiciousStewEffect, SuspiciousStewEffectsImpl,
+        BaseColorImpl, DataComponentCodec, LodestoneTarget, LodestoneTrackerImpl, ProfileImpl,
+        RecipesImpl, SuspiciousStewEffect, SuspiciousStewEffectsImpl,
     };
+    use pumpkin_data::data_component_impl::ProfileProperty;
     use std::borrow::Cow;
 
     /// `BannerPatternLayers.STREAM_CODEC`: each layer is the pattern's synced-registry index
@@ -3701,7 +3721,8 @@ mod tests {
             assert!(InstrumentImpl.serialize(&mut buf).is_err());
             assert!(ProvidesBannerPatternsImpl.serialize(&mut buf).is_err());
             assert!(DebugStickStateImpl.serialize(&mut buf).is_err());
-            assert!(EntityDataImpl.serialize(&mut buf).is_err());
+            // No NBT (hence no `id`): refuse instead of inventing an entity type.
+            assert!(EntityDataImpl { nbt: None }.serialize(&mut buf).is_err());
             assert_eq!(buf, Vec::<u8>::new());
         }
 
@@ -3873,6 +3894,23 @@ mod tests {
         assert_eq!(read_back.nbt.get_string("CustomName"), Some("\"Loot\""));
     }
 
+    /// `TypedEntityData`: the entity type's registry id, then the tag without `id`.
+    #[test]
+    fn entity_data_sends_its_type_id() {
+        use pumpkin_data::data_component_impl::EntityDataImpl;
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        nbt.put_string("id", "minecraft:bee".to_string());
+        nbt.put_bool("HasNectar", true);
+        let value = EntityDataImpl { nbt: Some(nbt) };
+        let mut bytes = Vec::new();
+        value.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes[0], 11, "bee is entity type 11");
+        let read_back = EntityDataImpl::deserialize(&mut bytes.as_slice()).unwrap();
+        let nbt = read_back.nbt.unwrap();
+        assert_eq!(nbt.get_string("id"), Some("minecraft:bee"));
+        assert_eq!(nbt.get_bool("HasNectar"), Some(true));
+    }
+
     #[test]
     fn bees_round_trip() {
         use pumpkin_data::data_component_impl::BeesImpl;
@@ -4036,5 +4074,62 @@ mod tests {
         assert_eq!(read_back.item.id, Item::STICK.id);
         assert_eq!(read_back.item_count, 2);
         assert_eq!(read_back.patch.len(), 1);
+    }
+
+    fn textured_profile() -> ProfileImpl {
+        ProfileImpl {
+            name: Some("Notch".to_string()),
+            properties: vec![ProfileProperty {
+                name: "textures".to_string(),
+                value: "eyJ0ZXh0dXJlcyI6e319".to_string(),
+                signature: None,
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// The wire form vanilla expects for `textured_profile`.
+    fn textured_profile_bytes() -> Vec<u8> {
+        let mut bytes = vec![
+            0, // partial profile tag
+            1, 5, // name present, 5 bytes
+        ];
+        bytes.extend_from_slice(b"Notch");
+        bytes.push(0); // no id
+        bytes.push(1); // one property
+        bytes.push(8); // property name, 8 bytes
+        bytes.extend_from_slice(b"textures");
+        bytes.push(20); // property value, 20 bytes
+        bytes.extend_from_slice(b"eyJ0ZXh0dXJlcyI6e319");
+        bytes.push(0); // no signature
+        bytes.extend_from_slice(&[0, 0, 0, 0]); // no texture, cape, elytra, model
+        bytes
+    }
+
+    #[test]
+    fn partial_profile_is_written_with_a_false_tag() {
+        let mut encoded = Vec::new();
+        textured_profile().serialize(&mut encoded).unwrap();
+        assert_eq!(encoded, textured_profile_bytes());
+    }
+
+    #[test]
+    fn partial_profile_is_read_as_name_then_id() {
+        let decoded = ProfileImpl::deserialize(&mut textured_profile_bytes().as_slice()).unwrap();
+        assert_eq!(decoded, textured_profile());
+    }
+
+    #[test]
+    fn full_profile_is_read_as_id_then_name() {
+        let id = uuid::Uuid::from_u128(0x0000_0001_0000_0002_0000_0003_0000_0004);
+        let mut encoded = vec![1];
+        encoded.extend_from_slice(id.as_bytes());
+        encoded.push(5);
+        encoded.extend_from_slice(b"Notch");
+        encoded.extend_from_slice(&[0, 0, 0, 0, 0]);
+
+        let decoded = ProfileImpl::deserialize(&mut encoded.as_slice()).unwrap();
+        assert_eq!(decoded.name.as_deref(), Some("Notch"));
+        assert_eq!(decoded.id, Some([1, 2, 3, 4]));
     }
 }

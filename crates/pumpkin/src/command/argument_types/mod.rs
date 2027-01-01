@@ -18,6 +18,7 @@ pub mod entity_selector;
 pub mod game_profile;
 pub mod heightmap;
 pub mod objective;
+pub mod operation;
 pub mod pool;
 pub mod resource_key;
 pub mod score_holder;

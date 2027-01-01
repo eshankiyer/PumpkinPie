@@ -1720,7 +1720,7 @@ mod special_recipe_tests {
                     super::WrittenBookContentImpl {
                         title: "title".to_string(),
                         author: "author".to_string(),
-                        pages: vec!["hi".to_string()],
+                        pages: vec![pumpkin_util::text::TextComponent::text("hi")],
                         generation,
                     }
                     .to_dyn(),

@@ -9,8 +9,7 @@ use crate::entity::mob::Mob as InternalMob;
 use crate::entity::passive::tamable::TamableAnimal;
 use crate::plugin::loader::wasm::wasm_host::{
     PluginInstance, WasmPlugin,
-    state::{MobResource, PluginHostState},
-    wit::v0_1::entity::entity_from_resource,
+    state::PluginHostState,
     wit::v0_1::pumpkin::plugin::{
         common::Position,
         uuid::Uuid,
@@ -27,17 +26,7 @@ use crate::plugin::loader::wasm::wasm_host::{
     },
     wit::v0_1::uuid::UuidExt,
 };
-
-pub fn mob_from_resource(
-    state: &PluginHostState,
-    entity: &Resource<WitMob>,
-) -> wasmtime::Result<std::sync::Arc<dyn crate::entity::EntityBase>> {
-    state
-        .resource_table
-        .get::<MobResource>(&Resource::new_own(entity.rep()))
-        .map_err(|_| wasmtime::Error::msg("invalid mob resource handle"))
-        .map(|resource| resource.provider.clone())
-}
+use crate::server::Server;
 
 #[must_use]
 pub const fn from_wit_path_node_type(
@@ -242,37 +231,26 @@ impl CustomWasmGoal {
                 .store
                 .call_guest(move |mut guest| {
                     Box::pin(async move {
-                        let (server_resource, entity_resource, reps) =
-                            guest.with(|mut store| {
-                                let server = store.data_mut().server.clone().ok_or_else(|| {
-                                    wasmtime::Error::msg("Wasm plugin server is not available")
-                                })?;
-                                let server_resource = store.data_mut().add_server(server)?;
-                                let server_rep = server_resource.rep();
-                                let entity_resource = match store.data_mut().add_entity(entity) {
-                                    Ok(resource) => resource,
-                                    Err(error) => {
-                                        let _ = store.data_mut().resource_table.delete::<
-                                            crate::plugin::loader::wasm::wasm_host::state::ServerResource,
-                                        >(wasmtime::component::Resource::new_own(server_rep));
-                                        return Err(error);
-                                    }
-                                };
-                                let reps = (server_rep, entity_resource.rep());
-                                Ok::<_, wasmtime::Error>((server_resource, entity_resource, reps))
+                        let (server_resource, entity_resource) = guest.with(|mut store| {
+                            let server = store.data_mut().server.clone().ok_or_else(|| {
+                                wasmtime::Error::msg("Wasm plugin server is not available")
                             })?;
-                        let result = guest
+                            let server_resource = store.data_mut().add(server)?;
+                            let server_rep = server_resource.rep();
+                            let entity_resource = match store.data_mut().add(entity) {
+                                Ok(resource) => resource,
+                                Err(error) => {
+                                    let _ = store.data_mut().resource_table.delete::<Arc<Server>>(
+                                        wasmtime::component::Resource::new_own(server_rep),
+                                    );
+                                    return Err(error);
+                                }
+                            };
+                            Ok::<_, wasmtime::Error>((server_resource, entity_resource))
+                        })?;
+                        guest
                             .call(function, (goal_id, server_resource, entity_resource))
-                            .await;
-                        guest.with(|mut store| {
-                            let _ = store.data_mut().resource_table.delete::<
-                                crate::plugin::loader::wasm::wasm_host::state::ServerResource,
-                            >(wasmtime::component::Resource::new_own(reps.0));
-                            let _ = store.data_mut().resource_table.delete::<
-                                crate::plugin::loader::wasm::wasm_host::state::EntityResource,
-                            >(wasmtime::component::Resource::new_own(reps.1));
-                        });
-                        result
+                            .await
                     })
                 })
                 .await
@@ -313,16 +291,14 @@ impl Goal for CustomWasmGoal {
 
 impl HostMob for PluginHostState {
     async fn as_entity(&mut self, this: Resource<WitMob>) -> wasmtime::Result<Resource<Entity>> {
-        let entity = mob_from_resource(self, &this)?;
-        self.add_entity(entity)
+        self.add(self.get(&this)?.clone())
     }
 
     async fn as_living(
         &mut self,
         this: Resource<WitMob>,
     ) -> wasmtime::Result<Resource<WitLivingEntity>> {
-        let entity = mob_from_resource(self, &this)?;
-        self.add_living_entity(entity)
+        self.add(self.get(&this)?.clone())
     }
 
     async fn add_ai_goal(
@@ -331,7 +307,7 @@ impl HostMob for PluginHostState {
         priority: u8,
         goal: crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::world::BuiltinAiGoal,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             let mob_entity = mob.get_mob_entity();
             match goal {
@@ -374,7 +350,7 @@ impl HostMob for PluginHostState {
         let Some(plugin) = self.plugin.as_ref().and_then(std::sync::Weak::upgrade) else {
             return Err(wasmtime::Error::msg("Plugin not active"));
         };
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             let mob_entity = mob.get_mob_entity();
             mob_entity.add_goal(priority, CustomWasmGoal { plugin, goal_id });
@@ -387,7 +363,7 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         disabled: bool,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity().set_no_ai(disabled);
         }
@@ -395,7 +371,7 @@ impl HostMob for PluginHostState {
     }
 
     async fn is_ai_disabled(&mut self, this: Resource<WitMob>) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity
             .get_mob()
             .is_none_or(|mob| mob.get_mob_entity().is_no_ai()))
@@ -406,8 +382,8 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         target: Option<Resource<Entity>>,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
-        let target_entity = target.map(|t| entity_from_resource(self, &t)).transpose()?;
+        let entity = self.get(&this)?.clone();
+        let target_entity = target.map(|t| self.take(t)).transpose()?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity().set_target(target_entity);
         }
@@ -418,12 +394,12 @@ impl HostMob for PluginHostState {
         &mut self,
         this: Resource<WitMob>,
     ) -> wasmtime::Result<Option<Resource<Entity>>> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(target) = entity
             .get_mob()
             .and_then(|mob| mob.get_mob_entity().get_target())
         {
-            return Ok(Some(self.add_entity(target)?));
+            return Ok(Some(self.add(target)?));
         }
         Ok(None)
     }
@@ -434,7 +410,7 @@ impl HostMob for PluginHostState {
         pos: Position,
         speed: f64,
     ) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_mob().is_some_and(|mob| {
             let mob_pos = entity.get_entity().pos.load();
             let dest = Vector3::new(pos.0, pos.1, pos.2);
@@ -455,8 +431,8 @@ impl HostMob for PluginHostState {
         target: Resource<Entity>,
         speed: f64,
     ) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
-        let target_entity = entity_from_resource(self, &target)?;
+        let entity = self.get(&this)?.clone();
+        let target_entity = self.take(target)?;
         Ok(entity.get_mob().is_some_and(|mob| {
             let mob_pos = entity.get_entity().pos.load();
             let target_pos = target_entity.get_entity().pos.load();
@@ -477,7 +453,7 @@ impl HostMob for PluginHostState {
     }
 
     async fn stop_navigation(&mut self, this: Resource<WitMob>) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity()
                 .navigator
@@ -489,7 +465,7 @@ impl HostMob for PluginHostState {
     }
 
     async fn is_navigating(&mut self, this: Resource<WitMob>) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_mob().is_some_and(|mob| {
             let is_idle = mob
                 .get_mob_entity()
@@ -502,7 +478,7 @@ impl HostMob for PluginHostState {
     }
 
     async fn has_reached_destination(&mut self, this: Resource<WitMob>) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_mob().is_none_or(|mob| {
             mob.get_mob_entity()
                 .navigator
@@ -517,7 +493,7 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         speed: f64,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity()
                 .navigator
@@ -534,7 +510,7 @@ impl HostMob for PluginHostState {
         pos: Position,
         max_distance: f32,
     ) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_mob().is_some_and(|mob| {
             let living = &mob.get_mob_entity().living_entity;
             let dest = Vector3::new(pos.0, pos.1, pos.2);
@@ -552,7 +528,7 @@ impl HostMob for PluginHostState {
         node_type: WitPathNodeType,
         malus: f32,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             let internal_type = from_wit_path_node_type(node_type);
             mob.get_mob_entity()
@@ -569,7 +545,7 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         node_type: WitPathNodeType,
     ) -> wasmtime::Result<f32> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_mob().map_or(0.0, |mob| {
             let internal_type = from_wit_path_node_type(node_type);
             mob.get_mob_entity()
@@ -581,7 +557,7 @@ impl HostMob for PluginHostState {
     }
 
     async fn look_at(&mut self, this: Resource<WitMob>, pos: Position) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity()
                 .look_control
@@ -597,8 +573,8 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         target: Resource<Entity>,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
-        let target_entity = entity_from_resource(self, &target)?;
+        let target_entity = self.take(target)?;
+        let entity = self.get(&this)?;
         if let Some(mob) = entity.get_mob() {
             mob.get_mob_entity()
                 .look_control
@@ -611,7 +587,7 @@ impl HostMob for PluginHostState {
 
     #[allow(clippy::too_many_lines)]
     async fn get_mob_data(&mut self, this: Resource<WitMob>) -> wasmtime::Result<WitMobData> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         let any = entity.cast_any();
 
         if let Some(sheep) = any.downcast_ref::<crate::entity::passive::sheep::SheepEntity>() {
@@ -678,8 +654,8 @@ impl HostMob for PluginHostState {
                 carried_block_state: enderman
                     .get_carried_block()
                     .map(pumpkin_data::BlockStateId::as_u16),
-                is_screaming: enderman.is_angry(),
-                is_staring: enderman.is_angry(),
+                is_screaming: enderman.is_creepy(),
+                is_staring: enderman.is_creepy(),
             }));
         }
 
@@ -733,7 +709,7 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         data: WitMobData,
     ) -> wasmtime::Result<bool> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         let any = entity.cast_any();
 
         match data {
@@ -834,7 +810,7 @@ impl HostMob for PluginHostState {
                             .carried_block_state
                             .and_then(pumpkin_data::BlockStateId::new),
                     );
-                    enderman.set_angry(enderman_data.is_screaming || enderman_data.is_staring);
+                    enderman.set_creepy(enderman_data.is_screaming || enderman_data.is_staring);
                     return Ok(true);
                 }
             }
@@ -898,21 +874,18 @@ impl HostMob for PluginHostState {
         this: Resource<WitMob>,
         ticks: i32,
     ) -> wasmtime::Result<()> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         entity.get_entity().set_frozen_ticks(ticks);
         Ok(())
     }
 
     async fn get_freeze_ticks(&mut self, this: Resource<WitMob>) -> wasmtime::Result<i32> {
-        let entity = mob_from_resource(self, &this)?;
+        let entity = self.get(&this)?;
         Ok(entity.get_entity().get_frozen_ticks())
     }
 
     async fn drop(&mut self, rep: Resource<WitMob>) -> wasmtime::Result<()> {
-        let _ = self
-            .resource_table
-            .delete::<MobResource>(Resource::new_own(rep.rep()));
-        Ok(())
+        self.drop(rep)
     }
 }
 
@@ -927,7 +900,7 @@ impl
     ) -> wasmtime::Result<()> {
         let (entity, plugin) = {
             let state = host.get();
-            let entity = mob_from_resource(state, &this)?;
+            let entity = state.get(&this)?.clone();
             let plugin = state
                 .plugin
                 .as_ref()

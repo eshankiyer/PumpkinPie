@@ -11,6 +11,7 @@ use dashmap::DashMap;
 use dashmap::DashSet;
 use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_protocol::bedrock::client::CSetActorMotion;
 use pumpkin_protocol::bedrock::client::mob_equipment::CMobEquipment;
 use pumpkin_protocol::bedrock::client::move_actor_delta::{
@@ -554,7 +555,7 @@ impl TrackedEntity {
             let target_id = target_entity.entity_id;
 
             if let ClientPlatform::Java(client) = player.client.as_ref() {
-                let version = client.version.load();
+                let version = CURRENT_MC_VERSION;
                 let mut buf = Vec::new();
                 for meta in [
                     Metadata::new(

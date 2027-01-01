@@ -21,7 +21,7 @@ impl PandaHurtByTargetGoal {
         Box::new(Self {
             // `Panda.java:281` calls `setAlertOthers` on this goal.
             inner: RevengeGoal::new(true)
-                .alert_others()
+                .alerting_others()
                 .alert_only_aggressive(),
         })
     }

@@ -116,7 +116,7 @@ impl VexEntity {
             // Vex.java:93: `HurtByTargetGoal(this, Raider.class).setAlertOthers()`.
             target_selector.add_goal(
                 1,
-                Box::new(RevengeGoal::new(true).exclude_raiders().alert_others()),
+                Box::new(RevengeGoal::new(true).exclude_raiders().alerting_others()),
             );
             target_selector.add_goal(2, Box::new(VexCopyOwnerTargetGoal::new(vex_weak)));
             target_selector.add_goal(

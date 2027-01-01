@@ -311,23 +311,19 @@ pub fn mace_smash_knockback(
     }
 }
 
-/// Breach (enchantment/breach.json): `armor_effectiveness`, via the
-/// [`crate::enchantment`] framework's [`EnchantmentEffect::ArmorEffectiveness`], subtracted from
-/// the victim's armor damage-reduction fraction and clamped back to a valid [0, 1] fraction
-/// (the clamp is applied here, at the call boundary, mirroring vanilla's
-/// `CombatRules.getDamageAfterAbsorb` clamping the result of `modifyArmorEffectiveness`, not the
-/// value effect itself).
+/// Breach (enchantment/breach.json): `armor_effectiveness`, via the generated
+/// [`pumpkin_data::Enchantment::BREACH`] effect, clamped back to a valid [0, 1] fraction.
+/// Vanilla's `EnchantmentHelper.modifyArmorEffectiveness` seeds the effect with the armor
+/// fraction itself and breach's `add` effect subtracts 0.15 per level from it
+/// (`AddValue.process`: `input + value.calculate(level)`), so this seeds
+/// `modify_armor_effectiveness` with `base_fraction` rather than with 1.0 and multiplying.
+/// The clamp is applied here, at the call boundary, mirroring vanilla's
+/// `CombatRules.getDamageAfterAbsorb` clamping the result of `modifyArmorEffectiveness`, not
+/// the value effect itself.
 pub fn breach_armor_fraction(base_fraction: f32, level: i32) -> f32 {
-    use crate::enchantment::{EnchantmentEffect, effects_for};
-
-    let value = effects_for(&pumpkin_data::Enchantment::BREACH)
-        .iter()
-        .find_map(|effect| match effect {
-            EnchantmentEffect::ArmorEffectiveness(value) => Some(*value),
-            _ => None,
-        })
-        .expect("breach.json always defines armor_effectiveness");
-    (base_fraction + value.calculate(level)).clamp(0.0, 1.0)
+    let mut armor_fraction = base_fraction;
+    pumpkin_data::Enchantment::BREACH.modify_armor_effectiveness(level, &mut armor_fraction);
+    armor_fraction.clamp(0.0, 1.0)
 }
 
 pub fn spawn_sweep_particle(attacker_entity: &Entity, world: &World, pos: &Vector3<f64>) {

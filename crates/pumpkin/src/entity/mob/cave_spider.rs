@@ -31,6 +31,18 @@ impl CaveSpiderEntity {
 impl NBTStorage for CaveSpiderEntity {}
 
 impl Mob for CaveSpiderEntity {
+    /// Vanilla `CaveSpider.finalizeSpawn` (`CaveSpider.java:52-56`) overrides
+    /// `Spider.finalizeSpawn` and simply returns `groupData`: no skeleton jockey,
+    /// no hard-difficulty group effect, and no `super` call. So this must not
+    /// delegate to `finalize_spider_spawn`.
+    fn finalize_spawn(
+        &self,
+        _world: &Arc<crate::world::World>,
+        group_data: Option<super::spawn::SpawnGroupData>,
+    ) -> Option<super::spawn::SpawnGroupData> {
+        group_data
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         self.spider.get_mob_entity()
     }

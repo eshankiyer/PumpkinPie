@@ -394,9 +394,7 @@ impl WitherEntity {
             let head_target = self.get_alternative_target(i);
             if head_target > 0 {
                 let current = world.get_entity_by_id(head_target).filter(|current| {
-                    current
-                        .get_living_entity()
-                        .is_some_and(|current| self.can_attack(current))
+                    self.can_attack(current.as_ref())
                         && entity
                             .pos
                             .load()
@@ -593,9 +591,9 @@ impl Mob for WitherEntity {
         }
     }
 
-    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
+    fn can_attack(&self, target: &dyn EntityBase) -> bool {
         !target
-            .entity
+            .get_entity()
             .entity_type
             .has_tag(&tag::EntityType::MINECRAFT_WITHER_FRIENDS)
             && crate::entity::mob::mob_can_attack(self, target)

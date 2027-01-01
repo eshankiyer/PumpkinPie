@@ -22,7 +22,7 @@ impl PolarBearHurtByTargetGoal {
             // (`PolarBear.java:284-291`), even though its constructor does not call
             // `setAlertOthers`.
             inner: RevengeGoal::new(true)
-                .alert_others()
+                .alerting_others()
                 .alert_only_adults()
                 .alert_only_when_self_is_baby(),
         })

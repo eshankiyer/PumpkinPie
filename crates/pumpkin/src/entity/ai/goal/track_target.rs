@@ -65,6 +65,13 @@ impl TrackTargetGoal {
 
     fn can_navigate_to_entity(&mut self, mob: &dyn Mob, target: &LivingEntity) -> bool {
         self.check_can_navigate_cooldown = to_goal_ticks(10 + mob.get_random().random_range(0..5));
+        // Path inside `can_start`, claim `TARGET` only afterwards: the selector runs
+        // `can_replace_all` -> `can_start` -> claim -> `start`, so a failed path must not evict revenge.
+        // This is only reached via `can_track` from callers' `can_start`.
+        // No navigator lock earlier in the tick (`has_malus` callers must not hold it):
+        // the lock below is scoped to cloning a scratch probe and is released before
+        // the path search runs. Selectors are `mem::take`n during the AI tick:
+        // never lock them from a goal.
 
         let mob_entity = mob.get_mob_entity();
         let mut navigator = {
@@ -145,7 +152,7 @@ impl Goal for TrackTargetGoal {
             return false;
         };
 
-        if !mob.can_attack(target) {
+        if !mob.can_attack(target_base.as_ref()) {
             return false;
         }
 

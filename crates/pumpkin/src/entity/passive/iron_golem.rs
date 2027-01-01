@@ -14,20 +14,22 @@ use rand::RngExt;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
+    ai::behavior::neutral::apply_targets,
     ai::goal::{
-        active_target::ActiveTargetGoal, defend_village_target::DefendVillageTargetGoal,
+        defend_village_target::DefendVillageTargetGoal,
         golem_random_stroll_in_village::GolemRandomStrollInVillageGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         melee_attack::MeleeAttackGoal, move_back_to_village::MoveBackToVillageGoal,
         move_towards_target::MoveTowardsTargetGoal,
         nearest_hostile_target::NearestHostileTargetGoal, offer_flower::OfferFlowerGoal,
-        reset_universal_anger_target::ResetUniversalAngerTargetGoal, revenge::RevengeGoal,
+        revenge::RevengeGoal,
     },
-    mob::{Mob, MobEntity},
-    persistent_anger::PersistentAnger,
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
     player::Player,
 };
-use crate::world::World;
 
 /// `IronGolem.IRON_INGOT_HEAL_AMOUNT` (`IronGolem.java:54`).
 const IRON_INGOT_HEAL_AMOUNT: f32 = 25.0;
@@ -89,6 +91,7 @@ pub struct IronGolemEntity {
     /// `Villager::spawnGolemIfNeeded`) leave it `false`. Gates `DefendVillageTargetGoal` and
     /// `canAttack` (`IronGolem.java:136-141`): a player-created golem never attacks players,
     /// regardless of reputation.
+    pub neutral_data: NeutralData,
     pub player_created: AtomicBool,
     /// Health snapshot taken in `pre_damage`, so `on_damage` can compare the crackiness tier
     /// before and after the hit the way `IronGolem.hurtServer` (`IronGolem.java:206-215`) does
@@ -99,9 +102,6 @@ pub struct IronGolemEntity {
     pub attack_animation_tick: AtomicI32,
     /// Vanilla `IronGolem.offerFlowerTick`, counted down every tick.
     pub offer_flower_tick: AtomicI32,
-    /// Vanilla `NeutralMob` anger end time/target, represented by Pumpkin's shared timed-grudge
-    /// state (`NeutralMob.java:18-30, 34-55`).
-    pub persistent_anger: PersistentAnger,
 }
 
 impl IronGolemEntity {
@@ -109,11 +109,11 @@ impl IronGolemEntity {
         let mob_entity = MobEntity::new(entity);
         let iron_golem = Self {
             mob_entity,
+            neutral_data: NeutralData::default(),
             player_created: AtomicBool::new(false),
             health_before_damage: AtomicCell::new(0.0),
             attack_animation_tick: AtomicI32::new(0),
             offer_flower_tick: AtomicI32::new(0),
-            persistent_anger: PersistentAnger::default(),
         };
         let mob_arc = Arc::new(iron_golem);
         let mob_weak: Weak<dyn Mob> = {
@@ -155,42 +155,14 @@ impl IronGolemEntity {
             target_selector.add_goal(1, DefendVillageTargetGoal::new());
             // Vanilla priority 2: `HurtByTargetGoal(this)`.
             target_selector.add_goal(2, Box::new(RevengeGoal::new(true)));
-            // Vanilla `IronGolem.java:77` targets players through `isAngryAt`, so a golem only
-            // goes after a player it already holds a grudge against (or every player while the
-            // universal-anger rule is active).
-            let angry_weak = mob_weak.clone();
-            target_selector.add_goal(
-                3,
-                Box::new(ActiveTargetGoal::new(
-                    &mob_arc.mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(
-                        move |target: &crate::entity::living::LivingEntity, world: &World| {
-                            let Some(mob) = angry_weak.upgrade() else {
-                                return false;
-                            };
-                            let Some(anger) = mob.persistent_anger() else {
-                                return false;
-                            };
-                            if anger.is_angry_at(target.entity.entity_uuid) {
-                                return true;
-                            }
-                            let universal_anger =
-                                world.level_info.load().game_rules.universal_anger;
-                            anger.is_angry_at_all_players(universal_anger)
-                        },
-                    ),
-                )),
-            );
+            // Vanilla `IronGolem.java:77` and `:79`: a player only while holding a grudge, plus
+            // the universal-anger reset.
+            apply_targets(&mut target_selector, &mob_arc.mob_entity, 3, 4, false);
             // Vanilla priority 3: `NearestAttackableTargetGoal<Mob>(this, Mob.class, 5, false,
             // false, (target, level) -> target instanceof Enemy && !(target instanceof Creeper))`
             // -- attacks the nearest hostile mob (excluding creepers) within follow range. This
             // has no village-proximity condition in vanilla; see `nearest_hostile_target.rs`.
             target_selector.add_goal(3, NearestHostileTargetGoal::new(&mob_arc.mob_entity));
-            target_selector.add_goal(4, ResetUniversalAngerTargetGoal::new(false));
         };
 
         mob_arc
@@ -234,15 +206,7 @@ impl NBTStorage for IronGolemEntity {
         self.mob_entity.living_entity.write_nbt(nbt);
         // `IronGolem.java:147`.
         nbt.put_bool("PlayerCreated", self.player_created.load(Ordering::Relaxed));
-        self.persistent_anger.write_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.write_anger_nbt(nbt);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
@@ -252,19 +216,21 @@ impl NBTStorage for IronGolemEntity {
             nbt.get_bool("PlayerCreated").unwrap_or(false),
             Ordering::Relaxed,
         );
-        self.persistent_anger.read_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.read_anger_nbt(nbt);
+    }
+}
+
+impl NeutralMob for IronGolemEntity {
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
     }
 }
 
 impl Mob for IronGolemEntity {
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -276,16 +242,12 @@ impl Mob for IronGolemEntity {
     /// Vanilla `IronGolem.canAttack` (`IronGolem.java:135-142`): a player-created golem never
     /// attacks players, and no golem ever attacks a creeper (which is why one that gets caught
     /// in a creeper blast does not retaliate).
-    fn can_attack(&self, target: &crate::entity::living::LivingEntity) -> bool {
-        let target_type = target.entity.entity_type;
+    fn can_attack(&self, target: &dyn EntityBase) -> bool {
+        let target_type = target.get_entity().entity_type;
         if self.player_created.load(Ordering::Relaxed) && target_type == &EntityType::PLAYER {
             return false;
         }
         target_type != &EntityType::CREEPER && crate::entity::mob::mob_can_attack(self, target)
-    }
-
-    fn persistent_anger(&self) -> Option<&PersistentAnger> {
-        Some(&self.persistent_anger)
     }
 
     /// Vanilla `IronGolem.playStepSound` (`IronGolem.java:279-281`) through Pumpkin's
@@ -373,25 +335,6 @@ impl Mob for IronGolemEntity {
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        self.persistent_anger.tick();
-
-        // Vanilla `NeutralMob.updatePersistentAnger` refreshes the timer whenever a target is
-        // present because IronGolem passes `stayAngryIfTargetPresent = true`
-        // (`NeutralMob.java:58-82`; `IronGolem.java:125-127`).
-        let current_target = self
-            .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(target) = current_target {
-            let target_uuid = target.get_entity().entity_uuid;
-            if !self.persistent_anger.is_angry_at(target_uuid) {
-                self.persistent_anger.set_angry_at(Some(target_uuid));
-            }
-            self.persistent_anger.start_timer();
-        }
-
         let attack_tick = self.attack_animation_tick.load(Ordering::Relaxed);
         if attack_tick > 0 {
             self.attack_animation_tick.fetch_sub(1, Ordering::Relaxed);

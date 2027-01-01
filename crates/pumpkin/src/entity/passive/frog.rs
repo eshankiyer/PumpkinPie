@@ -30,55 +30,14 @@ use crate::entity::{
     player::Player,
 };
 
-pub const FROG_FOOD: &[&Item] = &[&Item::SLIME_BALL];
+use pumpkin_data::frog_variant::FrogVariant;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(i32)]
-pub enum FrogVariant {
-    Cold = 0,
-    #[default]
-    Temperate = 1,
-    Warm = 2,
-}
+pub const FROG_FOOD: &[&Item] = &[&Item::SLIME_BALL];
 
 /// Sentinel for "not yet rolled": distinct from every valid [`FrogVariant::id`] (0-2), so
 /// `mob_init_data_tracker` can tell a fresh spawn (roll by biome) from an NBT-restored frog
 /// (variant already loaded) apart, the same pattern `fox.rs`'s `VARIANT_UNSET` uses.
 const FROG_VARIANT_UNSET: i32 = -1;
-
-impl FrogVariant {
-    #[must_use]
-    pub const fn from_id(id: i32) -> Self {
-        match id {
-            0 => Self::Cold,
-            2 => Self::Warm,
-            _ => Self::Temperate,
-        }
-    }
-
-    #[must_use]
-    pub const fn id(self) -> i32 {
-        self as i32
-    }
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cold => "minecraft:cold",
-            Self::Temperate => "minecraft:temperate",
-            Self::Warm => "minecraft:warm",
-        }
-    }
-
-    #[must_use]
-    pub fn from_name(s: &str) -> Self {
-        match s {
-            "minecraft:cold" | "cold" => Self::Cold,
-            "minecraft:warm" | "warm" => Self::Warm,
-            _ => Self::Temperate,
-        }
-    }
-}
 
 /// Represents a Frog, an amphibious mob that can eat small slimes and magma cubes.
 ///
@@ -162,15 +121,15 @@ impl FrogEntity {
 
     #[must_use]
     pub fn get_variant(&self) -> FrogVariant {
-        FrogVariant::from_id(self.variant.load(Ordering::Relaxed))
+        FrogVariant::from_id(self.variant.load(Ordering::Relaxed) as u32)
     }
 
     pub fn set_variant(&self, variant: FrogVariant) {
-        self.variant.store(variant.id(), Ordering::Relaxed);
+        self.variant.store(variant.id() as i32, Ordering::Relaxed);
         let entity = self.get_entity();
         entity.set_synced_data(
             pumpkin_data::tracked_data::frog::VARIANT,
-            VarInt(variant.id()),
+            VarInt(variant.id() as i32),
         );
     }
 
@@ -208,7 +167,7 @@ impl NBTStorage for FrogEntity {
         self.mob_entity.living_entity.write_nbt(nbt);
         self.write_ageable_nbt(nbt);
         self.write_animal_nbt(nbt);
-        nbt.put_string("variant", self.get_variant().as_str().to_string());
+        nbt.put_string("variant", self.get_variant().asset_id().to_string());
         // Vanilla stores `IS_PREGNANT` inside the serialized brain; there is no brain here,
         // so it gets its own key. A frog written by vanilla therefore loads as not pregnant.
         nbt.put_bool("IsPregnant", self.is_pregnant());
@@ -219,7 +178,7 @@ impl NBTStorage for FrogEntity {
         self.read_ageable_nbt(nbt);
         self.read_animal_nbt(nbt);
         if let Some(variant_str) = nbt.get_string("variant") {
-            self.set_variant(FrogVariant::from_name(variant_str));
+            self.set_variant(FrogVariant::from_name(variant_str).unwrap_or_default());
         }
         self.is_pregnant.store(
             nbt.get_bool("IsPregnant").unwrap_or(false),
@@ -272,7 +231,7 @@ impl Mob for FrogEntity {
     }
 
     fn mob_set_variant_name(&self, name: &str) {
-        self.set_variant(FrogVariant::from_name(name));
+        self.set_variant(FrogVariant::from_name(name).unwrap_or_default());
     }
 
     /// `Frog.spawnChildFromBreeding` (`Frog.java:255-259`): breeding frogs produce no child.
@@ -336,7 +295,7 @@ impl Mob for FrogEntity {
         }
         entity.set_synced_data(
             pumpkin_data::tracked_data::frog::VARIANT,
-            VarInt(self.get_variant().id()),
+            VarInt(self.get_variant().id() as i32),
         );
     }
 

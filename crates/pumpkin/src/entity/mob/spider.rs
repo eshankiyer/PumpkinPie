@@ -1,29 +1,48 @@
 use std::sync::{Arc, Weak};
 
+use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::Sound;
+use pumpkin_util::difficulty::Difficulty;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
+use uuid::Uuid;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
     ai::goal::{
-        Controls, Goal, active_target::ActiveTargetGoal, avoid_entity::AvoidEntityGoal,
-        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
-        melee_attack::MeleeAttackGoal, revenge::RevengeGoal, swim::SwimGoal,
+        Controls, Goal,
+        active_target::{ActiveTargetGoal, TargetCondition},
+        avoid_entity::AvoidEntityGoal,
+        look_around::RandomLookAroundGoal,
+        look_at_entity::LookAtEntityGoal,
+        revenge::RevengeGoal,
+        spider_attack::SpiderAttackGoal as SharedSpiderAttackGoal,
+        swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
-    mob::{Mob, MobEntity},
+    mob::{
+        Mob, MobEntity,
+        equipment::RegionalDifficulty,
+        spawn::{SpawnGroupData, finalize_spawn},
+    },
+    r#type::from_type,
 };
+use crate::world::World;
 
+/// Vanilla `Spider.SpiderAttackGoal` (`Spider.java:191-209`): the shared
+/// upstream melee goal, which drops the target in daylight via the
+/// light-level-dependent magic value, plus the fork's `!isVehicle()` gate
+/// on `canUse`. Vanilla passes `pauseWhenMobIdle = true`.
 struct SpiderAttackGoal {
-    melee: MeleeAttackGoal,
+    melee: Box<SharedSpiderAttackGoal>,
 }
 
 impl SpiderAttackGoal {
     fn new() -> Self {
         Self {
-            melee: MeleeAttackGoal::new(1.0, true),
+            melee: SharedSpiderAttackGoal::new(1.0, true),
         }
     }
 }
@@ -34,14 +53,6 @@ impl Goal for SpiderAttackGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        let entity = mob.get_entity();
-        let world = entity.world.load();
-        let brightness =
-            world.get_sky_light_level(&entity.get_eye_pos().to_block_pos()) as f32 / 15.0;
-        if brightness >= 0.5 && mob.get_random().random_range(0..100) == 0 {
-            mob.set_mob_target(None);
-            return false;
-        }
         self.melee.should_continue(mob)
     }
 
@@ -57,6 +68,10 @@ impl Goal for SpiderAttackGoal {
         self.melee.tick(mob);
     }
 
+    fn should_run_every_tick(&self) -> bool {
+        self.melee.should_run_every_tick()
+    }
+
     fn controls(&self) -> Controls {
         self.melee.controls()
     }
@@ -69,14 +84,16 @@ struct SpiderTargetGoal {
 impl SpiderTargetGoal {
     fn new(mob: &MobEntity, target_type: &'static EntityType) -> Self {
         Self {
-            inner: ActiveTargetGoal::with_default(mob, target_type, true),
+            inner: ActiveTargetGoal::with_default(mob, target_type, true)
+                .when(TargetCondition::NoDaylight),
         }
     }
 
+    /// Vanilla `Spider.SpiderTargetGoal.canUse` (`Spider.java:232-237`):
+    /// no targeting once the light-level-dependent magic value reaches
+    /// 0.5, which is what `is_in_daylight` checks.
     fn is_dark(mob: &dyn Mob) -> bool {
-        let entity = mob.get_entity();
-        let world = entity.world.load();
-        world.get_sky_light_level(&entity.get_eye_pos().to_block_pos()) as f32 / 15.0 < 0.5
+        !mob.get_mob_entity().is_in_daylight()
     }
 }
 
@@ -239,7 +256,62 @@ impl SpiderEntity {
 
 impl NBTStorage for SpiderEntity {}
 
+/// Vanilla `Spider.finalizeSpawn` (also used by the cave spider): a skeleton jockey,
+/// and on hard difficulty a random effect shared by the whole spawn group.
+pub fn finalize_spider_spawn(
+    mob: &MobEntity,
+    world: &Arc<World>,
+    group_data: Option<SpawnGroupData>,
+) -> Option<SpawnGroupData> {
+    mob.finalize_spawn_base();
+    let mut rng = rand::rng();
+    let entity = &mob.living_entity.entity;
+    let pos = entity.pos.load();
+
+    if rng.random_range(0..100) == 0 {
+        let skeleton = from_type(&EntityType::SKELETON, pos, world, Uuid::new_v4());
+        skeleton.get_entity().set_rotation(entity.yaw.load(), 0.0);
+        finalize_spawn(&skeleton, world, None);
+        mob.add_pending_rider(skeleton);
+    }
+
+    let group_data = group_data.unwrap_or_else(|| {
+        let difficulty = RegionalDifficulty::at(world, pos);
+        let effect = (difficulty.base_difficulty == Difficulty::Hard
+            && rng.random::<f32>() < 0.1 * difficulty.special_multiplier)
+            .then(|| match rng.random_range(0..5) {
+                0 | 1 => &StatusEffect::SPEED,
+                2 => &StatusEffect::STRENGTH,
+                3 => &StatusEffect::REGENERATION,
+                _ => &StatusEffect::INVISIBILITY,
+            });
+        SpawnGroupData::SpiderEffects(effect)
+    });
+
+    let SpawnGroupData::SpiderEffects(effect) = &group_data;
+    if let Some(effect_type) = effect {
+        mob.living_entity.add_effect(Effect {
+            effect_type,
+            duration: -1,
+            amplifier: 0,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            blend: false,
+        });
+    }
+    Some(group_data)
+}
+
 impl Mob for SpiderEntity {
+    fn finalize_spawn(
+        &self,
+        world: &Arc<World>,
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        finalize_spider_spawn(&self.mob_entity, world, group_data)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }

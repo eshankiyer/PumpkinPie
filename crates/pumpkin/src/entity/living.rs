@@ -575,6 +575,17 @@ impl EffectParticle {
     }
 }
 
+/// Vanilla `LivingEntity.canBeSeenAsEnemy`, with `Player`'s `abilities.invulnerable` override.
+#[must_use]
+pub fn can_be_seen_as_enemy(target: &dyn EntityBase) -> bool {
+    target
+        .get_living_entity()
+        .is_some_and(LivingEntity::can_be_seen_as_enemy)
+        && target
+            .get_player()
+            .is_none_or(crate::entity::player::Player::can_be_seen_as_enemy)
+}
+
 impl LivingEntity {
     /// Vanilla `LivingEntity.getRelativePortalPosition` delegates to the entity calculation and
     /// then clears its forward offset (`LivingEntity.java:3385-3387`).
@@ -5016,13 +5027,13 @@ impl LivingEntity {
     }
 
     /// Vanilla `LivingEntity.canAttack` (`LivingEntity.java:948-950`).
-    pub fn can_attack(&self, target: &Self) -> bool {
-        if target.entity.entity_type == &EntityType::PLAYER
+    pub fn can_attack(&self, target: &dyn EntityBase) -> bool {
+        if target.get_player().is_some()
             && self.entity.world.load().level_info.load().difficulty == Difficulty::Peaceful
         {
             return false;
         }
-        target.can_be_seen_as_enemy()
+        can_be_seen_as_enemy(target)
     }
 
     pub fn reset_state(&self) {
@@ -6481,7 +6492,7 @@ impl LivingEntity {
 
         let mut damage_after_enchantments = damage_after_armor;
         if damage_type != DamageType::OUT_OF_WORLD {
-            let mut epf = 0i32;
+            let mut epf = 0.0f32;
             {
                 let equipment_lock = self
                     .entity_equipment
@@ -6498,47 +6509,18 @@ impl LivingEntity {
                         && let Some(enchantments) = stack.get_data_component::<EnchantmentsImpl>()
                     {
                         for (enchantment, level) in enchantments.enchantment.iter() {
-                            let mut factor = 0;
-                            let enc = *enchantment;
-                            if enc == &Enchantment::PROTECTION {
-                                if damage_type != DamageType::DROWN
-                                    && damage_type != DamageType::STARVE
-                                    && damage_type != DamageType::GENERIC_KILL
-                                {
-                                    factor = *level;
-                                }
-                            } else if enc == &Enchantment::FIRE_PROTECTION {
-                                if is_fire_damage {
-                                    factor = *level * 2;
-                                }
-                            } else if enc == &Enchantment::BLAST_PROTECTION {
-                                if damage_type == DamageType::EXPLOSION
-                                    || damage_type == DamageType::PLAYER_EXPLOSION
-                                {
-                                    factor = *level * 2;
-                                }
-                            } else if enc == &Enchantment::PROJECTILE_PROTECTION {
-                                if damage_type == DamageType::ARROW
-                                    || damage_type == DamageType::MOB_PROJECTILE
-                                    || damage_type == DamageType::THROWN
-                                {
-                                    factor = (*level) * 2;
-                                }
-                            } else if enc == &Enchantment::FEATHER_FALLING
-                                && damage_type == DamageType::FALL
-                            {
-                                factor = (*level) * 4;
-                            }
-                            epf += factor;
+                            enchantment.modify_damage_protection_against(
+                                *level,
+                                &damage_type,
+                                &mut epf,
+                            );
                         }
                     }
                 }
             }
-            if epf > 0 {
-                damage_after_enchantments = CombatRules::get_damage_after_magic_absorb(
-                    damage_after_enchantments,
-                    epf as f32,
-                );
+            if epf > 0.0 {
+                damage_after_enchantments =
+                    CombatRules::get_damage_after_magic_absorb(damage_after_enchantments, epf);
             }
         }
 
@@ -6849,7 +6831,7 @@ impl LivingEntity {
 
         let mut damage_after_enchantments = damage_after_resistance;
         if !bypasses_enchantments(&damage_type) {
-            let mut epf = 0i32;
+            let mut epf = 0.0f32;
             {
                 let equipment_lock = self
                     .entity_equipment
@@ -6866,49 +6848,18 @@ impl LivingEntity {
                         && let Some(enchantments) = stack.get_data_component::<EnchantmentsImpl>()
                     {
                         for (enchantment, level) in enchantments.enchantment.iter() {
-                            for effect in crate::enchantment::effects_for(enchantment) {
-                                let crate::enchantment::EnchantmentEffect::DamageProtection(
-                                    condition,
-                                    value,
-                                ) = effect
-                                else {
-                                    continue;
-                                };
-                                let applies = match condition {
-                                    crate::enchantment::ProtectionCondition::Always => {
-                                        damage_type != DamageType::DROWN
-                                            && damage_type != DamageType::STARVE
-                                            && damage_type != DamageType::GENERIC_KILL
-                                    }
-                                    crate::enchantment::ProtectionCondition::IsFire => {
-                                        is_fire_damage
-                                    }
-                                    crate::enchantment::ProtectionCondition::IsExplosion => {
-                                        damage_type == DamageType::EXPLOSION
-                                            || damage_type == DamageType::PLAYER_EXPLOSION
-                                    }
-                                    crate::enchantment::ProtectionCondition::IsProjectile => {
-                                        damage_type == DamageType::ARROW
-                                            || damage_type == DamageType::MOB_PROJECTILE
-                                            || damage_type == DamageType::THROWN
-                                    }
-                                    crate::enchantment::ProtectionCondition::IsFall => {
-                                        damage_type == DamageType::FALL
-                                    }
-                                };
-                                if applies {
-                                    epf += value.calculate(*level) as i32;
-                                }
-                            }
+                            enchantment.modify_damage_protection_against(
+                                *level,
+                                &damage_type,
+                                &mut epf,
+                            );
                         }
                     }
                 }
             }
-            if epf > 0 {
-                damage_after_enchantments = CombatRules::get_damage_after_magic_absorb(
-                    damage_after_enchantments,
-                    epf as f32,
-                );
+            if epf > 0.0 {
+                damage_after_enchantments =
+                    CombatRules::get_damage_after_magic_absorb(damage_after_enchantments, epf);
             }
         }
 

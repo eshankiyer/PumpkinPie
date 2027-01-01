@@ -13,17 +13,19 @@ use rand::RngExt;
 
 use crate::entity::{
     Entity, EntityBase, NBTStorage,
+    ai::behavior::neutral::apply_targets,
     ai::goal::{
-        active_target::ActiveTargetGoal, destroy_egg::DestroyEggGoal,
-        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
-        reset_universal_anger_target::ResetUniversalAngerTargetGoal, revenge::RevengeGoal,
-        spear_use::SpearUseGoal, wander_around::WanderAroundGoal, zombie_attack::ZombieAttackGoal,
+        destroy_egg::DestroyEggGoal, look_around::RandomLookAroundGoal,
+        look_at_entity::LookAtEntityGoal, revenge::RevengeGoal, spear_use::SpearUseGoal,
+        wander_around::WanderAroundGoal, zombie_attack::ZombieAttackGoal,
     },
+    ai::util::goal_utils,
     attributes::{Modifier, ModifierOperation, send_attribute_updates_for_living},
-    mob::{Mob, MobEntity},
-    persistent_anger::PersistentAnger,
+    mob::{
+        Mob, MobEntity,
+        neutral::{NeutralData, NeutralMob},
+    },
 };
-use crate::world::World;
 
 /// Vanilla `ZombifiedPiglin.java:52-55`: `SPEED_MODIFIER_ATTACKING`, +0.05 `ADD_VALUE`
 /// movement speed while angry.
@@ -33,14 +35,13 @@ const SPEED_MODIFIER_ATTACKING: f64 = 0.05;
 /// Vanilla `ZombifiedPiglin.java:56`: `FIRST_ANGER_SOUND_DELAY = rangeOfSeconds(0, 1)`.
 const FIRST_ANGER_SOUND_DELAY_MAX_TICKS: i32 = 20;
 
-/// Vanilla `ZombifiedPiglin.java:61-62`: `ALERT_RANGE_Y = 10`, `ALERT_INTERVAL = rangeOfSeconds(4, 6)`.
-const ALERT_RANGE_Y: f64 = 10.0;
+/// Vanilla `ZombifiedPiglin.java:61-62`: `ALERT_INTERVAL = rangeOfSeconds(4, 6)`.
 const ALERT_INTERVAL_MIN_TICKS: i32 = 4 * 20;
 const ALERT_INTERVAL_MAX_TICKS: i32 = 6 * 20;
 
 pub struct ZombifiedPiglinEntity {
     pub mob_entity: MobEntity,
-    pub persistent_anger: PersistentAnger,
+    neutral_data: NeutralData,
     play_first_anger_sound_in: AtomicI32,
     ticks_until_next_alert: AtomicI32,
     speed_boosted: AtomicBool,
@@ -51,7 +52,7 @@ impl ZombifiedPiglinEntity {
         let mob_entity = MobEntity::new(entity);
         let piglin = Self {
             mob_entity,
-            persistent_anger: PersistentAnger::default(),
+            neutral_data: NeutralData::default(),
             play_first_anger_sound_in: AtomicI32::new(0),
             ticks_until_next_alert: AtomicI32::new(0),
             speed_boosted: AtomicBool::new(false),
@@ -92,56 +93,23 @@ impl ZombifiedPiglinEntity {
             // Zombified piglins are neutral: vanilla `ZombifiedPiglin.java:75-77` registers no
             // unconditional player target, only `HurtByTargetGoal(this).setAlertOthers()` plus
             // the anger-gated player target below.
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
+            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alerting_others()));
 
-            // Vanilla `ZombifiedPiglin.java:76`:
-            // `NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, this::isAngryAt)`.
-            // The predicate only sees the candidate, so it closes over a weak handle back to this
-            // piglin to consult its own `PersistentAnger` state. This is what re-acquires the
-            // player after the melee target is lost, for as long as the grudge lasts.
-            let angry_weak = mob_weak.clone();
-            target_selector.add_goal(
-                2,
-                Box::new(ActiveTargetGoal::new(
-                    &mob_arc.mob_entity,
-                    &EntityType::PLAYER,
-                    10,
-                    true,
-                    false,
-                    Some(
-                        move |target: &crate::entity::living::LivingEntity, world: &World| {
-                            let Some(mob) = angry_weak.upgrade() else {
-                                return false;
-                            };
-                            let Some(anger) = mob.persistent_anger() else {
-                                return false;
-                            };
-                            if anger.is_angry_at(target.entity.entity_uuid) {
-                                return true;
-                            }
-                            let universal_anger =
-                                world.level_info.load().game_rules.universal_anger;
-                            anger.is_angry_at_all_players(universal_anger)
-                        },
-                    ),
-                )),
-            );
-
-            // Vanilla `ZombifiedPiglin.java:77`: `ResetUniversalAngerTargetGoal(this, true)`.
-            target_selector.add_goal(3, ResetUniversalAngerTargetGoal::new(true));
+            // Vanilla `ZombifiedPiglin.java:76-77`: a player only while holding a grudge, which
+            // re-acquires them after the melee target is lost, plus the universal-anger reset.
+            apply_targets(&mut target_selector, &mob_arc.mob_entity, 2, 3, true);
         };
 
         mob_arc
     }
 
     /// Vanilla `ZombifiedPiglin.java:98-108`: a transient +0.05 movement speed modifier held
-    /// exactly while angry. The `!isBaby()` guard is dropped because Pumpkin models no baby
-    /// zombie variants at all, so every zombified piglin is an adult here.
+    /// exactly while angry. A baby never gains it.
     fn update_attacking_speed(&self) {
         let living = &self.mob_entity.living_entity;
 
-        if self.persistent_anger.is_angry() {
-            if !self.speed_boosted.swap(true, Relaxed) {
+        if self.is_angry() {
+            if living.entity.age.load(Relaxed) >= 0 && !self.speed_boosted.swap(true, Relaxed) {
                 living.update_attribute(&Attributes::MOVEMENT_SPEED, |inst| {
                     inst.add_or_replace_modifier(Modifier {
                         id: SPEED_MODIFIER_ATTACKING_ID.to_string(),
@@ -180,26 +148,6 @@ impl ZombifiedPiglinEntity {
         }
     }
 
-    /// Vanilla `NeutralMob.updatePersistentAnger` (`NeutralMob.java:58-89`) as called with
-    /// `stayAngryIfTargetPresent = true` (`ZombifiedPiglin.java:110`): while a target is present
-    /// the grudge target is (re)adopted and the timer is resampled *every* tick, so the countdown
-    /// only begins once the target is lost. Vanilla's extra early-clear branches (grudge target
-    /// gone creative/spectator/peaceful, or a dead `Mob` target) are not modelled; timer expiry is
-    /// handled by `PersistentAnger::tick`.
-    fn update_persistent_anger(&self) {
-        let target = self
-            .mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(target) = target {
-            self.persistent_anger
-                .set_angry_at(Some(target.get_entity().entity_uuid));
-            self.persistent_anger.start_timer();
-        }
-    }
-
     /// Vanilla `ZombifiedPiglin.java:127-137`: every 4-6 seconds, if the current target is in
     /// line of sight, spread it to the pack.
     fn maybe_alert_others(&self, target: &Arc<dyn EntityBase>) {
@@ -225,77 +173,39 @@ impl ZombifiedPiglinEntity {
         self.mob_entity.has_line_of_sight(target.as_ref())
     }
 
-    /// Vanilla `ZombifiedPiglin.java:139-149`: hand this piglin's target to every other
-    /// zombified piglin that has no target of its own, inside a box inflated by follow range
-    /// horizontally but only `ALERT_RANGE_Y` vertically.
-    ///
-    /// Scope reductions: `get_nearby_entities` is a sphere, so the circumscribing sphere is
-    /// queried and the box bounds are re-applied per candidate. Vanilla's `!isAlliedTo(target)`
-    /// filter is dropped because Pumpkin models no entity teams.
+    /// Vanilla `ZombifiedPiglin.alertOthers` (`ZombifiedPiglin.java:139-149`): hand this piglin's
+    /// target to every nearby zombified piglin that has none of its own.
     fn alert_others(&self, target: &Arc<dyn EntityBase>) {
-        let entity = &self.mob_entity.living_entity.entity;
-        let world = entity.world.load();
-        let pos = entity.pos.load();
-        let within = self
-            .mob_entity
-            .living_entity
-            .get_attribute_value(&Attributes::FOLLOW_RANGE);
-        let search_radius = within.hypot(ALERT_RANGE_Y);
-
-        for nearby in world.get_nearby_entities(pos, search_radius).into_values() {
-            let other = nearby.get_entity();
-            if other.entity_id == entity.entity_id || other.entity_type != entity.entity_type {
-                continue;
-            }
-
-            let other_pos = other.pos.load();
-            if (other_pos.y - pos.y).abs() > ALERT_RANGE_Y {
-                continue;
-            }
-            if (other_pos.x - pos.x).abs() > within || (other_pos.z - pos.z).abs() > within {
-                continue;
-            }
-
-            let Some(other_mob) = nearby.get_mob() else {
+        for other in goal_utils::nearby_same_type(self) {
+            let Some(other_mob) = other.get_mob() else {
                 continue;
             };
-            if other_mob
-                .get_mob_entity()
-                .target
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some()
+            if other_mob.get_mob_entity().get_target().is_none()
+                && !other.is_allied_to(target.as_ref())
             {
-                continue;
+                other_mob.set_mob_target(Some(target.clone()));
             }
-            other_mob.set_mob_target(Some(target.clone()));
         }
+    }
+}
+
+impl NeutralMob for ZombifiedPiglinEntity {
+    fn get_neutral_data(&self) -> &NeutralData {
+        &self.neutral_data
+    }
+
+    fn updates_anger_in_ai_step(&self) -> bool {
+        true
     }
 }
 
 impl NBTStorage for ZombifiedPiglinEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
-        self.persistent_anger.write_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.write_anger_nbt(nbt);
     }
 
     fn read_nbt_non_mut(&self, nbt: &NbtCompound) {
-        self.persistent_anger.read_nbt(
-            nbt,
-            self.mob_entity
-                .living_entity
-                .entity
-                .world
-                .load()
-                .get_world_age(),
-        );
+        self.read_anger_nbt(nbt);
     }
 }
 
@@ -304,22 +214,27 @@ impl Mob for ZombifiedPiglinEntity {
         &self.mob_entity
     }
 
-    fn persistent_anger(&self) -> Option<&PersistentAnger> {
-        Some(&self.persistent_anger)
+    fn spawn_as_baby(&self) -> bool {
+        self.mob_entity.set_baby_by_age();
+        true
+    }
+
+    fn as_neutral(&self) -> Option<&dyn NeutralMob> {
+        Some(self)
     }
 
     /// Vanilla `ZombifiedPiglin.isPreventingPlayerRest` (`ZombifiedPiglin.java:240-242`):
     /// only an angry piglin targeting this player, or angry under universal anger, blocks sleep.
     fn is_preventing_player_rest(&self, player_uuid: uuid::Uuid, universal_anger: bool) -> bool {
-        self.persistent_anger.is_angry_at(player_uuid)
-            || self
-                .persistent_anger
-                .is_angry_at_all_players(universal_anger)
+        self.get_persistent_anger_target().map_or_else(
+            || universal_anger && self.is_angry(),
+            |angry_at| angry_at == player_uuid,
+        )
     }
 
     /// Vanilla `ZombifiedPiglin.getAmbientSound` (`ZombifiedPiglin.java:224-227`).
     fn get_ambient_sound(&self) -> Option<Sound> {
-        Some(if self.persistent_anger.is_angry() {
+        Some(if self.is_angry() {
             Sound::EntityZombifiedPiglinAngry
         } else {
             Sound::EntityZombifiedPiglinAmbient
@@ -351,7 +266,6 @@ impl Mob for ZombifiedPiglinEntity {
 
     /// Mirrors `ZombifiedPiglin.customServerAiStep` (`ZombifiedPiglin.java:98-116`), in order.
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        self.persistent_anger.tick();
         self.update_attacking_speed();
         self.update_persistent_anger();
 

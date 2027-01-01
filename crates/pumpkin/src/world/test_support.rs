@@ -94,7 +94,8 @@ pub async fn test_server() -> (TempDir, Arc<Server>, Arc<World>) {
         },
         vanilla_data,
     )
-    .await;
+    .await
+    .expect("a new server");
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
     for x in -1..=1 {
         for z in -1..=1 {
@@ -138,6 +139,7 @@ pub async fn absent_player(world: &Arc<World>, name: &str) -> Player {
         address,
         0,
         PacketRateLimiter::new(false, 0.0, 0.0),
+        world.server.clone(),
     );
     let profile = GameProfile {
         id: Uuid::new_v4(),

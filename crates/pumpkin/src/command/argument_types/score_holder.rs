@@ -1,47 +1,101 @@
-use pumpkin_data::translation;
-
-use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
-use crate::command::argument_types::entity::{EntityArgumentType, NO_ENTITIES_ERROR_TYPE};
-use crate::command::argument_types::entity_selector::EntitySelector;
-use crate::command::argument_types::entity_selector::parser::EntitySelectorParserSuggestions;
-use crate::command::context::command_context::CommandContext;
-use crate::command::context::command_source::CommandSource;
-use crate::command::errors::command_syntax_error::CommandSyntaxError;
-use crate::command::errors::error_types::CommandErrorType;
-use crate::command::string_reader::StringReader;
-use crate::command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
+use crate::command::{
+    CommandSource,
+    argument_types::argument_type::{ArgumentType, JavaClientArgumentType},
+    argument_types::entity::{
+        ENTITY_SELECTOR_PERMISSION, NO_ENTITIES_ERROR_TYPE, NOT_SINGLE_ENTITY_ERROR_TYPE,
+    },
+    argument_types::entity_selector::EntitySelector,
+    argument_types::entity_selector::parser::EntitySelectorParser,
+    context::command_context::CommandContext,
+    errors::command_syntax_error::CommandSyntaxError,
+    errors::error_types::CommandErrorType,
+    string_reader::StringReader,
+    suggestion::suggestions::{Suggestions, SuggestionsBuilder},
+};
 use crate::entity::EntityBase;
+use pumpkin_data::translation;
+use pumpkin_util::text::TextComponent;
+use rustc_hash::FxHashSet;
+use uuid::Uuid;
 
-/// A [`CommandErrorType`] to tell that `*` stands for nobody here.
-pub const NO_SCORE_HOLDERS_ERROR_TYPE: CommandErrorType<0> = CommandErrorType::new(
+const NO_WILDCARD_RESULTS: CommandErrorType<0> = CommandErrorType::new(
     translation::java::ARGUMENT_SCOREHOLDER_EMPTY,
     translation::java::ARGUMENT_SCOREHOLDER_EMPTY,
 );
 
-/// Who a score belongs to: the entities of a selector, or any name, which does not need to be a
-/// player's (`#timer`).
-pub enum ScoreHolders {
-    Selector(Box<EntitySelector>),
-    Wildcard,
+/// A parsed score-holder name, entity selector, or wildcard.
+pub enum ScoreHolder {
     Name(String),
+    Selector(Box<EntitySelector>),
+    /// Every holder already tracked by the scoreboard, written as `*`.
+    Wildcard,
 }
 
-/// Vanilla `ScoreHolderArgument`.
+/// A resolved holder's storage key and its user-facing name.
+pub struct ResolvedScoreHolder {
+    pub name: String,
+    pub display_name: TextComponent,
+}
+
+impl ResolvedScoreHolder {
+    fn named(name: String) -> Self {
+        Self {
+            display_name: TextComponent::text(name.clone()),
+            name,
+        }
+    }
+
+    fn entity(entity: &dyn EntityBase) -> Self {
+        Self {
+            name: entity.get_scoreboard_name(),
+            display_name: entity.get_display_name(),
+        }
+    }
+
+    /// Named online players and UUIDs retain entity feedback; offline names stay literal.
+    fn resolve_name(source: &CommandSource, name: &str) -> Vec<Self> {
+        if !name.starts_with('#')
+            && let Some(server) = source.server.as_ref()
+        {
+            if let Ok(uuid) = Uuid::parse_str(name) {
+                let entities: Vec<Self> = server
+                    .worlds
+                    .load()
+                    .iter()
+                    .filter_map(|world| {
+                        world
+                            .get_entity_by_uuid(uuid)
+                            .map(|entity| Self::entity(entity.as_ref()))
+                            .or_else(|| {
+                                world
+                                    .get_player_by_uuid(uuid)
+                                    .map(|player| Self::entity(player.as_ref()))
+                            })
+                    })
+                    .collect();
+                if !entities.is_empty() {
+                    return entities;
+                }
+            } else if let Some(player) = server.get_player_by_name(name) {
+                return vec![Self::entity(player.as_ref())];
+            }
+        }
+        vec![Self::named(name.to_string())]
+    }
+}
+
+/// Parses one or multiple scoreboard holders, including fake names and selectors.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ScoreHolderArgumentType {
     Single,
+    Multiple,
 }
 
 impl ArgumentType<CommandSource> for ScoreHolderArgumentType {
-    type Item = ScoreHolders;
+    type Item = ScoreHolder;
 
     fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {
-        if reader.peek() == Some('@') {
-            return EntityArgumentType::Entity
-                .parse(reader)
-                .map(|selector| ScoreHolders::Selector(Box::new(selector)));
-        }
-        Ok(Self::parse_name(reader))
+        self.parse_with_allow_selectors(reader, true)
     }
 
     fn parse_with_source(
@@ -49,21 +103,17 @@ impl ArgumentType<CommandSource> for ScoreHolderArgumentType {
         reader: &mut StringReader,
         source: &CommandSource,
     ) -> Result<Self::Item, CommandSyntaxError> {
-        if reader.peek() == Some('@') {
-            return EntityArgumentType::Entity
-                .parse_with_source(reader, source)
-                .map(|selector| ScoreHolders::Selector(Box::new(selector)));
-        }
-        Ok(Self::parse_name(reader))
+        self.parse_with_allow_selectors(reader, source.has_permission(ENTITY_SELECTOR_PERMISSION))
     }
 
     fn client_side_parser(&'_ self) -> JavaClientArgumentType {
-        // Bit 0 allows several holders.
-        JavaClientArgumentType::ScoreHolder { flags: 0 }
-    }
-
-    fn examples(&self) -> Vec<String> {
-        examples!("Player", "0123", "*", "@e")
+        JavaClientArgumentType::ScoreHolder {
+            flags: if *self == Self::Multiple {
+                JavaClientArgumentType::SCORE_HOLDER_FLAG_ALLOW_MULTIPLE
+            } else {
+                0
+            },
+        }
     }
 
     fn list_suggestions(
@@ -71,85 +121,187 @@ impl ArgumentType<CommandSource> for ScoreHolderArgumentType {
         context: &CommandContext,
         builder: SuggestionsBuilder,
     ) -> Suggestions {
-        EntitySelectorParserSuggestions::list_suggestions(context, &builder)
+        let mut reader = StringReader::new(builder.input.clone());
+        reader.set_cursor(builder.start);
+        let mut parser = EntitySelectorParser::new(
+            &mut reader,
+            context.source.has_permission(ENTITY_SELECTOR_PERMISSION),
+        );
+        let _ = parser.parse();
+        parser.fill_suggestions(&builder, |mut suggestions| {
+            for player in context.server().get_all_players() {
+                suggestions = suggestions.filter_and_suggest_one(player.gameprofile.name.clone());
+            }
+            suggestions
+        })
+    }
+
+    fn examples(&self) -> Vec<String> {
+        examples!("detectGen", "#temp", "$x", "*", "@s")
     }
 }
 
 impl ScoreHolderArgumentType {
-    fn parse_name(reader: &mut StringReader) -> ScoreHolders {
-        let mut name = String::new();
-        while let Some(c) = reader.peek().filter(|c| *c != ' ') {
-            name.push(c);
+    fn parse_with_allow_selectors(
+        self,
+        reader: &mut StringReader,
+        allow_selectors: bool,
+    ) -> Result<ScoreHolder, CommandSyntaxError> {
+        let start = reader.cursor();
+        if reader.peek() == Some('@') {
+            let selector =
+                EntitySelectorParser::new(reader, allow_selectors).parse_and_consume()?;
+            if self == Self::Single && selector.max_selected > 1 {
+                return Err(NOT_SINGLE_ENTITY_ERROR_TYPE.create(reader));
+            }
+            return Ok(ScoreHolder::Selector(Box::new(selector)));
+        }
+
+        while reader.peek().is_some_and(|c| c != ' ') {
             reader.skip();
         }
-        if name == "*" {
-            ScoreHolders::Wildcard
-        } else {
-            ScoreHolders::Name(name)
+        let name = &reader.string()[start..reader.cursor()];
+        match name {
+            "" => Err(NO_ENTITIES_ERROR_TYPE.create(reader)),
+            "*" => Ok(ScoreHolder::Wildcard),
+            _ => Ok(ScoreHolder::Name(name.to_string())),
         }
     }
 
-    /// The name a single holder's scores are stored under.
-    pub fn get_name(context: &CommandContext, name: &str) -> Result<String, CommandSyntaxError> {
-        match context.get_argument::<ScoreHolders>(name)? {
-            ScoreHolders::Selector(selector) => selector
+    /// Resolves holders without losing entity display names used in feedback.
+    pub fn get_score_holders(
+        context: &CommandContext,
+        name: &str,
+    ) -> Result<Vec<ResolvedScoreHolder>, CommandSyntaxError> {
+        let holders = match context.get_argument::<ScoreHolder>(name)? {
+            ScoreHolder::Name(name) => {
+                ResolvedScoreHolder::resolve_name(context.source.as_ref(), name)
+            }
+            ScoreHolder::Selector(selector) => selector
                 .find_entities(context.source.as_ref())?
-                .first()
-                .map(|entity| scoreboard_name(entity.as_ref()))
-                .ok_or_else(|| NO_ENTITIES_ERROR_TYPE.create_without_context()),
-            ScoreHolders::Wildcard => Err(NO_SCORE_HOLDERS_ERROR_TYPE.create_without_context()),
-            ScoreHolders::Name(name) if name.starts_with('#') => Ok(name.clone()),
-            ScoreHolders::Name(name) => Ok(uuid::Uuid::parse_str(name)
-                .map_or_else(
-                    |_| {
-                        let player = context.server().get_player_by_name(name)?;
-                        Some(player.gameprofile.name.clone())
-                    },
-                    |uuid| {
-                        let entity = context.server().get_entity_by_uuid(uuid)?;
-                        Some(scoreboard_name(entity.as_ref()))
-                    },
-                )
-                .unwrap_or_else(|| name.clone())),
+                .into_iter()
+                .map(|entity| ResolvedScoreHolder::entity(entity.as_ref()))
+                .collect(),
+            ScoreHolder::Wildcard => {
+                let scoreboard = context
+                    .world()
+                    .scoreboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut names: Vec<String> = Vec::new();
+                let mut seen = FxHashSet::default();
+                for objective_scores in scoreboard.get_scores().values() {
+                    for holder in objective_scores.keys() {
+                        if seen.insert(holder) {
+                            names.push(holder.clone());
+                        }
+                    }
+                }
+                if names.is_empty() {
+                    return Err(NO_WILDCARD_RESULTS.create_without_context());
+                }
+                names.into_iter().map(ResolvedScoreHolder::named).collect()
+            }
+        };
+        if holders.is_empty() {
+            return Err(NO_ENTITIES_ERROR_TYPE.create_without_context());
         }
+        Ok(holders)
     }
-}
 
-/// `Entity.getScoreboardName`
-fn scoreboard_name(entity: &dyn EntityBase) -> String {
-    entity.get_player().map_or_else(
-        || entity.get_entity().entity_uuid.to_string(),
-        |player| player.gameprofile.name.clone(),
-    )
+    /// Resolves a single score holder; wildcards are not accepted.
+    pub fn get_score_holder(
+        context: &CommandContext,
+        name: &str,
+    ) -> Result<ResolvedScoreHolder, CommandSyntaxError> {
+        if matches!(
+            context.get_argument::<ScoreHolder>(name)?,
+            ScoreHolder::Wildcard
+        ) {
+            return Err(NO_WILDCARD_RESULTS.create_without_context());
+        }
+        let mut holders = Self::get_score_holders(context, name)?;
+        Ok(holders.remove(0))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ScoreHolderArgumentType, ScoreHolders};
-    use crate::command::argument_types::argument_type::ArgumentType;
-    use crate::command::string_reader::StringReader;
+    use super::*;
 
     #[test]
-    fn a_name_ends_at_the_next_space() {
-        for name in ["#timer", "$a.b", "%x/y:z", "Player"] {
+    fn literal_names_parse_as_names() {
+        for name in [
+            "detectGen",
+            "#temp",
+            "$x",
+            "map:counter",
+            "*suffix",
+            "日本語",
+        ] {
             let input = format!("{name} objective");
             let mut reader = StringReader::new(&input);
-            let holder = ScoreHolderArgumentType::Single.parse(&mut reader);
-            assert!(matches!(holder, Ok(ScoreHolders::Name(parsed)) if parsed == name));
-            assert_eq!(reader.peek(), Some(' '));
+            let Ok(ScoreHolder::Name(actual)) =
+                ScoreHolderArgumentType::Multiple.parse(&mut reader)
+            else {
+                panic!("{name} must parse as a holder name");
+            };
+            assert_eq!(actual, name);
+            assert_eq!(reader.remaining_part(), " objective");
         }
     }
 
     #[test]
-    fn a_single_holder_rejects_a_selector_for_several() {
-        let parse = |input| ScoreHolderArgumentType::Single.parse(&mut StringReader::new(input));
-        assert!(parse("@e").is_err());
-        assert!(parse("@a").is_err());
-        assert!(matches!(parse("@s"), Ok(ScoreHolders::Selector(_))));
+    fn a_star_parses_as_the_wildcard() {
+        let mut reader = StringReader::new("*");
         assert!(matches!(
-            parse("@e[limit=1]"),
-            Ok(ScoreHolders::Selector(_))
+            ScoreHolderArgumentType::Multiple.parse(&mut reader),
+            Ok(ScoreHolder::Wildcard)
         ));
-        assert!(matches!(parse("*"), Ok(ScoreHolders::Wildcard)));
+        assert_eq!(reader.remaining_length(), 0);
+    }
+
+    #[test]
+    fn selectors_parse_as_selectors() {
+        let mut reader = StringReader::new("@s");
+        assert!(matches!(
+            ScoreHolderArgumentType::Multiple.parse(&mut reader),
+            Ok(ScoreHolder::Selector(_))
+        ));
+    }
+
+    #[test]
+    fn single_holder_rejects_selectors_that_can_select_multiple_entities() {
+        for selector in ["@a", "@e", "@p[limit=2]"] {
+            let mut reader = StringReader::new(selector);
+            let error = ScoreHolderArgumentType::Single
+                .parse(&mut reader)
+                .err()
+                .unwrap();
+            assert!(error.is(&NOT_SINGLE_ENTITY_ERROR_TYPE));
+            assert_eq!(reader.cursor(), selector.len());
+        }
+        for selector in ["@s", "@p", "@e[limit=1]", "#temp"] {
+            assert!(
+                ScoreHolderArgumentType::Single
+                    .parse(&mut StringReader::new(selector))
+                    .is_ok()
+            );
+        }
+        assert!(matches!(
+            ScoreHolderArgumentType::Single.client_side_parser(),
+            JavaClientArgumentType::ScoreHolder { flags: 0 }
+        ));
+    }
+
+    #[test]
+    fn empty_input_is_not_a_holder_name() {
+        for input in ["", " objective"] {
+            assert!(
+                ScoreHolderArgumentType::Multiple
+                    .parse(&mut StringReader::new(input))
+                    .is_err()
+            );
+        }
     }
 }

@@ -111,7 +111,7 @@ impl ZombieEntityBase {
             goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
 
             // `Zombie.java:124` calls `setAlertOthers(ZombifiedPiglin.class)` on this goal.
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alert_others()));
+            target_selector.add_goal(1, Box::new(RevengeGoal::new(true).alerting_others()));
             target_selector.add_goal(
                 2,
                 ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true),
@@ -297,6 +297,11 @@ impl NBTStorage for ZombieEntityBase {
 impl Mob for ZombieEntityBase {
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn spawn_as_baby(&self) -> bool {
+        self.set_baby(true);
+        true
     }
 
     /// Adds `Zombie::finalizeSpawn`'s baby roll (`Zombie.java:463-469`) and `handleAttributes`

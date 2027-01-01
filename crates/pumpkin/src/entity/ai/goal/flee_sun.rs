@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use super::{Controls, Goal};
 use crate::entity::ai::pathfinder::NavigatorGoal;
 use crate::entity::mob::Mob;
+use crate::entity::mob::sun_burn;
 use pumpkin_util::math::vector3::Vector3;
 use rand::RngExt;
 
@@ -126,13 +127,11 @@ impl Goal for FleeSunGoal {
             return false;
         }
 
-        // Cannot have head armor (which protects from sun)
-        if let Ok(eq) = living.entity_equipment.try_lock() {
-            use pumpkin_data::data_component_impl::EquipmentSlot;
-            let head_item = eq.get(&EquipmentSlot::HEAD);
-            if !head_item.is_empty() {
-                return false;
-            }
+        // Cannot be protected from the sun (upstream's `sun_burn::is_protected`
+        // generalises the former hard-coded HEAD check via
+        // `Mob::sun_protection_slot`, which is HEAD for skeletons).
+        if sun_burn::is_protected(mob) {
+            return false;
         }
 
         // Try to find a shelter to flee to

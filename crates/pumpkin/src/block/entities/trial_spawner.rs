@@ -897,6 +897,13 @@ impl TrialSpawnerBlockEntity {
         entity
             .get_entity()
             .set_rotation(rand::random::<f32>() * 360.0, 0.0);
+        // TrialSpawner.java:215-218: finalized only when the entity compound is just the id.
+        if spawn_data
+            .get_compound("entity")
+            .is_none_or(|nbt| nbt.child_tags.len() <= 1)
+        {
+            crate::entity::mob::spawn::finalize_spawn(&entity, world, None);
+        }
         // TrialSpawner.java:220: trial spawner mobs never despawn.
         if let Some(mob) = entity.get_mob() {
             mob.set_persistence_required();
