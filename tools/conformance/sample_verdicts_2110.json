@@ -1,0 +1,106 @@
+{
+  "seed": 2110,
+  "n": 15,
+  "drawn_from": "conformance.pumpkin.json absent_workspace_wide, run of 2026-12-31 (probes: 18 groups passed; 1224 classes analysed / 9004 methods scored, strict 34.14%, loose 67.37%, 2938 absent_workspace_wide leads)",
+  "method": "each lead verified by reading the vanilla method in $VANILLA_DECOMPILE (26.2 decompiled) AND grepping the Rust side (mapped file first, then workspace-wide); no verdict is from memory",
+  "tally": {
+    "REAL_GAP": 1,
+    "RENAME": 0,
+    "INLINED": 9,
+    "DATA_MODELED": 2,
+    "CLIENT_ONLY": 3
+  },
+  "precision": "1/15 = 6.7% real gaps (n=15; Wilson 95% interval roughly 1-30%)",
+  "leads": [
+    {
+      "class": "ItemStack",
+      "method": "getBarColor",
+      "verdict": "CLIENT_ONLY",
+      "evidence": "ItemStack.java:520-522 delegates to Item.getBarColor(stack) (Item.java:227), which computes an HSV durability colour from maxDamage/damageValue. The server never sends a bar colour; the client renders the durability bar from the stack's damage/maxDamage, both present in Rust (crates/pumpkin-data/src/item_stack/mod.rs:327 get_max_damage, :338 get_damage). No bar-colour implementation exists in the workspace and none is needed server-side."
+    },
+    {
+      "class": "ChunkHolder",
+      "method": "broadcastChanges",
+      "verdict": "INLINED",
+      "evidence": "Vanilla ChunkHolder.java (server/level) sends a ClientboundLightUpdatePacket for changed light sections and broadcasts changed sections. Rust has no ChunkHolder.broadcastChanges (crates/pumpkin-world/src/chunk_system/chunk_holder.rs is only a target/current stage tracker), but the behaviour is inlined in crates/pumpkin/src/world/mod.rs:2130-2151, which comments 'Vanilla's ServerChunkCache sends a light update for the sections the light engine marked' and builds CLightUpdate::sections per player version group, plus broadcast_to_chunk at :2014/:2087."
+    },
+    {
+      "class": "Painting",
+      "method": "onSyncedDataUpdated",
+      "verdict": "INLINED",
+      "evidence": "Painting.java:57-62 calls super and, when DATA_PAINTING_VARIANT_ID changes, recalculateBoundingBox(). Rust painting.rs has no synced-data hook (init_data_tracker at :600 only sends PAINTING_VARIANT_ID metadata), but variant changes go through set_variant_with_dimensions (:528), which updates base_dimension/entity_dimension, and set_placement (:465) recalculates and stores the bounding box via calculate_bounding_box (:418). The hook is a metadata-sync path; the server sets the variant directly."
+    },
+    {
+      "class": "ConcretePowderBlock",
+      "method": "getDustColor",
+      "verdict": "DATA_MODELED",
+      "evidence": "ConcretePowderBlock.java:94-96 returns blockState.getMapColor(level, pos).col. The data is modelled in Rust: generated Block rows carry map_color: u8 (crates/pumpkin-data/src/generated/block.rs:85610+) and crates/pumpkin-data/src/generated/map_color.rs defines MapColor with a col: u32 per entry. No accessor fn exists, but the colour itself is generated data."
+    },
+    {
+      "class": "CropBlock",
+      "method": "getBaseSeedId",
+      "verdict": "INLINED",
+      "evidence": "CropBlock.java:164-170: getBaseSeedId() returns the crop's seed ItemLike (overridden per crop, e.g. CarrotBlock.java:27, PotatoBlock.java:27, BeetrootBlock.java:45) and getCloneItemStack uses it. Rust crates/pumpkin/src/block/blocks/plant/crop/mod.rs inlines the per-crop seed mapping in clone_seed_stack instead of a base-seed accessor."
+    },
+    {
+      "class": "EnchantmentHelper",
+      "method": "getRandomItemWith",
+      "verdict": "INLINED",
+      "evidence": "EnchantmentHelper.java:482-494 scans EquipmentSlot.VALUES for items matching a predicate whose enchantments have a given effect component. Its only vanilla caller is ExperienceOrb.repairPlayerItems (ExperienceOrb.java:299, REPAIR_WITH_XP / isDamaged). Rust inlines that sole use in crates/pumpkin/src/entity/player.rs:7520-7555 apply_mending_from_xp, which collects damaged MENDING items across hand/armor slots, picks one at random, and repairs with the vanilla XP charge formula; the generic helper is absent but no other caller exists."
+    },
+    {
+      "class": "Panda",
+      "method": "getRollAmount",
+      "verdict": "CLIENT_ONLY",
+      "evidence": "Panda.java:480-482 returns Mth.lerp(a, rollAmountO, rollAmount), a render-interpolation float. crates/pumpkin/src/entity/passive/panda.rs:183 documents that the sitAmount/onBackAmount/rollAmount interpolation floats are client-render-only, have no server-side caller, and are omitted."
+    },
+    {
+      "class": "BlockBehaviour",
+      "method": "getMaxHorizontalOffset",
+      "verdict": "DATA_MODELED",
+      "evidence": "BlockBehaviour.java:239-241 returns 0.25F; its only uses are the offsetType XZ/XYZ lambdas at :1247/:1256, which clamp seeded offsets to +/-maxHorizontalOffset. Rust models this per block: crates/pumpkin-data/src/blocks.rs:262 shape_offset_delta reads shape_offset().max_horizontal and clamps the seeded x/z offset to +/-max_horizontal (XZ/Xyz handling at :275+)."
+    },
+    {
+      "class": "Entity",
+      "method": "canSprint",
+      "verdict": "INLINED",
+      "evidence": "Entity.java:3903-3905 returns false; only Player.java:1969 and Camel.java:300 override it to true, and no caller of canSprint() exists anywhere in the 26.2 decompile. Rust models sprinting as the client-driven is_sprinting flag (crates/pumpkin/src/entity/mod.rs:4855, set_sprinting in player.rs:3154), so the predicate has no server behaviour to port."
+    },
+    {
+      "class": "DoubleBlockHalf",
+      "method": "getOtherHalf",
+      "verdict": "INLINED",
+      "evidence": "DoubleBlockHalf.java: getOtherHalf() returns LOWER for UPPER and vice versa. Rust has the generated enum (crates/pumpkin-data/src/generated/block.rs:579294, Upper/Lower, to_index/to_value) and inlines the flip at call sites, e.g. crates/pumpkin/src/block/blocks/doors.rs:59-60 (Upper => Lower, _ => Upper) and bed.rs other_half_pos handling. No standalone method exists or is needed."
+    },
+    {
+      "class": "ItemStack",
+      "method": "addToTooltip",
+      "verdict": "CLIENT_ONLY",
+      "evidence": "ItemStack.java:838-849 (DataComponentType overload) dispatches to the component's addToTooltip for client tooltip rendering; getTooltipLines is likewise client-side. Rust has no tooltip-line machinery (only TooltipDisplay component data), and the server never builds tooltip lines. Client-only rendering."
+    },
+    {
+      "class": "BlockItem",
+      "method": "setBlockEntityData",
+      "verdict": "INLINED",
+      "evidence": "BlockItem.java:206-214 sets/removes DataComponents.BLOCK_ENTITY_DATA from the item stack; its only caller is ServerGamePacketListenerImpl.addBlockDataToItem (:722) for creative pick-from-block. Rust inlines it in crates/pumpkin/src/net/java/play/pick_item.rs handle_pick_item_from_block: block_entity_data_component() replaces any existing BlockEntityData entry on the clone stack, with a comment citing BlockItem.setBlockEntityData. The BlockEntityDataImpl codec round-trips (crates/pumpkin-data/src/data_component_impl/block_entity.rs)."
+    },
+    {
+      "class": "DispenserBlockEntity",
+      "method": "getContainerSize",
+      "verdict": "INLINED",
+      "evidence": "DispenserBlockEntity.java:30-32 returns 9. Rust crates/pumpkin/src/block/entities/dispenser.rs:92 defines INVENTORY_SIZE: usize = 9, the items array is [ItemStack; Self::INVENTORY_SIZE] (:15), and the Inventory impl's fn size() (:126-128) returns Self::INVENTORY_SIZE. Renamed trait method, same constant."
+    },
+    {
+      "class": "Creaking",
+      "method": "fireImmune",
+      "verdict": "REAL_GAP",
+      "evidence": "Creaking.java:343-345 returns this.isHeartBound() || super.fireImmune(). Rust has is_heart_bound() (crates/pumpkin/src/entity/mob/creaking.rs:150) and a fire-immunity check in crates/pumpkin/src/entity/mod.rs:5404 using only entity_type.fire_immune || the per-instance fire_immune atomic, and the generated CREAKING EntityType has fire_immune: false (crates/pumpkin-data/src/generated/entity_type.rs:1560). Nothing wires heart-bound state into fire immunity, so a heart-bound creaking can burn/be fire-damaged, unlike vanilla."
+    },
+    {
+      "class": "ItemStack",
+      "method": "immutableComponents",
+      "verdict": "INLINED",
+      "evidence": "ItemStack.java:231-233 returns components.toImmutableMap() (or EMPTY). No vanilla caller of immutableComponents() exists in the decompile. Rust stores components as the patch: Vec<(DataComponent, Option<Box<dyn DataComponentImpl>>)> (crates/pumpkin-data/src/item_stack/mod.rs) and exposes them via get_data_component/has_data_component (:170+); there is no immutable-map type in the Rust idiom and no behaviour depends on one."
+    }
+  ]
+}
