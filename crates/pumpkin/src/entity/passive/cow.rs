@@ -267,7 +267,14 @@ impl Mob for CowEntity {
             return true;
         }
 
-        self.animal_interact(player, item_stack, Sound::EntityCowAmbient)
+        // Vanilla `Animal.mobInteract` plays the eating sound via
+        // `getAmbientSound()`, which for a cow resolves through `getSoundSet()`
+        // (Cow.java:107-109) -- the cow's sound variant, not always Classic.
+        self.animal_interact(
+            player,
+            item_stack,
+            self.get_sound_variant().ambient_sound(self.is_baby()),
+        )
     }
 
     /// Vanilla `Cow.getBreedOffspring` (Cow.java:68-77): the calf inherits one
