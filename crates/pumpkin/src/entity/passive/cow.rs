@@ -30,6 +30,9 @@ use crate::world::World;
 
 const TEMPT_ITEMS: &[&Item] = &[&Item::WHEAT];
 
+/// Vanilla `AbstractCow.registerGoals` (AbstractCow.java:42): `new PanicGoal(this, 2.0)`.
+const ESCAPE_DANGER_SPEED: f64 = 2.0;
+
 /// Represents a Cow, a common passive mob that provides milk, leather, and beef.
 ///
 /// Wiki: <https://minecraft.wiki/w/Cow>
@@ -76,7 +79,7 @@ impl CowEntity {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(1, EscapeDangerGoal::new(1.4));
+            goal_selector.add_goal(1, EscapeDangerGoal::new(ESCAPE_DANGER_SPEED));
             goal_selector.add_goal(2, BreedGoal::new(1.0));
             goal_selector.add_goal(3, Box::new(TemptGoal::new(1.25, TEMPT_ITEMS, false)));
             goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.25)));
@@ -285,5 +288,17 @@ impl Mob for CowEntity {
         }
 
         Some(baby)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ESCAPE_DANGER_SPEED;
+
+    #[test]
+    fn escape_danger_speed_matches_vanilla_panic_goal() {
+        // Vanilla `AbstractCow.registerGoals` (AbstractCow.java:42) uses
+        // `new PanicGoal(this, 2.0)`; 1.4 is the chicken's speed, not the cow's.
+        assert_eq!(ESCAPE_DANGER_SPEED, 2.0);
     }
 }
