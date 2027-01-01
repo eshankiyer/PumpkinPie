@@ -384,6 +384,22 @@ pub struct VillagerEntity {
     pub sensor_tick: AtomicI32,
 }
 
+/// A datapack trade set takes precedence over the built-in one, but only
+/// when it actually resolved to usable trades: a `Some` with an empty
+/// `trades` list (e.g. every referenced trade id/tag missed) must fall
+/// back to the built-in set instead of emptying the tier. Mirrors
+/// `select_wandering_trader_trade_set`.
+fn select_villager_trade_set(
+    datapack: Option<crate::data::datapack::trade_loader::DynamicVillagerTradeSet>,
+    built_in: Option<pumpkin_data::villager::VillagerTradeSet>,
+) -> Option<crate::data::datapack::trade_loader::DynamicVillagerTradeSet> {
+    datapack
+        .filter(|trade_set| !trade_set.trades.is_empty())
+        .or_else(|| {
+            built_in.map(crate::data::datapack::trade_loader::DynamicVillagerTradeSet::from)
+        })
+}
+
 impl VillagerEntity {
     fn bedrock_metadata(data: VillagerData, xp: i32) -> SyncedActorDataList {
         const PROFESSIONS: [i32; 15] = [0, 8, 11, 6, 7, 1, 2, 4, 12, 5, 13, 14, 3, 10, 9];
@@ -798,7 +814,6 @@ impl VillagerEntity {
     }
 
     pub fn add_trades(&self, profession: VillagerProfession, level: i32) {
-        use crate::data::datapack::trade_loader::DynamicVillagerTradeSet;
         use rand::{RngExt, SeedableRng, rngs::StdRng};
 
         let villager_type = self
@@ -811,22 +826,19 @@ impl VillagerEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        let trade_set = self
-            .get_entity()
-            .world
-            .load()
-            .server
-            .upgrade()
-            .and_then(|server| {
-                server
-                    .datapack_manager
-                    .get_villager_trade_set(profession.to_name(), level)
-            })
-            .or_else(|| {
-                profession
-                    .trade_set(level)
-                    .map(DynamicVillagerTradeSet::from)
-            });
+        let trade_set = select_villager_trade_set(
+            self.get_entity()
+                .world
+                .load()
+                .server
+                .upgrade()
+                .and_then(|server| {
+                    server
+                        .datapack_manager
+                        .get_villager_trade_set(profession.to_name(), level)
+                }),
+            profession.trade_set(level),
+        );
 
         if let Some(trade_set) = trade_set {
             let mut rng = StdRng::from_rng(&mut rand::rng());
@@ -3665,6 +3677,55 @@ mod tests {
                 trade.wants.item == &Item::COAL && trade.gives.item == &Item::EMERALD
             }));
         }
+    }
+
+    #[test]
+    fn empty_datapack_trade_set_falls_back_to_built_in() {
+        use crate::data::datapack::trade_loader::DynamicVillagerTradeSet;
+
+        let built_in = VillagerProfession::Librarian.trade_set(1).unwrap();
+        let empty_datapack = DynamicVillagerTradeSet {
+            trades: Vec::new(),
+            amount: 2,
+        };
+
+        // A datapack set that resolved to no trades must not suppress the
+        // built-in fallback (the pre-merge behaviour).
+        let selected = select_villager_trade_set(Some(empty_datapack), Some(built_in)).unwrap();
+        assert_eq!(selected.amount, 2);
+        assert!(!selected.trades.is_empty());
+
+        // A missing datapack set falls back the same way.
+        let selected =
+            select_villager_trade_set(None, VillagerProfession::Librarian.trade_set(1)).unwrap();
+        assert!(!selected.trades.is_empty());
+
+        // A datapack set with usable trades still takes precedence.
+        let datapack = DynamicVillagerTradeSet {
+            trades: vec![
+                crate::data::datapack::trade_loader::DynamicVillagerTrade::from(
+                    &VillagerProfession::Librarian.trade_set(1).unwrap().trades[0],
+                ),
+            ],
+            amount: 1,
+        };
+        let selected =
+            select_villager_trade_set(Some(datapack), VillagerProfession::Librarian.trade_set(1))
+                .unwrap();
+        assert_eq!(selected.amount, 1);
+        assert_eq!(selected.trades.len(), 1);
+
+        // No usable trades anywhere stays empty.
+        assert!(
+            select_villager_trade_set(
+                Some(DynamicVillagerTradeSet {
+                    trades: Vec::new(),
+                    amount: 2,
+                }),
+                None,
+            )
+            .is_none()
+        );
     }
 
     #[test]
