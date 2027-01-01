@@ -44,9 +44,10 @@ const fn stroll_goal() -> WanderAroundGoal {
     WanderAroundGoal::new_water_avoiding(1.0)
 }
 
-/// Sentinel meaning "no color rolled yet" -- `mob_init_data_tracker` rolls a biome-based color
-/// the first time it sees this; NBT restore always writes an in-range color first, so a
-/// freshly-loaded sheep never observes this value.
+/// Sentinel meaning "no color rolled yet" -- `finalize_spawn` rolls a biome-based color the
+/// first time it sees this (vanilla `Sheep.finalizeSpawn`), and `mob_init_data_tracker` rolls
+/// as a fallback for spawns that never finalize. NBT restore always writes an in-range color
+/// first, so a freshly-loaded sheep never observes this value.
 const COLOR_UNSET: u8 = 0xFF;
 
 /// Vanilla `SheepColorSpawnRules.getSheepColor`: biome-tag-gated weighted color table used at
@@ -222,6 +223,16 @@ impl SheepEntity {
         self.set_packed_and_sync(byte);
     }
 
+    /// Rolls a biome-based color only while the `COLOR_UNSET` sentinel is still held, so a
+    /// color already settled by NBT restore, an egg component, or `create_offspring` is kept.
+    fn roll_color_if_unset(&self, world: &Arc<World>) {
+        if self.get_packed_byte() == COLOR_UNSET {
+            let pos = self.mob_entity.living_entity.entity.block_pos.load();
+            let color = get_random_sheep_color(world.get_biome(&pos));
+            self.set_packed_and_sync(color & 0x0F);
+        }
+    }
+
     /// Vanilla `Sheep.readyForShearing`: `!isSheared() && !isBaby()`.
     pub fn ready_for_shearing(&self) -> bool {
         !self.is_sheared()
@@ -392,17 +403,30 @@ impl Mob for SheepEntity {
         }
     }
 
+    /// Vanilla `Sheep.finalizeSpawn` (`Sheep.java:301-306`): pick the wool color before the
+    /// mob enters the world, so a spawn egg's `entity_data` (applied after finalizing, in
+    /// `prepare_egg_mob`) merges over a real color instead of over the `COLOR_UNSET`
+    /// sentinel, whose raw byte `write_nbt` would otherwise serialize as Color 15 /
+    /// Sheared. A color already settled (e.g. by `create_offspring`) is kept.
+    fn finalize_spawn(
+        &self,
+        world: &Arc<World>,
+        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
+    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
+        self.roll_color_if_unset(world);
+        self.mob_entity.finalize_spawn_base();
+        group_data
+    }
+
     fn mob_init_data_tracker(&self) {
         let entity = &self.mob_entity.living_entity.entity;
 
-        if self.color_and_sheared.load(Ordering::Relaxed) == COLOR_UNSET {
-            let world = entity.world.load();
-            let pos = entity.block_pos.load();
-            let color = get_random_sheep_color(world.get_biome(&pos));
-            self.set_packed_and_sync(color & 0x0F);
-        } else {
-            // NBT restore already loaded a valid color; just resend it so the client has
-            // the up-to-date tracked value.
+        // Fallback for spawns that never finalized: roll only if still unset. Otherwise
+        // just resend the settled color so the client has the up-to-date tracked value.
+        let was_unset = self.get_packed_byte() == COLOR_UNSET;
+        let world = entity.world.load();
+        self.roll_color_if_unset(&world);
+        if !was_unset {
             self.set_packed_and_sync(self.get_packed_byte());
         }
 
@@ -592,5 +616,61 @@ mod stroll_goal_tests {
         // Vanilla `Sheep.registerGoals` (1.21.4, Sheep.java:91):
         // `this.goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 1.0));`
         assert!(stroll_goal().avoids_water());
+    }
+}
+
+#[cfg(test)]
+mod finalize_spawn_tests {
+    use std::sync::Arc;
+
+    use pumpkin_data::entity::EntityType;
+    use pumpkin_util::math::vector3::Vector3;
+
+    use super::{COLOR_UNSET, DyeColor, SheepEntity};
+    use crate::entity::mob::Mob;
+    use crate::entity::{Entity, NBTStorage};
+    use crate::world::test_support::test_server;
+
+    fn make_sheep(world: &Arc<crate::world::World>) -> Arc<SheepEntity> {
+        SheepEntity::new(Entity::new(
+            world.clone(),
+            Vector3::new(0.5, 64.0, 0.5),
+            &EntityType::SHEEP,
+        ))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn finalize_spawn_rolls_color_before_nbt_round_trip() {
+        let (_directory, _server, world) = test_server().await;
+        let sheep = make_sheep(&world);
+        assert_eq!(sheep.get_packed_byte(), COLOR_UNSET);
+
+        // `prepare_egg_mob` finalizes before applying `entity_data`, whose write -> merge ->
+        // read round-trip must see a real color, not the sentinel's Color 15 / Sheared.
+        Mob::finalize_spawn(&*sheep, &world, None);
+        assert_ne!(sheep.get_packed_byte(), COLOR_UNSET);
+        assert!(!sheep.is_sheared());
+
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        NBTStorage::write_nbt(&*sheep, &mut nbt);
+        assert_eq!(nbt.get_byte("Color"), Some(sheep.get_color() as i8));
+        assert_eq!(nbt.get_bool("Sheared"), Some(false));
+
+        let loaded = make_sheep(&world);
+        loaded.read_nbt_non_mut(&nbt);
+        assert_eq!(loaded.get_color(), sheep.get_color());
+        assert!(!loaded.is_sheared());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn finalize_spawn_keeps_a_color_already_set() {
+        let (_directory, _server, world) = test_server().await;
+        let sheep = make_sheep(&world);
+        // As `create_offspring` colors a lamb before it is spawned.
+        sheep.set_color(DyeColor::Red.id());
+
+        Mob::finalize_spawn(&*sheep, &world, None);
+        assert_eq!(sheep.get_color(), DyeColor::Red.id());
+        assert!(!sheep.is_sheared());
     }
 }
