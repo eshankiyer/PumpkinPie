@@ -1,5 +1,6 @@
 use std::{borrow::Cow, vec};
 
+use pumpkin_nbt::compound::NbtCompound;
 use serde::{Deserialize, Serialize};
 
 use super::{TextComponent, TextComponentBase};
@@ -34,6 +35,37 @@ pub enum HoverEvent {
 }
 
 impl HoverEvent {
+    /// Reads a `hover_event` compound, or `None` if the action is unknown or incomplete.
+    pub(super) fn from_nbt(compound: &NbtCompound) -> Option<Self> {
+        let id = || {
+            compound
+                .get_string("id")
+                .map(|id| Cow::Owned(id.to_string()))
+        };
+        Some(match compound.get_string("action")? {
+            "show_text" => Self::ShowText {
+                value: TextComponentBase::list_from_nbt_tag(compound.get("value")?)?,
+            },
+            "show_item" => Self::ShowItem {
+                id: id()?,
+                count: compound.get_int("count"),
+            },
+            "show_entity" => Self::ShowEntity {
+                id: id()?,
+                // `UUIDUtil.LENIENT_CODEC`: vanilla writes an int array and also reads a string.
+                uuid: match compound.get_uuid("uuid") {
+                    Some(uuid) => uuid.to_string(),
+                    None => compound.get_string("uuid")?.to_string(),
+                }
+                .into(),
+                name: compound
+                    .get("name")
+                    .and_then(TextComponentBase::list_from_nbt_tag),
+            },
+            _ => return None,
+        })
+    }
+
     /// Creates a new hover event that displays text.
     ///
     /// # Arguments

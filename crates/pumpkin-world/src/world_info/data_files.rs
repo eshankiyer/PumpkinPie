@@ -1130,12 +1130,10 @@ pub struct SerializableTeam {
 mod scoreboard_nbt {
     use super::{ScoreboardData, SerializableObjective, SerializableScore, SerializableTeam};
     use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
-    use pumpkin_util::text::TextComponentBase;
+    use pumpkin_util::text::{TextComponent, TextComponentBase};
 
     fn text(compound: &NbtCompound, key: &str) -> Option<TextComponentBase> {
-        compound
-            .get_compound(key)
-            .map(TextComponentBase::from_nbt_compound)
+        compound.get(key).map(|tag| TextComponent::from_nbt(tag).0)
     }
 
     fn compounds<'a>(compound: &'a NbtCompound, key: &str) -> Vec<&'a NbtCompound> {
@@ -1400,7 +1398,7 @@ mod scoreboard_test {
                 color: Some("red".to_string()),
                 friendly_fire: true,
                 see_friendly_invisibles: true,
-                player_prefix: TextComponent::empty().0,
+                player_prefix: TextComponent::text("[").bold().add_text("R").0,
                 player_suffix: TextComponent::empty().0,
                 nametag_visibility: "always".to_string(),
                 death_message_visibility: "hideForOtherTeams".to_string(),

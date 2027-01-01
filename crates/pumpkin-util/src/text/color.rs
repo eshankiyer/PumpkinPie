@@ -81,6 +81,24 @@ impl<'de> Deserialize<'de> for Color {
 }
 
 impl Color {
+    /// Parses a color name or a `#` hex value (`TextColor.parseColor`), and Pumpkin's `reset`.
+    pub(super) fn parse(color: &str) -> Option<Self> {
+        if color == "reset" {
+            return Some(Self::Reset);
+        }
+        let Some(hex) = color.strip_prefix('#') else {
+            return NamedColor::try_from(color).ok().map(Self::Named);
+        };
+        let rgb = u32::from_str_radix(hex, 16)
+            .ok()
+            .filter(|rgb| *rgb <= 0xFF_FFFF)?;
+        Some(Self::Rgb(RGBColor::new(
+            (rgb >> 16) as u8,
+            (rgb >> 8) as u8,
+            rgb as u8,
+        )))
+    }
+
     /// Converts this color to a colored string for terminal output.
     ///
     /// # Arguments

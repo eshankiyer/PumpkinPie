@@ -4,6 +4,7 @@ use super::{
     hover::HoverEvent,
 };
 use crate::text::color::ARGBColor;
+use pumpkin_nbt::compound::NbtCompound;
 use serde::{Deserialize, Serialize};
 
 /// Represents the styling options for a text component.
@@ -49,6 +50,30 @@ pub struct Style {
 }
 
 impl Style {
+    /// Reads the style entries of a component compound (`Style.Serializer.MAP_CODEC`).
+    pub(super) fn from_nbt(compound: &NbtCompound) -> Self {
+        let string = |key| compound.get_string(key).map(ToString::to_string);
+        Self {
+            color: compound.get_string("color").and_then(Color::parse),
+            bold: compound.get_bool("bold"),
+            italic: compound.get_bool("italic"),
+            underlined: compound.get_bool("underlined"),
+            strikethrough: compound.get_bool("strikethrough"),
+            obfuscated: compound.get_bool("obfuscated"),
+            insertion: string("insertion"),
+            click_event: compound
+                .get_compound("click_event")
+                .and_then(ClickEvent::from_nbt),
+            hover_event: compound
+                .get_compound("hover_event")
+                .and_then(HoverEvent::from_nbt),
+            font: string("font"),
+            shadow_color: compound
+                .get_int("shadow_color")
+                .map(ARGBColor::from_argb_int),
+        }
+    }
+
     /// Returns `true` if no styling options are set.
     #[must_use]
     pub const fn is_empty(&self) -> bool {

@@ -6807,16 +6807,7 @@ impl NBTStorage for Entity {
         }
         nbt.put_int("TicksFrozen", self.frozen_ticks.load(Relaxed));
         if let Some(custom_name) = &**self.custom_name.load() {
-            let mut tag = custom_name.to_nbt_tag_for_version(&CURRENT_MC_VERSION);
-            // A literal string starting with '{' would read back as legacy JSON, so keep it a compound.
-            if let NbtTag::String(text) = &tag
-                && text.starts_with('{')
-            {
-                let mut literal = NbtCompound::new();
-                literal.put_string("text", text.to_string());
-                tag = NbtTag::Compound(literal);
-            }
-            nbt.put("CustomName", tag);
+            nbt.put("CustomName", write_text_component(custom_name));
         }
         nbt.put_bool("CustomNameVisible", self.custom_name_visible.load(Relaxed));
         if self.entity_type.mob {
@@ -7118,8 +7109,8 @@ pub fn save_entity_nbt(entity: &dyn EntityBase) -> NbtCompound {
 /// Reads text as `ComponentSerialization.CODEC` does: a plain string, a compound or a
 /// list. A string tag is a literal (`Component::literal` in `createCodec`), never JSON,
 /// so `["a","b"]` or `"hi"` round-trips verbatim. Only a string starting with `{` is
-/// tried as JSON: that is the shape older saves and the text-display writer store for a
-/// component, and the entity writer keeps literal `{...}` names as compounds instead.
+/// tried as JSON: that is the shape older saves store for a component, and
+/// [`write_text_component`] keeps literal `{...}` text as a compound instead.
 pub(crate) fn read_text_component(tag: &NbtTag) -> Option<TextComponent> {
     match tag {
         NbtTag::String(name) => Some(if name.starts_with('{') {
@@ -7129,6 +7120,19 @@ pub(crate) fn read_text_component(tag: &NbtTag) -> Option<TextComponent> {
             TextComponent::text(name.to_string())
         }),
         other => TextComponent::try_from_nbt(other),
+    }
+}
+
+/// Writes text as `ComponentSerialization.CODEC` does, in a form [`read_text_component`] reads
+/// back: a literal string starting with `{` stays a compound, as it would read back as JSON.
+pub(crate) fn write_text_component(component: &TextComponent) -> NbtTag {
+    match component.to_nbt_tag_for_version(&CURRENT_MC_VERSION) {
+        NbtTag::String(text) if text.starts_with('{') => {
+            let mut literal = NbtCompound::new();
+            literal.put_string("text", text.to_string());
+            NbtTag::Compound(literal)
+        }
+        tag => tag,
     }
 }
 
@@ -8401,8 +8405,8 @@ mod default_dimension_tests {
 #[cfg(test)]
 mod collision_restitution_tests {
     use super::{
-        CURRENT_MC_VERSION, NbtTag, TextComponent, collides_along_vector, read_text_component,
-        should_restitute_after_collision,
+        NbtTag, TextComponent, collides_along_vector, read_text_component,
+        should_restitute_after_collision, write_text_component,
     };
     use pumpkin_util::math::{boundingbox::BoundingBox, vector3::Vector3};
 
@@ -8456,14 +8460,31 @@ mod collision_restitution_tests {
         );
     }
 
-    /// Plain names survive `to_nbt_tag_for_version` (compact string tag) followed by
+    /// Plain names survive `write_text_component` (compact string tag) followed by
     /// `read_text_component`, including names that are valid JSON.
     #[test]
     fn plain_custom_name_round_trips_through_nbt_string_tag() {
-        for name in [r#"["a","b"]"#, r#""hi""#, "123", "Bob"] {
+        for name in [r#"["a","b"]"#, r#""hi""#, r#"{"text":"x"}"#, "123", "Bob"] {
             let component = TextComponent::text(name);
-            let tag = component.to_nbt_tag_for_version(&CURRENT_MC_VERSION);
+            let tag = write_text_component(&component);
             assert_eq!(read_text_component(&tag), Some(component));
+        }
+    }
+
+    /// A styled name from an older save (a JSON string) is rewritten as NBT on the next save and
+    /// must still be there on the load after that.
+    #[test]
+    fn styled_json_name_survives_being_saved_again() {
+        for json in [
+            r#"{"text":"Boss","bold":true}"#,
+            r#"{"text":"A","color":"red","extra":[{"text":"b"}]}"#,
+        ] {
+            let loaded = read_text_component(&NbtTag::String(json.into()));
+            let expected = pumpkin_util::serde_json::from_str::<TextComponent>(json).ok();
+            assert!(expected.is_some());
+            assert_eq!(loaded, expected);
+            let saved = loaded.as_ref().map(write_text_component);
+            assert_eq!(saved.as_ref().and_then(read_text_component), expected);
         }
     }
 }

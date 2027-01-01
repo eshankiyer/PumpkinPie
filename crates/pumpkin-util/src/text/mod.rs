@@ -8,6 +8,7 @@ use color::Color;
 use colored::Colorize;
 use core::str;
 use hover::HoverEvent;
+use pumpkin_nbt::{compound::NbtCompound, tag::NbtTag};
 use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
@@ -409,104 +410,74 @@ impl TextComponentBase {
 
         compound
     }
-    /// Reads a component back from the NBT form produced by [`Self::to_nbt_compound`].
+
+    /// Reads a component from NBT as `ComponentSerialization.CODEC` does: a literal string, a
+    /// non-empty list whose first element adopts the others, or a compound.
     ///
-    /// This is the exact inverse of that method, so only the keys it writes are
-    /// understood: the content variant, the six inline style keys, and `extra`.
-    /// Style fields `to_nbt_compound` does not emit (insertion, click/hover events,
-    /// font, shadow colour) are not carried and come back unset.
+    /// `None` when the tag has neither content Pumpkin knows nor children. A malformed or unknown style entry or
+    /// child is skipped where vanilla rejects the whole component, so that loading a save never
+    /// loses the text along with it.
     #[must_use]
-    pub fn from_nbt_compound(compound: &pumpkin_nbt::NbtCompound) -> Self {
-        fn children(compound: &pumpkin_nbt::NbtCompound, key: &str) -> Vec<TextComponentBase> {
-            compound.get_list(key).map_or_else(Vec::new, |list| {
-                list.iter()
-                    .filter_map(|tag| match tag {
-                        pumpkin_nbt::tag::NbtTag::Compound(c) => {
-                            Some(TextComponentBase::from_nbt_compound(c))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-        }
-
-        fn read_content(compound: &pumpkin_nbt::NbtCompound) -> TextContent {
-            if let Some(text) = compound.get_string("text") {
-                return TextContent::Text {
-                    text: text.to_string().into(),
-                };
+    pub fn from_nbt_tag(tag: &NbtTag) -> Option<Self> {
+        match tag {
+            NbtTag::String(text) => Some(Self::literal(text.to_string())),
+            NbtTag::List(list) => {
+                let mut components = list.iter().filter_map(Self::from_nbt_tag);
+                let mut first = components.next()?;
+                first.extra.extend(components);
+                Some(first)
             }
-            if let Some(translate) = compound.get_string("translate") {
-                return TextContent::Translate {
-                    translate: translate.to_string().into(),
-                    bedrock_translate: None,
-                    with: children(compound, "with"),
-                };
-            }
-            if let Some(selector) = compound.get_string("selector") {
-                return TextContent::EntityNames {
-                    selector: selector.to_string().into(),
-                    separator: compound
-                        .get_string("separator")
-                        .map(|s| Cow::Owned(s.to_string())),
-                };
-            }
-            if let Some(keybind) = compound.get_string("keybind") {
-                return TextContent::Keybind {
-                    keybind: keybind.to_string().into(),
-                };
-            }
-            TextContent::Text { text: "".into() }
-        }
-
-        fn read_color(color: &str) -> Option<Color> {
-            if let Some(hex) = color.strip_prefix('#') {
-                return u32::from_str_radix(hex, 16).ok().map(|rgb| {
-                    Color::Rgb(color::RGBColor {
-                        red: ((rgb >> 16) & 0xFF) as u8,
-                        green: ((rgb >> 8) & 0xFF) as u8,
-                        blue: (rgb & 0xFF) as u8,
-                    })
+            NbtTag::Compound(compound) => {
+                let extra: Vec<Self> = compound.get_list("extra").map_or_else(Vec::new, |list| {
+                    list.iter().filter_map(Self::from_nbt_tag).collect()
                 });
+                let content = match TextContent::from_nbt(compound) {
+                    Some(content) => content,
+                    // Content Pumpkin does not model must not take its children with it.
+                    None if !extra.is_empty() => TextContent::Text { text: "".into() },
+                    None => return None,
+                };
+                Some(Self {
+                    content: Box::new(content),
+                    style: Box::new(Style::from_nbt(compound)),
+                    extra,
+                })
             }
-            let named = match color {
-                "black" => color::NamedColor::Black,
-                "dark_blue" => color::NamedColor::DarkBlue,
-                "dark_green" => color::NamedColor::DarkGreen,
-                "dark_aqua" => color::NamedColor::DarkAqua,
-                "dark_red" => color::NamedColor::DarkRed,
-                "dark_purple" => color::NamedColor::DarkPurple,
-                "gold" => color::NamedColor::Gold,
-                "gray" => color::NamedColor::Gray,
-                "dark_gray" => color::NamedColor::DarkGray,
-                "blue" => color::NamedColor::Blue,
-                "green" => color::NamedColor::Green,
-                "aqua" => color::NamedColor::Aqua,
-                "red" => color::NamedColor::Red,
-                "light_purple" => color::NamedColor::LightPurple,
-                "yellow" => color::NamedColor::Yellow,
-                "white" => color::NamedColor::White,
-                _ => return None,
-            };
-            Some(Color::Named(named))
+            _ => None,
         }
+    }
 
-        let content = read_content(compound);
-
-        let mut style = Style::default();
-        if let Some(color) = compound.get_string("color") {
-            style.color = read_color(color);
+    /// Reads the components of a hover event, which hold several parts as a list.
+    fn list_from_nbt_tag(tag: &NbtTag) -> Option<Vec<Self>> {
+        match tag {
+            NbtTag::List(list) => Some(list.iter().filter_map(Self::from_nbt_tag).collect()),
+            other => Self::from_nbt_tag(other).map(|component| vec![component]),
         }
-        style.bold = compound.get_byte("bold").map(|v| v != 0);
-        style.italic = compound.get_byte("italic").map(|v| v != 0);
-        style.underlined = compound.get_byte("underlined").map(|v| v != 0);
-        style.strikethrough = compound.get_byte("strikethrough").map(|v| v != 0);
-        style.obfuscated = compound.get_byte("obfuscated").map(|v| v != 0);
+    }
 
+    /// Reads a translation argument: a primitive or a component (`TranslatableContents.ARG_CODEC`).
+    /// Arguments are positional, so an unreadable one becomes empty text.
+    fn translation_arg_from_nbt_tag(tag: &NbtTag) -> Self {
+        let number = match tag {
+            NbtTag::Byte(value) => value.to_string(),
+            NbtTag::Short(value) => value.to_string(),
+            NbtTag::Int(value) => value.to_string(),
+            NbtTag::Long(value) => value.to_string(),
+            // `Debug` keeps the fraction of a whole number ("5.0"), as Java's `toString` does.
+            NbtTag::Float(value) => format!("{value:?}"),
+            NbtTag::Double(value) => format!("{value:?}"),
+            other => {
+                return Self::from_nbt_tag(other).unwrap_or_else(|| Self::literal(String::new()));
+            }
+        };
+        Self::literal(number)
+    }
+
+    fn literal(text: String) -> Self {
         Self {
-            content: Box::new(content),
-            style: Box::new(style),
-            extra: children(compound, "extra"),
+            content: Box::new(TextContent::Text { text: text.into() }),
+            style: Box::default(),
+            extra: vec![],
         }
     }
 
@@ -1442,7 +1413,7 @@ impl TextComponent {
     /// Like [`Self::from_nbt`], but `None` when the tag is not a text component.
     #[must_use]
     pub fn try_from_nbt(tag: &pumpkin_nbt::tag::NbtTag) -> Option<Self> {
-        serde_json::from_value(nbt_tag_to_json(tag)).ok()
+        TextComponentBase::from_nbt_tag(tag).map(Self)
     }
 
     /// Creates a new text component with plain text content.
@@ -2181,6 +2152,44 @@ pub enum TextContent {
     },
 }
 
+impl TextContent {
+    /// Reads the content by the key that identifies it, as vanilla's compact form does.
+    fn from_nbt(compound: &NbtCompound) -> Option<Self> {
+        let string = |key| {
+            compound
+                .get_string(key)
+                .map(|value| Cow::Owned(value.to_string()))
+        };
+        if let Some(text) = string("text") {
+            Some(Self::Text { text })
+        } else if let Some(translate) = string("translate") {
+            Some(Self::Translate {
+                translate,
+                bedrock_translate: None,
+                with: compound.get_list("with").map_or_else(Vec::new, |list| {
+                    list.iter()
+                        .map(TextComponentBase::translation_arg_from_nbt_tag)
+                        .collect()
+                }),
+            })
+        } else if let Some(keybind) = string("keybind") {
+            Some(Self::Keybind { keybind })
+        } else if let Some(selector) = string("selector") {
+            Some(Self::EntityNames {
+                selector,
+                separator: string("separator"),
+            })
+        } else {
+            let profile = compound.get_compound("player")?;
+            Some(Self::PlayerSprite {
+                type_name: string("type").unwrap_or(Cow::Borrowed("minecraft:player_sprite")),
+                profile: ProfileNbt(profile.clone()),
+                hat: compound.get_bool("hat").unwrap_or(true),
+            })
+        }
+    }
+}
+
 /// Tests for the text component implementations.
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
@@ -2438,9 +2447,164 @@ mod test {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod custom_name_nbt_tests {
-    use super::TextComponent;
-    use pumpkin_nbt::tag::NbtTag;
+    use super::{
+        TextComponent, TextComponentBase,
+        click::ClickEvent,
+        color::{ARGBColor, Color, NamedColor, RGBColor},
+        hover::HoverEvent,
+    };
+    use crate::version::JavaMinecraftVersion;
+    use pumpkin_nbt::{
+        compound::NbtCompound,
+        deserializer::{NbtReadHelperJava, NbtStreamReader},
+        serializer::NbtWriteHelperJava,
+        tag::NbtTag,
+    };
+
+    /// Writes the component as a save file does and reads it back from the bytes, so lists of
+    /// mixed strings and compounds go through their wrapped form.
+    fn save_and_load(component: &TextComponent) -> Option<TextComponent> {
+        let mut bytes = Vec::new();
+        component
+            .to_nbt_tag_for_version(&JavaMinecraftVersion::V_26_2)
+            .serialize(&mut NbtWriteHelperJava::new(&mut bytes))
+            .unwrap();
+        let mut cursor = std::io::Cursor::new(bytes);
+        let mut reader = NbtReadHelperJava::new(NbtStreamReader(&mut cursor));
+        TextComponent::try_from_nbt(&NbtTag::deserialize(&mut reader).unwrap())
+    }
+
+    #[test]
+    #[expect(deprecated)]
+    fn components_survive_an_nbt_round_trip() {
+        let plain = || TextComponent::text("b");
+        let red = || TextComponent::text("A").color_named(NamedColor::Red);
+        let click = |event| plain().click_event(event);
+        let hover = |event| plain().hover_event(event);
+        let mut not_bold = plain();
+        not_bold.0.style.bold = Some(false);
+
+        for component in [
+            TextComponent::text("Boss").bold(),
+            not_bold,
+            plain().italic().underlined().strikethrough().obfuscated(),
+            red().add_child(plain()),
+            TextComponent::empty()
+                .add_child(plain())
+                .add_child(red().add_child(plain())),
+            plain().color_rgb(RGBColor::new(1, 2, 255)),
+            plain().color(Color::Reset),
+            plain().shadow_color(ARGBColor::new(255, 1, 2, 3)),
+            plain()
+                .insertion("i".to_string())
+                .font("minecraft:alt".to_string()),
+            TextComponent::translate("chat.type.text", [plain(), red()]),
+            TextComponent::keybind("key.jump"),
+            TextComponent::entity_names("@a", Some(", ")),
+            TextComponent::player_sprite(NbtCompound::new(), false),
+            click(ClickEvent::OpenUrl {
+                url: "https://example.com".into(),
+            }),
+            click(ClickEvent::OpenFile { path: "f".into() }),
+            click(ClickEvent::RunCommand {
+                command: "/r".into(),
+            }),
+            click(ClickEvent::SuggestCommand {
+                command: "/s".into(),
+            }),
+            click(ClickEvent::ChangePage { page: 3 }),
+            click(ClickEvent::CopyToClipboard { value: "c".into() }),
+            hover(HoverEvent::show_text(plain())),
+            hover(HoverEvent::ShowText {
+                value: vec![plain().0, red().0],
+            }),
+            hover(HoverEvent::ShowItem {
+                id: "minecraft:stone".into(),
+                count: Some(2),
+            }),
+            hover(HoverEvent::show_entity(
+                "6ba1a740-9a3b-4b7c-8f2c-8f5a5c1a0a11",
+                "minecraft:pig",
+                Some(red()),
+            )),
+        ] {
+            assert_eq!(save_and_load(&component), Some(component));
+        }
+    }
+
+    /// `ComponentSerialization.createFromList` appends the rest of a list to its first element.
+    #[test]
+    fn list_tag_appends_to_its_first_element() {
+        let mut first = NbtCompound::new();
+        first.put_string("text", "a".to_string());
+        first.put_bool("bold", true);
+        let tag = NbtTag::List(vec![NbtTag::Compound(first), NbtTag::String("b".into())]);
+        assert_eq!(
+            TextComponent::try_from_nbt(&tag),
+            Some(TextComponent::text("a").bold().add_text("b"))
+        );
+        assert_eq!(TextComponent::try_from_nbt(&NbtTag::List(vec![])), None);
+    }
+
+    /// Vanilla saves the hover UUID as an int array and allows numbers as translation arguments.
+    #[test]
+    fn reads_forms_only_vanilla_writes() {
+        let mut hover = NbtCompound::new();
+        hover.put_string("action", "show_entity".to_string());
+        hover.put_string("id", "minecraft:pig".to_string());
+        hover.put("uuid", NbtTag::IntArray(vec![0, 0, 0, 1]));
+        let mut compound = NbtCompound::new();
+        compound.put_string("translate", "k".to_string());
+        compound.put_list("with", vec![NbtTag::Int(5), NbtTag::String("x".into())]);
+        compound.put_compound("hover_event", hover);
+
+        #[expect(deprecated)]
+        let expected =
+            TextComponent::translate("k", [TextComponent::text("5"), TextComponent::text("x")])
+                .hover_event(HoverEvent::show_entity(
+                    "00000000-0000-0000-0000-000000000001",
+                    "minecraft:pig",
+                    None,
+                ));
+        assert_eq!(
+            TextComponentBase::from_nbt_tag(&NbtTag::Compound(compound)),
+            Some(expected.0)
+        );
+    }
+
+    /// Object, score and nbt contents are not modelled; the text around them must survive.
+    #[test]
+    fn unknown_content_keeps_its_children_and_argument_slot() {
+        let mut sprite = NbtCompound::new();
+        sprite.put_string("sprite", "item/apple".to_string());
+        let mut prefix = sprite.clone();
+        prefix.put_list("extra", vec![NbtTag::String(" VIP".into())]);
+        assert_eq!(
+            TextComponent::try_from_nbt(&NbtTag::Compound(prefix)),
+            Some(TextComponent::empty().add_text(" VIP"))
+        );
+
+        let mut translate = NbtCompound::new();
+        translate.put_string("translate", "k".to_string());
+        translate.put_list("with", vec![NbtTag::Compound(sprite), NbtTag::Double(5.0)]);
+        #[expect(deprecated)]
+        let expected =
+            TextComponent::translate("k", [TextComponent::empty(), TextComponent::text("5.0")]);
+        assert_eq!(
+            TextComponent::try_from_nbt(&NbtTag::Compound(translate)),
+            Some(expected)
+        );
+    }
+
+    #[test]
+    fn tags_without_content_are_not_components() {
+        let mut styled = NbtCompound::new();
+        styled.put_bool("bold", true);
+        assert_eq!(TextComponent::try_from_nbt(&NbtTag::Compound(styled)), None);
+        assert_eq!(TextComponent::try_from_nbt(&NbtTag::Int(1)), None);
+    }
 
     #[test]
     fn plain_string_tag_is_literal_text() {

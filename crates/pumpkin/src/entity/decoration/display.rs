@@ -17,7 +17,7 @@ use crate::{
         Entity, EntityBase, NBTStorage,
         falling::{read_block_state, write_block_state},
         living::LivingEntity,
-        read_text_component,
+        read_text_component, write_text_component,
     },
     server::Server,
 };
@@ -1106,15 +1106,13 @@ impl TextDisplayEntity {
 impl NBTStorage for TextDisplayEntity {
     fn write_nbt(&self, nbt: &mut NbtCompound) {
         self.display.write_display_nbt(nbt);
-        let text_json_res = pumpkin_util::serde_json::to_string(
-            &*self
+        let text = write_text_component(
+            &self
                 .text
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        if let Ok(text_json) = text_json_res {
-            nbt.put_string("text", text_json);
-        }
+        nbt.put("text", text);
         nbt.put_int("line_width", self.line_width.load(Ordering::Relaxed));
         nbt.put_int("background", self.background.load(Ordering::Relaxed));
         nbt.put_byte("text_opacity", self.text_opacity.load(Ordering::Relaxed));
