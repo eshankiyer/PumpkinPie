@@ -200,9 +200,20 @@ impl PluginHostState {
 
     pub fn discard_to_be_removed<T: FromResource>(&mut self, res: &Resource<T>) {
         assert!(res.owned());
+        self.discard_rep::<T>(res.rep());
+    }
+
+    /// Delete the entry for `rep` if it is still present, ignoring errors.
+    ///
+    /// Used for host-created resources whose owned handle was moved into a
+    /// guest call: the guest may already have dropped it (or trapped before
+    /// dropping), in which case the entry is already gone and this is a
+    /// no-op. Without this, a guest that does not drop its handles leaks one
+    /// `ResourceTable` entry per call.
+    pub fn discard_rep<T: FromResource>(&mut self, rep: u32) {
         let _ = self
             .resource_table
-            .delete::<T::Internal>(Resource::new_own(res.rep()));
+            .delete::<T::Internal>(Resource::new_own(rep));
     }
 }
 
@@ -272,5 +283,44 @@ impl WasiHttpView for PluginHostState {
             table: &mut self.resource_table,
             hooks: &mut self.wasi_http_hooks,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_util::text::TextComponent as InternalTextComponent;
+    use wasmtime::component::Resource;
+
+    use super::PluginHostState;
+    use crate::plugin::loader::wasm::wasm_host::wit::v0_1::pumpkin::plugin::text::TextComponent;
+
+    #[test]
+    fn discard_rep_removes_entry_and_is_idempotent() {
+        let mut state = PluginHostState::new();
+        let resource = state
+            .add::<TextComponent>(InternalTextComponent::text("hi"))
+            .expect("add should succeed");
+        assert!(state.get(&resource).is_ok());
+
+        state.discard_rep::<TextComponent>(resource.rep());
+        assert!(state.get(&resource).is_err(), "entry should be gone");
+
+        // Already removed (e.g. guest dropped it) and unknown reps are no-ops.
+        state.discard_rep::<TextComponent>(resource.rep());
+        state.discard_rep::<TextComponent>(u32::MAX);
+    }
+
+    #[test]
+    fn discard_rep_after_take_is_noop() {
+        let mut state = PluginHostState::new();
+        let resource = state
+            .add::<TextComponent>(InternalTextComponent::text("hi"))
+            .expect("add should succeed");
+        let rep = resource.rep();
+        state.take(resource).expect("take should succeed");
+        // Must not panic or resurrect the entry.
+        state.discard_rep::<TextComponent>(rep);
+        let borrowed: Resource<TextComponent> = Resource::new_borrow(rep);
+        assert!(state.get(&borrowed).is_err());
     }
 }

@@ -20,7 +20,13 @@ use crate::{
         PluginInstance, WasmPlugin,
         args::build_consumed_args_from_context,
         state::PluginHostState,
-        wit::v0_1::pumpkin::plugin::command::{CommandError as CommandErrorWit, SuggestionRequest},
+        wit::v0_1::pumpkin::plugin::{
+            command::{
+                CommandError as CommandErrorWit, CommandSender as WitCommandSender,
+                ConsumedArgs as WitConsumedArgs, SuggestionRequest,
+            },
+            server::Server as WitServer,
+        },
     },
     server::Server,
 };
@@ -70,8 +76,8 @@ impl CommandExecutor for WasmCommandExecutor {
                     .store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
-                            let (sender_resource, server_resource, args_resource) =
-                                guest.with(|mut store| {
+                            let (sender_resource, server_resource, args_resource, reps) = guest
+                                .with(|mut store| {
                                     let sender_resource = store.data_mut().add(sender)?;
                                     let server_resource = match store.data_mut().add(server) {
                                         Ok(resource) => resource,
@@ -88,10 +94,16 @@ impl CommandExecutor for WasmCommandExecutor {
                                             return Err(error);
                                         }
                                     };
+                                    let reps = (
+                                        sender_resource.rep(),
+                                        server_resource.rep(),
+                                        args_resource.rep(),
+                                    );
                                     Ok::<_, wasmtime::Error>((
                                         sender_resource,
                                         server_resource,
                                         args_resource,
+                                        reps,
                                     ))
                                 })?;
 
@@ -103,7 +115,16 @@ impl CommandExecutor for WasmCommandExecutor {
                                 .await;
 
                             guest.with(|mut store| {
-                                result.map(|(result,)| map_command_result(store.data_mut(), result))
+                                let result = result
+                                    .map(|(result,)| map_command_result(store.data_mut(), result));
+                                // The owned handles were moved into the call, so
+                                // clean up by rep: the guest may not have dropped
+                                // them (or may have trapped), and discarding an
+                                // already-dropped rep is a no-op.
+                                store.data_mut().discard_rep::<WitCommandSender>(reps.0);
+                                store.data_mut().discard_rep::<WitServer>(reps.1);
+                                store.data_mut().discard_rep::<WitConsumedArgs>(reps.2);
+                                result
                             })
                         })
                     })
@@ -150,17 +171,23 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
                     .store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
-                            let (sender_resource, server_resource) = guest.with(|mut store| {
-                                let sender_resource = store.data_mut().add(sender)?;
-                                let server_resource = match store.data_mut().add(server) {
-                                    Ok(resource) => resource,
-                                    Err(error) => {
-                                        store.data_mut().discard(sender_resource);
-                                        return Err(error);
-                                    }
-                                };
-                                Ok::<_, wasmtime::Error>((sender_resource, server_resource))
-                            })?;
+                            let (sender_resource, server_resource, reps) =
+                                guest.with(|mut store| {
+                                    let sender_resource = store.data_mut().add(sender)?;
+                                    let server_resource = match store.data_mut().add(server) {
+                                        Ok(resource) => resource,
+                                        Err(error) => {
+                                            store.data_mut().discard(sender_resource);
+                                            return Err(error);
+                                        }
+                                    };
+                                    let reps = (sender_resource.rep(), server_resource.rep());
+                                    Ok::<_, wasmtime::Error>((
+                                        sender_resource,
+                                        server_resource,
+                                        reps,
+                                    ))
+                                })?;
                             let response = guest
                                 .call(
                                     function,
@@ -169,7 +196,7 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
                                 .await
                                 .map(|(response,)| response);
                             guest.with(|mut store| {
-                                response.map(|response| {
+                                let suggestions = response.map(|response| {
                                     // The plugin says which part of the input its values
                                     // replace; it may be less than the whole argument.
                                     let start = input.floor_char_boundary(
@@ -196,7 +223,12 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
                                         ));
                                     }
                                     Suggestions { range, suggestions }
-                                })
+                                });
+                                // Owned handles were moved into the call; clean up
+                                // by rep (no-op if the guest already dropped them).
+                                store.data_mut().discard_rep::<WitCommandSender>(reps.0);
+                                store.data_mut().discard_rep::<WitServer>(reps.1);
+                                suggestions
                             })
                         })
                     })
