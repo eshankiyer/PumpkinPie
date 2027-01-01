@@ -6909,7 +6909,7 @@ impl NBTStorage for Entity {
         // A tag without a name clears it (`Entity.load`); a present name goes
         // through `set_custom_name` so the synced tracked data is updated.
         // `read_text_component` handles a plain string, a compound or a list,
-        // including legacy JSON strings in older saves.
+        // including legacy JSON-object strings in older saves.
         if let Some(component) = nbt.get("CustomName").and_then(read_text_component) {
             self.set_custom_name(component);
         } else {
@@ -7116,13 +7116,18 @@ pub fn save_entity_nbt(entity: &dyn EntityBase) -> NbtCompound {
 }
 
 /// Reads text as `ComponentSerialization.CODEC` does: a plain string, a compound or a
-/// list. This server saves text as a JSON string, so a string is tried as JSON first.
+/// list. A string tag is a literal (`Component::literal` in `createCodec`), never JSON,
+/// so `["a","b"]` or `"hi"` round-trips verbatim. Only a string starting with `{` is
+/// tried as JSON: that is the shape older saves and the text-display writer store for a
+/// component, and the entity writer keeps literal `{...}` names as compounds instead.
 pub(crate) fn read_text_component(tag: &NbtTag) -> Option<TextComponent> {
     match tag {
-        NbtTag::String(name) => Some(
+        NbtTag::String(name) => Some(if name.starts_with('{') {
             pumpkin_util::serde_json::from_str(name)
-                .unwrap_or_else(|_| TextComponent::text(name.to_string())),
-        ),
+                .unwrap_or_else(|_| TextComponent::text(name.to_string()))
+        } else {
+            TextComponent::text(name.to_string())
+        }),
         other => TextComponent::try_from_nbt(other),
     }
 }
@@ -8395,7 +8400,10 @@ mod default_dimension_tests {
 
 #[cfg(test)]
 mod collision_restitution_tests {
-    use super::{collides_along_vector, should_restitute_after_collision};
+    use super::{
+        CURRENT_MC_VERSION, NbtTag, TextComponent, collides_along_vector, read_text_component,
+        should_restitute_after_collision,
+    };
     use pumpkin_util::math::{boundingbox::BoundingBox, vector3::Vector3};
 
     /// `Entity.restituteMovementAfterCollisions` (`Entity.java:803-818`) does not bounce from
@@ -8425,6 +8433,38 @@ mod collision_restitution_tests {
             Vector3::new(3.0, 0.0, 0.0),
             &[obstacle]
         ));
+    }
+
+    /// `ComponentSerialization.createCodec` (`ComponentSerialization.java`) treats a
+    /// string tag as `Component::literal`, so a plain name that happens to be valid
+    /// JSON must not be parsed as a component on reload.
+    #[test]
+    fn text_component_string_tag_is_literal_not_json() {
+        for name in [r#"["a","b"]"#, r#""hi""#, "123", "true", "Bob"] {
+            let tag = NbtTag::String(name.into());
+            assert_eq!(
+                read_text_component(&tag),
+                Some(TextComponent::text(name)),
+                "string tag {name:?} should stay literal"
+            );
+        }
+        // A `{...}` string is the legacy JSON-object shape older saves store.
+        let legacy = NbtTag::String(r#"{"text":"Bob"}"#.into());
+        assert_eq!(
+            read_text_component(&legacy),
+            Some(TextComponent::text("Bob"))
+        );
+    }
+
+    /// Plain names survive `to_nbt_tag_for_version` (compact string tag) followed by
+    /// `read_text_component`, including names that are valid JSON.
+    #[test]
+    fn plain_custom_name_round_trips_through_nbt_string_tag() {
+        for name in [r#"["a","b"]"#, r#""hi""#, "123", "Bob"] {
+            let component = TextComponent::text(name);
+            let tag = component.to_nbt_tag_for_version(&CURRENT_MC_VERSION);
+            assert_eq!(read_text_component(&tag), Some(component));
+        }
     }
 }
 
