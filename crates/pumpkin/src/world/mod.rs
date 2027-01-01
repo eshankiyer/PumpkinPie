@@ -1145,13 +1145,34 @@ impl World {
         }
         self.level_info.store(Arc::new(new_info));
         if *rule == GameRule::AdvanceTime {
-            let level_time = self
-                .level_time
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            level_time.send_time(self);
+            // Vanilla `MinecraftServer.onGameRuleChanged` broadcasts the clock
+            // sync to every player, not just the players of the world the rule
+            // was set from. `level_info` is shared by all worlds, so each world
+            // must resend its own clock state to its own players.
+            if let Some(server) = self.server.upgrade() {
+                let worlds: Vec<_> = server.worlds.load().iter().cloned().collect();
+                if worlds.is_empty() {
+                    self.broadcast_clock_sync();
+                } else {
+                    for world in worlds {
+                        world.broadcast_clock_sync();
+                    }
+                }
+            } else {
+                self.broadcast_clock_sync();
+            }
         }
+    }
+
+    /// Resends this world's clock state to its players, honouring the current
+    /// `advance_time` value (frozen when it is off).
+    fn broadcast_clock_sync(&self) {
+        let level_time = self
+            .level_time
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        level_time.send_time(self);
     }
 
     pub fn add_synced_block_event(&self, pos: BlockPos, r#type: u8, data: u8) {

@@ -42,6 +42,28 @@ impl CommandExecutor for QueryExecutor {
     }
 }
 
+/// Stores a game rule through a world, so side effects that depend on the
+/// rule (e.g. the clock sync for `advance_time`) happen. Falls back to a
+/// direct `level_info` store when no world is available at all.
+fn store_game_rule(context: &CommandContext, rule: &GameRule, value: GameRuleValue<i64, bool>) {
+    if let Some(world) = context.source.world.clone() {
+        world.set_game_rule(rule, value);
+        return;
+    }
+    if let Some(world) = context.server().worlds.load().first().cloned() {
+        world.set_game_rule(rule, value);
+        return;
+    }
+    let current_info = context.server().level_info.load();
+    let mut new_info = (**current_info).clone();
+    match (new_info.game_rules.get_mut(rule), value) {
+        (GameRuleValue::Int(target), GameRuleValue::Int(val)) => *target = val,
+        (GameRuleValue::Bool(target), GameRuleValue::Bool(val)) => *target = val,
+        _ => {}
+    }
+    context.server().level_info.store(Arc::new(new_info));
+}
+
 struct SetIntExecutor(GameRule);
 
 impl CommandExecutor for SetIntExecutor {
@@ -49,14 +71,7 @@ impl CommandExecutor for SetIntExecutor {
         let key = TextComponent::text(self.0.to_string());
         let arg_value = IntegerArgumentType::get(context, "value")? as i64;
 
-        let current_info = context.server().level_info.load();
-        let mut new_info = (**current_info).clone();
-
-        if let GameRuleValue::Int(raw_value) = new_info.game_rules.get_mut(&self.0) {
-            *raw_value = arg_value;
-        }
-
-        context.server().level_info.store(Arc::new(new_info));
+        store_game_rule(context, &self.0, GameRuleValue::Int(arg_value));
 
         let value_component = TextComponent::text(arg_value.to_string());
         context.source.send_feedback(
@@ -79,14 +94,7 @@ impl CommandExecutor for SetBoolExecutor {
         let key = TextComponent::text(self.0.to_string());
         let arg_value = BoolArgumentType::get(context, "value")?;
 
-        let current_info = context.server().level_info.load();
-        let mut new_info = (**current_info).clone();
-
-        if let GameRuleValue::Bool(raw_value) = new_info.game_rules.get_mut(&self.0) {
-            *raw_value = arg_value;
-        }
-
-        context.server().level_info.store(Arc::new(new_info));
+        store_game_rule(context, &self.0, GameRuleValue::Bool(arg_value));
 
         if self.0 == GameRule::SpectatorsGenerateChunks {
             let server = context.server();
