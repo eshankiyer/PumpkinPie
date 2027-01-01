@@ -35,6 +35,20 @@ fn pick_random_sound_variant<R: rand::RngExt>(rng: &mut R) -> PigSoundVariant {
     PigSoundVariant::ALL[rng.random_range(0..PigSoundVariant::ALL.len())]
 }
 
+/// Vanilla `Pig.getBreedOffspring` (`Pig.java:245`): the baby's variant is one of the
+/// parents', chosen at random. Pure so the pick can be unit-tested without a `PigEntity`.
+fn inherited_variant<R: rand::RngExt>(
+    rng: &mut R,
+    self_variant: PigVariant,
+    mate_variant: PigVariant,
+) -> PigVariant {
+    if rng.random_bool(0.5) {
+        self_variant
+    } else {
+        mate_variant
+    }
+}
+
 /// Ambient sound for a stored `sound_variant` id, resolving an unknown id to the
 /// `Classic` default exactly as the `CustomSound` impls do. Pure so the
 /// variant/baby mapping can be unit-tested without constructing a `PigEntity`.
@@ -107,6 +121,10 @@ impl PigEntity {
         };
 
         mob_arc
+    }
+
+    pub fn get_variant(&self) -> PigVariant {
+        PigVariant::from_id(self.variant.load(Ordering::Relaxed)).unwrap_or_default()
     }
 
     pub fn set_variant(&self, variant: PigVariant) {
@@ -219,6 +237,34 @@ impl Mob for PigEntity {
         self.set_sound_variant(pick_random_sound_variant(&mut rand::rng()));
         self.mob_entity.finalize_spawn_base();
         group_data
+    }
+
+    /// Vanilla `Pig.getBreedOffspring` (`Pig.java:242-250`): the baby inherits one
+    /// parent's variant at random. `Pig::new`'s biome-based variant (and its `Classic`
+    /// sound-variant default, which vanilla breeding also keeps) is only the
+    /// pre-inheritance value; the sound variant is not inherited.
+    fn create_offspring(
+        &self,
+        mate: &dyn EntityBase,
+        world: &Arc<crate::world::World>,
+    ) -> Option<Arc<dyn EntityBase>> {
+        let entity = self.get_entity();
+        let baby = crate::entity::r#type::from_type(
+            entity.entity_type,
+            entity.pos.load(),
+            world,
+            uuid::Uuid::new_v4(),
+        );
+
+        if let Some(baby_pig) = baby.cast_any().downcast_ref::<Self>()
+            && let Some(mate_pig) = mate.cast_any().downcast_ref::<Self>()
+        {
+            let variant =
+                inherited_variant(&mut rand::rng(), self.get_variant(), mate_pig.get_variant());
+            baby_pig.set_variant(variant);
+        }
+
+        Some(baby)
     }
 
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
@@ -500,6 +546,30 @@ mod tests {
             );
         }
         assert_eq!(ambient_sound_for(99, false), Sound::EntityPigAmbient);
+    }
+
+    /// Vanilla `Pig.getBreedOffspring` (`Pig.java:245`) picks either parent's variant
+    /// at random, so with distinct parents both must be reachable, and identical
+    /// parents must always produce that variant.
+    #[test]
+    fn inherited_variant_picks_either_parent() {
+        let mut rng = StdRng::seed_from_u64(0x9a17);
+        let mut seen_self = false;
+        let mut seen_mate = false;
+        for _ in 0..300 {
+            match inherited_variant(&mut rng, PigVariant::Cold, PigVariant::Warm) {
+                PigVariant::Cold => seen_self = true,
+                PigVariant::Warm => seen_mate = true,
+                other => panic!("inherited variant {other:?} is neither parent"),
+            }
+        }
+        assert!(seen_self && seen_mate, "both parents must be reachable");
+        for _ in 0..20 {
+            assert_eq!(
+                inherited_variant(&mut rng, PigVariant::Temperate, PigVariant::Temperate),
+                PigVariant::Temperate
+            );
+        }
     }
 
     /// Vanilla `PigSoundVariants.pickRandomSoundVariant` picks uniformly over all three
