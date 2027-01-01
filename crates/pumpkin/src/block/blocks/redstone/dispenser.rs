@@ -767,6 +767,15 @@ impl DispenserBlock {
         ctx.world.spawn_entity(tnt);
         ctx.world
             .play_sound(Sound::EntityTntPrimed, SoundCategory::Blocks, &spawn_pos);
+        // Vanilla `DispenseItemBehavior`'s TNT behavior calls
+        // `level.gameEvent(null, GameEvent.ENTITY_PLACE, target)` (`DispenseItemBehavior.java:215`).
+        // `emit_game_event` reaches vibration listeners; this one tells plugins (`GenericGameEvent`).
+        emit_game_event(
+            ctx.world,
+            &GameEvent::EntityPlace,
+            target.to_centered_f64(),
+            &GameEventContext::none(),
+        );
         ctx.world
             .emit_game_event(GameEvent::EntityPlace.name(), target.to_centered_f64());
 
@@ -1542,9 +1551,14 @@ impl DispenserBlock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::{DispenseContext, DispenserBlock, to_normal};
+    use crate::world::World;
+    use crate::world::game_event::{GameEventContext, GameEventListener, PositionSource};
     use crate::world::test_support::test_server;
     use pumpkin_data::block_properties::Facing;
+    use pumpkin_data::game_event::GameEvent;
     use pumpkin_data::item::Item;
     use pumpkin_data::item_stack::ItemStack;
     use pumpkin_data::tag::{self, Taggable};
@@ -1571,6 +1585,59 @@ mod tests {
             );
             assert_eq!(item.is_empty(), placed);
         }
+    }
+
+    struct RecordingListener {
+        pos: BlockPos,
+        seen: Arc<Mutex<Vec<GameEvent>>>,
+    }
+
+    impl GameEventListener for RecordingListener {
+        fn listener_source(&self) -> PositionSource {
+            PositionSource::Block(self.pos)
+        }
+
+        fn listener_radius(&self) -> i32 {
+            16
+        }
+
+        fn checks_vibration_occlusion(&self) -> bool {
+            false
+        }
+
+        fn handle_game_event(
+            &self,
+            _world: &Arc<World>,
+            event: &GameEvent,
+            _context: &GameEventContext,
+            _source_position: Vector3<f64>,
+        ) -> bool {
+            self.seen.lock().unwrap().push(*event);
+            true
+        }
+    }
+
+    /// Vanilla `DispenseItemBehavior`'s TNT behavior calls
+    /// `level.gameEvent(null, GameEvent.ENTITY_PLACE, target)` (`DispenseItemBehavior.java:215`),
+    /// which reaches vibration listeners (warden/sculk), not only plugin `GenericGameEvent`s.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dispensing_tnt_notifies_game_event_listeners() {
+        let (_directory, _server, world) = test_server().await;
+        let position = BlockPos::new(2, world.dimension.min_y + 2, 2);
+        let target = BlockPos::new(2, world.dimension.min_y + 3, 2);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        world.register_game_event_listener(Arc::new(RecordingListener {
+            pos: target,
+            seen: Arc::clone(&seen),
+        }));
+        let ctx = DispenseContext {
+            world: &world,
+            position: &position,
+            facing: Facing::Up,
+        };
+        let mut item = ItemStack::new(1, &Item::TNT);
+        DispenserBlock::dispense_tnt(&ctx, &mut item);
+        assert_eq!(*seen.lock().unwrap(), vec![GameEvent::EntityPlace]);
     }
 
     /// `DispenserBlock.getDefaultDispenseMethod` checks the swallowable item tag
