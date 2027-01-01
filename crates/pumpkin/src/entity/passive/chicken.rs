@@ -45,6 +45,13 @@ const TEMPT_ITEMS: &[&Item] = &[
 /// variant while a fresh spawn gets rolled.
 const VARIANT_UNSET: u8 = 0xFF;
 
+/// Vanilla `ChickenSoundVariants.pickRandomSoundVariant` (`ChickenSoundVariants.java:31`): a
+/// uniform pick over the whole `chicken_sound_variant` registry, which holds exactly the two
+/// entries in [`ChickenSoundVariant::ALL`]. Called from `Chicken.finalizeSpawn` (`Chicken.java:189`).
+fn pick_random_sound_variant<R: rand::RngExt>(rng: &mut R) -> ChickenSoundVariant {
+    ChickenSoundVariant::ALL[rng.random_range(0..ChickenSoundVariant::ALL.len())]
+}
+
 /// Ambient sound for a stored `sound_variant` id, resolving an unknown id to the
 /// `Classic` default exactly as the `CustomSound` impls do. Pure so the
 /// variant/baby mapping can be unit-tested without constructing a `ChickenEntity`.
@@ -257,6 +264,21 @@ impl super::animal::Animal for ChickenEntity {
 }
 
 impl Mob for ChickenEntity {
+    /// Vanilla `Chicken.finalizeSpawn` (`Chicken.java:189`): freshly spawned chickens get a
+    /// random sound variant. The `Classic` default in `new` is only a pre-spawn placeholder
+    /// (e.g. for chickens loaded from NBT, whose stored variant overwrites it); without this,
+    /// `Picky` would be unreachable on natural spawn. The visual variant is still rolled
+    /// biome-based in `mob_init_data_tracker`.
+    fn finalize_spawn(
+        &self,
+        _world: &Arc<crate::world::World>,
+        group_data: Option<crate::entity::mob::spawn::SpawnGroupData>,
+    ) -> Option<crate::entity::mob::spawn::SpawnGroupData> {
+        self.set_sound_variant(pick_random_sound_variant(&mut rand::rng()));
+        self.mob_entity.finalize_spawn_base();
+        group_data
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -450,6 +472,7 @@ impl Mob for ChickenEntity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::{SeedableRng, rngs::StdRng};
 
     /// Vanilla `Chicken.getAmbientSound` resolves through `getSoundSet()`: adult
     /// `Picky` chickens use the picky ambient sound (not the classic one), babies
@@ -472,5 +495,23 @@ mod tests {
             );
         }
         assert_eq!(ambient_sound_for(99, false), Sound::EntityChickenAmbient);
+    }
+
+    /// Vanilla `ChickenSoundVariants.pickRandomSoundVariant` picks uniformly over both
+    /// registered variants, so a spawn must be able to land on each of them - not only on
+    /// the `Classic` default used before `finalizeSpawn` runs.
+    #[test]
+    fn pick_random_sound_variant_reaches_every_variant() {
+        let mut rng = StdRng::seed_from_u64(0x5a17);
+        let mut seen = [false; 2];
+        for _ in 0..300 {
+            let variant = pick_random_sound_variant(&mut rng);
+            assert!(ChickenSoundVariant::ALL.contains(&variant));
+            seen[variant as usize] = true;
+        }
+        assert!(
+            seen.iter().all(|&reached| reached),
+            "expected both sound variants to be reachable, got {seen:?}"
+        );
     }
 }
