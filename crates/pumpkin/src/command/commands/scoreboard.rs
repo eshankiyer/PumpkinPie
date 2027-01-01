@@ -490,6 +490,30 @@ fn holder_component(holders: &[ResolvedScoreHolder]) -> (TextComponent, bool) {
     }
 }
 
+/// Feedback for `players set`. Vanilla branches only on the holder count,
+/// regardless of the value being set (including 0).
+fn players_set_feedback(
+    display_name: TextComponent,
+    holders: &[ResolvedScoreHolder],
+    value: i32,
+) -> TextComponent {
+    let (holder_text, single) = holder_component(holders);
+    let value_component = TextComponent::text(value.to_string());
+    if single {
+        TextComponent::translate_cross(
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_SINGLE,
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_SINGLE,
+            [display_name, holder_text, value_component],
+        )
+    } else {
+        TextComponent::translate_cross(
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_MULTIPLE,
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_MULTIPLE,
+            [display_name, holder_text, value_component],
+        )
+    }
+}
+
 struct PlayersSetExecutor;
 
 impl CommandExecutor for PlayersSetExecutor {
@@ -513,25 +537,9 @@ impl CommandExecutor for PlayersSetExecutor {
         }
         drop(scoreboard);
 
-        // Java 26.3 uses the nonzero result count for `players set` feedback.
-        let (holder_text, single) = holder_component(if value == 0 { &[] } else { &holders });
-        let value_component = TextComponent::text(value.to_string());
-        context.source.send_feedback(
-            if single {
-                TextComponent::translate_cross(
-                    translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_SINGLE,
-                    translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_SINGLE,
-                    [display_name, holder_text, value_component],
-                )
-            } else {
-                TextComponent::translate_cross(
-                    translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_MULTIPLE,
-                    translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_MULTIPLE,
-                    [display_name, holder_text, value_component],
-                )
-            },
-            true,
-        );
+        context
+            .source
+            .send_feedback(players_set_feedback(display_name, &holders, value), true);
 
         Ok((holders.len() as i32).wrapping_mul(value))
     }
@@ -1933,6 +1941,40 @@ mod tests {
         let (holder_text, single) = holder_component(&many);
         assert!(!single);
         assert!(holder_text.to_pretty_console().contains('2'));
+    }
+
+    #[test]
+    fn players_set_feedback_branches_on_holder_count_even_for_zero() {
+        let display_name = || TextComponent::text("Test");
+
+        // A single holder set to 0 still uses the single-holder feedback.
+        let feedback = players_set_feedback(display_name(), &[holder("Named Pig")], 0);
+        let feedback = serde_json::to_value(feedback).unwrap();
+        assert_eq!(
+            feedback["translate"],
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_SINGLE
+        );
+        assert_eq!(
+            feedback["with"],
+            serde_json::json!([
+                {"text": "Test"}, {"text": "Named Pig"}, {"text": "0"}
+            ])
+        );
+
+        // Multiple holders set to 0 use the multiple feedback with the holder count.
+        let feedback =
+            players_set_feedback(display_name(), &[holder("Named Pig"), holder("Coal")], 0);
+        let feedback = serde_json::to_value(feedback).unwrap();
+        assert_eq!(
+            feedback["translate"],
+            translation::java::COMMANDS_SCOREBOARD_PLAYERS_SET_SUCCESS_MULTIPLE
+        );
+        assert_eq!(
+            feedback["with"],
+            serde_json::json!([
+                {"text": "Test"}, {"text": "2"}, {"text": "0"}
+            ])
+        );
     }
 
     #[test]
