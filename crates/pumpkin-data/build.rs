@@ -89,7 +89,20 @@ fn ensure_datapack(assets_dir: &Path, version: &str) -> Result<(), Box<dyn std::
     };
 
     println!("cargo:warning=Extracting datapack from server jar...");
-    extract_datapack(&jar_bytes, version, &datapack_dir)?;
+    // Extract next to the target and rename, so that an interrupted or a second, parallel
+    // build never sees half a datapack.
+    let staging = datapack_dir.join(format!(".staging-{}", std::process::id()));
+    extract_datapack(&jar_bytes, version, &staging)?;
+    let data_dir = datapack_dir.join("data");
+    fs::create_dir_all(&data_dir)?;
+    let renamed = fs::rename(
+        staging.join("data").join("minecraft"),
+        data_dir.join("minecraft"),
+    );
+    fs::remove_dir_all(&staging)?;
+    if !data_dir.join("minecraft").is_dir() {
+        renamed?;
+    }
     copy_conventional_tags(assets_dir, &datapack_dir);
     println!("cargo:warning=Datapack extraction complete.");
     Ok(())
