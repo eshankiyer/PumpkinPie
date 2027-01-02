@@ -283,6 +283,14 @@ impl NBTStorage for PaintingEntity {
 }
 
 impl EntityBase for PaintingEntity {
+    /// Vanilla `BlockAttachedEntity.thunderHit` (`BlockAttachedEntity.java:152`) is empty.
+    fn on_lightning_strike(
+        &self,
+        _caller: &dyn EntityBase,
+        _lightning: &crate::entity::lightning::LightningBoltEntity,
+    ) {
+    }
+
     fn get_entity(&self) -> &Entity {
         &self.entity
     }
