@@ -1,7 +1,6 @@
+use super::Digest;
 use crate::data_component::DataComponent;
 use crate::data_component_impl::{DataComponentImpl, get_i32_hash, get_map_hash, get_str_hash};
-use crc_fast::CrcAlgorithm::Crc32Iscsi;
-use crc_fast::Digest;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use std::borrow::Cow;
@@ -136,7 +135,7 @@ const fn nbt_number(tag: &NbtTag) -> Option<f64> {
 
 /// HashOps `createDouble`: TAG_DOUBLE (11) followed by the little-endian double.
 fn get_f64_hash(val: f64) -> u32 {
-    let mut digest = Digest::new(Crc32Iscsi);
+    let mut digest = Digest::new();
     digest.update(&[11u8]);
     digest.update(&val.to_bits().to_le_bytes());
     digest.finalize() as u32
@@ -144,7 +143,7 @@ fn get_f64_hash(val: f64) -> u32 {
 
 /// HashOps `createFloat`: TAG_FLOAT (10) followed by the little-endian float.
 fn get_float_hash(val: f32) -> u32 {
-    let mut digest = Digest::new(Crc32Iscsi);
+    let mut digest = Digest::new();
     digest.update(&[10u8]);
     digest.update(&val.to_bits().to_le_bytes());
     digest.finalize() as u32
@@ -547,7 +546,7 @@ impl DataComponentImpl for FireworkExplosionImpl {
         NbtTag::Compound(compound)
     }
     fn get_hash(&self) -> i32 {
-        let mut digest = Digest::new(Crc32Iscsi);
+        let mut digest = Digest::new();
         digest.update(&[2u8]);
         digest.update(&[self.shape.to_id() as u8]);
         for color in &self.colors {
@@ -603,7 +602,7 @@ impl DataComponentImpl for FireworksImpl {
         NbtTag::Compound(compound)
     }
     fn get_hash(&self) -> i32 {
-        let mut digest = Digest::new(Crc32Iscsi);
+        let mut digest = Digest::new();
         digest.update(&[2u8]);
         digest.update(&get_i32_hash(self.flight_duration).to_le_bytes());
         for explosion in &self.explosions {
@@ -718,7 +717,7 @@ impl DataComponentImpl for ProfileImpl {
         NbtTag::Compound(compound)
     }
     fn get_hash(&self) -> i32 {
-        let mut digest = Digest::new(Crc32Iscsi);
+        let mut digest = Digest::new();
         if let Some(name) = &self.name {
             digest.update(&[1u8]);
             digest.update(&get_str_hash(name).to_le_bytes());
@@ -855,7 +854,7 @@ impl DataComponentImpl for RecipesImpl {
     /// little-endian bytes, tag 5. Elements are `HashOps.createString`
     /// (`HashOps.java:123-125`), which is what [`get_str_hash`] implements.
     fn get_hash(&self) -> i32 {
-        let mut digest = Digest::new(Crc32Iscsi);
+        let mut digest = Digest::new();
         digest.update(&[4u8]);
         for id in self.recipes.iter() {
             digest.update(&get_str_hash(id).to_le_bytes());

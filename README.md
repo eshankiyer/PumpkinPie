@@ -30,6 +30,8 @@ real client attached, rather than by reading code alone.
 Two instruments, deliberately separate, because they answer different questions. Both are in-repo
 and reproducible.
 
+- [x] [Minecraft Server Management Protocol (MSMP)](https://minecraft.wiki/w/Minecraft_Server_Management_Protocol)
+
 ### Registry coverage: does an implementation exist at all?
 
 | | covered | total | |

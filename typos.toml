@@ -31,3 +31,8 @@ CONVERTABLE = "CONVERTABLE"
 # real vanilla constant name.
 INSTANTATION = "INSTANTATION"
 convertable = "convertable"
+
+[default.extend-identifiers]
+# Vanilla method names
+areMergable = "areMergable"
+isMergable = "isMergable"

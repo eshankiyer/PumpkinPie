@@ -13,7 +13,7 @@ struct DecoratedPotPatternJson {
 }
 
 pub fn build() -> TokenStream {
-    let dir = Path::new("../../assets/datapack/data/minecraft/decorated_pot_pattern");
+    let dir = Path::new("../../assets/registries/decorated_pot_pattern");
 
     let mut patterns: BTreeMap<String, DecoratedPotPatternJson> = BTreeMap::new();
 
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn build_generates_all_vanilla_patterns_from_assets() {
         // Regression test: the input directory under
-        // assets/datapack/data/minecraft/decorated_pot_pattern must be
+        // assets/registries/decorated_pot_pattern must be
         // present, otherwise `build` panics and the committed generated
         // file cannot be regenerated.
         let generated = build().to_string();

@@ -1493,9 +1493,8 @@ pub fn build() -> TokenStream {
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let mut keys = Vec::new();
-    let mut short_keys = Vec::new();
-    let mut idents = Vec::new();
+    // Emit one set of statics per file
+    let mut lookup_rows: Vec<(String, Ident)> = Vec::with_capacity(files.len() * 2);
     for (relative, path) in &files {
         let content = fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
@@ -1505,13 +1504,14 @@ pub fn build() -> TokenStream {
         all_tokens.extend(quote! {
             pub static #ident: LootTable = #table;
         });
-        keys.push(LitStr::new(
-            &format!("minecraft:{relative}"),
-            Span::call_site(),
-        ));
-        short_keys.push(LitStr::new(relative, Span::call_site()));
-        idents.push(ident);
+        lookup_rows.push((format!("minecraft:{relative}"), ident.clone()));
+        lookup_rows.push((relative.clone(), ident));
     }
+    lookup_rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let lookup_len = lookup_rows.len();
+    let lookup_rows = lookup_rows
+        .iter()
+        .map(|(key, ident)| quote! { (#key, &#ident) });
 
     let chest_lookup = chest::build(base, &mut all_tokens);
     let chest_keys = chest_lookup.iter().map(|(key, _, _)| key);
@@ -1523,14 +1523,16 @@ pub fn build() -> TokenStream {
 
         #all_tokens
 
+        static LOOT_TABLES_BY_KEY: [(&str, &LootTable); #lookup_len] = [#(#lookup_rows),*];
+
         /// Looks up a block, entity or equipment loot table by key (`minecraft:blocks/stone`
         /// or `blocks/stone`).
         #[must_use]
         pub fn get_loot_table(key: &str) -> Option<&'static LootTable> {
-            match key {
-                #(#keys | #short_keys => Some(&#idents),)*
-                _ => None,
-            }
+            LOOT_TABLES_BY_KEY
+                .binary_search_by_key(&key, |&(k, _)| k)
+                .ok()
+                .map(|i| LOOT_TABLES_BY_KEY[i].1)
         }
 
         /// Looks up a chest loot table by key (`minecraft:chests/simple_dungeon` or

@@ -584,7 +584,7 @@ impl DataComponentImpl for BannerPatternsImpl {
     /// (`BannerPatternLayers.Layer.CODEC`), the pattern being its registry id string and the
     /// color its serialized name.
     fn get_hash(&self) -> i32 {
-        let mut digest = crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32Iscsi);
+        let mut digest = super::Digest::new();
         digest.update(&[4u8]);
         for layer in &self.layers {
             let element = super::get_map_hash(&mut [

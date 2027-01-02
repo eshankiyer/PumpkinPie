@@ -36,6 +36,7 @@ pub use networking::bedrock::BedrockConfig;
 pub use networking::compression::CompressionConfig;
 pub use networking::java::JavaConfig;
 pub use networking::lan_broadcast::LANBroadcastConfig;
+pub use networking::management::ManagementServerConfig;
 pub use networking::packet_limiter::PacketLimiterConfig;
 pub use networking::rcon::RCONConfig;
 pub use plugins::{PluginOverride, PluginsConfig};

@@ -1,3 +1,4 @@
+use management::ManagementServerConfig;
 use proxy::ProxyConfig;
 use query::QueryConfig;
 use rcon::RCONConfig;
@@ -17,6 +18,8 @@ pub mod compression;
 pub mod java;
 /// LAN broadcast discovery configuration.
 pub mod lan_broadcast;
+/// Management server (MSMP) configuration.
+pub mod management;
 /// Reverse proxy and BungeeCord/Velocity configuration.
 pub mod proxy;
 /// GS4 Query protocol configuration.
@@ -30,7 +33,7 @@ pub use packet_limiter::PacketLimiterConfig;
 
 /// Configuration for server networking features.
 ///
-/// Covers authentication, query, RCON, proxying, packet compression,
+/// Covers authentication, query, RCON, management protocol, proxying, packet compression,
 /// and LAN broadcast behaviour.
 #[derive(Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -39,6 +42,8 @@ pub struct NetworkingConfig {
     pub query: QueryConfig,
     /// RCON (remote console) configuration.
     pub rcon: RCONConfig,
+    /// Management server (MSMP) configuration.
+    pub management: ManagementServerConfig,
     /// Proxy-related networking settings.
     pub proxy: ProxyConfig,
     /// LAN broadcast settings.
