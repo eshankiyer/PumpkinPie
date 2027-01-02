@@ -1100,7 +1100,9 @@ impl StructureTemplate {
                 })
                 .collect();
 
-            let mut block_info_list = Vec::with_capacity(block_count);
+            let mut full_block_list = Vec::with_capacity(block_count);
+            let mut block_entities_list = Vec::new();
+            let mut other_blocks_list = Vec::new();
             for chunk in static_template.packed_blocks.as_chunks::<4>().0 {
                 let pos = Vector3::new(chunk[0] as i32, chunk[1] as i32, chunk[2] as i32);
                 let state_idx = chunk[3] as usize;
@@ -1110,9 +1112,18 @@ impl StructureTemplate {
                     PaletteEntry::new("minecraft:air".to_string())
                 };
                 let nbt = block_entities_map.get(&[pos.x, pos.y, pos.z]).cloned();
-                block_info_list.push(StructureBlockInfo::new(pos, state, nbt));
+                Self::add_to_lists(
+                    StructureBlockInfo::new(pos, state, nbt),
+                    &mut full_block_list,
+                    &mut block_entities_list,
+                    &mut other_blocks_list,
+                );
             }
-            palettes.push(Palette::new(block_info_list));
+            palettes.push(Palette::new(Self::build_info_list(
+                full_block_list,
+                block_entities_list,
+                other_blocks_list,
+            )));
         }
 
         let mut template = Self {
@@ -1569,5 +1580,55 @@ mod tests {
                 ("waterlogged".to_string(), "false".to_string()),
             ]
         );
+    }
+
+    /// The compiled templates must place blocks in the order the `.nbt` files do
+    /// (`StructureTemplate.buildInfoList`), since processors and placement draw from one RNG.
+    #[test]
+    fn compiled_templates_match_their_nbt_files() {
+        fn visit(root: &Path, dir: &Path, checked: &mut usize) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    visit(root, &path, checked);
+                    continue;
+                }
+                let id = path.strip_prefix(root).unwrap().with_extension("");
+                let id = id.to_str().unwrap();
+                let compiled = StructureTemplate::from_static(
+                    pumpkin_data::structure_template::get_structure_template(id)
+                        .unwrap_or_else(|| panic!("{id} is not compiled in")),
+                )
+                .unwrap();
+                let loaded = StructureTemplate::load_from_path(&path).unwrap();
+
+                assert_eq!(compiled.size, loaded.size, "{id}");
+                assert_eq!(compiled.palettes.len(), loaded.palettes.len(), "{id}");
+                for (a, b) in compiled.palettes.iter().zip(&loaded.palettes) {
+                    assert_eq!(a.blocks().len(), b.blocks().len(), "{id}");
+                    for (a, b) in a.blocks().iter().zip(b.blocks()) {
+                        assert_eq!(a.pos, b.pos, "{id}");
+                        // The generator sorts the properties, the files do not.
+                        let (mut a_state, mut b_state) = (a.state.clone(), b.state.clone());
+                        a_state.properties.sort();
+                        b_state.properties.sort();
+                        assert_eq!(a_state, b_state, "{id} at {:?}", a.pos);
+                        assert_eq!(a.nbt, b.nbt, "{id} at {:?}", a.pos);
+                    }
+                }
+                assert_eq!(
+                    compiled.entity_info_list.len(),
+                    loaded.entity_info_list.len(),
+                    "{id}"
+                );
+                *checked += 1;
+            }
+        }
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/datapack/data/minecraft/structure");
+        let mut checked = 0;
+        visit(&root, &root, &mut checked);
+        assert!(checked > 1000, "only {checked} templates were compared");
     }
 }
