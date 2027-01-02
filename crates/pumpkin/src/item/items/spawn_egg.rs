@@ -605,4 +605,25 @@ mod tests {
         assert!(armed > 0, "no drowned was armed");
         assert!(babies > 0, "no drowned was a baby");
     }
+
+    /// The tracker data is initialized again when the mob enters the world.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_init_keeps_the_loaded_door_breaking_of_a_leader() {
+        let (_directory, _server, world) = test_server().await;
+        let pos = Vector3::new(0.5, 64.0, 0.5);
+        let zombie = crate::entity::mob::zombie::zombie::ZombieEntity::new(
+            crate::entity::Entity::new(world, pos, &EntityType::ZOMBIE),
+        );
+        let base = crate::entity::mob::zombie::ZombieFamily::zombie_base(&*zombie);
+        base.is_leader
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let mut nbt = NbtCompound::new();
+        nbt.put_bool("CanBreakDoors", false);
+        crate::entity::load_entity_nbt(&*zombie, &nbt);
+        zombie.init_data_tracker();
+        assert_eq!(
+            crate::entity::save_entity_nbt(&*zombie).get_bool("CanBreakDoors"),
+            Some(false)
+        );
+    }
 }

@@ -248,12 +248,11 @@ impl Mob for ZombieEntity {
             let world = entity.world.load_full();
             let difficulty = RegionalDifficulty::at(&world, entity.pos.load());
             let roll = BREAK_DOOR_CHANCE * difficulty.special_multiplier;
-            self.set_can_break_doors(rand::random::<f32>() < roll);
-        }
-        // `Zombie::handleAttributes` (`Zombie.java:556`) forces door breaking on for a
-        // leader zombie, after `finalizeSpawn`'s own roll above.
-        if self.entity.is_leader.load(Ordering::Relaxed) {
-            self.set_can_break_doors(true);
+            // `Zombie::handleAttributes` (`Zombie.java:556`) forces door breaking on for a leader.
+            // Only with the roll: a `CanBreakDoors` loaded since then wins.
+            self.set_can_break_doors(
+                rand::random::<f32>() < roll || self.entity.is_leader.load(Ordering::Relaxed),
+            );
         }
     }
 
