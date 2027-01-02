@@ -802,19 +802,13 @@ async fn execute_method(
         }
         "minecraft:server/save" => {
             let _flush: bool = parse_param(params, "flush")?;
-            server.management_hub.broadcast_server_saving();
+            // `save_all` sends the saving and saved notifications.
             let _ = server.save_all().await;
-            server.management_hub.broadcast_server_saved();
             Ok(json!(true))
         }
         "minecraft:server/stop" => {
             check_no_params(params)?;
-            server.management_hub.broadcast_server_stopping();
-            let s = server.clone();
-            tokio::spawn(async move {
-                s.shutdown().await;
-                std::process::exit(0);
-            });
+            crate::stop_server();
             Ok(json!(true))
         }
         "minecraft:server/system_message" => {

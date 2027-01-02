@@ -84,13 +84,18 @@ impl ManagementServer {
 
         let app = Router::new().route("/", get(ws_handler)).with_state(state);
 
-        if let Err(e) = axum::serve(
+        let serve = axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        {
-            error!("Management server error: {e}");
+        );
+        // `Server::shutdown` waits for this task before it saves the worlds.
+        tokio::select! {
+            result = serve => {
+                if let Err(e) = result {
+                    error!("Management server error: {e}");
+                }
+            }
+            () = crate::STOP_INTERRUPT.cancelled() => {}
         }
     }
 }
