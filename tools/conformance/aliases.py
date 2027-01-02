@@ -75,8 +75,8 @@ NOISE_CLASSES = {"package-info"}
 CLASS_FILE_HINTS = {
     # vanilla Attribute (world/entity/ai/attributes) - the only `pub struct Attribute` in
     # the tree is a bedrock packet payload; the real analogue is the attribute registry.
-    "Attribute": ["crates/pumpkin/src/entity/attributes.rs"],
-    "AttributeInstance": ["crates/pumpkin/src/entity/attributes.rs"],
+    "Attribute": ["crates/pumpkin-core/src/entity/attributes.rs"],
+    "AttributeInstance": ["crates/pumpkin-core/src/entity/attributes.rs"],
     # vanilla LevelChunk (world/level/chunk) - matched bedrock/client/level_chunk.rs, a
     # packet. ChunkData is the chunk itself.
     "LevelChunk": ["crates/pumpkin-world/src/chunk/mod.rs"],
@@ -87,18 +87,18 @@ CLASS_FILE_HINTS = {
     # Verified 2026-08-21: item_stack/mod.rs:325 damage_item, :614 get_speed,
     # :644 is_correct_for_drops.
     "Item": [
-        "crates/pumpkin/src/item/mod.rs",
+        "crates/pumpkin-core/src/item/mod.rs",
         "crates/pumpkin-data/src/item_stack/mod.rs",
     ],
     # MaceItem's smash attack is not in the item file at all: entity/combat.rs:82-231
     # carries canSmashAttack (inlined into AttackType::new:82), mace_smash_damage_bonus:168
     # and mace_smash_knockback:242. Verified 2026-08-21 by reading both files.
-    "MaceItem": ["crates/pumpkin/src/entity/combat.rs"],
+    "MaceItem": ["crates/pumpkin-core/src/entity/combat.rs"],
     # copper_weathering.rs declares no type at all (it is tables plus free functions), so
     # no struct or filename rule can reach it. All ten WeatheringCopper*Block classes and
     # the WeatheringCopper interface share it. Read 2026-08-21.
-    "WeatheringCopper*": ["crates/pumpkin/src/block/blocks/copper_weathering.rs"],
-    "*SignBlock": ["crates/pumpkin/src/block/blocks/signs.rs"],
+    "WeatheringCopper*": ["crates/pumpkin-core/src/block/blocks/copper_weathering.rs"],
+    "*SignBlock": ["crates/pumpkin-core/src/block/blocks/signs.rs"],
 }
 
 # ---------------------------------------------------------------------------
@@ -108,7 +108,7 @@ CLASS_FILE_HINTS = {
 # vanilla method name -> the Pumpkin fn name(s) that implement it. Snake-casing alone
 # cannot recover these because Pumpkin took its naming from Yarn, not Mojang.
 METHOD_ALIASES = {
-    # BlockBehaviour (SlabBlock.java:116 vs crates/pumpkin/src/block/mod.rs:170)
+    # BlockBehaviour (SlabBlock.java:116 vs crates/pumpkin-core/src/block/mod.rs:170)
     "updateShape": {"get_state_for_neighbor_update"},
     "neighborChanged": {"on_neighbor_update"},
     "canSurvive": {"can_update_at", "can_place_at"},
@@ -207,7 +207,7 @@ METHOD_ALIASES = {
     "addWaypointPosition": {"add_position"},
     "updateWaypointPosition": {"update_position"},
     "removeWaypoint": {"remove"},
-    # --- block trait renames, read off crates/pumpkin/src/block/mod.rs 2026-08-21.
+    # --- block trait renames, read off crates/pumpkin-core/src/block/mod.rs 2026-08-21.
     # These are the biggest single false-positive families in the lead list
     # (useWithoutItem 50, useItemOn 22, useOn 22, affectNeighborsAfterRemoval 25,
     # entityInside 21). NOTE the trait carries default bodies, so a block that does NOT

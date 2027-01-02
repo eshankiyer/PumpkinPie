@@ -434,10 +434,16 @@ SRC_ROOTS = source_roots()
 # on them, but every repo-agnostic probe still runs, so no run ships unprobed.
 IS_PUMPKIN = (REPO_ROOT / "crates" / "pumpkin").is_dir()
 # The crate that holds most gameplay behaviour, used only to break ties between two files
-# declaring the same name. Pumpkin puts it in crates/pumpkin, Steel in steel-core.
+# declaring the same name. Pumpkin puts it in crates/pumpkin-core (crates/pumpkin is now a
+# thin binary crate), Steel in steel-core. Prefer a `-core` crate over a bare `/pumpkin`
+# one: sorted order lists crates/pumpkin first, so a single endswith check picked the
+# 351-line binary instead of the library holding the behaviour.
 MAIN_CRATE = next(
-    (r for r in SRC_ROOTS if r.endswith(("/pumpkin", "-core", "/core"))),
-    SRC_ROOTS[0] if SRC_ROOTS else "",
+    (r for r in SRC_ROOTS if r.endswith("-core")),
+    next(
+        (r for r in SRC_ROOTS if r.endswith(("/pumpkin", "/core"))),
+        SRC_ROOTS[0] if SRC_ROOTS else "",
+    ),
 )
 
 

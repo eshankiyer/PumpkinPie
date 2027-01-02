@@ -88,7 +88,7 @@ def _unused_tag_members() -> dict[str, list[str]]:
 def covered_blocks() -> set[str]:
     tags = tag_members()
     covered: set[str] = set()
-    for path in (ROOT / "crates/pumpkin/src/block").rglob("*.rs"):
+    for path in (ROOT / "crates/pumpkin-core/src/block").rglob("*.rs"):
         text = read(path)
         # The namespace is optional in practice: wither_skull.rs writes
         # `#[pumpkin_block("wither_skeleton_skull")]` with no `minecraft:` prefix.
@@ -293,7 +293,7 @@ def covered_items() -> set[str]:
     """Every `Item::X.id` named in an `ItemMetadata::ids` body, however it is formatted."""
     covered: set[str] = placeable_block_items() | data_driven_items()
     item_tags = tag_members("Item")
-    for path in (ROOT / "crates/pumpkin/src/item").rglob("*.rs"):
+    for path in (ROOT / "crates/pumpkin-core/src/item").rglob("*.rs"):
         text = read(path)
         for match in re.finditer(r"fn ids\(\)[^{]*\{", text):
             body = text[match.end() : match.end() + 2000]
@@ -337,7 +337,7 @@ def covered_entities() -> set[str]:
     those up without crediting the many types that are merely *referenced* by goals and
     targeting code.
     """
-    text = read(ROOT / "crates/pumpkin/src/entity/type.rs")
+    text = read(ROOT / "crates/pumpkin-core/src/entity/type.rs")
     covered = {name.lower() for name in re.findall(r"EntityType::([A-Z0-9_]+)", text)}
     # Intersect with real entity names: the tree is full of modules like `mod`, `ai` and
     # `living` that are not entity types, and crediting those took the figure over 100%.
@@ -345,7 +345,7 @@ def covered_entities() -> set[str]:
         r"pub const ([A-Z0-9_]+): EntityType = EntityType \{",
         read(ROOT / "crates/pumpkin-data/src/generated/entity_type.rs"),
     )}
-    for path in (ROOT / "crates/pumpkin/src/entity").rglob("*.rs"):
+    for path in (ROOT / "crates/pumpkin-core/src/entity").rglob("*.rs"):
         if path.stem.lower() in real:
             covered.add(path.stem.lower())
     return covered & real
