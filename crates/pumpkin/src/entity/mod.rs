@@ -6810,6 +6810,9 @@ impl NBTStorage for Entity {
             nbt.put("CustomName", write_text_component(custom_name));
         }
         nbt.put_bool("CustomNameVisible", self.custom_name_visible.load(Relaxed));
+        if self.is_silent() {
+            nbt.put_bool("Silent", true);
+        }
         if self.entity_type.mob {
             nbt.put_bool(
                 "PersistenceRequired",
@@ -6911,6 +6914,7 @@ impl NBTStorage for Entity {
             );
         }
         self.set_custom_name_visible(nbt.get_bool("CustomNameVisible").unwrap_or(false));
+        self.set_silent(nbt.get_bool("Silent").unwrap_or(false));
 
         if self.entity_type.mob {
             self.persistence_required.store(
