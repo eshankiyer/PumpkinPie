@@ -363,8 +363,6 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(PumpkinBlock);
     manager.register(WetSpongeBlock);
 
-    // Weathering copper chain blocks (unwaxed copper chains; the fork's
-    // generic/tag-based handlers cover the other weathering copper families).
     manager.register(CommandBlock);
     manager.register(JigsawBlock);
     manager.register(ComposterBlock);
