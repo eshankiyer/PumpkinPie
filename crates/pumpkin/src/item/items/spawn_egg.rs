@@ -3,10 +3,10 @@ use std::sync::Arc;
 use crate::block::entities::mob_spawner::MobSpawnerBlockEntity;
 use crate::block::entities::trial_spawner::TrialSpawnerBlockEntity;
 use crate::block::registry::BlockActionResult;
-use crate::entity::EntityBase;
 use crate::entity::mob::spawn::finalize_spawn;
 use crate::entity::player::Player;
 use crate::entity::r#type::from_type;
+use crate::entity::{EntityBase, load_entity_nbt, save_entity_nbt};
 use crate::item::{ItemBehaviour, ItemMetadata};
 use crate::plugin::api::events::entity::creature_spawn::CreatureSpawnReason;
 use crate::server::Server;
@@ -138,45 +138,46 @@ fn can_place_op_nbt(player: &Player) -> bool {
     player.has_permission_at_level(&server, NBT_PLACE_PERMISSION, level)
 }
 
-/// Loads the stack's `entity_data` NBT into the mob. Identity and placement stay as spawned.
+/// The stack's `entity_data` NBT, if it may be loaded into the mob. Identity and placement are
+/// left out, they stay as spawned.
 ///
 /// `user` is the player who caused the spawn, matching vanilla's `updateCustomEntityTag` user
 /// argument; it is `None` for non-player sources such as a dispenser.
-fn apply_entity_data(item: &ItemStack, mob: &dyn EntityBase, user: Option<&Player>) {
-    let Some(nbt) = item
+fn loadable_entity_data(
+    item: &ItemStack,
+    mob: &dyn EntityBase,
+    user: Option<&Player>,
+) -> Option<NbtCompound> {
+    let nbt = item
         .get_data_component::<EntityDataImpl>()
-        .and_then(|comp| comp.nbt.as_ref())
-    else {
-        return;
-    };
+        .and_then(|comp| comp.nbt.as_ref())?;
     let entity_type = mob.get_entity().entity_type;
     // Vanilla EntityType.updateCustomEntityTag loads the data only into the type it names.
     if let Some(id) = nbt.get_string("id")
         && id.strip_prefix("minecraft:").unwrap_or(id) != entity_type.resource_name
     {
-        return;
+        return None;
     }
     if only_op_can_set_nbt(entity_type) && !user.is_some_and(can_place_op_nbt) {
-        return;
+        return None;
     }
     let mut nbt = nbt.clone();
     for key in ["id", "UUID", "Pos"] {
         nbt.child_tags.remove(key);
     }
-    if !nbt.is_empty() {
-        // Vanilla TypedEntityData.loadInto merges into the mob's own save so unset keys keep their state.
-        let mut merged = NbtCompound::new();
-        mob.as_nbt_storage().write_nbt(&mut merged);
-        merged.merge(&nbt);
-        mob.as_nbt_storage().read_nbt_non_mut(&merged);
-    }
+    (!nbt.is_empty()).then_some(nbt)
 }
 
 /// Vanilla `EntityType.appendDefaultStackConfig`: item components first, `entity_data` last.
 pub(crate) fn apply_entity_variant(item: &ItemStack, mob: &dyn EntityBase, user: Option<&Player>) {
     apply_variant(item, mob);
     mob.get_entity().apply_components_from_item_stack(item);
-    apply_entity_data(item, mob, user);
+    if let Some(nbt) = loadable_entity_data(item, mob, user) {
+        // Vanilla TypedEntityData.loadInto merges into the mob's own save so unset keys keep their state.
+        let mut merged = save_entity_nbt(mob);
+        merged.merge(&nbt);
+        load_entity_nbt(mob, &merged);
+    }
 }
 
 fn apply_variant(item: &ItemStack, mob: &dyn EntityBase) {
@@ -219,6 +220,11 @@ pub(crate) fn prepare_egg_mob(
     user: Option<&Player>,
 ) {
     finalize_spawn(mob, world, None);
+    // The equipment, baby and variant rolls of `finalizeSpawn` live in `init_data_tracker`, which
+    // skips them for a mob that has read NBT. Roll them before the data is merged over them.
+    if loadable_entity_data(item, mob.as_ref(), user).is_some() {
+        mob.init_data_tracker();
+    }
     apply_entity_variant(item, mob.as_ref(), user);
 }
 
@@ -467,5 +473,136 @@ impl ItemBehaviour for SpawnEggItem {
 
     fn as_any(&self) -> &dyn std::any::Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use pumpkin_data::data_component::DataComponent;
+    use pumpkin_data::data_component_impl::{DataComponentImpl, EntityDataImpl, EquipmentSlot};
+    use pumpkin_data::entity::EntityType;
+    use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
+    use pumpkin_nbt::compound::NbtCompound;
+    use pumpkin_util::math::vector3::Vector3;
+    use uuid::Uuid;
+
+    use super::prepare_egg_mob;
+    use crate::entity::EntityBase;
+    use crate::entity::r#type::from_type;
+    use crate::world::World;
+    use crate::world::test_support::test_server;
+
+    /// Spawns a mob from an egg with `entity_data`, as the egg item and the dispenser do.
+    fn spawn_from_egg(
+        world: &Arc<World>,
+        egg: &'static Item,
+        entity_type: &'static EntityType,
+        mut nbt: NbtCompound,
+    ) -> Arc<dyn EntityBase> {
+        nbt.put_string("id", format!("minecraft:{}", entity_type.resource_name));
+        let stack = ItemStack::new_with_component(
+            1,
+            egg,
+            vec![(
+                DataComponent::EntityData,
+                Some(EntityDataImpl { nbt: Some(nbt) }.to_dyn()),
+            )],
+        );
+        let mob = from_type(
+            entity_type,
+            Vector3::new(0.5, 64.0, 0.5),
+            world,
+            Uuid::new_v4(),
+        );
+        prepare_egg_mob(&stack, &mob, world, None);
+        assert!(world.spawn_entity(mob.clone()));
+        mob
+    }
+
+    fn equipped(mob: &Arc<dyn EntityBase>, slot: &EquipmentSlot) -> &'static Item {
+        mob.get_living_entity()
+            .expect("a living entity")
+            .entity_equipment
+            .lock()
+            .expect("the equipment")
+            .get(slot)
+            .item
+    }
+
+    /// The skeleton's own `NBTStorage` impl is empty, so the data has to reach the base entity.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn entity_data_loads_into_a_mob_without_its_own_nbt() {
+        let (_directory, _server, world) = test_server().await;
+        let mut nbt = NbtCompound::new();
+        nbt.put_string("CustomName", "Bob".to_string());
+        nbt.put_bool("NoAI", true);
+        nbt.put_bool("Silent", true);
+        let skeleton = spawn_from_egg(
+            &world,
+            &Item::SKELETON_SPAWN_EGG,
+            &EntityType::SKELETON,
+            nbt,
+        );
+
+        let entity = skeleton.get_entity();
+        let name = (**entity.custom_name.load()).clone().expect("a name");
+        assert_eq!(name.get_text(), "Bob");
+        assert!(entity.no_ai.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(entity.is_silent());
+        assert_eq!(equipped(&skeleton, &EquipmentSlot::MAIN_HAND), &Item::BOW);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn entity_data_equipment_replaces_the_rolled_slot() {
+        let (_directory, _server, world) = test_server().await;
+        let mut sword = NbtCompound::new();
+        sword.put_string("id", "minecraft:iron_sword".to_string());
+        sword.put_int("count", 1);
+        let mut equipment = NbtCompound::new();
+        equipment.put_compound("mainhand", sword);
+        let mut nbt = NbtCompound::new();
+        nbt.put_compound("equipment", equipment);
+        let skeleton = spawn_from_egg(
+            &world,
+            &Item::SKELETON_SPAWN_EGG,
+            &EntityType::SKELETON,
+            nbt,
+        );
+
+        assert_eq!(
+            equipped(&skeleton, &EquipmentSlot::MAIN_HAND),
+            &Item::IRON_SWORD
+        );
+    }
+
+    /// Drowned hold something in 10% of spawns and a few are babies: an unrelated tag must not
+    /// take the rolls away, and a tag that names the rolled state must win over them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn zombies_from_eggs_with_entity_data_still_roll_their_spawn_state() {
+        let (_directory, _server, world) = test_server().await;
+        let (mut armed, mut babies) = (0, 0);
+        for _ in 0..400 {
+            let mut nbt = NbtCompound::new();
+            nbt.put_string("CustomName", "Bob".to_string());
+            let drowned =
+                spawn_from_egg(&world, &Item::DROWNED_SPAWN_EGG, &EntityType::DROWNED, nbt);
+            armed += u32::from(equipped(&drowned, &EquipmentSlot::MAIN_HAND) != &Item::AIR);
+            babies += u32::from(
+                crate::entity::save_entity_nbt(drowned.as_ref()).get_bool("IsBaby") == Some(true),
+            );
+
+            let mut nbt = NbtCompound::new();
+            nbt.put_bool("IsBaby", false);
+            let adult = spawn_from_egg(&world, &Item::DROWNED_SPAWN_EGG, &EntityType::DROWNED, nbt);
+            assert_eq!(
+                crate::entity::save_entity_nbt(adult.as_ref()).get_bool("IsBaby"),
+                Some(false)
+            );
+        }
+        assert!(armed > 0, "no drowned was armed");
+        assert!(babies > 0, "no drowned was a baby");
     }
 }
